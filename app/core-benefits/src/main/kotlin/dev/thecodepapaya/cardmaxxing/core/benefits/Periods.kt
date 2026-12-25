@@ -47,6 +47,12 @@ object Periods {
     fun previous(type: PeriodType, current: DateWindow, statementDay: Int?, cardSince: LocalDate?): DateWindow? =
         containing(type, current.start.minusDays(1), statementDay, cardSince)
 
+    /** The [months] full calendar months before the month of [date]. */
+    fun previousMonths(date: LocalDate, months: Int): DateWindow {
+        val thisMonth = date.withDayOfMonth(1)
+        return DateWindow(thisMonth.minusMonths(months.toLong()), thisMonth.minusDays(1))
+    }
+
     private fun statementCycle(x: LocalDate, statementDay: Int): DateWindow {
         require(statementDay in 1..31) { "statement day must be 1..31, was $statementDay" }
         val ym = YearMonth.from(x)

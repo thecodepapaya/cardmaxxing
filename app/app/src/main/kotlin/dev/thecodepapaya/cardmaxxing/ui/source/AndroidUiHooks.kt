@@ -193,7 +193,7 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
             CatalogMerchantCategories(container.merchants, container.categoryOverrides)
         },
     )
-    return UiEnv(source, appScope = container.appScope)
+    return UiEnv(source, appScope = container.appScope, work = Dispatchers.Default)
 }
 
 /** [MerchantCategories] built on first use, on the IO dispatcher (the categoriser reads the encrypted database). */

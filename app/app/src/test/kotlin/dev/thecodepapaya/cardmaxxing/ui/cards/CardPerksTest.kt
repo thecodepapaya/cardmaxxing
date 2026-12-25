@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendGate
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
 import org.junit.Test
 
 /** What a card is said to give when it is added: only what its rules state, in plain words. */
@@ -56,5 +57,27 @@ class CardPerksTest {
         assertTrue(of(base.copy(effectiveTo = FakeData.TODAY.minusDays(1))).isEmpty())
         assertTrue(of(base.copy(effectiveFrom = FakeData.TODAY.plusDays(1))).isEmpty())
         assertTrue(CardPerks(FakeData.catalog, FakeData.TODAY).of("nwb-pulse-upi-credit").isEmpty())
+    }
+
+    @Test fun aPremiumCardSaysEachBenefitInFull() {
+        val perks = CardPerks(PremiumSamples.catalog, FakeData.TODAY).of("nwb-summit-credit").associate { it.text.replace('\u00A0', ' ') to it.detail }
+        assertEquals(
+            mapOf(
+                "Unlimited domestic airport lounge visits" to null,
+                "8 international lounge visits a year" to "At most 2 a quarter",
+                "4 lounge visits for a guest a year" to null,
+                "3 golf rounds a quarter" to "When you spent ₹50,000 the quarter before",
+                "1 golf lesson a month" to null,
+                "4 uses of airport assistance a year" to null,
+                "2 airport pick-ups or drops a quarter" to "When you spend ₹1,00,000 in a quarter",
+                "1 spa visit a quarter" to "When you spent ₹1,50,000 in the 3 months before",
+                "Movie tickets" to "Buy one ticket and get one free, up to ₹500",
+                "Concierge" to "Someone to book tables, tickets and trips for you, day and night",
+                "Hotel club membership" to "One year of the Harbourline hotel club, renewed each year",
+                "Air accident cover" to "Cover of ₹50,00,000 when you buy the ticket with this card",
+                "Lost card cover" to "Cover for purchases you didn't make, from the time you report the card lost",
+            ),
+            perks,
+        )
     }
 }

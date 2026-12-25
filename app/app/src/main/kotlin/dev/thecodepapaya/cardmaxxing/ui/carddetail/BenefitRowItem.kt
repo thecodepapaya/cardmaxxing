@@ -1,5 +1,25 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.design.rowClick
+import dev.thecodepapaya.cardmaxxing.ui.design.BenefitMore
+import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
+import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.theme.CcTheme
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -27,8 +47,9 @@ fun BenefitRowItem(
     cardLabel: String? = null,
     cardName: String? = null,
     onLogUse: (() -> Unit)? = null,
-    /** A used visit is being saved. */
+    /** A marked use is being saved. */
     logging: Boolean = false,
+    onRemoveUse: (EventId) -> Unit = {},
 ) {
     val quiet = row.stage == BenefitStage.REST
     val gate = row.gate
@@ -50,6 +71,9 @@ fun BenefitRowItem(
         caption = row.caption,
         progress = when {
             quiet -> null
+            row.unlimited -> {
+                { Text(Format.UNLIMITED, style = CcTheme.numbers.large, color = MaterialTheme.colorScheme.onSurface) }
+            }
             gate != null -> {
                 { ThresholdProgress(gate.spent, gate.threshold, gate.fraction, gate.met, remaining = gate.remaining, window = gate.window.ifBlank { null }) }
             }
@@ -58,21 +82,55 @@ fun BenefitRowItem(
             }
             else -> null
         },
-        actionLabel = if (canLog) USED_ONE else null,
+        actionLabel = if (canLog) markUsedLabel(row.type) else null,
         onAction = if (canLog) onLogUse else null,
         actionBusy = logging,
-        actionDescription = if (canLog) USED_ONE_SPOKEN + (cardName?.let { " on $it" } ?: "") else null,
+        actionDescription = if (canLog) markUsedSpoken(row, cardName) else null,
         howTo = row.howTo,
         terms = row.terms,
         onOpenTerms = openTerms(row.termsUrl),
+        note = row.note,
+        marks = row.marks,
+        onRemoveMark = { onRemoveUse(EventId(it)) },
     )
 }
 
-/** The one-tap record of a used visit (D24), worded the same on every screen. */
-internal const val USED_ONE = "Mark a visit used"
+/**
+ * A benefit that is only described (concierge, insurance): what it gives, in full, and on a tap the bank's condition,
+ * how to use it and where the terms come from. [title] is the card on Benefits, the benefit on Card detail; [named] adds
+ * the benefit's own title, for a card with two of one kind.
+ */
+@Composable
+internal fun DescribedBenefitRow(row: BenefitRow, title: String, expanded: Boolean, onToggle: () -> Unit, named: Boolean = false, leading: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .rowClick(onToggle, if (expanded) "Hide details" else "Show details")
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            leading()
+            Spacer(Modifier.width(Spacing.md))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (named) Text(row.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                row.gives?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        AnimatedReveal(expanded) {
+            BenefitMore(row.explanation, Modifier.padding(top = Spacing.md), howTo = row.howTo, terms = row.terms, onOpenTerms = openTerms(row.termsUrl), note = row.note)
+        }
+    }
+}
 
-/** [USED_ONE] for TalkBack, followed by " on <card>". */
-internal const val USED_ONE_SPOKEN = "Mark one lounge visit used"
+/** The one-tap record of a use (D24), worded the same on every screen: "Mark a visit used", "Mark a round used". */
+internal fun markUsedLabel(type: BenefitType): String =
+    Format.useNoun(type).let { if (it == "use") "Mark one used" else "Mark a $it used" }
+
+/** [markUsedLabel] for TalkBack, with the benefit and the card. */
+internal fun markUsedSpoken(row: BenefitRow, cardName: String?): String =
+    "Mark one ${Format.useNoun(row.type)} used: ${row.title}" + cardName?.let { " on $it" }.orEmpty()
 
 /** Opens the bank's page in the browser; null without a page. A phone with no browser does nothing. */
 @Composable

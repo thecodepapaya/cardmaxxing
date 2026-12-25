@@ -109,7 +109,7 @@ The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12
 - The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds talking to the local dev stack use the published test key; a release build fails without a real key, refuses the test key, and proves its bundled pack against a manifest production signed (`checkReleasePack`). Two keys can ship at once while the signing key rotates.
 - A new pack sets off only what its changed parts need: a re-parse of waiting messages, a rebuilt sender directory, stored spends categorised again, payments in other currencies estimated.
 - The scraper assembles and signs it as its last stage; the API only serves it.
-- The part `lounges` (D108) holds every reviewed lounge and the lists that name it. A card's rule links to a list, and the list to its lounges; the phone joins them without a model. Golf, concierge, insurance and other card benefits are extracted into the catalog; the app's engine and screens for them are not built: [lounges-and-benefits.md](../specs/lounges-and-benefits.md).
+- The part `lounges` (D108) holds every reviewed lounge and the lists that name it. A card's rule links to a list, and the list to its lounges; the phone joins them without a model. Golf, concierge, insurance and other card benefits are extracted into the catalog, and the app counts and shows them: [lounges-and-benefits.md](../specs/lounges-and-benefits.md).
 - Merchant codes named in card terms are kept with their citation and mapped to our spend categories on the server. The phone still decides by category, because an SMS carries no code, and shows the codes on the card's screen.
 
 ### Merchants and spend categories

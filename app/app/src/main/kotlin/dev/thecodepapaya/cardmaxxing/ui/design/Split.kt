@@ -157,7 +157,7 @@ fun GroupLabel(label: String, modifier: Modifier = Modifier, trailing: String? =
             Modifier.weight(1f).padding(end = Spacing.md),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         trailing?.let {

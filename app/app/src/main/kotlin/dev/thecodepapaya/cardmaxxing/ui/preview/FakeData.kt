@@ -121,6 +121,7 @@ object FakeData {
         cardProgrammes = listOf(
             CardProgramme("nwb-aurora-credit", "visa-domestic-lounges", "nwb-aurora-credit.dom-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
             CardProgramme("lsb-harbor-credit", "mastercard-lounges", "lsb-harbor-credit.dom-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
+            CardProgramme("lsb-harbor-credit", "mastercard-lounges", "lsb-harbor-credit.rail-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
             CardProgramme("mrb-compass-debit", "visa-domestic-lounges", "mrb-compass-debit.dom-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
         ),
         senders = emptyList(),

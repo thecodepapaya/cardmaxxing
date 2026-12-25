@@ -142,6 +142,7 @@ private class FakeUiStore(
     }
     override fun observeEvents(): Flow<List<Event>> = events
     override suspend fun saveManual(entry: ManualEntry) { writes += "manual ${entry.id.value}"; events.update { it + entry.event } }
+    override suspend fun deleteManual(id: EventId) { writes += "unmark ${id.value}"; events.update { all -> all.filterNot { it.id == id } } }
     var takesRupees = true
     override suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean {
         writes += "rupees ${id.value} ${amount?.value} $at"
@@ -332,9 +333,18 @@ class RepositoryUiSourceTest {
         backgroundScope.launch { s.billingCycles.collect {} }
         assertEquals(1, dedupeCalls)
         val evalsBefore = evaluations
-        s.logBenefitUse(FakeData.AURORA, BenefitType.DOMESTIC_AIRPORT_LOUNGE, FakeData.NOW)
+        s.logBenefitUse(FakeData.AURORA, "nwb-aurora-credit.dom-lounge", BenefitType.DOMESTIC_AIRPORT_LOUNGE, FakeData.NOW)
         assertEquals(2, dedupeCalls)
         assertTrue(evaluations > evalsBefore)
+    }
+
+    @Test fun aMarkedUseCanBeTakenBack() = runTest(UnconfinedTestDispatcher()) {
+        val store = FakeUiStore(FakeData.instruments, FakeData.events)
+        val s = source(store, FakeHooks(), backgroundScope)
+        val use = s.logBenefitUse(FakeData.AURORA, "nwb-aurora-credit.dom-lounge", BenefitType.DOMESTIC_AIRPORT_LOUNGE, FakeData.NOW)
+        assertEquals(use, store.events.value.last().id)
+        s.removeBenefitUse(use)
+        assertEquals(FakeData.events, store.events.value)
     }
 
     @Test fun entitlementsMoveToTheNewDateAtMidnight() = runTest(UnconfinedTestDispatcher()) {
@@ -581,7 +591,7 @@ class RepositoryUiSourceTest {
     }
 
     @Test fun manualUseIsAManualBenefitUsageEvent() {
-        val e = RepositoryUiSource.manualUse(FakeData.AURORA, BenefitType.RAILWAY_LOUNGE, FakeData.NOW, "u-1")
+        val e = RepositoryUiSource.manualUse(FakeData.AURORA, "nwb-aurora-credit.rail-lounge", BenefitType.RAILWAY_LOUNGE, FakeData.NOW, "u-1")
         assertEquals("manual:u-1", e.id.value)
         val ev = e.event as BenefitUsageLogged
         assertEquals(e.id, ev.id)
@@ -589,6 +599,7 @@ class RepositoryUiSourceTest {
         assertEquals(1, ev.count)
         assertEquals(FakeData.NOW, ev.occurredAt)
         assertEquals(BenefitType.RAILWAY_LOUNGE, ev.benefitType)
+        assertEquals("nwb-aurora-credit.rail-lounge", ev.ruleSeries)
     }
 
     // ---------------------------------------------------------------- merchant categories (P1)
@@ -900,7 +911,7 @@ class RepositoryUiSourceCardsTest {
         data.instruments.update(typed.id) {
             it.copy(cardName = "Aurora", unlisted = true, statementDayOverride = 7, dueDayOverride = 25, creditLimit = Paise(30_000_000), declinedProductIds = listOf("nwb-pulse-upi-credit"))
         }
-        s.logBenefitUse(typed.id, BenefitType.DOMESTIC_AIRPORT_LOUNGE, t0)
+        s.logBenefitUse(typed.id, "nwb-aurora-credit.dom-lounge", BenefitType.DOMESTIC_AIRPORT_LOUNGE, t0)
 
         val now = s.chooseProduct(typed.id, "nwb-aurora-credit", mergeWith = found.id)
         val card = all().single()

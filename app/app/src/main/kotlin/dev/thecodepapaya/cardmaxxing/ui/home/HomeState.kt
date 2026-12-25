@@ -63,7 +63,12 @@ data class BenefitTotalRow(
     val faces: List<GlyphFace> = byCard.map { GlyphFace(it.last4, it.instrumentId) },
     /** The period's quota across the contributing cards (used or not): the scale of the headline's level meter; 0 when unknown. */
     val quota: Int = 0,
-)
+    /** [available] as drawn, or "Unlimited" when a card has no limit. */
+    val figure: String = available.toString(),
+) {
+    val unlimited: Boolean get() = figure == Format.UNLIMITED
+    val usable: Boolean get() = unlimited || available > 0
+}
 
 @Immutable
 data class ContributionRow(
@@ -84,6 +89,8 @@ data class ContributionRow(
     val caption: String? = null,
     /** The unit after the trailing count, agreeing with [available]: `visit`, `visits`, `uses`. */
     val availableUnit: String = "",
+    /** [available] as drawn, or "Unlimited". */
+    val figure: String = available.toString(),
 )
 
 /**
@@ -219,7 +226,8 @@ object HomePresenter {
         val rules = catalog.benefitRules.associateBy { it.id }
 
         val totals = entitlements?.totals.orEmpty().map { t ->
-            val cards = t.contributions.map { c ->
+            val unlimited = ents.filter { it.benefitType == t.benefitType && it.unlimited && it.status == EntitlementStatus.UNLOCKED }
+            val counted = t.contributions.map { c ->
                 val entitlement = ents.firstOrNull { it.instrumentId == c.instrumentId && it.ruleId == c.ruleId }
                 val why = entitlement?.explanation.orEmpty()
                 val reason = entitlement?.let {
@@ -240,9 +248,21 @@ object HomePresenter {
                     availableUnit = shortNoun(t.benefitType, c.available),
                 )
             }
-            val sharedUntil = cards.map { it.until }.distinct().singleOrNull()
+            // Cards without a limit come first: they are what the figure says.
+            val free = unlimited.map { e ->
+                val name = names.of(e.instrumentId)
+                val last4 = names.instrument(e.instrumentId)?.let(names::ending).orEmpty()
+                ContributionRow(
+                    instrumentId = e.instrumentId, cardName = name, available = 0, until = "", why = e.explanation, last4 = last4,
+                    shortName = if (last4.isNotEmpty()) names.short(e.instrumentId) else name,
+                    reason = noWidow(CardDetailPresenter.benefitRow(e, ruleTitles[e.ruleId] ?: Format.benefitType(e.benefitType), today, rules[e.ruleId]).explanation),
+                    availableUnit = shortNoun(e.benefitType, 0), figure = Format.UNLIMITED,
+                )
+            }
+            val cards = free + counted
+            val sharedUntil = if (free.isEmpty()) cards.map { it.until }.distinct().singleOrNull() else null
             val withCaptions = cards.map { c ->
-                c.copy(caption = listOfNotNull(c.usage, c.until.takeIf { sharedUntil == null }).joinToString(" · ").ifEmpty { null }
+                c.copy(caption = listOfNotNull(c.usage, c.until.takeIf { sharedUntil == null && it.isNotEmpty() }).joinToString(" · ").ifEmpty { null }
                     ?.replaceFirstChar { it.uppercase() })
             }
             BenefitTotalRow(
@@ -251,20 +271,25 @@ object HomePresenter {
                 available = t.available,
                 explanation = t.explanation,
                 byCard = withCaptions,
-                unit = noWidow(noun(t.benefitType, t.available)),
-                label = if (Format.isLounge(t.benefitType)) noWidow(noun(t.benefitType, t.available)).replaceFirstChar { it.uppercase() } else Format.benefitType(t.benefitType),
+                unit = noWidow(noun(t.benefitType, if (free.isEmpty()) t.available else 0)),
+                label = if (Format.benefitKind(t.benefitType) == null || t.benefitType == BenefitType.MEET_AND_GREET) Format.benefitType(t.benefitType)
+                else noWidow(noun(t.benefitType, if (free.isEmpty()) t.available else 0)).replaceFirstChar { it.uppercase() },
                 // Each part keeps its words together, so large text wraps only between parts.
                 summary = listOfNotNull(
                     when {
+                        free.size == 1 -> "On 1 card"
+                        free.isNotEmpty() -> "On ${free.size} cards"
                         t.available <= 0 -> "None left right now"
                         cards.size == 1 -> "On 1 card"
                         else -> "On ${cards.size} cards"
                     },
+                    "${t.available} more on other cards".takeIf { free.isNotEmpty() && t.available > 0 },
                     sharedUntil,
                 ).joinToString(" · ") { it.replace(' ', NBSP) },
                 sharedUntil = sharedUntil,
                 // The one rule Benefits uses too, so both screens show the same meter.
-                quota = visitCount(ents.filter { it.benefitType == t.benefitType }).of,
+                quota = if (free.isEmpty()) visitCount(ents.filter { it.benefitType == t.benefitType }).of else 0,
+                figure = if (free.isEmpty()) t.available.toString() else Format.UNLIMITED,
             )
         }
 
@@ -284,7 +309,10 @@ object HomePresenter {
                     cardName = Names.keepEnding(names.shortWithDigits(e.instrumentId)),
                     gate = g,
                     ask = "Spend ${g.remaining} more by ${Format.date(end, today)}",
-                    reward = e.quota?.takeIf { q -> q > 0 }?.let { q -> noWidow("Unlocks $q ${noun(e.benefitType, q)}") } ?: title,
+                    reward = when (val q = e.quota) {
+                        null -> if (e.unlimited) noWidow("Unlocks unlimited ${noun(e.benefitType, 0)}") else title
+                        else -> noWidow("Unlocks $q ${noun(e.benefitType, q)}")
+                    },
                     type = e.benefitType,
                 )
             }
@@ -300,7 +328,7 @@ object HomePresenter {
         val needsSetup = ents.count {
             it.status == EntitlementStatus.NEEDS_SETUP && it.shape != RuleShape.INFO && rulePeriods[it.ruleId] == PeriodType.STATEMENT_CYCLE
         }
-        val ranked = totals.filter { it.available > 0 }.sortedByDescending { it.available }
+        val ranked = totals.filter { it.usable }.sortedWith(compareBy({ !it.unlimited }, { -it.available }))
         val headline = ranked.firstOrNull()
         val (expected, stated) = upcomingDues(active, events, cycles, names, today).partition { it.predicted }
         // With nothing to use yet the benefits card itself asks which card it is, so the attention row would repeat it.
@@ -439,11 +467,8 @@ object HomePresenter {
         month = date.format(monthShort),
     )
 
-    /** The unit after a per-card count: `visit`, `visits`, `use`, `uses`. */
-    internal fun shortNoun(type: BenefitType, n: Int): String {
-        val base = if (Format.isLounge(type)) "visit" else "use"
-        return if (n == 1) base else base + "s"
-    }
+    /** The unit after a per-card count: `visit`, `visits`, `round`, `uses`. */
+    internal fun shortNoun(type: BenefitType, n: Int): String = Format.uses(n, type).substringAfter(' ')
 
     private fun attention(newCards: List<String>, offer: NowListedOffer?, needsSetup: Int, names: Names): List<AttentionRow> = buildList {
         if (newCards.isNotEmpty()) add(
@@ -480,14 +505,5 @@ object HomePresenter {
     }
 
     /** What a count counts, in the words every screen uses (ui-design.md "Voice and wording"). */
-    internal fun noun(type: BenefitType, n: Int): String {
-        val base = when (type) {
-            BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "domestic airport lounge visit"
-            BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "international lounge visit"
-            BenefitType.AIRPORT_LOUNGE -> "airport lounge visit"
-            BenefitType.RAILWAY_LOUNGE -> "railway lounge visit"
-            else -> "use"
-        }
-        return if (n == 1) base else base + "s"
-    }
+    internal fun noun(type: BenefitType, n: Int): String = Format.benefitNoun(type, n)
 }

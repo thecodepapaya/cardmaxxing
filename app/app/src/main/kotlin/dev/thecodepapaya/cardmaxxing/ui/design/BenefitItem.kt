@@ -17,6 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -117,6 +119,11 @@ fun BenefitItem(
     onOpenTerms: (() -> Unit)? = null,
     /** The action is being saved: its button shows progress and takes no more taps. */
     actionBusy: Boolean = false,
+    /** The bank's own condition, under the reason. */
+    note: String? = null,
+    /** Uses the user marked in this period, each with "Remove". */
+    marks: List<UsedMark> = emptyList(),
+    onRemoveMark: (String) -> Unit = {},
 ) {
     val hasAction = actionLabel != null && onAction != null
     val reduce = LocalReduceMotion.current
@@ -134,7 +141,7 @@ fun BenefitItem(
         BenefitHeader(icon, statusTone, headline, supporting, chevronTurn = { turn })
         BenefitFigure(status, statusTone, count, countCaption, countTotal, progress)
         AnimatedReveal(expanded) {
-            BenefitMore(explanation, howTo = howTo, terms = terms, onOpenTerms = onOpenTerms, caption = caption.takeIf { !hasAction })
+            BenefitMore(explanation, howTo = howTo, terms = terms, onOpenTerms = onOpenTerms, caption = caption.takeIf { !hasAction }, note = note, marks = marks, onRemoveMark = onRemoveMark)
         }
         // Keep drawing the last action while its row collapses, so the button leaves with the row instead of vanishing.
         val held = remember { arrayOfNulls<HeldAction>(1) }
@@ -154,7 +161,7 @@ private fun BenefitHeader(icon: ImageVector, tone: Tone, headline: String, suppo
         Column(Modifier.weight(1f).padding(top = Spacing.xxs), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
             supporting?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
         }
         if (chevronTurn != null) {
@@ -199,9 +206,13 @@ private fun BenefitFigure(status: String, tone: Tone, count: Int?, countCaption:
     }
 }
 
+/** One use the user marked, "Used 12 Dec". */
+@Immutable
+data class UsedMark(val id: String, val text: String)
+
 /**
- * The detail behind a benefit, in plain words: why it stands where it does, how to use it, then quietly where the
- * terms come from and when they were checked, with the bank's page one tap away.
+ * The detail behind a benefit, in plain words: why it stands where it does, the bank's condition, how to use it, the uses
+ * the user marked, then quietly where the terms come from and when they were checked, with the bank's page one tap away.
  */
 @Composable
 fun BenefitMore(
@@ -211,10 +222,24 @@ fun BenefitMore(
     terms: String? = null,
     onOpenTerms: (() -> Unit)? = null,
     caption: String? = null,
+    note: String? = null,
+    marks: List<UsedMark> = emptyList(),
+    onRemoveMark: (String) -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (explanation.isNotBlank()) Text(explanation, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         howTo?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (marks.isNotEmpty()) Column {
+            marks.forEach { m ->
+                key(m.id) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        TextAction("Remove", { onRemoveMark(m.id) }, Modifier.offset(x = Spacing.md).semantics { contentDescription = "Remove: ${m.text}" })
+                    }
+                }
+            }
+        }
         caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
         terms?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
         // The button's own 12dp inner padding is pulled back so its label lines up with the text above.

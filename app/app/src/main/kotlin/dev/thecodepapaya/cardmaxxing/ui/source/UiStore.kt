@@ -68,6 +68,7 @@ interface UiStore {
     /** The same events as stored now, for a decision made inside a [transaction]. */
     suspend fun events(): List<Event> = observeEvents().first()
     suspend fun saveManual(entry: ManualEntry)
+    suspend fun deleteManual(id: EventId)
 
     /** Keeps or, with null, forgets the user's rupee value for an event in another currency. False when it has none to give (8.8). */
     suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean = false
@@ -136,6 +137,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override fun observeEvents(): Flow<List<Event>> = observe { it.events.observeAll() }
     override suspend fun events(): List<Event> = data().events.getAll()
     override suspend fun saveManual(entry: ManualEntry) = data().events.saveManual(entry)
+    override suspend fun deleteManual(id: EventId) { data().events.deleteManual(id) }
     override suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean = data().events.setRupees(id, amount, at)
 
     override fun observeOpenReview(): Flow<List<ReviewItem>> = observe { it.reviewQueue.observeOpen() }

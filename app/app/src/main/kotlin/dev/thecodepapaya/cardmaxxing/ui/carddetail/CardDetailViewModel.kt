@@ -1,5 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
@@ -11,7 +15,6 @@ import dev.thecodepapaya.cardmaxxing.ui.source.MergeNotAgreed
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
-import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.Event
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -52,8 +56,8 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
 
     private val message = MutableStateFlow<Message?>(null)
     private var messageCount = 0
-    /** Benefit kinds whose use is being saved; further taps on one are ignored until it is done. */
-    private val logging = MutableStateFlow(emptySet<BenefitType>())
+    /** Benefits whose use is being saved, by series; further taps on one are ignored until it is done. */
+    private val logging = MutableStateFlow(emptySet<String>())
     private val attempts = MutableStateFlow(0)
     /** The retry whose skeleton has been shown, so following a merged card does not show it again. */
     private var skeletonShownFor = 0
@@ -63,7 +67,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     private var lastShown: CardDetailUiState? = null
 
     private fun content(id: InstrumentId): Flow<CardDetailUiState> = combine(
-        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters, s.cardEvidence,
+        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters, s.cardEvidence, s.lounges,
     ) { a ->
         @Suppress("UNCHECKED_CAST")
         CardDetailPresenter.build(
@@ -78,8 +82,9 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
             today = env.today(),
             reporters = (a[6] as Map<InstrumentId, List<CardReporter>>)[id].orEmpty(),
             evidence = (a[7] as Map<InstrumentId, CardEvidence>)[id],
+            directory = a[8] as LoungeDirectory,
         )
-    }
+    }.flowOn(env.work)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<CardDetailUiState> = combine(
@@ -106,27 +111,32 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         val passing = st.id != shown.value || (st.notFound && writes > 0)
         val held = lastShown?.takeIf { passing } ?: st
         if (!st.loading && !st.error && !st.notFound) lastShown = st
-        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, loggingUse = busy)
+        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, undo = m?.undo, loggingUse = busy)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardDetailUiState(id = instrumentId))
 
     /** Reads the card's data again after a failure. */
     fun retry() { attempts.value++ }
 
-    /** One tap records one visit: taps while it is being saved, and just after, do nothing. */
-    fun logUse(type: BenefitType) {
-        if (type in logging.value) return
-        logging.value += type
+    /** One tap records one use of the benefit: taps while it is being saved, and just after, do nothing. */
+    fun markUsed(row: BenefitRow) {
+        if (row.series in logging.value) return
+        logging.value += row.series
         val name = state.value.name
         viewModelScope.launch {
-            attempt { s.logBenefitUse(current, type, env.now()) }.fold(
-                { say("Marked one lounge visit as used" + if (name.isEmpty()) "" else " on $name") },
+            attempt { s.logBenefitUse(current, row.series, row.type, env.now()) }.fold(
+                { say("Marked one ${Format.useNoun(row.type)} used" + if (name.isEmpty()) "" else " on " + Names.keepEnding(name), undo = it) },
                 { say("Couldn't save that. Please try again.", failed = true) },
             )
             // The write takes a few milliseconds, less than the gap between the taps of a double tap.
             delay(TAP_GUARD_MS)
-            logging.value -= type
+            logging.value -= row.series
         }
+    }
+
+    /** "Undo" on the message, or "Remove" beside a marked use. */
+    fun removeUse(use: EventId) {
+        viewModelScope.launch { attempt { s.removeBenefitUse(use) }.onFailure { say("Couldn't save that. Please try again.", failed = true) } }
     }
 
     /**
@@ -181,11 +191,11 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     fun messageShown() { message.value = null }
 
     /** Each message has its own id, so the same words twice in a row are shown twice. */
-    private fun say(text: String, failed: Boolean = false) {
-        message.value = Message(++messageCount, text, failed)
+    private fun say(text: String, failed: Boolean = false, undo: EventId? = null) {
+        message.value = Message(++messageCount, text, failed, undo)
     }
 
-    private data class Message(val id: Int, val text: String, val failed: Boolean)
+    private data class Message(val id: Int, val text: String, val failed: Boolean, val undo: EventId?)
 
     private companion object {
         const val TAP_GUARD_MS = 1_000L

@@ -64,7 +64,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 - `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
 - **One product per network (P45).** A card issued on several networks is one product for each, with the same `name` and `short_name` and its own `id`, `network` and rules. Two products of one issuer may therefore differ only by `id` and `network`; a reader shows the network next to the name when it offers them. Nothing in the data links them.
 - **`not_earned` (D107)**, optional: `{categories, mcc, citations}`, what the bank says the card as a whole earns nothing on. `categories` are spend category keys and `mcc` merchant category codes as on a rule (section 3); both are always there, ascending, and at least one has an item. It has its own citations, because many banks list this in a document that gives no rate. For display (4.2); it changes no figure. [data-pack.md](data-pack.md) section 9.
-- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup is no benefit (decisions.md Q27). The shapes for both are here (P60): a rule's `spend_region` and a card's optional `forex_markup_bp` (0 to 1000 basis points, without tax; a cost, so it is no rule). Extract fills both; the engine's side is in [lounges-and-benefits.md](lounges-and-benefits.md) section 7. The app uses `forex_markup_bp` for its estimate of a foreign payment, and takes 350 when it is absent (D113); it leaves a rule with a `spend_region` out until its engine computes one.
+- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup is no benefit (decisions.md Q27). The shapes for both are here (P60): a rule's `spend_region` and a card's optional `forex_markup_bp` (0 to 1000 basis points, without tax; a cost, so it is no rule). Extract fills both. The engine counts by `spend_region` (4.4). The app uses `forex_markup_bp` for its estimate of a foreign payment, and takes 350 when it is absent (D113), and shows it on the card's screen when it is there.
 
 ### Citation
 
@@ -201,10 +201,10 @@ A rule is one dated version of one benefit on one product.
 | `unlimited` | `true`, never `false`; then `quota` and `quota_limit` are not there | "Unlimited complimentary lounge access" |
 | `quota_limit` | `{quota, period}`: a second limit over a shorter period. Its period is `calendar_month` or `calendar_quarter`; the rule's is a longer one of `calendar_quarter`, `calendar_year`, `card_anniversary_year` | 8 a year, at most 2 a quarter |
 | `spend_gate.months` | Only with `measured_over` `previous_months`: that many full calendar months before the month of as-of, 1 to 12 | "₹50,000 in the previous 3 calendar months" |
-| `spend_region` | `foreign` or `india`: only such spending counts ([lounges-and-benefits.md](lounges-and-benefits.md) section 7) | "5X on international spends" |
+| `spend_region` | `foreign` or `india`: only such spending counts (4.4) | "5X on international spends" |
 | `note` | At most 200 characters, a condition the engine does not compute, shown with the benefit | "No spend needed in the first 3 months of a new card." |
 
-> **Not computed yet.** Extract reads the new types and properties and a card's `forex_markup_bp` ([server-interfaces.md](server-interfaces.md) 4.4). The engine (section 4) does not compute them: [lounges-and-benefits.md](lounges-and-benefits.md) section 4.
+Extract reads all of them and a card's `forex_markup_bp` ([server-interfaces.md](server-interfaces.md) 4.4); the engine computes them (section 4).
 
 **Benefit types.** The order, read down and left to right, is the order of the enum and of totals. Those of D108 in bold.
 
@@ -231,7 +231,7 @@ The engine's behaviour follows from which primitives are present, checked in thi
 1. **earn**: `earn` is not null. Reward rates, cashback, fuel surcharge waivers. No quota, no gate.
 2. **quota**: `quota` is not null, or `unlimited`. Lounge visits. Optional gate.
 3. **threshold**: `spend_gate` is not null. Milestones and fee waivers.
-4. **info**: none of the above. Not computed, and shown only when it is a benefit (4.2): a welcome benefit that says what it gives.
+4. **info**: none of the above. Not computed, and shown only when it is a benefit (4.2): a described type or a welcome benefit that says what it gives.
 
 The schema enforces that quota types have a quota or `unlimited`, described types a description, earn types have `earn`, and milestones and fee waivers have a gate.
 
@@ -289,15 +289,15 @@ The engine is a pure function (D24): catalog, instruments, statement days, event
 
 For each instrument, take the rules of its product with `effective_from <= as_of <= effective_to` (open end if null). If more than one version of a series qualifies (a broken catalog), take the one with the latest `effective_from`. The version effective on as-of governs everything, including a gate measured over a previous period that fell under an older version.
 
-**What counts as a benefit.** Of those rules, only the ones that give the cardholder something are evaluated: a rule with `earn`, `quota` or `spend_gate`, or a `welcome_benefit` with a `reward_description` (it has no figure to state). Any other rule is not a benefit, whatever its title: one that only lists `excluded_categories` ("No reward points on rent"), or only describes something. It gets no entitlement and counts nowhere as a benefit of the card. No text is matched to decide this. Until the app's engine computes them (D108, P70), a rule without a `period`, with `unlimited`, `quota_limit` or `spend_region`, or with a gate over `previous_months` is left out in the same way: shown nowhere rather than with a wrong figure.
+**What counts as a benefit.** Of those rules, only the ones that give the cardholder something are evaluated: a rule with `earn`, `quota`, `unlimited` or `spend_gate`, or one of a described type or a `welcome_benefit` with a `reward_description` (it has no figure to state). Any other rule is not a benefit, whatever its title: one that only lists `excluded_categories` ("No reward points on rent"), or only describes something under another type. It gets no entitlement and counts nowhere as a benefit of the card. No text is matched to decide this.
 
-**One benefit, stated twice.** Rules of different series on one product are the same benefit when `benefit_type`, `period`, `earn`, `cap`, `spend_gate`, `quota` and scope (`eligible_categories`, `eligible_merchants`, `excluded_categories`, each as a set, and `upi_spend_counts`) are equal. Title, reward text, delivery and citations do not tell them apart, with two exceptions. Two welcome benefits with no figures are the same only when their `reward_description` is equal too, ignoring case and spacing. Two `milestone_reward` rules are different when each `reward_description` holds a number the other lacks ("₹1,000 voucher", "500 points").
+**One benefit, stated twice.** Rules of different series on one product are the same benefit when `benefit_type`, `period`, `earn`, `cap`, `spend_gate`, `quota`, `unlimited`, `quota_limit`, `spend_region` and scope (`eligible_categories`, `eligible_merchants`, `excluded_categories`, each as a set, and `upi_spend_counts`) are equal. Title, reward text, delivery and citations do not tell them apart, nor does `note`, with three exceptions. Two rules of a described type are the same only when their `reward_description` is equal too, gate or not: accident cover and lost-card cover are two benefits. Two welcome benefits with no figures are the same only when their `reward_description` is equal too, ignoring case and spacing. Two `milestone_reward` rules are different when each `reward_description` holds a number the other lacks ("₹1,000 voucher", "500 points").
 
-Two rules with `earn` are also the same benefit when one states it in paise and the other in points: equal `benefit_type`, `period`, `title` (ignoring case and spacing), `excluded_categories`, `eligible_merchants` and `upi_spend_counts`; equal rate and `cap` with a point taken as ₹1 (for this comparison only); and `eligible_categories` equal, or empty on one side with no `eligible_merchants`. Merchant codes are never compared.
+Two rules with `earn` are also the same benefit when one states it in paise and the other in points: equal `benefit_type`, `period`, `title` (ignoring case and spacing), `excluded_categories`, `eligible_merchants`, `upi_spend_counts` and `spend_region`; equal rate and `cap` with a point taken as ₹1 (for this comparison only); and `eligible_categories` equal, or empty on one side with no `eligible_merchants`. Merchant codes are never compared.
 
 Rules are taken in this order, and one is dropped when it repeats a rule already kept: no `eligible_categories` first, then with a `reward_description`, then the latest `effective_from`, then an `earn` in paise, then the greatest `series`, then the greatest `id` (plain string order).
 
-**Not earned on.** A category the card earns nothing on, on as-of. Earning rules here are the effective rules with `earn`, except `fuel_surcharge_waiver`. A category is not earned on when an earning rule excludes it and no other earning rule counts it (a rule counts it when it does not exclude it and either lists it or restricts nothing), or when the product's `not_earned.categories` has it and no earning rule lists it as eligible (D107). It is for display only and changes no figure. An earning rule for all spend does not take a category off the line, since the bank says so for the whole card. Merchant codes are shown with these categories ([data-pack.md](data-pack.md) section 9); they decide none of them, because extract has already mapped them.
+**Not earned on.** A category the card earns nothing on, on as-of. Earning rules here are the effective rules with `earn`, except `fuel_surcharge_waiver`. A category is not earned on when an earning rule excludes it and no other earning rule counts it (a rule counts it when it does not exclude it, has no `spend_region`, and either lists it or restricts nothing), or when the product's `not_earned.categories` has it and no earning rule lists it as eligible (D107). It is for display only and changes no figure. An earning rule for all spend does not take a category off the line, since the bank says so for the whole card. Merchant codes are shown with these categories ([data-pack.md](data-pack.md) section 9); they decide none of them, because extract has already mapped them.
 
 ### 4.3 Periods
 
@@ -311,7 +311,7 @@ The current period is the one containing as-of. The previous period is the one c
 | `statement_cycle` | With statement day D: let `s = clamp(x.year, x.month, D)`. If `x <= s` the cycle ends on `s` and starts the day after `clamp(previous month, D)`. Otherwise it starts on `s + 1` and ends on `clamp(next month, D)`. |
 | `card_anniversary_year` | With card since C: let `a = clamp(x.year, C.month, C.day)`. The year starts on `a` if `x >= a`, otherwise on `clamp(x.year - 1, C.month, C.day)`. It ends the day before the next anniversary. |
 
-A statement-cycle rule with no statement day, or an anniversary rule with no card-since date, returns status `needs_setup`.
+A statement-cycle rule with no statement day, or an anniversary rule with no card-since date, returns status `needs_setup`, whatever else it has. A rule with `period` null has no period, its entitlement's `period` is null, and it never needs setup. Quarters and months are calendar ones; nothing counts quarters from the card's start.
 
 ### 4.4 Eligible spend
 
@@ -322,16 +322,24 @@ A `spend` or `refund` event counts for a rule on an instrument when all of these
 3. Not (`upi_spend_counts` is false and its rail is `upi`).
 4. Its category is not in `excluded_categories`. A null category is never excluded.
 5. If `eligible_categories` or `eligible_merchants` is non-empty: its category is in `eligible_categories` or its `merchant_key` is in `eligible_merchants`.
+6. With `spend_region` `foreign` the event is `international`; with `india` it is not (phone-data-model.md 8.8: the amount is foreign, or the message calls the transaction international). A foreign purchase an SMS shows only in rupees, without that word, cannot be recognised, so such a figure is shown as "About".
 
-Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend. Amounts are rupees: a spend or refund in another currency counts with the rupee value the bank stated or the user typed, and until then with the phone's own estimate, for gates and for earning (D113; phone-data-model.md 8.8). It counts 0 only when there is no rate for its currency. The engine is handed rupees and applies no rate itself.
+Net eligible spend = sum of eligible spend amounts minus sum of eligible refund amounts, floored at 0. Payments, fees, EMI conversions and every other event type are never spend. Amounts are rupees: a spend or refund in another currency counts with the rupee value the bank stated or the user typed, and until then with the phone's own estimate, for gates and for earning (D113; phone-data-model.md 8.8). It counts 0 only when there is no rate for its currency. The engine is handed rupees and applies no rate itself. `gate.unconverted` and `earn.unconverted` say how many spends in the window met every condition above but had no rupees; left out of the JSON when 0.
 
 ### 4.5 Gates
 
-The gate window is the current period for `current_period` and the previous period for `previous_period`. The gate is met when net eligible spend in the window is at least `threshold_paise`.
+The gate window is the current period for `current_period`, the previous period for `previous_period`, and for `previous_months` the `months` full calendar months before the month of as-of, whatever the rule's period; so a benefit can lock again in the middle of a quarter. The gate is met when net eligible spend in the window is at least `threshold_paise`.
 
 ### 4.6 Usage
 
-Usage of a quota rule = sum of `count` over `lounge_voucher_issued` and `benefit_usage_logged` events on that instrument, with the rule's `benefit_type`, dated inside the current period and not after as-of.
+Usage of a quota rule = sum of `count` over the `lounge_voucher_issued` and `benefit_usage_logged` events on that instrument that count on it, dated inside the current period and not after as-of. Which rule an event counts on:
+
+1. A `benefit_usage_logged` whose `rule_series` is a rule in force on the card: that rule only.
+2. Any other (no series, a series the card no longer has, every voucher), by its `benefit_type`: the card's one quota rule of that type; for the two airport types with no rule of that type, its `airport_lounge` rule; nowhere when there are several rules or none, or when the card has the type without limit only.
+
+**Unlimited.** Gate not met: `locked`, available 0. Otherwise `unlocked`, available null. `quota` and `used` are null, and uses change nothing.
+
+**Second limit (`quota_limit`).** `W` is the limit's period containing as-of, whole, also where it begins before the rule's own period. `left = max(0, quota − used)`, `left_W = max(0, limit.quota − used in W)`, `available = min(left, left_W)`. The limit *binds* when `left_W < left`; then `W` is the period the explanation, the total and the contribution's `period_end` name.
 
 ### 4.7 Earn
 
@@ -341,8 +349,8 @@ Per eligible transaction: cashback earns `floor(amount × rate_bp / 10000)` pais
 
 | Shape | Status |
 |---|---|
-| quota | `locked` if the gate is not met (available 0). Otherwise `available = max(0, quota − used)`: `unlocked` if above 0, `exhausted` if 0. |
-| threshold | `achieved` if met. Not met: `in_progress` for `current_period`, `missed` for `previous_period`. |
+| quota | `locked` if the gate is not met (available 0). Otherwise `available = max(0, quota − used)`, or as 4.6 says with a second limit or `unlimited`: `unlocked` if above 0 or unlimited, `exhausted` if 0. |
+| threshold | `achieved` if met. Not met: `in_progress` for `current_period`, `missed` for `previous_period` and `previous_months`. |
 | earn | `capped` if there is a cap and uncapped ≥ cap, otherwise `earning`. |
 | info | `info`. |
 | any | `needs_setup` as in 4.3. Quota rules then report quota and available 0, used null. |
@@ -357,10 +365,10 @@ Building blocks:
 - `pts(n)`: `n` with Indian grouping, then ` point` if n is 1, else ` points`.
 - `unit(v)`: `money(v)` for cashback, `pts(v)` for points.
 - `card`: product `short_name`, a space, `x`, the instrument's `last4`. Example: `Northwind Aurora Credit x4401`.
-- `noun(type, n)`: `domestic airport lounge visit`, `international airport lounge visit`, `railway lounge visit`, and `use` for any other benefit type that carries a quota, with `s` appended unless n is 1.
-- `this`: `this month`, `this quarter`, `this year`, `this statement cycle`, `this card year`.
-- `last`: `last month`, `last quarter`, `last year`, `last statement cycle`, `last card year`.
-- `gate`: `last` for a `previous_period` gate, `this` for `current_period`.
+- `noun(type, n)`: `domestic airport lounge visit`, `international airport lounge visit`, `railway lounge visit`, `airport lounge visit`, `guest lounge visit`, `golf round`, `golf lesson`, `airport meet-and-greet`, `airport transfer`, `spa visit`, `movie offer`, `dining offer`, and `use` for any other benefit type that carries a quota, with `s` appended unless n is 1.
+- `this`: `this month`, `this quarter`, `this year`, `this statement cycle`, `this card year`. With `period` null, ` {this}` is left out.
+- `last`: `last month`, `last quarter`, `last year`, `last statement cycle`, `last card year`; for a `previous_months` gate `last month` when `months` is 1.
+- `gate`: `last` for a `previous_period` gate, `in the previous {n} months` for `previous_months` (`last month` for 1), `this` for `current_period`.
 - S = net eligible spend in the gate window, T = threshold, R = max(0, T − S), A = available, U = used, Q = quota, E = earned, C = cap.
 
 Quota shape:
@@ -372,7 +380,13 @@ Quota shape:
 | either of the above with U > 0 | append ` ({U} of {Q} used)` |
 | exhausted | `0 {noun(0)} left {this} on {card}: all {Q} used` |
 | locked, current gate | `0 {noun(0)} {this} on {card}: spend {money(R)} more {this} to unlock {Q}` |
-| locked, previous gate | `0 {noun(0)} {this} on {card}: {money(S)} spent {last}, {money(T)} needed` |
+| locked, any other gate | `0 {noun(0)} {this} on {card}: {money(S)} spent {last}, {money(T)} needed` |
+| the limit binds, some left | the templates above with `W`'s `{this}`, then always ` ({U} of {Q} used {this})` with the rule's own |
+| the limit binds, none left | `0 {noun(0)} left {this} on {card}: all {limit.quota} for {this} used`, `{this}` being `W`'s |
+| unlimited, no gate | `Unlimited {noun(0)} on {card}: included with the card` |
+| unlimited, gate met | `Unlimited {noun(0)} on {card}: unlocked by {money(S)} spend {gate}` |
+| unlimited, locked, current gate | `0 {noun(0)} {this} on {card}: spend {money(R)} more {this} to unlock unlimited {noun(0)}` |
+| unlimited, locked, any other gate | as a quota |
 
 Threshold shape:
 
@@ -403,7 +417,8 @@ Other:
 ### 4.10 Output
 
 - `entitlements`: one per instrument and benefit (4.2: effective, a benefit, not a repeat), ordered by instrument id, then series (plain string order).
-- `totals`: one per benefit type that has at least one quota-shape entitlement, in benefit type order. `available` is the sum of `available` over those entitlements. `contributions` lists the ones with available above 0, in entitlement order. Explanation: `{N} {noun(N)} available`, then, if any contribute, `: ` and the parts `{A} on {card} {this}` joined by `, `.
+- `totals`: one per benefit type that has at least one quota-shape entitlement, in benefit type order. `available` is the sum of `available` over those entitlements. `contributions` lists the ones with available above 0, in entitlement order. Explanation: `{N} {noun(N)} available`, then, if any contribute, `: ` and the parts `{A} on {card} {this}` joined by `, `. `unlimited_cards` is the number of cards with an `unlocked` unlimited rule of the type; they add nothing to `available`. With some: `{N} {noun(N)} available, and unlimited on {n} card: {parts}` (`cards` unless 1), and with `available` 0 `Unlimited {noun(0)} on {n} card`.
+- `unlimited` (false), `quota_limit` (`{quota, used, period, binds}`, null) of an entitlement and `unlimited_cards` (0) of a total are left out of the JSON at the default in brackets.
 
 Example from fixture 14: `4 domestic airport lounge visits available: 1 on Northwind Aurora Credit x4401 this month, 1 on Meridian Compass Debit x5566 this month, 2 on Lakeshore Harbor Credit x7720 this quarter`.
 

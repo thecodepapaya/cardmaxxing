@@ -1,5 +1,10 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import dev.thecodepapaya.cardmaxxing.ui.design.CardGroup
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import dev.thecodepapaya.cardmaxxing.theme.ControlShape
 import androidx.compose.foundation.background
@@ -26,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,8 +47,10 @@ import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
-import dev.thecodepapaya.cardmaxxing.ui.carddetail.USED_ONE
-import dev.thecodepapaya.cardmaxxing.ui.carddetail.USED_ONE_SPOKEN
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.markUsedLabel
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.markUsedSpoken
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.openTerms
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.BenefitMore
@@ -52,6 +60,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.rowClick
 import dev.thecodepapaya.cardmaxxing.ui.design.RollingCount
 import dev.thecodepapaya.cardmaxxing.ui.design.HeroLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.LevelMeter
+import dev.thecodepapaya.cardmaxxing.ui.design.EndOrBelow
 import dev.thecodepapaya.cardmaxxing.ui.design.levelMeterWidth
 import dev.thecodepapaya.cardmaxxing.ui.design.meterSkeletonShape
 import dev.thecodepapaya.cardmaxxing.ui.design.ActionBesideOrBelow
@@ -67,7 +76,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.icon
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 
@@ -76,16 +84,17 @@ private val PillShape = ControlShape
 
 /**
  * One card with something to use now, under the name of the benefit: its face, how much is left and until when,
- * and [USED_ONE]. The row opens to say why it is there, how to claim it and where the terms come from.
+ * and its button ([markUsedLabel]). The row opens to say why it is there, how to claim it and where the terms come from.
  */
 @Composable
 internal fun ReadyRow(
     row: CardBenefitRow,
     expanded: Boolean,
     onToggle: (String) -> Unit,
-    onLog: (InstrumentId, BenefitType, String) -> Unit,
+    onMark: (CardBenefitRow) -> Unit,
+    onRemoveUse: (EventId) -> Unit,
     modifier: Modifier = Modifier,
-    /** A used visit on this row is being saved. */
+    /** A marked use on this row is being saved. */
     logging: Boolean = false,
 ) {
     val b = row.benefit
@@ -106,6 +115,7 @@ internal fun ReadyRow(
             val text: @Composable () -> Unit = {
                 Column(Modifier.padding(end = Spacing.md, top = Spacing.xs, bottom = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(row.cardTitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (b.unlimited) Text(Format.UNLIMITED, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (count != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (Format.showsMeter(total)) {
@@ -126,10 +136,10 @@ internal fun ReadyRow(
                     action = {
                         Box(Modifier.swallowTaps(logging)) {
                             TextAction(
-                                USED_ONE,
-                                { onLog(row.instrumentId, row.type, row.cardName) },
+                                markUsedLabel(row.type),
+                                { onMark(row) },
                                 Modifier.semantics {
-                                    contentDescription = "$USED_ONE_SPOKEN on ${row.cardName}"
+                                    contentDescription = markUsedSpoken(b, row.cardName)
                                     if (logging) stateDescription = "Saving"
                                 },
                                 loading = logging,
@@ -151,36 +161,74 @@ internal fun ReadyRow(
                 howTo = b.howTo,
                 terms = b.terms,
                 onOpenTerms = openTerms(b.termsUrl),
+                note = b.note,
+                marks = b.marks,
+                onRemoveMark = { onRemoveUse(EventId(it)) },
             )
         }
     }
 }
 
 /**
- * The screen's hero: lounge visits available now, airport and railway side by side, each a large rolling count
- * (counts up on entrance, rolls down when a visit is logged) over its few-word status ("On 3 cards", "₹14,000 more to
- * unlock"). One TalkBack stop per column.
+ * The screen's hero: lounge visits available now, one figure per kind of lounge (counts up on entrance, rolls down when a
+ * visit is marked). One or two kinds are columns side by side, or stacked where they do not fit; more are rows of one
+ * card, so all of them are seen at once. One TalkBack stop per kind.
  */
 @Composable
 internal fun LoungeHero(summary: List<LoungeSummary>, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         HeroLabel("Lounge visits left")
+        if (summary.size > 2) {
+            CardGroup(summary, dividerInset = Spacing.lg + Sizes.icon + Spacing.md) { HeroRow(it) }
+            return@Column
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val column = (maxWidth - Spacing.lg) / 2
             val fontScale = LocalDensity.current.fontScale
-            // The count and its meter must fit in half the width; on a narrow screen or at a large font they stack.
+            // The figure and its meter must fit in half the width; on a narrow screen or at a large font they stack.
             val stacked = summary.size > 1 && summary.any { s ->
                 val meter = if (Format.showsMeter(s.quota)) levelMeterWidth(s.quota, Sizes.meterHero) + Spacing.md else 0.dp
-                HeroDigit * s.value.length * fontScale + meter > column
+                (if (s.unlimited) UnlimitedWidth else HeroDigit * s.value.length) * fontScale + meter > column
             }
             if (stacked) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    summary.forEach { s -> key(s.key) { HeroColumn(s, Modifier.fillMaxWidth()) } }
+                    summary.forEach { s -> key(s.type) { HeroColumn(s, Modifier.fillMaxWidth()) } }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                    summary.forEach { s -> key(s.key) { HeroColumn(s, Modifier.weight(1f)) } }
+                    summary.forEach { s -> key(s.type) { HeroColumn(s, Modifier.weight(1f)) } }
                 }
+            }
+        }
+    }
+}
+
+/** Room "Unlimited" takes in a hero column at the default font size. */
+private val UnlimitedWidth = 128.dp
+
+/** One kind of lounge as a row of the hero: glyph, kind and status at the start, meter and count at the end. */
+@Composable
+private fun HeroRow(s: LoungeSummary) {
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = s.spoken }.padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(s.type.icon(), contentDescription = null, Modifier.size(Sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(Spacing.md))
+        // The figure drops under the words when they do not fit beside it, so no word is ever broken.
+        EndOrBelow(Alignment.Start, Modifier.weight(1f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Text(s.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(s.short, style = MaterialTheme.typography.bodySmall, color = if (s.available) MaterialTheme.colorScheme.onSurfaceVariant else CcTheme.colors.inkFaint)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (Format.showsMeter(s.quota)) {
+                    LevelMeter(s.count, s.quota)
+                    Spacer(Modifier.width(Spacing.md))
+                }
+                val color = if (s.available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                if (s.unlimited) Text(s.value, style = MaterialTheme.typography.titleMedium, color = color)
+                else RollingCount(s.value, style = CcTheme.numbers.large, color = color)
             }
         }
     }
@@ -195,12 +243,15 @@ private val HeroDigit = 32.dp
  */
 @Composable
 private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
-    val glyph = if (s.key == "railway") BenefitType.RAILWAY_LOUNGE.icon() else BenefitType.DOMESTIC_AIRPORT_LOUNGE.icon()
     Column(
         modifier.clearAndSetSemantics { contentDescription = s.spoken },
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
     ) {
-        Row {
+        if (s.unlimited) Row {
+            Text(s.value, Modifier.alignByBaseline(), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            // An unseen count beside it, so its line is as tall as the other column's and stands on the same baseline.
+            RollingCount("0", Modifier.alignByBaseline().noWidth().alpha(0f), style = CcTheme.numbers.hero, color = MaterialTheme.colorScheme.onSurface)
+        } else Row {
             RollingCount(
                 s.value,
                 Modifier.alignByBaseline(),
@@ -214,7 +265,7 @@ private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
         }
         Spacer(Modifier.height(Spacing.xs))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(glyph, contentDescription = null, Modifier.size(Sizes.iconSmall), tint = MaterialTheme.colorScheme.onSurface)
+            Icon(s.type.icon(), contentDescription = null, Modifier.size(Sizes.iconSmall), tint = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(Spacing.xs))
             Text(s.label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
         }
@@ -225,6 +276,12 @@ private fun HeroColumn(s: LoungeSummary, modifier: Modifier) {
             maxLines = 3,
         )
     }
+}
+
+/** Measured at its full size, but takes no width in its row: only its height and baseline count. */
+private fun Modifier.noWidth(): Modifier = layout { measurable, _ ->
+    val placeable = measurable.measure(Constraints())
+    layout(0, placeable.height) { placeable.place(0, 0) }
 }
 
 /**
@@ -262,13 +319,19 @@ internal fun FindLoungeRow(total: Int, onClick: () -> Unit, modifier: Modifier =
     LinkCard(CcIcons.Lounge, "Find a lounge", if (total == 1) "1 takes your cards" else "$total take your cards", onClick, "Open", modifier)
 }
 
+/** On a card's own screen: the lounges it opens, "23 in 14 cities". */
+@Composable
+internal fun LoungesOfCardRow(summary: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    LinkCard(CcIcons.Lounge, "Lounges this card opens", summary, onClick, "Open", modifier)
+}
+
 /** Glyph of a lounge in the directory: the same lounge glyph as the lounge benefits above it. */
 private fun LoungeKind.benefitType(): BenefitType =
     if (this == LoungeKind.RAILWAY) BenefitType.RAILWAY_LOUNGE else BenefitType.DOMESTIC_AIRPORT_LOUNGE
 
 /**
- * A lounge and the cards that open it: glyph, name, place, then one compact chip per card (its colour and last four
- * digits). Visits left are said once, at the top of the screen; a chip only speaks up when the card has none. One TalkBack stop per lounge, which reads each card by its full name.
+ * A lounge and the cards that open it: glyph, name, a line that starts with the kind of departure it is for, then one
+ * compact chip per card with what is left on it. One TalkBack stop per lounge, which reads each card by its full name.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -278,29 +341,36 @@ internal fun LoungeListRow(row: LoungeRow, modifier: Modifier = Modifier, conten
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f)) {
             Text(row.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (row.detail.isNotEmpty()) {
-                Text(row.detail, Modifier.padding(top = Spacing.xxs), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            val kind = MaterialTheme.typography.bodySmall.toSpanStyle().copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            Text(
+                buildAnnotatedString {
+                    withStyle(kind) { append(row.label) }
+                    if (row.place.isNotEmpty()) append(" · " + row.place)
+                },
+                Modifier.padding(top = Spacing.xxs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
             FlowRow(
                 Modifier.padding(top = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-            ) { row.access.forEach { a -> key(a.instrumentId.value, a.programme) { AccessChip(a) } } }
+            ) { row.access.forEach { a -> key(a.instrumentId.value) { AccessChip(a) } } }
         }
     }
 }
 
 /**
  * One card at a lounge, as a 28dp chip: a swatch in the card's colour (the same seed as its glyph on Cards) and its
- * last four digits, with "None left" when it has no visit now. TalkBack reads the full card name and the count.
+ * last four digits, then what is left on it. TalkBack reads the full card name and the count.
  */
 @Composable
 private fun AccessChip(a: LoungeAccess) {
     val colors = CcTheme.colors
     val swatch = cardColor(a.instrumentId)
-    val open = (a.available ?: 0) > 0
-    val spoken = listOfNotNull(a.cardName, a.availableText).joinToString(", ")
+    val spoken = listOfNotNull(a.cardName, a.left).joinToString(", ")
     Row(
         Modifier
             .clearAndSetSemantics { contentDescription = spoken }
@@ -315,17 +385,17 @@ private fun AccessChip(a: LoungeAccess) {
         Text(
             a.last4.ifEmpty { a.cardName },
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum, lnum"),
-            color = if (a.available == null || open) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (a.left == null || a.open) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        a.availableText?.takeIf { !open }?.let {
+        a.left?.let {
             Spacer(Modifier.width(6.dp))
             Text(
                 it,
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum, lnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }

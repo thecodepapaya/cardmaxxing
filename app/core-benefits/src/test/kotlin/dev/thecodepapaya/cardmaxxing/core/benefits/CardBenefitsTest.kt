@@ -52,14 +52,34 @@ class CardBenefitsTest {
     }
 
     @Test
-    fun `a rule the engine cannot state exactly is listed nowhere yet`() {
-        val visits = rule("a", BenefitType.DOMESTIC_AIRPORT_LOUNGE).copy(quota = 8, period = PeriodType.CALENDAR_YEAR)
-        assertTrue(CardBenefits.gives(visits))
-        assertFalse(CardBenefits.gives(visits.copy(quota = null, unlimited = true)))
-        assertFalse(CardBenefits.gives(visits.copy(quotaLimit = QuotaLimit(2, PeriodType.CALENDAR_QUARTER))))
-        assertFalse(CardBenefits.gives(visits.copy(spendGate = SpendGate(Paise(1), GateMeasuredOver.PREVIOUS_MONTHS, months = 3))))
-        assertFalse(CardBenefits.gives(cashback("b").copy(spendRegion = SpendRegion.FOREIGN)))
-        assertFalse(CardBenefits.gives(rule("c", BenefitType.CONCIERGE).copy(period = null, rewardDescription = "Someone to call")))
+    fun `a benefit without a limit, and one of a kind that describes itself, are benefits`() {
+        assertTrue(CardBenefits.gives(rule("a", BenefitType.DOMESTIC_AIRPORT_LOUNGE).copy(period = null, unlimited = true)))
+        for (type in BenefitType.entries.filter { it.isDescribed }) {
+            assertTrue(CardBenefits.gives(rule("a", type).copy(period = null, rewardDescription = "Someone to call")), "$type")
+            assertFalse(CardBenefits.gives(rule("a", type).copy(period = null, rewardDescription = " ")), "$type")
+        }
+    }
+
+    @Test
+    fun `an unlimited count, a second limit, the months of a gate and the region tell benefits apart`() {
+        val visits = rule("a", BenefitType.GOLF_ROUND).copy(quota = 8)
+        val gated = milestone("m").copy(spendGate = SpendGate(Paise(1), GateMeasuredOver.PREVIOUS_MONTHS, months = 3))
+        assertEquals(listOf("a", "b", "c"), kept(visits, visits.copy(series = "b", quota = null, unlimited = true), visits.copy(series = "c", quotaLimit = QuotaLimit(2, PeriodType.CALENDAR_MONTH))))
+        assertEquals(listOf("m", "n"), kept(gated, gated.copy(series = "n", spendGate = gated.spendGate!!.copy(months = 6))))
+        assertEquals(listOf("a", "b"), kept(cashback("a"), cashback("b").copy(spendRegion = SpendRegion.FOREIGN)))
+        assertEquals(listOf("b"), kept(visits, visits.copy(series = "b", note = "Weekdays only")), "a note is wording")
+    }
+
+    @Test
+    fun `two covers with one spend gate are two`() {
+        fun cover(series: String, gives: String) = milestone(series).copy(benefitType = BenefitType.INSURANCE_COVER, rewardDescription = gives)
+        assertEquals(listOf("a", "c"), kept(cover("a", "Accident cover"), cover("b", "Lost card cover"), cover("c", "Lost  card cover")))
+    }
+
+    @Test
+    fun `earning abroad does not take a category off what the card earns nothing on`() {
+        val abroad = cashback("b", bp = 500).copy(spendRegion = SpendRegion.FOREIGN)
+        assertEquals(setOf("fuel"), notEarned(cashback("a").copy(excludedCategories = listOf("fuel")), abroad))
     }
 
     @Test

@@ -717,6 +717,8 @@ data class BenefitUsageLogged(
     override val source: EventSource,
     @SerialName("benefit_type") val benefitType: BenefitType,
     val count: Int,
+    /** The benefit it was used on, by the series of its rule; null in what names a type alone. */
+    @SerialName("rule_series") @EncodeDefault(EncodeDefault.Mode.NEVER) val ruleSeries: String? = null,
 ) : Event
 ```
 
@@ -989,6 +991,8 @@ data class GateProgress(
     val met: Boolean,
     /** The part of [eligibleSpendPaise] the phone estimated from other currencies (8.8): it can still change. */
     @SerialName("estimated_paise") @EncodeDefault(EncodeDefault.Mode.NEVER) val estimatedPaise: Paise = Paise.ZERO,
+    /** Spends that would count but have no rupee value yet (8.8), so they are not in [eligibleSpendPaise]. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val unconverted: Int = 0,
 )
 
 @Serializable
@@ -999,7 +1003,13 @@ data class EarnProgress(
     val earned: Long,
     val uncapped: Long,
     val cap: Long?,
+    /** As [GateProgress.unconverted]. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val unconverted: Int = 0,
 )
+
+/** The second limit of a quota, over its own [period]. [binds]: it leaves fewer uses than the quota itself does. */
+@Serializable
+data class QuotaLimitProgress(val quota: Int, val used: Int, val period: BenefitPeriod, val binds: Boolean)
 
 /** One rule on one instrument, as of a date. Field presence by shape is in catalog-schema.md 4.8. */
 @Serializable
@@ -1011,7 +1021,7 @@ data class Entitlement(
     @SerialName("benefit_type") val benefitType: BenefitType,
     val shape: RuleShape,
     val status: EntitlementStatus,
-    /** Null only when status is NEEDS_SETUP. */
+    /** Null when the rule has none, or when status is NEEDS_SETUP. */
     val period: BenefitPeriod?,
     val quota: Int?,
     val used: Int?,
@@ -1021,7 +1031,16 @@ data class Entitlement(
     val delivery: Delivery,
     /** Built exactly from the templates in catalog-schema.md 4.9. */
     val explanation: String,
-)
+    /** Uses are not counted: [quota] and [used] are null, and so is [available] once it is unlocked. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val unlimited: Boolean = false,
+    @SerialName("quota_limit") @EncodeDefault(EncodeDefault.Mode.NEVER) val quotaLimit: QuotaLimitProgress? = null,
+) {
+    /** The period [available] is for: the second limit's when that one binds. */
+    val availablePeriod: BenefitPeriod? get() = quotaLimit?.takeIf { it.binds }?.period ?: period
+
+    /** What [available] is left of, in [availablePeriod]. */
+    val availableOf: Int? get() = quotaLimit?.takeIf { it.binds }?.quota ?: quota
+}
 
 @Serializable
 data class EntitlementContribution(
@@ -1038,6 +1057,8 @@ data class EntitlementTotal(
     val available: Int,
     val contributions: List<EntitlementContribution>,
     val explanation: String,
+    /** Cards with no limit on this type now; they add nothing to [available]. */
+    @SerialName("unlimited_cards") @EncodeDefault(EncodeDefault.Mode.NEVER) val unlimitedCards: Int = 0,
 )
 
 /** The benefits engine's whole output. */
@@ -2084,11 +2105,20 @@ Confidence is internal: it is shown only in settings or advanced settings (D23).
 
 ### 8.4 BenefitsEngine
 
-**Target, not built yet (D108):** the engine for the rules it leaves out today ([catalog-schema.md](catalog-schema.md) 4.2), a "count beside a room" by the link's own rule, uses marked by rule series with undo, and the entry charge as a hint: [lounges-and-benefits.md](lounges-and-benefits.md) sections 4 and 8. **Built:** the types of section 7, and the part `lounges` as `LoungeDirectory` (`Pack.lounges`), which Benefits joins with the card links (`BenefitsPresenter`): a link opens the rooms of its list, without those in `except`, and where it has `zones` only the airport rooms in them. The count beside a room is the card's own for that kind of lounge.
-
-`BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) 01 to 18 exactly (19 to 32 wait for the engine of D108; until then it leaves their rules out and does not fail), explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
+`BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) exactly, explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
 
 A card with no product, with a product id the catalog does not hold, or with a product that has no benefit in the catalog (no rule, or none that is a benefit by catalog-schema.md 4.2) contributes nothing and is never an error. The last case is a card the catalog knows by name only (catalog-schema.md, Product): the phone derives "no benefits listed yet" from the absence of rules, because the snapshot has no field for it (P39).
+
+**Which lounges a card opens** (`CardLounges` in `core-benefits`, pure, the only place that joins; D108). The card's links in force today, their list, then the rooms with that list in `access`, of the rule's kind (an airport rule opens airport rooms only, a railway rule railway rooms only), minus `except`, that match `zones`. A room with zone `both` matches `domestic` and `international`. The count beside a room is the entitlement of the link's `rule_series`, never one chosen by the room's zone; with several, unlimited first, then the most left, then the lower series. A link of a `lounge_guest_visit` rule opens no room by itself. A link whose list is missing or has no rooms is a card with visits and no list: the screen says so (ui-design.md) and the visits never disappear.
+
+| Room | Link's rule and zones | Opens, with the count of |
+|---|---|---|
+| On a domestic list, in the international terminal | domestic, none | yes, the domestic rule |
+| Zone `both` | international, `[international]` | yes, the international rule |
+| Any room in India | international, `[abroad]` | no |
+| Railway room on a list with both kinds | domestic, none | no |
+
+**Marking a use.** The user marks a use of any benefit with a `quota`; an unlimited one has nothing to count down. The mark is a `BenefitUsageLogged` with the rule's series and the time of the tap. "Undo" and "Remove" delete it. A benefit lists exactly the marks that count for it (`CardBenefits.usedOn`, the one rule, for the engine and the screens). Marks are the user's own data, not derived: they are in `manual_entries`, encrypted on the phone, never sent, and a rebuild from the messages puts them back. A voucher message counts as one use (D24).
 
 ### 8.5 Sender admission (P34)
 

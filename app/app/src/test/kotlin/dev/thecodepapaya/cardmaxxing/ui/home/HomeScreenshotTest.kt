@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
+import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -176,4 +177,9 @@ class HomeScreenshotTest : ScreenshotTest() {
 
     /** Payments in other currencies beside the month's rupee total. */
     @Test fun otherCurrencies() = captureVariants("home_other_currencies") { HomeScreen(HomePreviewStates.abroad()) }
+
+    /** Unlimited visits lead the benefits; golf and other visits follow. */
+    @Test fun premium() = captureVariants("home_premium") { HomeScreen(PremiumSamples.home()) }
+
+    @Test fun tightPremium() = captureTight("home_premium") { HomeScreen(PremiumSamples.home()) }
 }

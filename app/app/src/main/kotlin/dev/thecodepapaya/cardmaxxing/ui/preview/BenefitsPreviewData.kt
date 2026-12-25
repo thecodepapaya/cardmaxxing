@@ -79,7 +79,7 @@ object BenefitsPreviewData {
     val entitlements = FakeData.entitlements.copy(entitlements = FakeData.entitlements.entitlements + extra)
 
     /** Everything: tiles, four lounge benefits, three other benefits, seven lounges. */
-    val populated: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, "", FakeData.TODAY)
+    val populated: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, FakeData.TODAY)
 
     /** [populated] after one visit is logged on the first available card: its count and the hero drop by one. */
     val afterLog: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments,
@@ -87,19 +87,13 @@ object BenefitsPreviewData {
             if (it.instrumentId == populated.loungeEntitlements.first().instrumentId && it.status == EntitlementStatus.UNLOCKED && it.available != null)
                 it.copy(used = (it.used ?: 0) + 1, available = it.available!! - 1)
             else it
-        }), "", FakeData.TODAY)
+        }), FakeData.TODAY)
 
     /** Only the shipped fake data (one unmatched card, no other benefits). */
-    val basic: BenefitsUiState = BenefitsPresenter.build(FakeData.catalog, FakeData.lounges, FakeData.instruments, FakeData.entitlements, "", FakeData.TODAY)
-
-    /** A search that matches nothing. */
-    val noMatch: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, "Goa", FakeData.TODAY)
-
-    /** A search that narrows to Delhi. */
-    val searchDelhi: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, "delhi", FakeData.TODAY)
+    val basic: BenefitsUiState = BenefitsPresenter.build(FakeData.catalog, FakeData.lounges, FakeData.instruments, FakeData.entitlements, FakeData.TODAY)
 
     /** Cards named, but their benefits have not been worked out yet. */
-    val pending: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, null, "", FakeData.TODAY)
+    val pending: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, null, FakeData.TODAY)
 
     /** All visits used and the railway gate not met: nothing to log. */
     val usedUp: BenefitsUiState = BenefitsPresenter.build(
@@ -107,14 +101,14 @@ object BenefitsPreviewData {
         FakeData.entitlements.copy(entitlements = FakeData.entitlements.entitlements.map {
             if (it.status == EntitlementStatus.UNLOCKED) it.copy(status = EntitlementStatus.EXHAUSTED, used = it.quota, available = 0) else it
         }),
-        "", FakeData.TODAY,
+        FakeData.TODAY,
     )
 
     /** Catalog in, but no card has been seen in SMS yet. */
-    val noCards: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, emptyList(), null, "", FakeData.TODAY)
+    val noCards: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, emptyList(), null, FakeData.TODAY)
 
     /** Cards seen, none matched to a catalog product. */
-    val unmatched: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments.map { it.copy(productId = null) }, null, "", FakeData.TODAY)
+    val unmatched: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments.map { it.copy(productId = null) }, null, FakeData.TODAY)
 
     val error = BenefitsUiState(loading = false, error = true)
 

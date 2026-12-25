@@ -1,5 +1,12 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.theme.Sizes
+import dev.thecodepapaya.cardmaxxing.ui.design.showUsed
+import dev.thecodepapaya.cardmaxxing.ui.design.icon
+import dev.thecodepapaya.cardmaxxing.ui.design.GroupLabel
+import dev.thecodepapaya.cardmaxxing.ui.benefits.LoungesOfCardRow
+import dev.thecodepapaya.cardmaxxing.ui.benefits.LoungeFinderSheet
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.ui.design.ForeignNote
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.compose.foundation.layout.Arrangement
@@ -100,7 +107,6 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
-import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 
@@ -128,14 +134,16 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
     LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
-            snackbar.showSnackbar(it)
+            val undo = state.undo
+            if (snackbar.showUsed(it, undo != null)) undo?.let(vm::removeUse)
             vm.messageShown()
         }
     }
     val askAgain by vm.askAgain.collectAsStateWithLifecycle()
     CardDetailScreen(
         state,
-        onLogUse = vm::logUse,
+        onMarkUsed = vm::markUsed,
+        onRemoveUse = vm::removeUse,
         onMapCard = onMapCard,
         onBack = nav.back,
         onRetry = vm::retry,
@@ -162,7 +170,8 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
 @Composable
 fun CardDetailScreen(
     state: CardDetailUiState,
-    onLogUse: (BenefitType) -> Unit = {},
+    onMarkUsed: (BenefitRow) -> Unit = {},
+    onRemoveUse: (EventId) -> Unit = {},
     onMapCard: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
@@ -198,6 +207,7 @@ fun CardDetailScreen(
     var answered by rememberSaveable(stateSaver = CardAnswer.Saver) { mutableStateOf(null) }
     var hide by rememberSaveable { mutableStateOf(false) }
     var settingBillDay by rememberSaveable { mutableStateOf(false) }
+    var findingLounge by rememberSaveable { mutableStateOf(false) }
     var editingDetails by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val settle by rememberUpdatedState {
@@ -243,11 +253,12 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, paymentDetailsOpen, expanded, onToggle)
+                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
 
+    LoungeFinderSheet(findingLounge, state.lounges, onDismiss = { findingLounge = false }, card = state.id)
     MappingSheet(
         row = state.picker?.takeIf { choosing },
         onDismiss = { settle() },
@@ -276,9 +287,28 @@ fun CardDetailScreen(
     }
 }
 
+/** The way to the lounges this card opens, and what to say for a visit no lounge is known for. */
+private fun LazyListScope.loungeAccess(access: LoungeAccessSection, onFindLounge: () -> Unit) {
+    item(key = "lounge-access", contentType = "lounge-access") {
+        Column(Modifier.animateItem().gutter().padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            access.summary?.let { LoungesOfCardRow(it, onFindLounge) }
+            access.notes.forEach { note ->
+                val find = openTerms(note.findUrl)
+                Column {
+                    Text(note.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // The button's own inner padding is pulled back so its label lines up with the text.
+                    if (find != null) TextAction("Find one", find, Modifier.offset(x = -Spacing.md))
+                }
+            }
+        }
+    }
+}
+
 private fun LazyListScope.content(
     state: CardDetailUiState,
-    onLogUse: (BenefitType) -> Unit,
+    onMarkUsed: (BenefitRow) -> Unit,
+    onRemoveUse: (EventId) -> Unit,
+    onFindLounge: () -> Unit,
     onPick: () -> Unit,
     onSetBillDay: () -> Unit,
     onEditDetails: () -> Unit,
@@ -367,7 +397,9 @@ private fun LazyListScope.content(
                 }
             }
         } else {
-            state.benefits.forEachIndexed { i, row ->
+            val (also, listed) = state.benefits.partition { it.stage == BenefitStage.ALSO }
+            val lounges = listed.count { it.isLounge }
+            listed.forEachIndexed { i, row ->
                 item(key = "benefit-" + row.ruleId, contentType = "benefit") {
                     BenefitRowItem(
                         row,
@@ -375,17 +407,26 @@ private fun LazyListScope.content(
                         onToggle = { onToggle(row.ruleId) },
                         modifier = Modifier.animateItem().gutter().padding(top = if (i == 0) 0.dp else Spacing.md),
                         cardName = state.name,
-                        onLogUse = { onLogUse(row.type) },
-                        logging = row.type in state.loggingUse,
+                        onLogUse = { onMarkUsed(row) },
+                        logging = row.series in state.loggingUse,
+                        onRemoveUse = onRemoveUse,
                     )
+                }
+                // Under the lounge visits, and above what follows them.
+                if (i == lounges - 1) state.loungeAccess?.let { loungeAccess(it, onFindLounge) }
+            }
+            if (also.isNotEmpty()) {
+                item(key = "also", contentType = "group-label") { GroupLabel("Also with this card", Modifier.animateItem()) }
+                groupedItems(also, key = { "also-" + it.ruleId }, contentType = "also", dividerInset = Spacing.lg + Sizes.leading + Spacing.md) { row ->
+                    DescribedBenefitRow(row, row.title, row.ruleId in expanded, { onToggle(row.ruleId) }) { IconTile(row.type.icon()) }
                 }
             }
         }
-        state.notEarnedOn?.let { line ->
-            item(key = "benefits-not-earned", contentType = "note") {
+        listOfNotNull(state.notEarnedOn, state.forexLine).forEachIndexed { i, line ->
+            item(key = "benefits-line-$i", contentType = "note") {
                 Text(
                     line,
-                    Modifier.animateItem().gutter().padding(top = Spacing.md),
+                    Modifier.animateItem().gutter().padding(top = if (i == 0) Spacing.md else Spacing.sm),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -3,7 +3,6 @@ package dev.thecodepapaya.cardmaxxing.core.benefits
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import java.time.LocalDate
 
@@ -21,16 +20,8 @@ data class NotEarnedOn(val categories: Set<String>, val codes: Set<String>, val 
  */
 object CardBenefits {
 
-    /** [rule] gives the cardholder something: it earns, has a count or unlocks at a spend, or is a welcome gift that says what it is. */
-    fun gives(rule: BenefitRule): Boolean = isComputed(rule) &&
-        (rule.hasFigure || (rule.benefitType == BenefitType.WELCOME_BENEFIT && !rule.rewardDescription.isNullOrBlank()))
-
-    /**
-     * The engine states [rule] exactly. One without a period, without a limit, with a second limit, with a gate over some
-     * months or for spending in one region only is listed nowhere until the engine does (lounges-and-benefits.md section 11).
-     */
-    private fun isComputed(rule: BenefitRule): Boolean = rule.period != null && !rule.unlimited && rule.quotaLimit == null &&
-        rule.spendGate?.measuredOver != GateMeasuredOver.PREVIOUS_MONTHS && rule.spendRegion == null
+    /** [rule] gives the cardholder something: it earns, has a count or unlocks at a spend, or is of a kind that says in words what it gives. */
+    fun gives(rule: BenefitRule): Boolean = rule.hasFigure || (rule.saysWhatItGives && !rule.rewardDescription.isNullOrBlank())
 
     /** The products with at least one benefit among [rules], now or at another time. */
     fun productsWithBenefits(rules: List<BenefitRule>): Set<String> = rules.filter(::gives).mapTo(HashSet()) { it.productId }
@@ -41,6 +32,20 @@ object CardBenefits {
             .sortedWith(BEST.reversed())
             .fold(emptyList<BenefitRule>()) { kept, rule -> if (kept.any { isRepeat(it, rule) }) kept else kept + rule }
             .sortedBy { it.series }
+
+    /**
+     * The one of [rules], a card's benefits, that a use counts on (4.6): the one it names; else the card's only counted
+     * one of its [type], where a count for both airport kinds stands in for either; else none. A use of a kind the card
+     * has without limit takes nothing from another benefit.
+     */
+    fun usedOn(rules: List<BenefitRule>, type: BenefitType, series: String?): BenefitRule? {
+        rules.firstOrNull { it.series == series }?.let { return it }
+        val ofType = rules.filter { it.benefitType == type && (it.quota != null || it.unlimited) }
+        if (ofType.isEmpty() && (type == BenefitType.DOMESTIC_AIRPORT_LOUNGE || type == BenefitType.INTERNATIONAL_AIRPORT_LOUNGE)) {
+            return rules.singleOrNull { it.benefitType == BenefitType.AIRPORT_LOUNGE && it.quota != null }
+        }
+        return ofType.singleOrNull { it.quota != null }
+    }
 
     /**
      * What a card earns nothing on, on [asOf] (catalog-schema.md 4.2, "Not earned on"): what its earning rules leave out and
@@ -70,9 +75,12 @@ object CardBenefits {
         { it.earn is Earn.Cashback }, { it.series }, { it.id },
     )
 
-    private val BenefitRule.hasFigure: Boolean get() = earn != null || quota != null || spendGate != null
+    private val BenefitRule.hasFigure: Boolean get() = earn != null || quota != null || unlimited || spendGate != null
 
-    private fun BenefitRule.countsCategory(category: String): Boolean = category !in excludedCategories &&
+    private val BenefitRule.saysWhatItGives: Boolean get() = benefitType.isDescribed || benefitType == BenefitType.WELCOME_BENEFIT
+
+    /** A rule for spending abroad, or in India, alone says nothing of the rest. */
+    private fun BenefitRule.countsCategory(category: String): Boolean = spendRegion == null && category !in excludedCategories &&
         (category in eligibleCategories || (eligibleCategories.isEmpty() && eligibleMerchants.isEmpty()))
 
     private fun isRepeat(a: BenefitRule, b: BenefitRule): Boolean =
@@ -96,7 +104,7 @@ object CardBenefits {
         val x = a.earn ?: return false
         val y = b.earn ?: return false
         return x.unit != y.unit && a.productId == b.productId && a.benefitType == b.benefitType && a.period == b.period &&
-            words(a.title) == words(b.title) && a.upiSpendCounts == b.upiSpendCounts &&
+            words(a.title) == words(b.title) && a.upiSpendCounts == b.upiSpendCounts && a.spendRegion == b.spendRegion &&
             a.excludedCategories.toSet() == b.excludedCategories.toSet() && a.eligibleMerchants.toSet() == b.eligibleMerchants.toSet() &&
             // A rule for some shops only does not count everything when it names no category.
             (a.eligibleCategories.toSet() == b.eligibleCategories.toSet() ||
@@ -117,10 +125,10 @@ object CardBenefits {
 
     /** All that the engine computes with. */
     private fun terms(r: BenefitRule): List<Any?> = listOf(
-        r.productId, r.benefitType, r.period, r.earn, r.cap, r.spendGate, r.quota,
+        r.productId, r.benefitType, r.period, r.earn, r.cap, r.spendGate, r.quota, r.unlimited, r.quotaLimit, r.spendRegion,
         r.eligibleCategories.toSet(), r.eligibleMerchants.toSet(), r.excludedCategories.toSet(), r.upiSpendCounts,
-        // With no figure to compare, what it gives is all there is.
-        if (r.hasFigure) null else r.rewardDescription?.let(::words),
+        // With no figure to compare, what it gives is all there is; and two covers with one gate are still two covers.
+        if (r.hasFigure && !r.benefitType.isDescribed) null else r.rewardDescription?.let(::words),
     )
 
     private val SPACES = Regex("\\s+")

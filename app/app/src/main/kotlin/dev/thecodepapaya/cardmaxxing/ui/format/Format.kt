@@ -91,7 +91,8 @@ object Format {
     }
 
     /** 350 basis points: `3.5%`. */
-    private fun percent(bp: Int): String = java.math.BigDecimal(bp).movePointLeft(2).stripTrailingZeros().toPlainString() + "%"
+    /** 350 basis points is "3.5%". */
+    fun percent(bp: Int): String = java.math.BigDecimal(bp).movePointLeft(2).stripTrailingZeros().toPlainString() + "%"
 
     /**
      * What to know about a rupee total over [events] with payments in other currencies (ui-design.md "Other currencies"):
@@ -370,6 +371,72 @@ object Format {
         BenefitType.WELCOME_BENEFIT -> "Welcome benefit"
         BenefitType.OTHER -> "Other"
     }
+
+    /** The kinds of benefit in the order every screen lists them: lounges, a guest's visits, golf, airport help, then the rest. */
+    private val BENEFIT_ORDER = listOf(
+        BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE, BenefitType.RAILWAY_LOUNGE,
+        BenefitType.LOUNGE_GUEST_VISIT, BenefitType.GOLF_ROUND, BenefitType.GOLF_LESSON, BenefitType.MEET_AND_GREET, BenefitType.AIRPORT_TRANSFER,
+        BenefitType.SPA_VISIT, BenefitType.CASHBACK, BenefitType.REWARD_RATE, BenefitType.MILESTONE_REWARD, BenefitType.FEE_WAIVER,
+        BenefitType.WELCOME_BENEFIT, BenefitType.FUEL_SURCHARGE_WAIVER, BenefitType.MOVIE_OFFER, BenefitType.DINING_OFFER, BenefitType.CONCIERGE,
+        BenefitType.MEMBERSHIP, BenefitType.INSURANCE_COVER, BenefitType.OTHER,
+    )
+
+    fun benefitOrder(t: BenefitType): Int = BENEFIT_ORDER.indexOf(t)
+
+    /** What several uses of a kind are called, "Golf rounds"; null for a kind that goes by its rule's own title. */
+    fun benefitKind(t: BenefitType): String? = when (t) {
+        BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic airport lounge visits"
+        BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International lounge visits"
+        BenefitType.AIRPORT_LOUNGE -> "Airport lounge visits"
+        BenefitType.RAILWAY_LOUNGE -> "Railway lounge visits"
+        BenefitType.LOUNGE_GUEST_VISIT -> "Lounge visits for a guest"
+        BenefitType.GOLF_ROUND -> "Golf rounds"
+        BenefitType.GOLF_LESSON -> "Golf lessons"
+        BenefitType.MEET_AND_GREET -> "Airport assistance"
+        BenefitType.AIRPORT_TRANSFER -> "Airport pick-up or drop"
+        BenefitType.SPA_VISIT -> "Spa visits"
+        BenefitType.MOVIE_OFFER -> "Movie offers"
+        BenefitType.DINING_OFFER -> "Dining offers"
+        BenefitType.CONCIERGE -> "Concierge"
+        BenefitType.MEMBERSHIP -> "Memberships"
+        BenefitType.INSURANCE_COVER -> "Insurance"
+        BenefitType.MILESTONE_REWARD, BenefitType.FEE_WAIVER, BenefitType.REWARD_RATE, BenefitType.CASHBACK,
+        BenefitType.FUEL_SURCHARGE_WAIVER, BenefitType.WELCOME_BENEFIT, BenefitType.OTHER -> null
+    }
+
+    /** What one use of a benefit is called next to a count: "visit", "round", "lesson", else "use". */
+    fun useNoun(t: BenefitType): String = when (t) {
+        BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE, BenefitType.RAILWAY_LOUNGE,
+        BenefitType.LOUNGE_GUEST_VISIT, BenefitType.SPA_VISIT -> "visit"
+        BenefitType.GOLF_ROUND -> "round"
+        BenefitType.GOLF_LESSON -> "lesson"
+        else -> "use"
+    }
+
+    /** "2 visits", "1 round". */
+    fun uses(n: Int, t: BenefitType): String = "$n ${useNoun(t)}" + if (n == 1) "" else "s"
+
+    /** What a count counts inside a sentence: "2 golf rounds", "1 railway lounge visit"; without the number. */
+    fun benefitNoun(t: BenefitType, n: Int): String = when (t) {
+        BenefitType.LOUNGE_GUEST_VISIT -> if (n == 1) "lounge visit for a guest" else "lounge visits for a guest"
+        BenefitType.MEET_AND_GREET -> if (n == 1) "use of airport assistance" else "uses of airport assistance"
+        BenefitType.AIRPORT_TRANSFER -> if (n == 1) "airport pick-up or drop" else "airport pick-ups or drops"
+        BenefitType.CONCIERGE, BenefitType.MEMBERSHIP, BenefitType.INSURANCE_COVER -> if (n == 1) "use" else "uses"
+        else -> benefitKind(t)?.replaceFirstChar(Char::lowercase)?.let { if (n == 1) it.removeSuffix("s") else it } ?: if (n == 1) "use" else "uses"
+    }
+
+    /** What is left of a benefit with no limit. */
+    const val UNLIMITED = "Unlimited"
+
+    /** "T1" on a lounge list is "Terminal 1", "PF16" is "Platform 16"; anything else is shown as it is. */
+    fun terminal(raw: String): String = when {
+        TERMINAL.matches(raw) -> "Terminal " + raw.drop(1)
+        PLATFORM.matches(raw) -> "Platform " + raw.drop(2)
+        else -> raw
+    }
+
+    private val TERMINAL = Regex("T[0-9]+[A-Z]?")
+    private val PLATFORM = Regex("PF[0-9]+")
 
     /**
      * The name shown for a spend category. The catalog's names are kept except where they read like a bank statement;

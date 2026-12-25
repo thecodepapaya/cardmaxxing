@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendRegion
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import java.time.LocalDate
@@ -31,7 +32,7 @@ data class CardPerks(private val catalog: CatalogSnapshot, private val today: Lo
 
     /** The benefits of [productId], the ones people look for first; empty when none is known. */
     fun of(productId: String): List<CardPerk> = CardBenefits.of(catalog.benefitRules.filter { it.productId == productId }, today)
-        .sortedBy { ORDER.indexOf(it.benefitType).let { at -> if (at < 0) ORDER.size else at } }
+        .sortedBy { Format.benefitOrder(it.benefitType) }
         .map(::perk)
         .distinct()
 
@@ -40,39 +41,41 @@ data class CardPerks(private val catalog: CatalogSnapshot, private val today: Lo
 
     private fun perk(rule: BenefitRule): CardPerk {
         val quota = rule.quota
-        val title = CardDetailPresenter.benefitTitle(rule.title, rule.benefitType, rule)
-        val text = if (Format.isLounge(rule.benefitType) && quota != null) {
-            val noun = title.replaceFirstChar(Char::lowercase).let { if (quota == 1) it.removeSuffix("s") else it }
-            "$quota\u00A0$noun a ${periodName(rule)}"
-        } else {
-            title
+        val type = rule.benefitType
+        val kind = Format.benefitKind(type)
+        val text = when {
+            rule.unlimited -> "Unlimited " + if (kind == null) CardDetailPresenter.benefitTitle(rule.title, type, rule) else Format.benefitNoun(type, 0)
+            quota != null && kind != null -> "$quota\u00A0${Format.benefitNoun(type, quota)}" + rule.period?.let { " a ${CardDetailPresenter.periodName(it)}" }.orEmpty()
+            else -> CardDetailPresenter.benefitTitle(rule.title, type, rule)
         }
-        return CardPerk(rule.benefitType, text, gate(rule) ?: cap(rule) ?: welcome(rule))
+        val detail = listOfNotNull(
+            gate(rule) ?: cap(rule) ?: gives(rule),
+            rule.quotaLimit?.let { "At most ${it.quota} a ${CardDetailPresenter.periodName(it.period)}" },
+        )
+        return CardPerk(type, text, detail.joinToString(". ").ifEmpty { null })
     }
 
-    /** Every rule [CardBenefits.of] gives has a period. */
-    private fun periodName(rule: BenefitRule): String = CardDetailPresenter.periodName(checkNotNull(rule.period))
-
     private fun gate(rule: BenefitRule): String? = rule.spendGate?.let { g ->
-        val period = periodName(rule)
-        val amount = Format.money(g.thresholdPaise)
-        if (g.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD) "When you spent $amount the $period before" else "When you spend $amount in a $period"
+        val spend = Format.money(g.thresholdPaise) + when (rule.spendRegion) {
+            SpendRegion.FOREIGN -> " abroad"
+            SpendRegion.INDIA -> " in India"
+            null -> ""
+        }
+        val period = rule.period?.let(CardDetailPresenter::periodName) ?: "period"
+        when (g.measuredOver) {
+            GateMeasuredOver.PREVIOUS_PERIOD -> "When you spent $spend the $period before"
+            GateMeasuredOver.PREVIOUS_MONTHS -> "When you spent $spend in the ${if (g.months == 1) "month" else "${g.months} months"} before"
+            GateMeasuredOver.CURRENT_PERIOD -> "When you spend $spend in a $period"
+        }
     }
 
     private fun cap(rule: BenefitRule): String? {
         val cap = rule.cap?.amount ?: return null
         val most = if (rule.earn?.unit == EarnUnit.PAISE) Format.money(Paise(cap)) else Format.points(cap)
-        return "Up to $most a ${periodName(rule)}"
+        return "Up to $most" + rule.period?.let { " a ${CardDetailPresenter.periodName(it)}" }.orEmpty()
     }
 
-    private fun welcome(rule: BenefitRule): String? =
-        rule.takeIf { it.benefitType == BenefitType.WELCOME_BENEFIT }?.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let(CardDetailPresenter::rupees)
-
-    private companion object {
-        val ORDER = listOf(
-            BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE, BenefitType.RAILWAY_LOUNGE,
-            BenefitType.CASHBACK, BenefitType.REWARD_RATE, BenefitType.MILESTONE_REWARD, BenefitType.FEE_WAIVER,
-            BenefitType.WELCOME_BENEFIT, BenefitType.FUEL_SURCHARGE_WAIVER, BenefitType.OTHER,
-        )
-    }
+    /** What a welcome benefit, or one that only describes itself, gives. */
+    private fun gives(rule: BenefitRule): String? =
+        rule.takeIf { it.benefitType == BenefitType.WELCOME_BENEFIT || it.benefitType.isDescribed }?.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let(CardDetailPresenter::rupees)
 }

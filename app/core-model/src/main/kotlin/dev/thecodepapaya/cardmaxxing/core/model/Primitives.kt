@@ -81,5 +81,8 @@ enum class BenefitType {
     @SerialName("cashback") CASHBACK,
     @SerialName("fuel_surcharge_waiver") FUEL_SURCHARGE_WAIVER,
     @SerialName("welcome_benefit") WELCOME_BENEFIT,
-    @SerialName("other") OTHER,
+    @SerialName("other") OTHER;
+
+    /** Benefits a card describes rather than counts (catalog-schema.md 3): each says what it gives in words. */
+    val isDescribed: Boolean get() = this == CONCIERGE || this == MEMBERSHIP || this == INSURANCE_COVER || this == MOVIE_OFFER || this == DINING_OFFER
 }

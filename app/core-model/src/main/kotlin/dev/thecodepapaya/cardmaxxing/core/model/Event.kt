@@ -385,6 +385,7 @@ data class TermsChange(
 ) : Event
 
 /** The one-tap manual log of a benefit use (D24). Source is always Manual. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("benefit_usage_logged")
 data class BenefitUsageLogged(
@@ -394,4 +395,6 @@ data class BenefitUsageLogged(
     override val source: EventSource,
     @SerialName("benefit_type") val benefitType: BenefitType,
     val count: Int,
+    /** The benefit it was used on, by the series of its rule; null in what names a type alone. */
+    @SerialName("rule_series") @EncodeDefault(EncodeDefault.Mode.NEVER) val ruleSeries: String? = null,
 ) : Event

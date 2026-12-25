@@ -7,22 +7,21 @@ import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
+import dev.thecodepapaya.cardmaxxing.core.benefits.CardLounges
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.ui.design.UsedMark
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
 import dev.thecodepapaya.cardmaxxing.core.model.Entitlement
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.CardProgramme
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.LinkZone
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Lounge
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungePlace
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeZone
 import java.time.LocalDate
 
 /** One benefit on one of the user's cards: the shared [BenefitRow] plus which card it is on. */
@@ -47,42 +46,9 @@ data class CardBenefitRow(
 @Immutable
 data class ReadyGroup(val title: String, val rows: List<CardBenefitRow>)
 
-/** How one of the user's cards gets into a lounge, and whether a visit is available on it now. */
+/** Benefits of one kind that are only described, one row per card. */
 @Immutable
-data class LoungeAccess(
-    val instrumentId: InstrumentId,
-    val cardName: String,
-    val programme: String,
-    val available: Int?,
-    /** "2 left", "None left", "Not unlocked yet", or null when there is no count for this card. */
-    val availableText: String? = null,
-    /** Last four digits, the compact label of the card's chip in the lounge list. */
-    val last4: String = "",
-)
-
-@Immutable
-data class LoungeRow(
-    val id: String,
-    val name: String,
-    /** "Bengaluru · BLR · T1". */
-    val place: String,
-    val kind: LoungeKind,
-    val zone: LoungeZone?,
-    val access: List<LoungeAccess>,
-    /** "Domestic" or "International" for airport lounges; null for railway. */
-    val zoneLabel: String? = null,
-) {
-    /** The supporting line: place, and the zone unless the name says it, "Bengaluru · BLR · T1 · Domestic". */
-    val detail: String = listOfNotNull(
-        place.ifBlank { null },
-        // Many are called "Sky Lounge (Domestic)" already.
-        zoneLabel?.takeUnless { name.contains(it, ignoreCase = true) },
-    ).joinToString(" · ")
-}
-
-/** Airport or railway lounges, one run of the grouped list. */
-@Immutable
-data class LoungeGroup(val key: String, val title: String, val rows: List<LoungeRow>)
+data class AlsoGroup(val title: String, val rows: List<CardBenefitRow>)
 
 /** Lounge visits that can still be used, out of all that the cards give right now. */
 @Immutable
@@ -96,53 +62,51 @@ data class VisitCount(val left: Int, val of: Int)
  */
 internal fun visitCount(entitlements: List<Entitlement>): VisitCount {
     val given = entitlements.filter { it.status == EntitlementStatus.UNLOCKED || it.status == EntitlementStatus.EXHAUSTED }
-    return VisitCount(left = given.sumOf { it.available ?: 0 }, of = given.sumOf { it.quota ?: 0 })
+    return VisitCount(left = given.sumOf { it.available ?: 0 }, of = given.sumOf { it.availableOf ?: 0 })
 }
 
-/** One headline tile: lounge visits available now of one kind. */
+/** One figure of the hero: the visits of one kind of lounge available now. */
 @Immutable
 data class LoungeSummary(
-    val key: String,
-    /** What is counted: "Domestic airport", "Railway", or "Airport" when it sums domestic and international. */
+    val type: BenefitType,
+    /** "Domestic", "International", "Any airport lounge", "Railway". */
     val label: String,
+    /** "4", or "Unlimited" when a card has no limit. */
     val value: String,
-    val supporting: String,
-    /** True when at least one visit is available. */
+    /** In a few words: "On 3 cards", "₹14,000 more to unlock", "All used for now". */
+    val short: String,
+    /** At least one visit is available. */
     val available: Boolean,
-    /** [supporting] in a few words, for the hero's two columns: "On 3 cards", "₹14,000 more to unlock", "All used for now". */
-    val short: String = supporting,
-    /** Visits available now, as a number (the sum of [value] across tiles is the hero figure). */
-    val count: Int = value.toIntOrNull() ?: 0,
-    /** All the visits these cards give right now, used or not; 0 when none is unlocked. */
-    val quota: Int = 0,
-    /** What TalkBack reads for the column: "Domestic airport lounges: 4 of 5 visits left, on 3 cards". */
-    val spoken: String = "$label: $value, $supporting",
-)
+    /** Visits available now, and all the visits these cards give right now, used or not: the meter. 0 of 0 for unlimited. */
+    val count: Int,
+    val quota: Int,
+    /** What TalkBack reads: "Domestic lounges: 4 of 5 visits left, on 3 cards". */
+    val spoken: String,
+) {
+    val unlimited: Boolean get() = value == Format.UNLIMITED
+}
 
 @Immutable
 data class BenefitsUiState(
     val loading: Boolean = true,
-    val query: String = "",
     /** Lounge benefits, one per card. */
     val loungeEntitlements: List<CardBenefitRow> = emptyList(),
-    /** Lounges the user's cards admit, filtered by [query], airport first. */
+    /** Every lounge the user's cards open. */
     val lounges: List<LoungeRow> = emptyList(),
     /** Milestones, fee waivers, cashback and rewards, one per card. */
     val otherBenefits: List<CardBenefitRow> = emptyList(),
     /** Last log action result, shown as a snackbar. */
     val message: String? = null,
+    /** The marked use [message] is about, for its "Undo". */
+    val undo: EventId? = null,
     /** Tells two messages with the same words apart. */
     val messageId: Int = 0,
-    /** Visits being saved right now, by card and kind. */
-    val loggingUse: Set<Pair<InstrumentId, BenefitType>> = emptySet(),
+    /** Uses being saved right now, by [CardBenefitRow.key]. */
+    val loggingUse: Set<String> = emptySet(),
     /** [message] reports a failure: the screen plays the reject haptic instead of confirm. */
     val messageFailed: Boolean = false,
-    /** At most two tiles: airport and railway lounge visits available now. */
+    /** One figure per kind of lounge the cards have visits for, airport first. */
     val summary: List<LoungeSummary> = emptyList(),
-    /** [lounges] split into airport and railway runs. */
-    val loungeGroups: List<LoungeGroup> = emptyList(),
-    /** Lounges reachable before the search filter; decides whether the search field shows. */
-    val loungeTotal: Int = 0,
     /** Cards are matched but the benefits engine has not produced a result yet. */
     val entitlementsPending: Boolean = false,
     /**
@@ -157,9 +121,9 @@ data class BenefitsUiState(
 ) {
     private val all: List<CardBenefitRow> get() = loungeEntitlements + otherBenefits
 
-    /** What can be used now, by kind: each kind is named once, each card under it once. */
+    /** What can be used now, by kind: each kind is named once, each card under it once. Lounges come first, by kind. */
     val ready: List<ReadyGroup>
-        get() = all.filter { it.benefit.stage == BenefitStage.NOW }.groupBy { it.benefit.title }
+        get() = all.filter { it.benefit.stage == BenefitStage.NOW }.sortedBy { Format.benefitOrder(it.type) }.groupBy { it.benefit.title }
             // Every row under it counts visits, so the label only names the kind of lounge.
             .map { (title, rows) -> ReadyGroup(if (Format.isLounge(rows.first().type)) title.removeSuffix(" visits") else title, rows) }
 
@@ -170,6 +134,11 @@ data class BenefitsUiState(
     /** Cashback, points and goals already reached. */
     val earned: List<CardBenefitRow> get() = all.filter { it.benefit.stage == BenefitStage.EARNED }
 
+    /** What is not counted (concierge, insurance, offers), by kind. */
+    val also: List<AlsoGroup>
+        get() = all.filter { it.benefit.stage == BenefitStage.ALSO }.sortedBy { Format.benefitOrder(it.type) }
+            .groupBy { it.type }.map { (type, rows) -> AlsoGroup(Format.benefitKind(type) ?: Format.benefitType(type), rows) }
+
     /** Used up, out of reach for now, or only worth knowing about. */
     val rest: List<CardBenefitRow> get() = all.filter { it.benefit.stage == BenefitStage.REST }
 
@@ -179,83 +148,53 @@ data class BenefitsUiState(
      */
     val isEmpty: Boolean
         get() = !loading && !error && !entitlementsPending &&
-            loungeEntitlements.isEmpty() && otherBenefits.isEmpty() && loungeTotal == 0
+            all.isEmpty() && lounges.isEmpty()
 }
 
 object BenefitsPresenter {
 
-    /** The benefits whose visits are spent in this kind of lounge. */
-    private fun typesFor(l: Lounge): Set<BenefitType> = when (l.zone) {
-        null -> setOf(BenefitType.RAILWAY_LOUNGE)
-        LoungeZone.DOMESTIC -> setOf(BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE)
-        LoungeZone.INTERNATIONAL -> setOf(BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE)
-        LoungeZone.BOTH -> setOf(BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE)
-    }
-
-    /** The card's terms do not take [l] of the linked list away: it is no exception, and it is where the visits work. */
-    private fun opens(link: CardProgramme, l: Lounge, place: LoungePlace): Boolean {
-        val zones = link.zones
-        return l.id !in link.except && (zones == null || when {
-            place.country != "IN" -> LinkZone.ABROAD in zones
-            l.zone == LoungeZone.BOTH -> LinkZone.DOMESTIC in zones || LinkZone.INTERNATIONAL in zones
-            l.zone == LoungeZone.DOMESTIC -> LinkZone.DOMESTIC in zones
-            l.zone == LoungeZone.INTERNATIONAL -> LinkZone.INTERNATIONAL in zones
-            else -> false
-        })
-    }
-
     /** [CardDetailPresenter.range]: a date range whose ends are never ambiguous. */
     fun range(start: LocalDate, end: LocalDate, today: LocalDate): String = CardDetailPresenter.range(start, end, today)
 
-    private fun plural(n: Int, one: String, many: String = one + "s") = if (n == 1) "$n $one" else "$n $many"
-
-    internal fun cardBenefitRow(e: Entitlement, names: Names, rule: BenefitRule?, today: LocalDate): CardBenefitRow {
+    private fun cardBenefitRow(e: Entitlement, names: Names, rule: BenefitRule?, today: LocalDate, marks: List<UsedMark>, listName: String?): CardBenefitRow {
         val card = names.instrument(e.instrumentId)
         val title = rule?.title ?: Format.benefitType(e.benefitType)
         return CardBenefitRow(
             instrumentId = e.instrumentId,
             cardName = names.withEnding(e.instrumentId),
-            benefit = CardDetailPresenter.benefitRow(e, title, today, rule, card?.let(names::issuerName)),
+            benefit = CardDetailPresenter.benefitRow(e, title, today, rule, card?.let(names::issuerName), marks, listName),
             cardTitle = card?.let(names::full) ?: "This card",
             last4 = card?.last4.orEmpty(),
         )
     }
 
-    /** One summary tile over the lounge entitlements of [types]; null when no card has such a benefit. */
-    private fun summary(key: String, ents: List<Entitlement>): LoungeSummary? {
-        if (ents.isEmpty()) return null
-        val types = ents.map { it.benefitType }.toSet()
-        val mixed = types.size > 1
-        val label = when {
-            mixed || BenefitType.AIRPORT_LOUNGE in types -> "Airport"
-            BenefitType.RAILWAY_LOUNGE in types -> "Railway"
-            BenefitType.INTERNATIONAL_AIRPORT_LOUNGE in types -> "International airport"
-            else -> "Domestic airport"
+    /** The hero's figure for the lounge entitlements of one kind. */
+    private fun summary(type: BenefitType, ents: List<Entitlement>): LoungeSummary {
+        val label = when (type) {
+            BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic"
+            BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International"
+            BenefitType.RAILWAY_LOUNGE -> "Railway"
+            else -> "Any airport lounge"
+        }
+        val lounges = if (type == BenefitType.AIRPORT_LOUNGE) label else "$label lounges"
+        fun on(cards: List<Entitlement>) = cards.map { it.instrumentId }.distinct().size.let { if (it == 1) "1 card" else "$it cards" }
+        val open = ents.filter { it.status == EntitlementStatus.UNLOCKED }
+        val free = open.filter { it.unlimited }
+        if (free.isNotEmpty()) {
+            return LoungeSummary(type, label, Format.UNLIMITED, "On ${on(free)}", available = true, count = 0, quota = 0, spoken = "$lounges: unlimited visits, on ${on(free)}")
         }
         val visits = visitCount(ents)
-        val open = ents.filter { it.status == EntitlementStatus.UNLOCKED && (it.available ?: 0) > 0 }
-        val total = visits.left
-        val cards = open.map { it.instrumentId }.distinct().size
         // Only spending that still counts: a period that is over cannot be spent towards any more.
         val nearestGate = ents.filter { it.status == EntitlementStatus.LOCKED }
             .mapNotNull { it.gate?.takeIf { g -> !g.met && g.measuredOver == GateMeasuredOver.CURRENT_PERIOD } }.minByOrNull { it.remainingPaise.value }
-        val exhausted = ents.any { it.status == EntitlementStatus.EXHAUSTED }
-        val supporting = when {
-            total > 0 -> "Visits left on " + plural(cards, "card")
-            nearestGate != null -> "Spend ${Format.money(nearestGate.remainingPaise)} more to unlock"
-            exhausted -> "All used for now"
-            else -> "None right now"
-        }
         val short = when {
-            // One figure over two kinds of lounge says so.
-            total > 0 && mixed -> "Domestic and international, on " + plural(cards, "card")
-            total > 0 -> "On " + plural(cards, "card")
+            visits.left > 0 -> "On ${on(open)}"
             nearestGate != null -> "${Format.money(nearestGate.remainingPaise)} more to unlock"
-            exhausted -> "All used for now"
+            ents.any { it.status == EntitlementStatus.EXHAUSTED } -> "All used for now"
             else -> "None right now"
         }
-        val spoken = if (total > 0) "$label lounges: $total of ${visits.of} visits left, on ${plural(cards, "card")}" else "$label lounges: no visits left, $supporting"
-        return LoungeSummary(key, label, total.toString(), supporting, available = total > 0, short = short, count = total, quota = visits.of, spoken = spoken)
+        val spoken = if (visits.left > 0) "$lounges: ${visits.left} of ${visits.of} visits left, on ${on(open)}" else "$lounges: no visits left, $short"
+        return LoungeSummary(type, label, visits.left.toString(), short, available = visits.left > 0, count = visits.left, quota = visits.of, spoken = spoken)
     }
 
     fun build(
@@ -263,8 +202,9 @@ object BenefitsPresenter {
         directory: LoungeDirectory,
         instruments: List<Instrument>,
         entitlements: EntitlementState?,
-        query: String,
         today: LocalDate,
+        /** For the uses the user marked. */
+        events: List<Event> = emptyList(),
     ): BenefitsUiState {
         val names = Names(catalog, instruments)
         val rules = catalog.benefitRules.associateBy { it.id }
@@ -273,79 +213,35 @@ object BenefitsPresenter {
             EntitlementStatus.ACHIEVED, EntitlementStatus.LOCKED, EntitlementStatus.CAPPED, EntitlementStatus.EXHAUSTED,
             EntitlementStatus.NEEDS_SETUP, EntitlementStatus.INFO, EntitlementStatus.MISSED)
 
+        val lounges = CardLounges(catalog, directory, today)
+        val rulesOf = catalog.benefitRules.groupBy { it.productId }
+        val benefits = instruments.mapNotNull { it.productId }.distinct().associateWith { CardBenefits.of(rulesOf[it].orEmpty(), today) }
+        val uses = events.filterIsInstance<BenefitUsageLogged>()
+        val listNames = instruments.mapNotNull { it.productId }.distinct().associateWith(lounges::listNames)
+        fun row(e: Entitlement) = cardBenefitRow(e, names, rules[e.ruleId], today,
+            CardDetailPresenter.marks(e, uses, benefits[e.productId].orEmpty(), today), listNames[e.productId]?.get(e.ruleSeries))
+
         val loungeEnts = ents.filter { Format.isLounge(it.benefitType) }
         val loungeRows = loungeEnts
-            .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { -(it.available ?: 0) }, { names.of(it.instrumentId) }))
-            .map { e -> cardBenefitRow(e, names, rules[e.ruleId], today) }
+            .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { !it.unlimited }, { -(it.available ?: 0) }, { names.of(it.instrumentId) }))
+            .map(::row)
         val other = ents.filter { !Format.isLounge(it.benefitType) }
             .sortedWith(compareBy<Entitlement>({ statusOrder.indexOf(it.status) }, { names.of(it.instrumentId) }))
-            .map { e -> cardBenefitRow(e, names, rules[e.ruleId], today) }
-        val summary = listOfNotNull(
-            summary("airport", loungeEnts.filter { it.benefitType != BenefitType.RAILWAY_LOUNGE }),
-            summary("railway", loungeEnts.filter { it.benefitType == BenefitType.RAILWAY_LOUNGE }),
-        )
+            .map(::row)
+        // A benefit that waits for a date is no figure: "0 left" would not be true. It is told among the other benefits.
+        val summary = loungeEnts.filter { it.status != EntitlementStatus.NEEDS_SETUP }.groupBy { it.benefitType }.entries.sortedBy { Format.benefitOrder(it.key) }.map { (type, of) -> summary(type, of) }
 
-        // Lounges reachable through a programme one of the user's mapped cards is linked to on today's date.
         val activeCards = instruments.filter { it.isCard && !it.archived }
-        val cards = activeCards.filter { it.productId != null }
         val withBenefits = CardBenefits.productsWithBenefits(catalog.benefitRules)
-        val programmes = directory.programmes.associateBy { it.id }
-        val links = catalog.cardProgrammes.filter {
-            !today.isBefore(it.effectiveFrom) && (it.effectiveTo == null || !today.isAfter(it.effectiveTo))
-        }
-        val q = query.trim().lowercase()
-        var total = 0
-        val lounges = directory.lounges.mapNotNull { l ->
-            val types = typesFor(l)
-            val at = directory.place(l)
-            val lists = l.access.map { it.programme }
-            val access = cards.flatMap { c ->
-                links.filter { it.productId == c.productId && it.programmeId in lists && opens(it, l, at) }.map { link ->
-                    // Only the card's own count for this kind of lounge: airport visits say nothing about railway
-                    // lounges, even where one programme opens both.
-                    val visits = ents.filter { it.instrumentId == c.id && it.benefitType in types }.maxByOrNull { it.available ?: -1 }
-                    val available = visits?.available
-                    val text = when {
-                        available == null -> null
-                        available > 0 -> "$available left"
-                        visits.status == EntitlementStatus.LOCKED -> "Not unlocked yet"
-                        else -> "None left"
-                    }
-                    LoungeAccess(c.id, names.withEnding(c), programmes[link.programmeId]?.name ?: link.programmeId, available,
-                        availableText = text, last4 = c.last4)
-                }
-            }.distinctBy { it.instrumentId to it.programme }
-                .sortedWith(compareBy({ -(it.available ?: -1) }, { it.cardName }))
-            if (access.isEmpty()) return@mapNotNull null
-            total++
-            val place = listOfNotNull(at.city, at.code, l.terminal).joinToString(" · ")
-            if (q.isNotEmpty() && listOf(l.name, at.city, at.code, l.terminal.orEmpty()).none { it.lowercase().contains(q) }) return@mapNotNull null
-            val zoneLabel = when {
-                l.kind == LoungeKind.RAILWAY -> null
-                l.zone == LoungeZone.INTERNATIONAL -> "International"
-                l.zone == LoungeZone.DOMESTIC -> "Domestic"
-                l.zone == LoungeZone.BOTH -> "Domestic and international"
-                else -> null
-            }
-            LoungeRow(l.id, l.name, place, l.kind, l.zone, access, zoneLabel)
-        }.sortedWith(compareBy({ it.kind != LoungeKind.AIRPORT }, { it.place }, { it.name }))
-
-        val groups = listOfNotNull(
-            lounges.filter { it.kind == LoungeKind.AIRPORT }.takeIf { it.isNotEmpty() }?.let { LoungeGroup("airport", "Airport", it) },
-            lounges.filter { it.kind == LoungeKind.RAILWAY }.takeIf { it.isNotEmpty() }?.let { LoungeGroup("railway", "Railway", it) },
-        )
 
         return BenefitsUiState(
             loading = false,
-            query = query,
             loungeEntitlements = loungeRows,
-            lounges = lounges,
+            lounges = LoungeFinder.rows(names, lounges, directory, instruments, entitlements),
             otherBenefits = other,
             summary = summary,
-            loungeGroups = groups,
-            loungeTotal = total,
             // Only a card with benefits on the list has a result to wait for.
-            entitlementsPending = entitlements == null && cards.any { it.productId in withBenefits },
+            entitlementsPending = entitlements == null && activeCards.any { it.productId in withBenefits },
             // The one rule behind every "Which card is this?" prompt.
             unmappedCards = activeCards.count(names::needsAnswer),
             hasCards = activeCards.isNotEmpty(),

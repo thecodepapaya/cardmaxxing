@@ -1,6 +1,16 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.ui.benefits.LoungeFinder
+import dev.thecodepapaya.cardmaxxing.ui.benefits.LoungeRow
+import dev.thecodepapaya.cardmaxxing.ui.design.UsedMark
+import dev.thecodepapaya.cardmaxxing.core.benefits.CardLounges
+import dev.thecodepapaya.cardmaxxing.core.benefits.LoungeLists
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.GateProgress
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendRegion
 import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.Bills
 import dev.thecodepapaya.cardmaxxing.ui.common.GateRow
@@ -159,18 +169,31 @@ data class BenefitRow(
     val terms: String? = null,
     /** The page behind [terms]; https only. */
     val termsUrl: String? = null,
+    /** What a marked use is stored under. */
+    val series: String = ruleId,
+    /** Usable as often as one likes: no count, no "Use by", nothing to mark. */
+    val unlimited: Boolean = false,
+    /** What the card gives, for a benefit that describes itself (concierge, insurance). */
+    val gives: String? = null,
+    /** The bank's own condition, as it is. */
+    val note: String? = null,
+    /** This period's uses the user marked, newest first. */
+    val marks: List<UsedMark> = emptyList(),
 ) {
+    val isLounge: Boolean get() = Format.isLounge(type)
+
     /** Where the benefit belongs on a screen that puts what matters now first. */
     val stage: BenefitStage get() = when (status) {
         EntitlementStatus.UNLOCKED -> BenefitStage.NOW
         EntitlementStatus.LOCKED, EntitlementStatus.IN_PROGRESS -> if (gate != null) BenefitStage.CLOSE else BenefitStage.REST
         EntitlementStatus.EARNING, EntitlementStatus.CAPPED, EntitlementStatus.ACHIEVED -> BenefitStage.EARNED
-        EntitlementStatus.EXHAUSTED, EntitlementStatus.MISSED, EntitlementStatus.INFO, EntitlementStatus.NEEDS_SETUP -> BenefitStage.REST
+        EntitlementStatus.INFO -> if (type.isDescribed) BenefitStage.ALSO else BenefitStage.REST
+        EntitlementStatus.EXHAUSTED, EntitlementStatus.MISSED, EntitlementStatus.NEEDS_SETUP -> BenefitStage.REST
     }
 }
 
-/** Usable now, unlocked by spending more, earned from spending, or everything quieter than that. */
-enum class BenefitStage { NOW, CLOSE, EARNED, REST }
+/** Usable now, unlocked by spending more, earned from spending, everything quieter than that, or only described. */
+enum class BenefitStage { NOW, CLOSE, EARNED, REST, ALSO }
 
 @Immutable
 data class TxnRow(
@@ -201,6 +224,14 @@ data class SenderRow(
 @Immutable
 data class SendersSection(val note: String, val rows: List<SenderRow>)
 
+/** A kind of lounge visit the app knows no lounge for, with the list's own page when it has one. */
+@Immutable
+data class LoungeNote(val text: String, val findUrl: String?)
+
+/** [summary]: "23 in 14 cities", the lounges the card opens; null when none is known. */
+@Immutable
+data class LoungeAccessSection(val summary: String?, val notes: List<LoungeNote>)
+
 @Immutable
 data class CardDetailUiState(
     val loading: Boolean = true,
@@ -223,15 +254,23 @@ data class CardDetailUiState(
     val benefits: List<BenefitRow> = emptyList(),
     /** "Doesn't earn on: Fuel · Rent (6513)", last in the benefits section; null when nothing is known to be left out. */
     val notEarnedOn: String? = null,
+    /** "Paying in another currency: 3.5% extra, plus tax". */
+    val forexLine: String? = null,
+    /** Null for a card with no lounge visits. */
+    val loungeAccess: LoungeAccessSection? = null,
+    /** Every lounge the user's cards open, for the finder; it starts with this card's. */
+    val lounges: List<LoungeRow> = emptyList(),
     val recent: List<TxnRow> = emptyList(),
-    /** One-off feedback for a snackbar, such as a logged visit or a failed write. */
+    /** One-off feedback for a snackbar, such as a marked visit or a failed write. */
     val message: String? = null,
+    /** The marked use [message] is about, for its "Undo". */
+    val undo: EventId? = null,
     /** Tells two messages with the same words apart. */
     val messageId: Int = 0,
     /** [message] reports a failure: the screen plays the reject haptic instead of confirm. */
     val messageFailed: Boolean = false,
-    /** Benefit kinds whose use is being saved right now. */
-    val loggingUse: Set<BenefitType> = emptySet(),
+    /** Benefits whose use is being saved right now, by [BenefitRow.series]. */
+    val loggingUse: Set<String> = emptySet(),
     /** Screen title: the name without the masked digits ("Northwind Aurora Credit"). */
     val title: String = "",
     val kind: InstrumentKind? = null,
@@ -316,20 +355,42 @@ object CardDetailPresenter {
 
     /** What a benefit is called: the thing the user gets, never the name of a rule. */
     fun benefitTitle(title: String, type: BenefitType, rule: BenefitRule? = null): String = when (type) {
-        BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic airport lounge visits"
-        BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International lounge visits"
-        BenefitType.AIRPORT_LOUNGE -> "Airport lounge visits"
-        BenefitType.RAILWAY_LOUNGE -> "Railway lounge visits"
-        BenefitType.MILESTONE_REWARD -> rupees(rule?.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: title)
-        else -> rupees(title)
+        BenefitType.MILESTONE_REWARD -> gives(rule) ?: rupees(title)
+        // What only describes itself goes by its own title; with a count it is one of its kind.
+        else -> Format.benefitKind(type)?.takeIf { !type.isDescribed || rule?.quota != null || rule?.unlimited == true } ?: rupees(title)
+    }
+
+    /** What the rule says the user gets, "2,000 bonus points". */
+    private fun gives(rule: BenefitRule?): String? = rule?.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let(::rupees)
+
+    /**
+     * The marks among [uses] that count for [e] now, newest first: exactly those the engine takes off it, so each can be
+     * removed where it is seen. [benefits] are the card's own. A second limit may look back before the benefit's period.
+     */
+    internal fun marks(e: Entitlement, uses: List<BenefitUsageLogged>, benefits: List<BenefitRule>, today: LocalDate): List<UsedMark> {
+        val periods = listOfNotNull(e.period, e.quotaLimit?.period)
+        return uses
+            .filter { it.instrumentId == e.instrumentId && CardBenefits.usedOn(benefits, it.benefitType, it.ruleSeries)?.series == e.ruleSeries }
+            .filter { use -> use.occurredAt.indiaDate().let { day -> !day.isAfter(today) && periods.any { day in it.start..it.end } } }
+            .sortedByDescending { it.occurredAt }
+            .map { UsedMark(it.id.value, "Used " + Format.date(it.occurredAt.indiaDate(), today)) }
     }
 
     /**
      * The one [BenefitRow] for an entitlement, the same on every screen that draws it. With the [rule] it also says how
      * to claim the benefit and where the terms come from ([issuerName] names the bank).
      */
-    fun benefitRow(e: Entitlement, title: String, today: LocalDate, rule: BenefitRule? = null, issuerName: String? = null): BenefitRow {
-        val periodType = e.period?.type ?: rule?.period
+    fun benefitRow(
+        e: Entitlement,
+        title: String,
+        today: LocalDate,
+        rule: BenefitRule? = null,
+        issuerName: String? = null,
+        marks: List<UsedMark> = emptyList(),
+        /** The lounge list the visits are spent on, "Priority Pass": the card to show there. */
+        listName: String? = null,
+    ): BenefitRow {
+        val periodType = e.availablePeriod?.type ?: rule?.period
         val thisPeriod = periodType?.let { "this " + periodName(it) }
         val p = e.earn
         val money = p?.unit == EarnUnit.PAISE
@@ -362,78 +423,127 @@ object CardDetailPresenter {
             title = shownTitle,
             type = e.benefitType,
             status = e.status,
-            statusLabel = Format.status(e.status, rule?.period),
-            explanation = explain(e, today, rule) + estimatedPart(e),
+            statusLabel = pastMonths(e) ?: Format.status(e.status, rule?.period),
+            explanation = listOfNotNull(explain(e, today, rule).ifEmpty { null }, limitPart(e), estimatedPart(e), unconvertedPart(e)).joinToString(" "),
             gate = gateRow(e, today)?.takeIf { !it.met && e.gate?.measuredOver == GateMeasuredOver.CURRENT_PERIOD }?.copy(window = ""),
             usage = if (e.quota != null && e.used != null) "${e.used} of ${e.quota} used" else null,
             earn = if (earnValue != null) "$earnValue $earnRest" else null,
             earnFraction = earnFraction,
             period = e.period?.let { range(it.start, it.end, today) },
-            canLogUse = Format.isLounge(e.benefitType) && e.status == EntitlementStatus.UNLOCKED,
+            canLogUse = usable && e.status == EntitlementStatus.UNLOCKED,
             count = if (usable) e.available else null,
-            countTotal = if (usable) e.quota else null,
-            countCaption = if (usable) listOfNotNull("of ${uses(e.quota!!, e.benefitType)} left", thisPeriod).joinToString(" ") else null,
+            countTotal = if (usable) e.availableOf else null,
+            countCaption = if (usable) listOfNotNull("of ${Format.uses(e.availableOf!!, e.benefitType)} left", thisPeriod).joinToString(" ") else null,
             earnValue = earnValue,
             earnRest = earnRest,
-            caption = if (usable && e.available!! > 0) e.period?.let { "Use by " + Format.date(it.end, today) } else null,
-            howTo = rule?.let { howTo(it, shownTitle) },
+            caption = if (usable && e.available!! > 0) e.availablePeriod?.let { "Use by " + Format.date(it.end, today) } else null,
+            howTo = rule?.let { howTo(it, shownTitle, listName) },
             terms = citation?.let { c ->
                 val from = if (c.tier == 1 && issuerName != null) "$issuerName's terms" else "published card terms"
                 val confirm = if (Format.isLounge(e.benefitType)) "Confirm before you travel." else "Confirm with your bank."
                 "From $from, checked ${Format.date(c.retrievedAt.indiaDate(), today)}. $confirm"
             },
             termsUrl = citation?.url?.takeIf { it.startsWith("https://") },
+            series = e.ruleSeries,
+            unlimited = e.unlimited && e.status == EntitlementStatus.UNLOCKED,
+            gives = if (e.benefitType.isDescribed) gives(rule)?.takeIf { it != shownTitle } else null,
+            note = rule?.note?.let(::rupees),
+            marks = marks,
         )
     }
 
-    private fun uses(n: Int, type: BenefitType): String = "$n " + (if (Format.isLounge(type)) "visit" else "use") + if (n == 1) "" else "s"
+    /** "last month", "in the last 3 months": the months a [GateMeasuredOver.PREVIOUS_MONTHS] gate looks back over. */
+    private fun lastMonths(g: GateProgress): String {
+        val n = ChronoUnit.MONTHS.between(g.window.start, g.window.end.plusDays(1))
+        return if (n == 1L) "last month" else "in the last $n\u00A0months"
+    }
+
+    /** "₹42,000 of ₹50,000 in the last 3 months": how far a benefit is that looks back over months already gone. */
+    private fun pastMonths(e: Entitlement): String? =
+        e.gate?.takeIf { it.measuredOver == GateMeasuredOver.PREVIOUS_MONTHS && !it.met }
+            ?.let { "${Format.money(it.eligibleSpendPaise)} of ${Format.money(it.thresholdPaise)} ${lastMonths(it)}" }
+
+    /** Both limits in one line, "5 of 8 used this year, at most 2 a quarter." */
+    private fun limitPart(e: Entitlement): String? {
+        val limit = e.quotaLimit ?: return null
+        val period = e.period ?: return null
+        return "${e.used} of ${e.quota} used this ${periodName(period.type)}, at most ${limit.quota} a ${periodName(limit.period.type)}."
+    }
+
+    /** Said when spending in another currency could not be counted at all. */
+    private fun unconvertedPart(e: Entitlement): String? = when (val n = maxOf(e.gate?.unconverted ?: 0, e.earn?.unconverted ?: 0)) {
+        0 -> null
+        1 -> "1 payment in another currency isn't in rupees yet, so it isn't counted."
+        else -> "$n payments in other currencies aren't in rupees yet, so they aren't counted."
+    }
 
     /** Said when the figure that decides the benefit has the phone's own estimates in it, so that a later change is no surprise. */
-    private fun estimatedPart(e: Entitlement): String {
-        val part = e.gate?.estimatedPaise?.takeIf { it.value > 0 } ?: return ""
-        return " We estimated ${Format.about(part)} of your spending from other currencies, so this may\u00A0change."
+    private fun estimatedPart(e: Entitlement): String? {
+        val part = e.gate?.estimatedPaise?.takeIf { it.value > 0 } ?: return null
+        return "We estimated ${Format.about(part)} of your spending from other currencies, so this may\u00A0change."
     }
 
     /** Why the benefit stands where it does and what to do next, from the engine's figures only. */
     private fun explain(e: Entitlement, today: LocalDate, rule: BenefitRule?): String {
         val g = e.gate
         val name = (e.period?.type ?: rule?.period)?.let(::periodName) ?: "period"
-        val spentIn = if (g?.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD) "last $name" else "this $name"
-        val renews = e.period?.end?.plusDays(1)?.let { Format.date(it, today) }
+        // Where spending has to happen to count, when it matters.
+        val where = when (rule?.spendRegion) {
+            SpendRegion.FOREIGN -> " abroad"
+            SpendRegion.INDIA -> " in India"
+            null -> ""
+        }
+        val spentIn = where.drop(1) + (if (where.isEmpty()) "" else " ") + when (g?.measuredOver) {
+            GateMeasuredOver.PREVIOUS_PERIOD -> "last $name"
+            GateMeasuredOver.PREVIOUS_MONTHS -> lastMonths(g)
+            else -> "this $name"
+        }
+        val renews = e.availablePeriod?.end?.plusDays(1)?.let { Format.date(it, today) }
         /** The rule is known to go on, so the next period can be promised the same terms. */
         val continues = rule != null && rule.effectiveTo == null
         return when (e.status) {
             EntitlementStatus.UNLOCKED ->
                 if (g == null) "Comes with your card." else "Unlocked because you spent ${Format.money(g.eligibleSpendPaise)} $spentIn."
             EntitlementStatus.EXHAUSTED -> {
-                val used = when (val q = e.quota) {
-                    null -> "You've used this up for this $name."
-                    1 -> "You've used your ${uses(1, e.benefitType)} for this $name."
-                    else -> "You've used all ${uses(q, e.benefitType)} for this $name."
+                val span = e.availablePeriod?.type?.let(::periodName) ?: name
+                val used = when (val q = e.availableOf) {
+                    null -> "You've used this up for this $span."
+                    1 -> "You've used your ${Format.uses(1, e.benefitType)} for this $span."
+                    else -> "You've used all ${Format.uses(q, e.benefitType)} for this $span."
                 }
                 used + if (g == null && continues && renews != null) " You get more from $renews." else ""
             }
             EntitlementStatus.LOCKED, EntitlementStatus.IN_PROGRESS, EntitlementStatus.MISSED -> when {
                 g == null -> "Not unlocked yet."
                 g.measuredOver == GateMeasuredOver.CURRENT_PERIOD && e.status != EntitlementStatus.MISSED -> {
-                    val reward = e.quota?.takeIf { it > 0 }?.let { "unlock " + uses(it, e.benefitType).replace(' ', '\u00A0') } ?: "get this"
-                    "Spend ${Format.money(g.remainingPaise)} more by ${Format.date(g.window.end, today)} to $reward."
+                    val reward = when {
+                        e.unlimited -> "unlock unlimited ${Format.useNoun(e.benefitType)}s"
+                        e.quota != null -> "unlock " + Format.uses(e.quota!!, e.benefitType).replace(' ', '\u00A0')
+                        else -> "get this"
+                    }
+                    "Spend ${Format.money(g.remainingPaise)} more$where by ${Format.date(g.window.end, today)} to $reward."
                 }
                 else -> {
                     val need = Format.money(g.thresholdPaise)
-                    val next = if (g.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD && continues) " Spend $need this $name to get it next $name." else ""
+                    val next = when {
+                        !continues -> ""
+                        g.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD -> " Spend $need$where this $name to get it next $name."
+                        g.measuredOver == GateMeasuredOver.PREVIOUS_MONTHS -> " It's worked out again on ${Format.date(g.window.end.plusDays(1).plusMonths(1), today)}."
+                        else -> ""
+                    }
                     "This needed $need spent $spentIn. You spent ${Format.money(g.eligibleSpendPaise)}.$next"
                 }
             }
-            EntitlementStatus.ACHIEVED ->
-                if (g == null) "Done." else "Done. You spent ${Format.money(g.eligibleSpendPaise)} $spentIn, and ${Format.money(g.thresholdPaise)} was needed."
+            EntitlementStatus.ACHIEVED -> if (g == null) "Done."
+                else if (e.benefitType.isDescribed) "Unlocked because you spent ${Format.money(g.eligibleSpendPaise)} $spentIn."
+                else "Done. You spent ${Format.money(g.eligibleSpendPaise)} $spentIn, and ${Format.money(g.thresholdPaise)} was needed."
             EntitlementStatus.EARNING -> {
                 val earn = e.earn
                 if (earn == null || earn.earned == 0L) "Nothing earned yet this $name."
-                else "Worked out from ${Format.money(earn.eligibleSpendPaise)} you spent this $name. Your bank's figure may differ."
+                else "Worked out from ${Format.money(earn.eligibleSpendPaise)} you spent$where this $name. Your bank's figure may differ."
             }
             EntitlementStatus.CAPPED -> "That's the most you can get this $name." + if (continues && renews != null) " It starts again on $renews." else ""
-            EntitlementStatus.INFO -> "Check your card app to see if you've had this."
+            EntitlementStatus.INFO -> if (e.benefitType.isDescribed) "" else "Check your card app to see if you've had this."
             EntitlementStatus.NEEDS_SETUP -> when (rule?.period) {
                 PeriodType.STATEMENT_CYCLE -> "Set this card's bill date and we'll start counting."
                 PeriodType.CARD_ANNIVERSARY_YEAR -> {
@@ -445,16 +555,18 @@ object CardDetailPresenter {
         }
     }
 
-    private fun howTo(rule: BenefitRule, shownTitle: String): String? {
-        val reward = rule.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let(::rupees)
+    private fun howTo(rule: BenefitRule, shownTitle: String, listName: String?): String? {
+        // A described benefit says it as its own line.
+        val reward = gives(rule).takeIf { !rule.benefitType.isDescribed }
         val claim = when (rule.delivery) {
-            Delivery.SWIPE -> "Show this card at the lounge.".takeIf { Format.isLounge(rule.benefitType) }
+            Delivery.SWIPE -> "Show this card at the lounge.".takeIf { Format.isLounge(rule.benefitType) || rule.benefitType == BenefitType.LOUNGE_GUEST_VISIT }
             Delivery.VOUCHER -> "It comes as a voucher."
             Delivery.APP -> "You claim it in an app."
             Delivery.STATEMENT_CREDIT -> "It's credited to your card."
             Delivery.REWARD_POINTS -> "It's paid as reward points."
             Delivery.ON_REQUEST -> "You have to ask for it."
-            Delivery.MEMBERSHIP_CARD -> "Use the membership card from your bank."
+            Delivery.MEMBERSHIP_CARD ->
+                if (listName != null) "Use your $listName card. Ask your bank for one if you don't have it." else "Use the membership card from your bank."
         }
         fun words(categories: List<String>, codes: List<String>) = MerchantCodes.list(categories, codes, CurrentPack.shared.pack.mcc, worded = true) {
             Format.spendCategory(it, it.replace('_', ' ')).replaceFirstChar(Char::lowercase)
@@ -478,8 +590,36 @@ object CardDetailPresenter {
             .takeIf { it.isNotEmpty() }?.joinToString("\u00A0· ", prefix = "Doesn't earn on: ")
     }
 
-    /** Order on the card screen: what can be used now first, then what is close, then the rest. */
-    private fun rank(row: BenefitRow): Int = row.stage.ordinal
+    /** Order on the card screen: lounge visits, then what can be used now, what is close, and the rest. */
+    private val ORDER = compareBy<BenefitRow>({ !it.isLounge }, { it.stage }, { Format.benefitOrder(it.type) })
+
+    /** What paying in another currency costs on [product], as one quiet line; null when the bank's figure is not known. */
+    private fun forexLine(product: Product): String? = product.forexMarkupBp?.let {
+        if (it == 0) "No extra charge for paying in another currency" else "Paying in another currency: ${Format.percent(it)} extra, plus tax"
+    }
+
+    /** The way to the lounges of [i], and what to say for a kind of visit no lounge is known for. */
+    private fun loungeAccess(i: Instrument, lounges: CardLounges): LoungeAccessSection? {
+        val product = i.productId ?: return null
+        val lists = lounges.lists(product).ifEmpty { return null }
+        val rooms = lounges.of(product)
+        val opened = rooms.flatMapTo(HashSet()) { it.series }
+        val (abroad, missing) = lists.filter { it.rule.series !in opened }.partition { it.abroadOnly }
+        val cities = rooms.map { it.place.city }.distinct().size
+        fun page(of: List<LoungeLists>) = of.flatMap { it.lists }.firstNotNullOfOrNull { it.finderUrl }
+        return LoungeAccessSection(
+            summary = if (rooms.isEmpty()) null else "${rooms.size} in $cities ${if (cities == 1) "city" else "cities"}",
+            notes = buildList {
+                if (missing.isNotEmpty()) {
+                    val kinds = if (rooms.isEmpty() && abroad.isEmpty()) "" else missing.map { Format.benefitNoun(it.rule.benefitType, 1).substringBefore(" lounge") + " " }.distinct().singleOrNull().orEmpty()
+                    add(LoungeNote("We don't have this card's ${kinds}lounge list yet. Check with your\u00A0bank.", page(missing)))
+                }
+                abroad.flatMap { b -> b.lists.map { b.rule.benefitType to it } }.distinct().forEach { (type, list) ->
+                    add(LoungeNote("Use your ${Format.benefitNoun(type, 2)} at ${list.name} lounges outside\u00A0India.", list.finderUrl))
+                }
+            },
+        )
+    }
 
     /** "Card · 16 Dec"; the way it was paid is left out when it is not known. */
     private fun paidBy(rail: Rail?, whenText: String): String =
@@ -592,6 +732,7 @@ object CardDetailPresenter {
         mcc: MccTable = CurrentPack.shared.pack.mcc,
         /** The banks' headers and names the pack has (D104). */
         bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
+        directory: LoungeDirectory = LoungeFinder.NO_LOUNGES,
     ): CardDetailUiState {
         val names = Names(catalog, instruments) { bankSenders().names[it] }
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
@@ -668,9 +809,15 @@ object CardDetailPresenter {
         val listed = names.product(i) != null
         // What the bank's messages give, with the limit the user typed beside it: neither is worked out from the other.
         val typedLimit = i.creditLimit?.takeIf { i.kind == InstrumentKind.CREDIT_CARD }
-        val benefits = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
-            .map { benefitRow(it, rules[it.ruleId]?.title ?: Format.benefitType(it.benefitType), today, rules[it.ruleId], issuer) }
-            .sortedBy(::rank)
+        val lounges = CardLounges(catalog, directory, today)
+        val own = entitlements?.entitlements.orEmpty().filter { it.instrumentId == id }
+        val ownBenefits = CardBenefits.of(catalog.benefitRules.filter { it.productId == i.productId }, today)
+        val uses = events.filterIsInstance<BenefitUsageLogged>()
+        val listNames = i.productId?.let(lounges::listNames).orEmpty()
+        val benefits = own.map { e ->
+            val rule = rules[e.ruleId]
+            benefitRow(e, rule?.title ?: Format.benefitType(e.benefitType), today, rule, issuer, marks(e, uses, ownBenefits, today), listNames[e.ruleSeries])
+        }.sortedWith(ORDER)
         return CardDetailUiState(
             loading = false,
             id = id,
@@ -691,6 +838,9 @@ object CardDetailPresenter {
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
             benefits = benefits,
             notEarnedOn = product?.let { notEarnedOn(catalog, it, mcc, today) },
+            forexLine = product?.let(::forexLine),
+            loungeAccess = loungeAccess(i, lounges),
+            lounges = LoungeFinder.rows(names, lounges, directory, instruments, entitlements),
             recent = recent,
             kind = i.kind,
             last4 = names.ending(i),

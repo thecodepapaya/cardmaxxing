@@ -42,7 +42,7 @@ or can get, it does not belong on a main screen.
 | archive, restore | "Not my card, hide it", "Show again" |
 | masked digits | "ending 4401"; "Aurora ··4401" where space is tight (see "Card names" in section 8); asked for as "Last 4 digits" |
 | quota, entitlement | "of 2 visits left this quarter" |
-| log a benefit use | "Mark a visit used" |
+| log a benefit use | "Mark a visit used" ("a round", "a lesson", else "Mark one used") |
 | gate, threshold | "Spend ₹14,000 more by 31 Dec to unlock 1 visit." The section is "Spend to unlock" on Home and Benefits |
 | earn cap | "About ₹320 of ₹500 this month" |
 | period end | "Use by 31 Dec" |
@@ -599,9 +599,9 @@ only sizes loading placeholders (`levelMeterWidth(0, …)`). TalkBack keeps the 
 the height) and gap (11%) follow the mark at any height. The meter stands on the baseline of the figure it belongs to
 (`Modifier.alignBy { it.measuredHeight }`), right beside it, as the figure's picture; in a "Ready to use" row on Benefits
 it leads the line instead. One TalkBack stop with the range. Used by: each benefit card's count (visits left of the
-quota, `BenefitRow.countTotal`, 28dp), the "Ready to use" rows on Benefits (16dp), Home's "Ready to use" headline
+quota, `BenefitRow.countTotal`, 28dp; the second limit when that one holds uses back), the "Ready to use" rows on Benefits (16dp), Home's "Ready to use" headline
 (`visitCount()`: cards with visits used up count, locked cards do not) and the Benefits hero (visits left of the visits
-these cards give now, `LoungeSummary.quota`, 44dp; visits still locked are not part of the scale).
+these cards give now, `LoungeSummary.quota`, 44dp, or 28dp in the rows of three or four kinds; visits still locked are not part of the scale).
 Loading states draw the meter's outline in the skeleton shimmer (`Modifier.skeleton(meterSkeletonShape())`, sized by
 `levelMeterWidth`).
 
@@ -621,17 +621,17 @@ anatomy in two arrangements, drawn from the one `BenefitRow` that `CardDetailPre
 is formatted or parsed while drawing. Top to bottom:
 
 1. Header: glyph tile (`BenefitType.icon()`, tinted by `EntitlementStatus.tone()`), `headline` (titleMedium, two lines
-   at most) over the `supporting` line (bodySmall muted, two lines at most); on the item, a chevron that turns on
+   at most) over the `supporting` line (bodySmall muted, four lines at most); on the item, a chevron that turns on
    `gentle`. No chip in the header, so the headline gets the full width.
 2. The figure: a `RollingCount`, then (quota 2 to 8) its `LevelMeter` on the same baseline, then the caption ("of 2
    visits left this quarter"; a used-up 0 is drawn muted); else the progress slot (`ThresholdProgress` for spending that
    still counts, else `EarnCapProgress`); else the status chip. A status is never written beside a figure that already
-   says it.
+   says it. An unlimited benefit is the word "Unlimited" in the figure's place.
 3. `BenefitMore`: why it stands where it does ("Unlocked because you spent ₹61,000 last quarter."), how to use it ("Show
    this card at the lounge."), then faint: where the terms come from and when they were checked ("From Northwind's
    terms, checked 13 Dec. Confirm before you travel.") and "Read the full terms",
    which opens the bank's page.
-4. At most one action ("Mark a visit used", secondary button, TalkBack names the card) with the caption ("Use by 31 Dec") at the
+4. At most one action ("Mark a visit used", see "Marking a use"; secondary button, TalkBack names the card) with the caption ("Use by 31 Dec") at the
    end of its line, or under the button, whole, when both do not fit.
 
 `BenefitCard` shows everything (no screen uses it now). `BenefitItem` keeps `BenefitMore` behind a tap (`AnimatedReveal`;
@@ -646,10 +646,10 @@ already over is never drawn as progress.
 a welcome benefit that says what it gives. The same benefit stated twice is one. The rule is catalog-schema.md 4.2, applied
 in one place (`CardBenefits` in `core-benefits`, used by the engine, the card reveal and every "has this card benefits"
 question), never per screen; whether a rule is a benefit is never decided by its words. A rule that only says what earns nothing is not listed; its
-categories go to "Doesn't earn on" (Card detail). A rule that only describes something is shown nowhere.
+categories go to "Doesn't earn on" (Card detail). Concierge, insurance, memberships, movie and dining offers describe themselves and are listed without a count; any other rule that only describes something is shown nowhere.
 
 **Benefit order.** `BenefitRow.stage` puts what matters first: NOW (usable), CLOSE (more spending unlocks it), EARNED
-(cashback, points, goals reached), REST (used up, out of reach for now, only worth knowing). REST is quieter: no figure,
+(cashback, points, goals reached), ALSO (only described: nothing to count), REST (used up, out of reach for now, only worth knowing). REST is quieter: no figure,
 its state in words.
 
 **Bill card** (Card detail). "Left to pay" with a chip on the label's line ("Not paid", "Part paid", "Minimum paid",
@@ -665,53 +665,55 @@ worked out for that bill alone: the first date after the bill's date whose day o
 last day when it is shorter (a bill of 12 Feb with "Pay by" 2 is due on 2 Mar, one of 12 Mar on 2 Apr); else the bank's
 usual days; else no date.
 
-**Benefits layout** (`ui/benefits/BenefitsScreen.kt`). Hero "Lounge visits left": the airport and railway counts side by
-side, stacked when a count and its meter do not fit half the width; a "Find a lounge" row ("12 take your cards"); "1 new
-card found" with "Choose your card to see its benefits" (only for cards that still need an answer, see "Cards layout"; a
-card the user said is not listed is never counted here); "Ready to use", grouped by kind with one row per card and "Mark a
-visit used" (spinner and no second tap while it saves); "Spend to unlock", closest first; "Earned from your spending";
-"N other benefits", folded. When the user has cards and none of them has benefits on the list (not listed, or listed
-by name only): an `EmptyState`, "No benefits to show yet", "We don't have benefits for your cards yet. Their spending and
-bills are still tracked." With some cards listed and some not, the unlisted ones simply add nothing; they are not an
-error and get no row.
+**Benefits layout** (`ui/benefits/BenefitsScreen.kt`). Top to bottom, each part only when it has something:
 
-**Lounge finder** (`ui/benefits/LoungeFinder.kt`, P19). "Find a lounge" opens a sheet with a search ("City, airport or
-station") over the lounges the user's cards open, in "Airport lounges" and "Railway lounges" groups, with a chip per card
-that carries its last four digits and speaks up only when no visit is left. An airport lounge says "Domestic",
-"International" or "Domestic and international". A card shows only under lounges its lists and its rule open (the zones and
-exceptions of the link, [lounges-and-benefits.md](lounges-and-benefits.md) section 4). Closing it clears the search.
+1. *Hero "Lounge visits left".* One figure per kind the cards have, in this order: "Domestic", "International", "Any airport
+   lounge" (one count for both airport kinds), "Railway". One or two stand side by side, each a rolling count, its meter, the
+   kind and a few words ("On 3 cards", "₹14,000 more to unlock"); they stack when they do not fit. Side by side, figures stand on one baseline and labels on one line, "Unlimited" included. Three or four are rows of
+   one card: the kind and the few words at the start, meter and count at the end, or under them when they do not fit; a word is never broken. Unlimited on any card reads "Unlimited", with no meter, and
+   "On 1 card" counts the cards that have it; the counted visits of other cards are in the list below. A guest's visits are
+   not in the hero, nor is a benefit that waits for the card's start or bill date: "0" would not be true.
+2. "Find a lounge" ("12 take your cards"); "1 new card found" with "Choose your card to see its benefits" (only for cards that
+   still need an answer, see "Cards layout"; a card the user said is not listed is never counted here).
+3. *"Ready to use"*, grouped by kind, lounges first in the hero's order, then a guest's visits, golf, airport assistance and
+   the rest under their own names; one row per card, with its button ("Marking a use").
+4. *"Spend to unlock"*, closest first. Spending counted over months that are over is never drawn as progress: such a benefit is in "N other
+   benefits" and reads "₹42,000 of ₹50,000 in the last 3 months" ("last month" for one).
+5. *"Earned from your spending"*.
+6. *"Also with your cards"*, folded: what is not counted (concierge, insurance, memberships, offers), grouped by
+   kind, one row per card with what it gives, in full, and the benefit's own title when a card has two of one kind; the bank's condition and the source line on a tap. No count, no status, no button.
+7. *"N other benefits"*, folded: used up, out of reach for now.
 
-**Lounges and premium benefits** (target, not built yet, D108; data: [lounges-and-benefits.md](lounges-and-benefits.md)). It changes the
-Benefits layout, the lounge finder and Card detail as follows; everything not named stays.
+When the user has cards and none of them has benefits on the list (not listed, or listed by name only): an `EmptyState`,
+"No benefits to show yet", "We don't have benefits for your cards yet. Their spending and bills are still tracked." With some
+cards listed and some not, the unlisted ones simply add nothing; they are not an error and get no row.
 
-1. *Hero "Lounge visits left".* One figure per kind the cards have: "Domestic", "International", "Railway". Two sit side by
-   side as now; three are three rows, each label, count and meter. A count good for both airport kinds is a row "Any airport
-   lounge". Unlimited on any card reads "Unlimited", with no meter, and under it "on 1 card"; the counted visits of other
-   cards are then in the list below. Guest visits are not in the hero. An unlimited benefit has no "Mark a visit used".
-2. *Ready to use* and *Spend to unlock* need no new part: golf, spa, airport pick-up and the like are counted benefits and
-   sit there under their own name. The reason stays one tap away ("Unlocked because you spent ₹61,000 last quarter.").
-   A spend that counts over past months reads "₹42,000 of ₹50,000 in the last 3 months"; those months are over, so it is
-   never drawn as progress. Where a second limit holds visits back: "1 left this quarter", and with a tap "3 of 8 used this
-   year, at most 2 a quarter". The bank's own condition (`note`) stands under the reason, as it is.
-3. *"Also with your cards"*, folded, after "Earned from your spending": what is not counted (concierge, insurance,
-   memberships, offers), grouped by kind, one row per card with what it gives and the source line on a tap. It has no
-   count, no status and no button. "N other benefits" keeps only what is used up or out of reach.
-4. *Card detail.* The benefits in the same order: lounge visits first, then ready, to unlock, earning, "Also with this
-   card". Under the lounge visits one row, "Lounges this card opens", "23 in 14 cities", which opens the finder for that card.
-   When its list is not known, or is known and has no lounges yet: "We don't have this card's lounge list yet. Check with your
-   bank." and no row. Visits that only work abroad: "Use these at Priority Pass lounges outside India." (the list's name).
-   Both have "Find one" when the list has a page of its own; it opens in the browser. A benefit that runs by card year
-   without the card's start date keeps today's wording for that.
-   Below "Doesn't earn on", one quiet line of the same kind when known: "Paying in another currency: 3.5% extra, plus tax"
-   (0: "No extra charge for paying in another currency"). A benefit that leaves a payment out because its rupees are not
-   known says so under its figure with the line used for totals: "+ USD 25.00 not in rupees yet".
-5. *Find a lounge.* Under the search, chips: "All", "Domestic", "International", "Railway", only those that have rows.
-   Rows are grouped by city, A to Z; each shows name, airport, terminal and the cards with what is left on each. Opened from a
-   card it starts with that card's chip, which can be removed. A lounge for both departures shows under both chips.
-6. *Marking a use.* The button names the thing: "Mark a visit used", "Mark a round used", "Mark a lesson used", else "Mark
-   one used". The message after it has "Undo". The details list this period's uses ("Used 12 Dec", "Remove").
-7. *"Did you visit a lounge?"* At most one quiet row, on Benefits and that card's page: "Aurora ··4401 was charged ₹2 at a
-   lounge on 17 Dec." "Mark a visit used", "No". Either answer ends it. Never a notification.
+**What a counted benefit says.** An unlimited one reads "Unlimited", with no meter, no "Use by" and no button: there is nothing to
+count down. Where a second limit holds uses back the figure is the limit's ("1 of 2 visits left this quarter", "Use by 31 Dec" for that
+quarter), and the details say both: "5 of 8 used this year, at most 2 a quarter." The bank's own condition (`note`) stands under the reason, as it is.
+Spending that counts only in one region says so ("₹61,000 abroad last quarter", "in India"). An estimate that helped to
+unlock a benefit is named (P78), and what could not be counted is too: "1 payment in another currency isn't in rupees yet, so it isn't counted."
+
+**Marking a use.** The button names the thing: "Mark a visit used", "Mark a round used", "Mark a lesson used", else "Mark one used"
+(spinner and no second tap while it saves). The message after it, "Marked one visit used on Aurora Credit ending 4401", has "Undo". The benefit's details list this
+period's marks, newest first: "Used 12 Dec" with "Remove". A visit counted from a voucher message is not a mark and is not listed.
+
+**Lounge finder** (`ui/benefits/LoungeFinder.kt`, P19). A sheet with a search ("City or airport"; it finds stations and lounge names too) and chips under it: "All",
+"Domestic", "International", "Railway", only those that have lounges, and none when there is only one kind. The chips wrap, so every kind is in view; with large text or a short window they scroll with
+the list instead of standing above it. When nothing is found the line says what was looked for: "Your cards open no domestic lounge for “Howrah”.", "This card opens" with a card's chip. Rows are grouped by city, A to Z. Each has the glyph of
+its kind, the name, one line that starts with the kind of departure ("Domestic · Terminal 1 · BLR"; for a station its name, "Howrah Junction ·
+Platform 16"), and a chip per card: its colour, its last four digits and what is left on it ("2 left", "Unlimited", "Not unlocked
+yet", "None left"; nothing while it is not known). The count is that of the benefit whose visits the room takes, not of the room's kind. A lounge for both departures says "Domestic
+and international" and shows under both chips. Opened from a card, the sheet starts with that card's chip first in the row; a tap on
+its cross takes it away. Closing the sheet clears the search and the chips. Which cards open which rooms is decided in one place, `CardLounges` in `core-benefits`.
+
+**A card's benefits** (Card detail). The same rows in this order: lounge visits first, then ready to use, to unlock,
+earned, the rest, and last "Also with this card". Under the lounge visits one row, "Lounges this card opens", "23 in 14 cities",
+opens the finder for that card. With no lounge known for it: "We don't have this card's lounge list yet. Check with your bank."; when only
+one kind is missing the line names it ("this card's railway lounge list"). Visits that only work abroad: "Use your international lounge visits at Priority
+Pass lounges outside India." (the kind of visit, the list's name). Both have "Find one" when the list has a page of its own; it opens in the browser. A benefit that runs by card year without the card's
+start date keeps its wording for that. After "Doesn't earn on", one quiet line of the same kind when known: "Paying in another currency: 3.5% extra, plus tax"
+(0: "No extra charge for paying in another currency").
 
 | In the code | What users see |
 |---|---|
@@ -892,7 +894,7 @@ give you.
    app only expects follows in the same card as a quiet row, only when due within 21 days, at most two. The two are never
    added together.
 4. "Ready to use" (only with a card; "See all" opens Benefits): one headline card with the count in `numbers.large`, its
-   level meter, label and summary, then up to two other benefits as rows. With several cards the per-card rows fold under a
+   level meter, label and summary ("Unlimited" with "On 1 card · 2 more on other cards" when a card has no limit), then up to two other benefits as rows. With several cards the per-card rows fold under a
    "Which cards" row (`CardGlyphRow`, `AnimatedReveal`, toggle haptic; items below follow through `ListFold`). With no
    known card it asks "See your cards' benefits", with "Choose your card", but only while a card still needs an answer
    ("Cards layout"). When every card is answered and none has benefits on the list, the section is left out: Home does

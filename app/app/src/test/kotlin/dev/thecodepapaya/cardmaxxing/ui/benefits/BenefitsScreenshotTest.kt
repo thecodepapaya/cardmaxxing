@@ -5,7 +5,10 @@ import android.app.Application
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
+import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,9 +51,9 @@ class BenefitsScreenshotTest : ScreenshotTest() {
     @Test fun usedUp() = captureVariants("benefits_used_up", heightDp = 1400) { BenefitsScreen(BenefitsPreviewData.usedUp) }
 
     /** The "Find a lounge" sheet: a search that finds nothing, then every lounge. */
-    @Test fun searchNoMatch() = captureVariants("benefits_search_no_match") { SheetPreview { LoungeFinderContent(BenefitsPreviewData.noMatch, onQuery = {}) } }
+    @Test fun searchNoMatch() = captureVariants("benefits_search_no_match") { SheetPreview { LoungeFinderContent(BenefitsPreviewData.populated.lounges, initialQuery = "Goa") } }
 
-    @Test fun loungeFinder() = captureVariants("benefits_lounges") { SheetPreview { LoungeFinderContent(BenefitsPreviewData.populated, onQuery = {}) } }
+    @Test fun loungeFinder() = captureVariants("benefits_lounges") { SheetPreview { LoungeFinderContent(BenefitsPreviewData.populated.lounges) } }
 
     @Config(qualifiers = "w360dp-h1200dp-xhdpi")
     @Test fun pending() = captureVariants("benefits_pending", heightDp = 1200) { BenefitsScreen(BenefitsPreviewData.pending) }
@@ -121,5 +124,57 @@ class BenefitsScreenshotTest : ScreenshotTest() {
             action = { composeRule.onAllNodesWithText("Mark a visit used")[0].performTouchInput { down(center) } },
             events = mapOf(100L to { composeRule.onAllNodesWithText("Mark a visit used")[0].performTouchInput { up() }; state = after }),
         ) { BenefitsScreen(state) }
+    }
+
+    /** A premium card beside plain ones: three kinds of lounge, golf, airport help, a spa, and what is only described. */
+    @Config(qualifiers = "w360dp-h3400dp-xhdpi")
+    @Test fun premium() = captureVariants("benefits_premium", heightDp = 3400) {
+        BenefitsScreen(PremiumSamples.benefits(), initiallyShowRest = true, initiallyShowAlso = true)
+    }
+
+    @Test fun premiumFirstScreen() = captureVariants("benefits_premium_first_screen") { BenefitsScreen(PremiumSamples.benefits()) }
+
+    /** The details of a limited visit with the uses marked, a gated round, a spa out of reach and a cover. */
+    @Config(qualifiers = "w360dp-h4200dp-xhdpi")
+    @Test fun premiumExpanded() = captureVariants("benefits_premium_expanded", heightDp = 4200) {
+        val p = PremiumSamples.benefits()
+        val open = listOf(p.ready[1].rows[0], p.ready[3].rows[0], p.rest.first { it.type == BenefitType.SPA_VISIT }, p.also.last().rows[0])
+        BenefitsScreen(p, initiallyExpanded = open.map { it.key }, initiallyShowRest = true, initiallyShowAlso = true)
+    }
+
+    @Test fun twoKindsOneUnlimited() = captureVariants("benefits_two_kinds") { BenefitsScreen(PremiumSamples.twoKinds()) }
+
+    @Test fun premiumFinder() = captureVariants("benefits_lounges_premium") { SheetPreview { LoungeFinderContent(PremiumSamples.benefits().lounges) } }
+
+    @Test fun finderInternational() = captureVariants("benefits_lounges_international") {
+        SheetPreview { LoungeFinderContent(PremiumSamples.benefits().lounges, initialChip = LoungeChip.INTERNATIONAL) }
+    }
+
+    @Test fun finderOfOneCard() = captureVariants("benefits_lounges_one_card") {
+        SheetPreview { LoungeFinderContent(PremiumSamples.benefits().lounges, card = PremiumSamples.SUMMIT) }
+    }
+
+    @Config(qualifiers = "w360dp-h6000dp-xhdpi")
+    @Test fun tightPremium() = captureTight("benefits_premium", heightDp = 6000) {
+        BenefitsScreen(PremiumSamples.benefits(), initiallyShowRest = true, initiallyShowAlso = true)
+    }
+
+    @Test fun tightTwoKinds() = captureTight("benefits_two_kinds") { BenefitsScreen(PremiumSamples.twoKinds()) }
+
+    @Test fun tightFinder() = captureTight("benefits_lounges_premium") { SheetPreview { LoungeFinderContent(PremiumSamples.benefits().lounges, card = PremiumSamples.SUMMIT) } }
+
+    /** A kind chosen that the place searched for has none of. */
+    @Test fun finderNothingOfAKind() = captureVariants("benefits_lounges_nothing_of_a_kind") {
+        SheetPreview { LoungeFinderContent(PremiumSamples.benefits().lounges, initialQuery = "Howrah", initialChip = LoungeChip.DOMESTIC) }
+    }
+
+    /** The chips and the card's own chip work in the sheet itself. */
+    @Test fun finderChipsNarrowTheList() {
+        captureVariants("benefits_lounges_card_chip") { SheetPreview { LoungeFinderContent(PremiumSamples.benefits().lounges, card = PremiumSamples.SUMMIT) } }
+        composeRule.onAllNodesWithText("Railway").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("Only Northwind Summit Credit ending 3308").performClick()
+        composeRule.onNodeWithText("Railway").performClick()
+        composeRule.onNodeWithText("Riverside Rest Lounge").assertExists()
+        composeRule.onAllNodesWithText("Atlas Lounge").assertCountEquals(0)
     }
 }

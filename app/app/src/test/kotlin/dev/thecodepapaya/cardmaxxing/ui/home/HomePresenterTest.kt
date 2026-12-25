@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 import dev.thecodepapaya.cardmaxxing.ui.source.NowListedOffer
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsPresenter
+import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -160,8 +161,8 @@ class HomePresenterTest {
         )
         val h = HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, used, 0, f.TODAY).headline!!
         assertEquals(2 to 4, h.available to h.quota)
-        val benefits = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, used, "", f.TODAY)
-        assertEquals(benefits.summary.first { it.key == "airport" }.quota, h.quota)
+        val benefits = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, used, f.TODAY)
+        assertEquals(benefits.summary.first { it.type == BenefitType.DOMESTIC_AIRPORT_LOUNGE }.quota, h.quota)
     }
 
     @Test fun aPaidMinimumIsSaidNotAskedForAgain() {
@@ -286,6 +287,20 @@ class HomePresenterTest {
         assertNull(HomePresenter.usageOf("1 visit this month on A x1: included with the card"))
         assertEquals("use", HomePresenter.noun(BenefitType.FEE_WAIVER, 1))
         assertEquals("railway lounge visits", HomePresenter.noun(BenefitType.RAILWAY_LOUNGE, 0))
+        assertEquals("golf round", HomePresenter.noun(BenefitType.GOLF_ROUND, 1))
+        assertEquals("lounge visits for a guest", HomePresenter.noun(BenefitType.LOUNGE_GUEST_VISIT, 2))
+        assertEquals("airport pick-ups or drops", HomePresenter.noun(BenefitType.AIRPORT_TRANSFER, 2))
+        assertEquals("rounds", HomePresenter.shortNoun(BenefitType.GOLF_ROUND, 2))
+    }
+
+    @Test fun unlimitedVisitsLeadAndCountNothing() {
+        val h = PremiumSamples.home().headline!!
+        assertEquals("Unlimited", h.figure)
+        assertEquals("Domestic airport lounge${nbsp}visits", h.label)
+        assertEquals("On 1 card · 2 more on other cards", h.summary.replace("\u00A0", " "))
+        assertEquals(0, h.quota)
+        assertEquals("Unlimited" to "visits", h.byCard.first().let { it.figure to it.availableUnit })
+        assertNull(h.byCard.first().caption)
     }
 
     @Test fun previewStatesBuild() {

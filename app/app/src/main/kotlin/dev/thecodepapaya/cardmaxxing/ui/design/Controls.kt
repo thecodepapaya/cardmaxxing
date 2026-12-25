@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.ControlShape
@@ -381,6 +383,34 @@ fun PickerChip(
             Spacer(Modifier.width(Spacing.xs))
             // The label's colour, read in the draw phase like the label's, so it stays visible on the solid chip.
             Box(Modifier.size(Sizes.chevron).drawBehind { with(chevron) { draw(size, colorFilter = ColorFilter.tint(fg.value)) } })
+        }
+    }
+}
+
+/**
+ * A filter that is on and can be taken away (ui-design.md "Chip"), such as "only this card's lounges": solid ink, with a
+ * cross; the whole chip removes it. [description] is what TalkBack reads.
+ */
+@Composable
+fun RemovableChip(label: String, description: String, onRemove: () -> Unit, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) {
+    val source = remember { MutableInteractionSource() }
+    val haptics = rememberHaptics()
+    val cross = rememberVectorPainter(CcIcons.Close)
+    Box(
+        modifier
+            .sizeIn(minWidth = Sizes.touch, minHeight = Sizes.touch)
+            .clickable(onClickLabel = "Remove", role = Role.Button, indication = null, interactionSource = source, onClick = { haptics.tick(); onRemove() })
+            .clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick("Remove") { onRemove(); true } },
+        contentAlignment = Alignment.Center,
+    ) {
+        ChipPill(true, source, end = ChipPadEndIcon) { fg ->
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(Spacing.sm))
+            }
+            ChipLabel(label, fg)
+            Spacer(Modifier.width(Spacing.xs))
+            Box(Modifier.size(Sizes.chevron).drawBehind { with(cross) { draw(size, colorFilter = ColorFilter.tint(fg.value)) } })
         }
     }
 }

@@ -428,9 +428,13 @@ class RepositoryUiSource(
 
     override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) = store.setArchived(id, archived)
 
-    override suspend fun logBenefitUse(id: InstrumentId, type: BenefitType, at: Instant) {
-        store.saveManual(manualUse(id, type, at, UUID.randomUUID().toString()))
+    override suspend fun logBenefitUse(id: InstrumentId, series: String, type: BenefitType, at: Instant): EventId {
+        val entry = manualUse(id, series, type, at, UUID.randomUUID().toString())
+        store.saveManual(entry)
+        return entry.id
     }
+
+    override suspend fun removeBenefitUse(use: EventId) = store.deleteManual(use)
 
     override suspend fun scrubPreview(id: RawSmsId): ScrubResult? {
         val sms = store.rawSms(id) ?: return null
@@ -517,9 +521,9 @@ class RepositoryUiSource(
         }
 
         /** The D24 one-tap log as a manual entry: id "manual:<uuid>", source Manual, count 1. */
-        fun manualUse(id: InstrumentId, type: BenefitType, at: Instant, uuid: String): ManualEntry {
+        fun manualUse(id: InstrumentId, series: String, type: BenefitType, at: Instant, uuid: String): ManualEntry {
             val eventId = EventId("manual:$uuid")
-            return ManualEntry(eventId, at, BenefitUsageLogged(eventId, id, at, EventSource.Manual, type, 1))
+            return ManualEntry(eventId, at, BenefitUsageLogged(eventId, id, at, EventSource.Manual, type, 1, series))
         }
     }
 }

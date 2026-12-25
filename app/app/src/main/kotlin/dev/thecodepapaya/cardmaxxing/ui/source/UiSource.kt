@@ -274,8 +274,14 @@ interface UiSource {
     suspend fun archiveInstrument(id: InstrumentId, archived: Boolean)
 
     // ---------------------------------------------------------------- benefits
-    /** The one-tap manual log (D24): stores a BenefitUsageLogged manual entry dated [at]. */
-    suspend fun logBenefitUse(id: InstrumentId, type: BenefitType, at: Instant)
+    /**
+     * "Mark a visit used" (D24): stores a BenefitUsageLogged manual entry of the benefit [series] dated [at]. Returns its
+     * id, for [removeBenefitUse].
+     */
+    suspend fun logBenefitUse(id: InstrumentId, series: String, type: BenefitType, at: Instant): EventId
+
+    /** "Undo" and "Remove": deletes a marked use. */
+    suspend fun removeBenefitUse(use: EventId)
 
     // ---------------------------------------------------------------- review queue
     /** The scrubbed text exactly as it would be sent (D42). Computed on the phone; nothing is sent. */

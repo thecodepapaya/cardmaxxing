@@ -57,10 +57,7 @@ class FixtureRoundTripTest {
         assertTrue(all.isNotEmpty(), "no benefits fixtures under $fixtures")
         return all.map { f ->
             DynamicTest.dynamicTest(f.name) {
-                val json = CoreJson.parseToJsonElement(f.readText())
-                // From 19 on the events and results have fields that come with the engine (lounges-and-benefits.md section 11).
-                if (f.name.take(2).toInt() <= 18) assertRoundTrip(BenefitsFixture.serializer(), json)
-                else assertRoundTrip(CatalogSnapshot.serializer(), json.jsonObject.getValue("catalog"))
+                assertRoundTrip(BenefitsFixture.serializer(), CoreJson.parseToJsonElement(f.readText()))
             }
         }
     }

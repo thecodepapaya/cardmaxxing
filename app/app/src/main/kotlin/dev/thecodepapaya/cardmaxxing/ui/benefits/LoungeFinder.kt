@@ -1,5 +1,20 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
+import dev.thecodepapaya.cardmaxxing.ui.design.cardColor
+import dev.thecodepapaya.cardmaxxing.ui.design.SelectChip
+import dev.thecodepapaya.cardmaxxing.ui.design.RemovableChip
+import dev.thecodepapaya.cardmaxxing.ui.design.isTight
+import androidx.compose.foundation.layout.FlowRow
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -22,45 +37,78 @@ import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
 
 /**
- * "Find a lounge": every lounge the user's cards open, with a search, in a full-height sheet of its own so the Benefits
- * screen stays short. Compose it always; [visible] opens it.
+ * "Find a lounge": every lounge the user's cards open, with a search and a chip per kind, in a full-height sheet of its
+ * own so the screens stay short. Compose it always; [visible] opens it. Opened from a card it starts with [card]'s lounges.
  */
 @Composable
-internal fun LoungeFinderSheet(visible: Boolean, state: BenefitsUiState, onQuery: (String) -> Unit, onDismiss: () -> Unit) {
-    CcBottomSheet(visible = visible, onDismiss = onDismiss) { LoungeFinderContent(state, onQuery) }
+internal fun LoungeFinderSheet(visible: Boolean, lounges: List<LoungeRow>, onDismiss: () -> Unit, card: InstrumentId? = null) {
+    CcBottomSheet(visible = visible, onDismiss = onDismiss) { LoungeFinderContent(lounges, card = card) }
 }
 
 /** The inside of [LoungeFinderSheet]; also rendered on its own by screenshots. */
 @Composable
-internal fun LoungeFinderContent(state: BenefitsUiState, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun LoungeFinderContent(
+    lounges: List<LoungeRow>,
+    modifier: Modifier = Modifier,
+    card: InstrumentId? = null,
+    /** What it starts with (screenshots). */
+    initialQuery: String = "",
+    initialChip: LoungeChip? = null,
+) {
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
+    var chip by rememberSaveable { mutableStateOf(initialChip) }
+    var onlyCard by rememberSaveable { mutableStateOf(card?.value) }
     val list = rememberLazyListState()
-    // A new search starts at the top; the position is otherwise kept, also across rotation.
-    var listQuery by rememberSaveable { mutableStateOf(state.query) }
-    LaunchedEffect(state.query) {
-        if (state.query != listQuery) {
-            listQuery = state.query
+    // A new search or chip starts at the top; the position is otherwise kept, also across rotation.
+    val asked = "$query|$chip|$onlyCard"
+    var shown by rememberSaveable { mutableStateOf(asked) }
+    LaunchedEffect(asked) {
+        if (asked != shown) {
+            shown = asked
             list.scrollToItem(0)
         }
     }
+    val view = remember(lounges, query, chip, onlyCard) { LoungeFinder.view(lounges, query, chip, onlyCard?.let(::InstrumentId)) }
+    val named = remember(lounges, onlyCard) { lounges.firstNotNullOfOrNull { l -> l.access.firstOrNull { it.instrumentId.value == onlyCard } } }
+    // They wrap: a kind of lounge the user cannot see is one they do not know can be chosen.
+    val chips: (@Composable () -> Unit)? = if (named == null && view.chips.isEmpty()) null else {
+        {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                named?.let { a ->
+                    RemovableChip("\u00B7\u00B7${a.last4}", "Only ${a.cardName}", onRemove = { onlyCard = null }) {
+                        Box(Modifier.size(width = 14.dp, height = 10.dp).clip(RoundedCornerShape(2.dp)).background(cardColor(a.instrumentId)))
+                    }
+                }
+                if (view.chips.isNotEmpty()) {
+                    SelectChip("All", view.chip == null, { chip = null })
+                    view.chips.forEach { c -> SelectChip(c.label, view.chip == c, { chip = c }) }
+                }
+            }
+        }
+    }
+    val tight = isTight()
     PickerSheetContent(
         title = "Find a lounge",
         modifier = modifier,
         holdHeight = true,
         listState = list,
-        header = { SearchField(state.query, onQuery, "City, airport or station") },
-    ) {
-        if (state.loungeGroups.isEmpty()) {
-            item(key = "none", contentType = "note") {
-                Note("None of your cards open a lounge for \u201c${state.query.trim()}\u201d. Try another city or airport.", reflowItem())
+        header = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SearchField(query, { query = it }, "City or airport")
+                if (!tight) chips?.invoke()
             }
-        }
-        state.loungeGroups.forEach { group ->
-            pickerGroupLabel(group.key, "${group.title} lounges")
-            items(group.rows, key = { it.id }, contentType = { "lounge" }) { row ->
+        },
+    ) {
+        // With large text or a short window the chips scroll with the list, which would otherwise have no room.
+        if (tight && chips != null) item(key = "chips", contentType = "chips") { Box(reflowItem().padding(horizontal = Spacing.sm)) { chips() } }
+        if (view.cities.isEmpty()) item(key = "none", contentType = "note") { Note(view.nothing, reflowItem()) }
+        view.cities.forEach { city ->
+            pickerGroupLabel("city-${city.name}", city.name)
+            items(city.rows, key = { it.id }, contentType = { "lounge" }) { row ->
                 LoungeListRow(row, reflowItem(), contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.md))
             }
         }
-        if (state.loungeGroups.isNotEmpty()) {
+        if (view.cities.isNotEmpty()) {
             item(key = "note", contentType = "note") {
                 Note("Lounges change which cards they take. Check with your bank before you travel.", reflowItem())
             }

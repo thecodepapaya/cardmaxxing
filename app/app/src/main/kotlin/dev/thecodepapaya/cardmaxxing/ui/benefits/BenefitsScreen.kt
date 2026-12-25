@@ -1,5 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
+import dev.thecodepapaya.cardmaxxing.ui.design.showUsed
+import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.DescribedBenefitRow
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -37,8 +41,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
-import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 
 /**
  * Benefits tab. [onOpenCards] opens the Cards tab, where the user says which cards they have; when the caller passes
@@ -53,8 +55,8 @@ fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     BenefitsScreen(
         state,
-        onQuery = vm::setQuery,
-        onLog = vm::logVisit,
+        onMark = vm::markUsed,
+        onRemoveUse = vm::removeUse,
         onMessageShown = vm::messageShown,
         onRetry = vm::retry,
         onOpenCards = openCards,
@@ -69,8 +71,8 @@ fun BenefitsRoute(onOpenCards: (() -> Unit)? = null) {
 @Composable
 fun BenefitsScreen(
     state: BenefitsUiState,
-    onQuery: (String) -> Unit = {},
-    onLog: (InstrumentId, BenefitType, String) -> Unit = { _, _, _ -> },
+    onMark: (CardBenefitRow) -> Unit = {},
+    onRemoveUse: (EventId) -> Unit = {},
     onMessageShown: () -> Unit = {},
     onRetry: () -> Unit = {},
     onOpenCards: () -> Unit = {},
@@ -79,21 +81,20 @@ fun BenefitsScreen(
     initiallyExpanded: List<String> = emptyList(),
     /** Starts with the folded benefits open (previews and screenshots). */
     initiallyShowRest: Boolean = false,
+    initiallyShowAlso: Boolean = false,
 ) {
     var findingLounge by rememberSaveable { mutableStateOf(false) }
     var showRest by rememberSaveable { mutableStateOf(initiallyShowRest) }
+    var showAlso by rememberSaveable { mutableStateOf(initiallyShowAlso) }
     // Benefits the user opened to read more, by row key.
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
-    // The search survives the app being killed in the background; the view model does not.
-    var savedQuery by rememberSaveable { mutableStateOf(state.query) }
-    LaunchedEffect(Unit) { if (savedQuery.isNotEmpty() && savedQuery != state.query) onQuery(savedQuery) }
-    val search: (String) -> Unit = { savedQuery = it; onQuery(it) }
     LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
-            snackbar.showSnackbar(it)
+            val undo = state.undo
+            if (snackbar.showUsed(it, undo != null)) undo?.let(onRemoveUse)
             onMessageShown()
         }
     }
@@ -134,19 +135,11 @@ fun BenefitsScreen(
                     onAction = onOpenCards,
                 )
             }
-            else -> content(state, { findingLounge = true }, onLog, onOpenCards, expanded, onToggle, showRest) { showRest = !showRest }
+            else -> content(state, { findingLounge = true }, onMark, onRemoveUse, onOpenCards, expanded, onToggle, showAlso, { showAlso = !showAlso }, showRest) { showRest = !showRest }
         }
     }
 
-    LoungeFinderSheet(
-        visible = findingLounge,
-        state = state,
-        onQuery = search,
-        onDismiss = {
-            findingLounge = false
-            search("")
-        },
-    )
+    LoungeFinderSheet(findingLounge, state.lounges, onDismiss = { findingLounge = false })
 }
 
 private const val NO_BENEFITS_TITLE = "No benefits to show yet"
@@ -154,10 +147,13 @@ private const val NO_BENEFITS_TITLE = "No benefits to show yet"
 private fun LazyListScope.content(
     state: BenefitsUiState,
     onFindLounge: () -> Unit,
-    onLog: (InstrumentId, BenefitType, String) -> Unit,
+    onMark: (CardBenefitRow) -> Unit,
+    onRemoveUse: (EventId) -> Unit,
     onOpenCards: () -> Unit,
     expanded: List<String>,
     onToggle: (String) -> Unit,
+    showAlso: Boolean,
+    onToggleAlso: () -> Unit,
     showRest: Boolean,
     onToggleRest: () -> Unit,
 ) {
@@ -167,9 +163,9 @@ private fun LazyListScope.content(
         }
     }
 
-    if (state.loungeTotal > 0) {
+    if (state.lounges.isNotEmpty()) {
         item(key = "find-lounge", contentType = "notice") {
-            FindLoungeRow(state.loungeTotal, onFindLounge, Modifier.animateItem().gutter().padding(top = if (state.summary.isEmpty()) Spacing.sm else Spacing.xl))
+            FindLoungeRow(state.lounges.size, onFindLounge, Modifier.animateItem().gutter().padding(top = if (state.summary.isEmpty()) Spacing.sm else Spacing.xl))
         }
     }
 
@@ -190,13 +186,26 @@ private fun LazyListScope.content(
         ready.forEach { group ->
             item(key = "ready-group-${group.title}", contentType = "group-label") { GroupLabel(group.title, Modifier.animateItem()) }
             groupedItems(group.rows, key = { it.key }, contentType = "ready", dividerInset = Spacing.lg + Sizes.cardGlyph + Spacing.md) { row ->
-                ReadyRow(row, row.key in expanded, onToggle, onLog, logging = (row.instrumentId to row.type) in state.loggingUse)
+                ReadyRow(row, row.key in expanded, onToggle, onMark, onRemoveUse, logging = row.key in state.loggingUse)
             }
         }
     }
 
-    benefitCards("close", "Spend to unlock", state.close, expanded, onToggle)
-    benefitCards("earned", "Earned from your spending", state.earned, expanded, onToggle)
+    benefitCards("close", "Spend to unlock", state.close, expanded, onToggle, onRemoveUse)
+    benefitCards("earned", "Earned from your spending", state.earned, expanded, onToggle, onRemoveUse)
+
+    val also = state.also
+    if (also.isNotEmpty()) {
+        item(key = "also-toggle", contentType = "disclosure") {
+            DisclosureRow("Also with your cards", showAlso, onToggleAlso, Modifier.animateItem().gutter().padding(top = Spacing.lg))
+        }
+        if (showAlso) also.forEach { group ->
+            item(key = "also-group-${group.title}", contentType = "group-label") { GroupLabel(group.title, Modifier.animateItem()) }
+            groupedItems(group.rows, key = { it.key }, contentType = "also", dividerInset = Spacing.lg + Sizes.cardGlyph + Spacing.md) { row ->
+                DescribedBenefitRow(row.benefit, row.cardTitle, row.key in expanded, { onToggle(row.key) }, named = group.rows.count { it.instrumentId == row.instrumentId } > 1) { CardGlyph(row.last4, row.instrumentId) }
+            }
+        }
+    }
 
     val rest = state.rest
     if (rest.isNotEmpty()) {
@@ -205,7 +214,7 @@ private fun LazyListScope.content(
                 if (rest.size == 1) "1 other benefit" else "${rest.size} other benefits",
                 expanded = showRest,
                 onToggle = onToggleRest,
-                modifier = Modifier.animateItem().gutter().padding(top = Spacing.lg),
+                modifier = Modifier.animateItem().gutter().padding(top = if (state.also.isEmpty()) Spacing.lg else Spacing.sm),
             )
         }
         if (showRest) {
@@ -216,6 +225,7 @@ private fun LazyListScope.content(
                     row,
                     expanded,
                     onToggle,
+                    onRemoveUse,
                     Modifier.animateItem(
                         fadeInSpec = if (reduce) null else Motion.enter(Motion.MEDIUM, delay = 60),
                         placementSpec = if (reduce) null else Motion.gentle(),
@@ -227,14 +237,14 @@ private fun LazyListScope.content(
     }
 }
 
-private fun LazyListScope.benefitCards(key: String, title: String, rows: List<CardBenefitRow>, expanded: List<String>, onToggle: (String) -> Unit) {
+private fun LazyListScope.benefitCards(key: String, title: String, rows: List<CardBenefitRow>, expanded: List<String>, onToggle: (String) -> Unit, onRemoveUse: (EventId) -> Unit) {
     if (rows.isEmpty()) return
     sectionHeader(key, title)
-    items(rows, key = { it.key }, contentType = { "benefit" }) { row -> BenefitOnCard(row, expanded, onToggle, Modifier.animateItem()) }
+    items(rows, key = { it.key }, contentType = { "benefit" }) { row -> BenefitOnCard(row, expanded, onToggle, onRemoveUse, Modifier.animateItem()) }
 }
 
 @Composable
-private fun BenefitOnCard(row: CardBenefitRow, expanded: List<String>, onToggle: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun BenefitOnCard(row: CardBenefitRow, expanded: List<String>, onToggle: (String) -> Unit, onRemoveUse: (EventId) -> Unit, modifier: Modifier = Modifier) {
     BenefitRowItem(
         row.benefit,
         expanded = row.key in expanded,
@@ -242,6 +252,7 @@ private fun BenefitOnCard(row: CardBenefitRow, expanded: List<String>, onToggle:
         modifier = modifier.gutter().padding(bottom = Spacing.md),
         cardLabel = row.cardLabel,
         cardName = row.cardName,
+        onRemoveUse = onRemoveUse,
     )
 }
 

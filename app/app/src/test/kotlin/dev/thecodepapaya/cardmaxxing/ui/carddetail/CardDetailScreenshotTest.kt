@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
 import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
+import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
 import org.junit.Test
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -139,4 +140,15 @@ class CardDetailScreenshotTest : ScreenshotTest() {
 
     /** Payments in other currencies: beside the figure, and in Recent activity. */
     @Test fun otherCurrencies() = shot("other_currencies", 2000, CardDetailSamples.abroad)
+
+    /** A premium card: lounges first with the way to its lounges, then golf and the rest, then what is only described. */
+    @Config(qualifiers = "w360dp-h4400dp-xhdpi")
+    @Test fun premium() = shot("premium", 4400, PremiumSamples.detail())
+
+    /** The pack has no lounges, and the international visits only work abroad. */
+    @Config(qualifiers = "w360dp-h4400dp-xhdpi")
+    @Test fun premiumWithoutLists() = shot("premium_no_lists", 4400, PremiumSamples.detailWithoutLists())
+
+    @Config(qualifiers = "w360dp-h6400dp-xhdpi")
+    @Test fun tightPremium() = captureTight("carddetail_premium", heightDp = 6400) { CardDetailScreen(PremiumSamples.detail(), onBack = {}) }
 }

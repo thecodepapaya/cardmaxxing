@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import dev.thecodepapaya.cardmaxxing.shell.LocalTabReselects
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import androidx.compose.animation.core.animateFloatAsState
@@ -277,6 +279,10 @@ fun CcSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
         if (dismissible) IconAction(CcIcons.Close, "Dismiss", onClick = { data.dismiss() })
     }
 }
+
+/** Shows [message], with "Undo" when it can be taken back; true when the user asked for that. */
+suspend fun SnackbarHostState.showUsed(message: String, canUndo: Boolean): Boolean =
+    showSnackbar(message, if (canUndo) "Undo" else null, duration = if (canUndo) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed
 
 private val SnackbarMaxWidth = 560.dp
 

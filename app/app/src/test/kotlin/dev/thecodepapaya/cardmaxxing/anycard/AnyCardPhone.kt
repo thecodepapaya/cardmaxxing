@@ -314,8 +314,8 @@ class AnyCardPhone(
                         readingMessages = false, notCounted = HomePresenter.notCountedThisMonth(review, WORLD_TODAY), offers = offers,
                     ),
                     cards = CardsPresenter.build(catalog, instruments, balances, now, WORLD_TODAY, events = events, cycles = cycles, entitlements = entitlements, bankSenders = banks),
-                    benefits = BenefitsPresenter.build(catalog, current.pack.lounges, instruments, entitlements, "", WORLD_TODAY),
-                    details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY, reporters[it.id].orEmpty(), bankSenders = banks) },
+                    benefits = BenefitsPresenter.build(catalog, current.pack.lounges, instruments, entitlements, WORLD_TODAY),
+                    details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY, reporters[it.id].orEmpty(), bankSenders = banks, directory = current.pack.lounges) },
                     reporters = reporters,
                     names = Names(catalog, instruments) { banks().names[it] },
                 )

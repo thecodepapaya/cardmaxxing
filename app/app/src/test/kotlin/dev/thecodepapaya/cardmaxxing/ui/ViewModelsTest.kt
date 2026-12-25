@@ -20,7 +20,6 @@ import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendPeriod
 import dev.thecodepapaya.cardmaxxing.ui.spend.SpendViewModel
-import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
@@ -146,8 +145,8 @@ class ViewModelsTest {
         val vm = CardDetailViewModel(env, FakeData.AURORA)
         collect(vm.state)
         assertEquals("Northwind Aurora Credit ending 4401", vm.state.value.name)
-        vm.logUse(BenefitType.DOMESTIC_AIRPORT_LOUNGE)
-        assertEquals("log card-a DOMESTIC_AIRPORT_LOUNGE ${FakeData.NOW}", source.actions.last())
+        vm.markUsed(vm.state.value.benefits.first { it.canLogUse })
+        assertEquals("log card-a nwb-aurora-credit.dom-lounge DOMESTIC_AIRPORT_LOUNGE ${FakeData.NOW}", source.actions.last())
     }
 
     @Test fun spendFilters() = runTest(dispatcher) {
@@ -165,13 +164,16 @@ class ViewModelsTest {
     @Test fun oneTapLoungeLogShowsAMessage() = runTest(dispatcher) {
         val vm = BenefitsViewModel(env)
         collect(vm.state)
-        vm.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit ending 7720")
-        assertTrue(source.actions.last().startsWith("log card-h DOMESTIC_AIRPORT_LOUNGE"))
-        assertEquals("Marked one lounge visit as used on Lakeshore Harbor Credit ending 7720", vm.state.value.message)
+        vm.markUsed(vm.state.value.ready.first().rows.first())
+        assertTrue(source.actions.last().startsWith("log card-h lsb-harbor-credit.dom-lounge DOMESTIC_AIRPORT_LOUNGE"))
+        assertEquals("Marked one visit used on Lakeshore Harbor Credit ending\u00A07720", vm.state.value.message)
+        // "Undo" takes back that one.
+        val use = vm.state.value.undo!!
+        vm.removeUse(use)
+        assertEquals("remove use ${use.value}", source.actions.last())
         vm.messageShown()
         assertNull(vm.state.value.message)
-        vm.setQuery("ndls")
-        assertEquals(listOf("ndls-rail-rest"), vm.state.value.lounges.map { it.id })
+        assertNull(vm.state.value.undo)
     }
 
     @Test fun reviewPreviewThenApproveSendsOnlyAfterPreview() = runTest(dispatcher) {
@@ -214,11 +216,11 @@ class ViewModelsTest {
         source.writeError = IllegalStateException("disk full")
         val benefits = BenefitsViewModel(env)
         collect(benefits.state)
-        benefits.logVisit(FakeData.HARBOR, BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Lakeshore Harbor Credit ending 7720")
+        benefits.markUsed(benefits.state.value.ready.first().rows.first())
         assertEquals("Couldn't save that. Please try again.", benefits.state.value.message)
         val detail = CardDetailViewModel(env, FakeData.AURORA)
         collect(detail.state)
-        detail.logUse(BenefitType.DOMESTIC_AIRPORT_LOUNGE)
+        detail.markUsed(detail.state.value.benefits.first { it.canLogUse })
         assertEquals("Couldn't save that. Please try again.", detail.state.value.message)
         val review = ReviewViewModel(env)
         collect(review.state)

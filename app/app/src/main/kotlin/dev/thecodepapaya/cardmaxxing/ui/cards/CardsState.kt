@@ -437,14 +437,18 @@ object CardsPresenter {
         val rules = catalog.benefitRules.associateBy { it.id }
         val rows = entitlements.filter { it.instrumentId == i.id }
             .map { CardDetailPresenter.benefitRow(it, rules[it.ruleId]?.title ?: Format.benefitType(it.benefitType), today, rules[it.ruleId]) }
-        val ready = rows.filter { it.stage == BenefitStage.NOW && (it.count ?: 0) > 0 }.maxByOrNull { it.count ?: 0 }
+        val ready = rows.filter { it.stage == BenefitStage.NOW && (it.unlimited || (it.count ?: 0) > 0) }.maxByOrNull { if (it.unlimited) Int.MAX_VALUE else it.count ?: 0 }
         val close = rows.filter { it.stage == BenefitStage.CLOSE }.maxByOrNull { it.gate?.fraction ?: 0f }
         val benefit = when {
             ready != null -> {
                 val n = ready.count ?: 0
                 // One line on a narrow phone: "domestic lounge" can only be an airport's.
-                val noun = midSentence(ready).replace("domestic airport lounge", "domestic lounge")
-                if (Format.isLounge(ready.type)) "$n ${if (n == 1) noun.removeSuffix("s") else noun} left" else "$n left: ${ready.title}"
+                val noun = Format.benefitNoun(ready.type, if (ready.unlimited) 0 else n).replace("domestic airport lounge", "domestic lounge")
+                when {
+                    ready.unlimited -> "${Format.UNLIMITED} $noun"
+                    Format.benefitKind(ready.type) == null -> "$n left: ${ready.title}"
+                    else -> "$n $noun left"
+                }
             }
             close != null -> close.gate?.let { g -> "Spend ${g.remaining} more for ${midSentence(close)}" }
             else -> null
@@ -456,7 +460,7 @@ object CardsPresenter {
 
     /** A benefit's title inside a sentence. Only our own wording is lowercased; "BookMyShow voucher" keeps its capitals. */
     private fun midSentence(row: BenefitRow): String =
-        if (Format.isLounge(row.type) || row.type == BenefitType.FEE_WAIVER) row.title.replaceFirstChar(Char::lowercase) else row.title
+        if (row.title == Format.benefitKind(row.type) || row.type == BenefitType.FEE_WAIVER) row.title.replaceFirstChar(Char::lowercase) else row.title
 
     /** The balance with how fresh it is (D46); never a correction (D47). */
     fun balance(b: BalanceEstimate, now: Instant): BalanceUi = BalanceUi(

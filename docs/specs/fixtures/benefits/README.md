@@ -49,8 +49,6 @@ Each `NN-name.json` decodes with `CoreJson` into `BenefitsFixture` (phone-data-m
 | 31 | One count for both airport types; a voucher that names the domestic one counts on it. |
 | 32 | A total over a limited and an unlimited card. |
 
-Cases 19 to 32 (D108) follow [lounges-and-benefits.md](../../lounges-and-benefits.md) section 4. The engine does not compute them yet: they wait for its work package 5.
-
 Period types: calendar month (01, 10, 11, 14, 15), calendar quarter (02 to 05, 12 to 14), calendar year (06, 16), statement cycle (07, 08, 16 to 18), card anniversary year (09, 16, 17).
 
 ## Provenance

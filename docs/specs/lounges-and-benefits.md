@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Built in part (D108, P55 to P60, P70, P82).** Work packages 1 and 2 (section 11). Package 1: the shapes in the schemas, the checks on both sides, spec-check, the tables, the fixtures, and the part `lounges` end to end: `scraper pack` fills it from the tables, the API serves it, the app reads it and Benefits shows its lounges as before. Package 2: extract, reconcile and publish read every kind of benefit, the lists, their rooms and the card links ([server-interfaces.md](server-interfaces.md) 4.4). **Not built:** packages 3 to 6. A new list cannot be confirmed before the page of section 6, and the app leaves out a rule its engine cannot state (`CardBenefits.gives`). Section 9 lists what the build removes. Each builder folds its part into the spec that owns it and deletes it here.
+> **Built in part (D108, P55 to P60, P70, P82, P84).** Work packages 1, 2 and 5 (section 11). Package 1: the shapes in the schemas, the checks on both sides, spec-check, the tables, the fixtures, and the part `lounges` end to end. Package 2: extract, reconcile and publish read every kind of benefit, the lists, their rooms and the card links ([server-interfaces.md](server-interfaces.md) 4.4). Package 5: the app counts every kind of benefit and shows them, with the lounge finder ([catalog-schema.md](catalog-schema.md) section 4, [phone-data-model.md](phone-data-model.md) 8.4, [ui-design.md](ui-design.md)). **Not built:** packages 3, 4 and 6, and the hint of section 8. A new list cannot be confirmed before the page of section 6. Each builder folds its part into the spec that owns it and deletes it here.
 
 What the app must be able to say: how many lounge visits each card gives now, domestic and international apart, and what spending unlocked them; which lounges a card opens; and what else the card gives (golf, concierge, insurance and so on).
 
@@ -91,9 +91,7 @@ The ninth part of the data pack: `lounges`, `lounges.json`, format 1, canonical 
 
 ## 4. Changes to the `catalog` part
 
-**Built** (package 1): the shapes are in `catalog.schema.json` and [catalog-schema.md](catalog-schema.md): the card link with `zones` and `except` (section 2), the closed list of benefit types, `unlimited`, `quota_limit`, `spend_gate.months`, `spend_region`, `note`, a `period` that may be `null` (section 3), the cross-reference rules 2, 4, 9 and 11, and a card's `forex_markup_bp`. What follows here is not built.
-
-- **Kind.** A link of an airport rule opens airport rooms only, one of a railway rule railway rooms only, even when one list holds both. A room with zone `both` matches `domestic` and `international`.
+**Built** (package 1): the shapes are in `catalog.schema.json` and [catalog-schema.md](catalog-schema.md): the card link with `zones` and `except` (section 2), the closed list of benefit types, `unlimited`, `quota_limit`, `spend_gate.months`, `spend_region`, `note`, a `period` that may be `null` (section 3), the cross-reference rules 2, 4, 9 and 11, and a card's `forex_markup_bp`. The engine is catalog-schema.md section 4, with the vectors 19 to 32 in [fixtures/benefits/](fixtures/benefits/).
 
 **Can it say this?**
 
@@ -107,55 +105,6 @@ The ninth part of the data pack: `lounges`, `lounges.json`, format 1, canonical 
 | 1% fuel surcharge waived, up to ₹250 a month | yes | same |
 | 2% forex markup | no | card fact |
 | 1 visit at ₹50,000, 2 at ₹1,00,000 (steps); unused visits carried over; quarters counted from the card's start; one count shared by two cards | no | **no: held** |
-
-**Engine** (added to 4.3 to 4.10 of catalog-schema.md). `unlimited` rules have shape `quota`.
-
-1. **Usage** of a rule. A `benefit_usage_logged` event whose `rule_series` is a rule in force on the card counts on that rule only. Any other one (no series, or a series the card no longer has) and every `lounge_voucher_issued` counts by its `benefit_type`: on the card's one counted rule of that type; for the two airport types with no such rule, on its `airport_lounge` rule; and nowhere when there are several rules or none.
-2. **`unlimited`:** gate not met → `locked`, `available` 0; else `unlocked`, `available` null. `quota` and `used` are null. It adds nothing to a total's number.
-3. **`quota_limit`.** `W` is the limit's period containing as-of, whole, also where it begins before the rule's own period. `left = max(0, quota − used)`; `left_W = max(0, limit.quota − used in W)`; `available = min(left, left_W)`; `exhausted` at 0. The limit **binds** when `left_W < left`. Then the period named in the explanation, the total's `{this}` and the contribution's `period_end` are those of `W`. A rule that `needs_setup` still does, limit or not.
-4. **`previous_months`:** the window is the `months` full calendar months before the month of as-of, whatever the rule's period, so a benefit can lock again in the middle of a quarter. Not met: `locked`, or `missed` for a threshold.
-5. **`spend_region`:** section 7.
-6. **Described** rules have shape `info`, or `threshold` when gated.
-7. **`period` null:** the entitlement's `period` is null and it never `needs_setup`.
-8. **Quarters and months are calendar ones.** Nothing counts quarters from the card's start. A `card_anniversary_year` rule on a card with no start date stays `needs_setup` (Q9 is open; this build does not answer it).
-9. **Payments in another currency** count with the rupees they have, the phone's estimate included (D113, phone-data-model.md 8.8), so a gate can look met a little early or late until the bank posts them. One with no rate, "not in rupees yet", counts 0. `GateProgress` and `EarnProgress` say how many eligible spends in their window were left out that way: `unconverted`, left out of the JSON when 0.
-
-New output, each left out of the JSON when it has its default, so that fixtures 01 to 18 stay as they are: `Entitlement.unlimited` (false), `Entitlement.quota_limit` (`{quota, used, period, binds}`, null: the limit's own quota, its use in `W`, and `W` as `{type, start, end}`), `EntitlementTotal.unlimited_cards` (0; cards with an `unlocked` unlimited rule of the type).
-
-Explanations. `noun(0)` is the plural. With `period` null ` {this}` is left out.
-
-| Case | Template |
-|---|---|
-| unlimited, no gate | `Unlimited {noun(0)} on {card}: included with the card` |
-| unlimited, gate met | `Unlimited {noun(0)} on {card}: unlocked by {money(S)} spend {gate}` |
-| unlimited, locked, current gate | `0 {noun(0)} {this} on {card}: spend {money(R)} more {this} to unlock unlimited {noun(0)}` |
-| unlimited, locked, any other gate | as a quota: `0 {noun(0)} {this} on {card}: {money(S)} spent {last}, {money(T)} needed` |
-| `gate` and `last` for `previous_months` | `in the previous {n} months`; `last month` for 1 |
-| the limit binds, some left | the quota templates with `W`'s `{this}`, then always ` ({U} of {Q} used {this})` with the rule's |
-| the limit binds, none left | `0 {noun(0)} left {this} on {card}: all {limit.quota} for {this} used`, `{this}` being `W`'s |
-| total, some left and unlimited cards | `{N} {noun(N)} available, and unlimited on {n} card: {parts}` (`cards` unless 1) |
-| total, 0 left and unlimited cards | `Unlimited {noun(0)} on {n} card` (`cards` unless 1) |
-
-Nouns: `airport lounge visit`, `guest lounge visit`, `golf round`, `golf lesson`, `airport meet-and-greet`, `airport transfer`, `spa visit`, `movie offer`, `dining offer`.
-
-**Vectors** (`fixtures/benefits/` 19 to 32, there since package 1; package 5 makes the engine pass them). `N` stands for `Northwind Aurora Credit x4401`; the rule is a domestic lounge and as-of is 2026-12-16 unless stated.
-
-| # | Case | Expected |
-|---|---|---|
-| 19 | Unlimited, no gate, `period` null, 3 marks | `Unlimited domestic airport lounge visits on N: included with the card`; total `Unlimited domestic airport lounge visits on 1 card` |
-| 20 | Unlimited, `previous_months` 3, ₹50,000 needed, ₹42,000 spent from 1 Sep to 30 Nov and ₹20,000 in December | `0 domestic airport lounge visits on N: ₹42,000 spent in the previous 3 months, ₹50,000 needed` |
-| 21 | As-of 2027-01-10, 2 a quarter, same gate; ₹50,000 on 1 Oct at 00:10 IST and ₹9,000 on 30 Sep at 23:50 IST | window 1 Oct to 31 Dec; `2 domestic airport lounge visits this quarter on N: unlocked by ₹50,000 spend in the previous 3 months` |
-| 22 | The same with as-of 2027-02-01 | window 1 Nov to 31 Jan; `0 domestic airport lounge visits this quarter on N: ₹0 spent in the previous 3 months, ₹50,000 needed` |
-| 23 | 8 a year, 2 a quarter; 3 used this year, 1 of them this quarter | binds; `1 domestic airport lounge visit this quarter on N: included with the card (3 of 8 used this year)`; `period_end` 2026-12-31 |
-| 24 | The same, 2 used this quarter | `0 domestic airport lounge visits left this quarter on N: all 2 for this quarter used` |
-| 25 | The same, 7 used this year, 1 of them this quarter (a tie) | does not bind; `1 domestic airport lounge visit this year on N: included with the card (7 of 8 used)` |
-| 26 | 4 a card year from 15 Nov, 1 a quarter; one use on 20 Oct | the year has used 0, the quarter 1; `0 domestic airport lounge visits left this quarter on N: all 1 for this quarter used` |
-| 27 | The same with no card start date | `needs_setup`, as fixture 16 |
-| 28 | Golf: 4 a year in one series, 1 a month in another; a mark on the first, and a mark with no series | the first has 3 left, the second 1; the mark with no series counts nowhere |
-| 29 | `spend_region` `foreign`, 5 points per ₹100: a rupee spend, a foreign one posted at ₹2,104.55, a foreign one with no rupees | only the second earns; `unconverted` 1 |
-| 30 | Two `insurance_cover` rules with different descriptions, and one of them a second time | two entitlements of shape `info`, `{title} on N` |
-| 31 | `airport_lounge`, 6 a year; a voucher SMS of type `domestic_airport_lounge` | 5 left |
-| 32 | One card with 2 a quarter and one with unlimited | total `2 domestic airport lounge visits available, and unlimited on 1 card: 2 on N this quarter` |
 
 ## 5. Scraper
 
@@ -232,34 +181,15 @@ One page in place of `/seeded`; its actions, undo, "asking first" and ledger row
 
 ## 7. Spending abroad (answers Q27, P60)
 
-- **Region.** With `spend_region` `foreign`, a spend or refund counts only when its event is `international`; with `india`, only when it is not. That property comes with the app's foreign-currency work (D107; phone-data-model.md 8.8): the amount is foreign, or the message calls the transaction international. The amount is the event's rupee amount, estimated by the phone until the bank posts it, and one not in rupees yet counts 0 (section 4, engine 9).
-- An SMS that shows a foreign purchase only in rupees and does not say "international" cannot be recognised, so a foreign rule's figure is always "About".
+- **Region.** How the phone counts by `spend_region` is catalog-schema.md 4.4.
 - Extract sets it when the cited text says so, so the reconcile rule that tells such pairs apart by the words in their title also compares the field.
 - **Markup** is a cost and not a benefit, so it is no rule: fact `card_product` / `forex_markup`, value `{rate_bp}` (0 to 1000, without tax), published as optional `product.forex_markup_bp` with its citation among the product's. The phone adds it to its estimate of a payment in another currency (D113, phone-data-model.md 8.8), and 3.5% where a card has none; it changes no other figure.
 
 ## 8. Phone
 
-**Types.** `core-model`: `LoungeDirectory` (the part), the new fields of section 4, and `BenefitUsageLogged.rule_series` (nullable; stored manual entries decode unchanged).
+Which rooms a card opens and how uses are marked: [phone-data-model.md](phone-data-model.md) 8.4. The screens: [ui-design.md](ui-design.md). Left to build:
 
-**Which lounges a card opens** (`CardLounges` in `core-benefits`, pure, the only place that joins; the UI's own `LoungeAccess` stays a row type): the card's links in force today → their list → rooms with that list in `access`, of the rule's kind, minus `except`, that match `zones`. The count beside a room is the entitlement of the link's `rule_series`; with several, unlimited first, then the most left, then the lower series. A link of a `lounge_guest_visit` rule opens no room by itself.
-
-| Room | Link's rule and zones | Opens, with the count of |
-|---|---|---|
-| Domestic list, room in the international terminal | domestic, none | yes, the domestic rule |
-| Room zone `both` | international, `[international]` | yes, the international rule |
-| Any room in India | international, `[abroad]` | no |
-| Railway room on a list with both kinds | domestic, none | no |
-
-**Visits used.**
-
-1. **The user marks them,** as today, for any benefit with a `quota` (not an unlimited one: there is nothing to count down). It stores the rule series and the India date, today by default. The snackbar has "Undo", and the benefit's details list this period's marks, each with "Remove"; both delete the entry.
-   - **Marks are the user's own data, not derived.** They live in `manual_entries`, encrypted on the phone, and are never sent. A re-parse, a new pack or a rebuild from the messages puts them back into `events` from there; a card that is merged takes its marks along; clearing the app's data deletes them.
-2. **A voucher message** counts as one use (D24, unchanged).
-3. **The entry charge is only a hint.** Banks take ₹1, ₹2 or ₹25 at the lounge desk (ICICI's and Axis's terms). It is never counted by itself: the shop name may be a company's, a bank may send no message for so small an amount, and a voided or refunded entry looks alike. When a card with a lounge quota has such a spend, of exactly 100, 200 or 2,500 paise, whose merchant name has the word "lounge" or all the telling words of the name of a room that card opens, the app asks once whether to mark a visit. *Telling words:* the name's words after `normalise_lounge_name`, without `lounge`, `the`, `at`, `by`, `and`, `of`, `airport`, `terminal`, `domestic`, `international`, `executive`, `premium`; a room with fewer than two never matches this way. Each is looked for as a whole word. Not asked for a benefit that is unlimited, locked or used up, when a visit on that card and day is already marked, or after 14 days. "No" is stored in a small table of the user's data, `visit_answers`, by the message's id, which a re-parse keeps; "yes" is an ordinary mark of the charge's date. No notification.
-
-**When the part changes:** nothing is re-parsed; screens read the new one.
-
-**Fallback:** a link whose list has no lounges, or is missing, is a card with visits and no list. It says so (ui-design.md) and never disappears.
+**The entry charge is only a hint.** Banks take ₹1, ₹2 or ₹25 at the lounge desk (ICICI's and Axis's terms). It is never counted by itself: the shop name may be a company's, a bank may send no message for so small an amount, and a voided or refunded entry looks alike. When a card with a lounge quota has such a spend, of exactly 100, 200 or 2,500 paise, whose merchant name has the word "lounge" or all the telling words of the name of a room that card opens, the app asks once whether to mark a visit. *Telling words:* the name's words after `normalise_lounge_name`, without `lounge`, `the`, `at`, `by`, `and`, `of`, `airport`, `terminal`, `domestic`, `international`, `executive`, `premium`; a room with fewer than two never matches this way. Each is looked for as a whole word. Not asked for a benefit that is unlimited, locked or used up, when a visit on that card and day is already marked, or after 14 days. "No" is stored in a small table of the user's data, `visit_answers`, by the message's id, which a re-parse keeps; "yes" is an ordinary mark of the charge's date. On screen it is at most one quiet row, on Benefits and that card's page: "Aurora ··4401 was charged ₹2 at a lounge on 17 Dec.", "Mark a visit used", "No". Either answer ends it. No notification.
 
 ## 9. Removed when this is built
 
@@ -269,9 +199,8 @@ One page in place of `/seeded`; its actions, undo, "asking first" and ledger row
 | `publish/snapshot.py` | building lounges and programmes; it moves to the pack's collector |
 | extract | `location_code` and `city` from the model |
 | Review | `/seeded` |
-| App | `benefitTypeFor`, the zone-to-type lookup in `ui/benefits/BenefitsState.kt` |
 
-Gone since package 1: the first two rows, and `benefitTypeFor`.
+Gone since package 1: the first two rows.
 
 **Fixtures.** `scraper/tests/pack/make_golden.py` writes the signed ones (the test key is public), and a test runs it. No other package touches them: a test that needs a variant makes it itself.
 
@@ -290,18 +219,18 @@ They start when the data pack (its scraper, API and app parts), the merchant cod
 
 | # | Package | Owns | Gives the others |
 |---|---|---|---|
-| 1 (built) | **Shapes** | `catalog.schema.json`, `data-pack/*.schema.json` and their copies in `publish/` and `pack/schemas/`; `example-manifest.json`; `fixtures/pack`, `fixtures/catalog`, `fixtures/benefits`; `tools/spec-check`; the migration; `scraper/scraper/pack/`, `publish/snapshot.py`, `publish/validate.py`, `publish/changelog.py`; `data/pack/{lounges,catalog,manifest}.json`; `api/internal/pack` tests; `core-model`, and the app's part reader under `net` | Everything typed: tables, schemas, Kotlin types, the vectors. Today's behaviour stays: the app reads lounges from the new part, and leaves out a rule with a field its engine does not compute. It also makes the smallest changes in the others' files that the new tables and fact shapes force, `tests/e2e` included, so that `main` stays green; from then on the owners below hold them |
+| 1 (built) | **Shapes** | `catalog.schema.json`, `data-pack/*.schema.json` and their copies in `publish/` and `pack/schemas/`; `example-manifest.json`; `fixtures/pack`, `fixtures/catalog`, `fixtures/benefits`; `tools/spec-check`; the migration; `scraper/scraper/pack/`, `publish/snapshot.py`, `publish/validate.py`, `publish/changelog.py`; `data/pack/{lounges,catalog,manifest}.json`; `api/internal/pack` tests; `core-model`, and the app's part reader under `net` | Everything typed: tables, schemas, Kotlin types, the vectors. Today's behaviour stays: the app reads lounges from the new part. It also makes the smallest changes in the others' files that the new tables and fact shapes force, `tests/e2e` included, so that `main` stays green; from then on the owners below hold them |
 | 2 (built) | **Scraper: reading** | `extract/`, `reconcile/`, `publish/facts.py`, and their tests | The facts of server-interfaces.md 4.4 |
 | 3 | **Scraper: finding, places, merging** | `discover/`, `fetch/sitemaps.py`, `lounges/` with `places.json`, `db/seeds/lounges/` and its generated SQL, `db/seeds/build.py`, GAPS.md | `places.lookup(kind: str, text: str) -> list[Place]` (one item is a hit), agreed here so that 2 can start with a stub |
 | 4 | **Review page** | `api/internal/review/` | |
-| 5 | **App** (Opus) | `core-benefits`, `core-domain`, `data`, `ui`. Engine and `CardLounges` first, then the screens | |
+| 5 (built) | **App** (Opus) | `core-benefits`, `core-domain`, `data`, `ui`. Engine and `CardLounges` first, then the screens | |
 | 6 | **Priority Pass** (only on a yes to Q30, after 3) | a new `lounges/priority_pass.py`, its source rows and tests | Nothing depends on it |
 
 `docs/`: each package moves its own part of this file into the spec that owns it; the last one deletes the file.
 
 **Done when**
 
-1. The golden pack verifies in Go, Python and Kotlin with nine parts; each check of section 3 has a bad part that is refused by whom section 3 says; the same tables give the same bytes twice; an unconfirmed seeded row and a `candidate` list are in no part; a link to a list rejected after the snapshot still makes a pack, with the list and no rooms; one card with a domestic and an international link to one list passes database, schema and reader; the converted bundle passes `pack-bundle --check`; vectors 19 to 32 are checked by an independent small implementation, as the first 18 were, and wait for package 5 in the app's conformance test; `make test` and the end-to-end run pass.
+1. The golden pack verifies in Go, Python and Kotlin with nine parts; each check of section 3 has a bad part that is refused by whom section 3 says; the same tables give the same bytes twice; an unconfirmed seeded row and a `candidate` list are in no part; a link to a list rejected after the snapshot still makes a pack, with the list and no rooms; one card with a domestic and an international link to one list passes database, schema and reader; the converted bundle passes `pack-bundle --check`; vectors 19 to 32 are checked by an independent small implementation, as the first 18 were; `make test` and the end-to-end run pass.
 2. A synthetic document with two sets gives two lists, and each card its own; a name wrapped over two lines is found and an invented one refused; an invented place or card is refused; "Goa" alone is held; a card on two networks gets a link for each, and a line that names one network only that one; "refer to Visa" gives no link; an international rule with silent zones is held; a footnote gives `except`. One synthetic document for each row of "Can it say this?"; steps are held as `not_expressible`; a number that is not in a quote is refused; "No golf benefit" makes no rule; `forex_markup` publishes on the product.
 3. "Allahabad" gives `IXD`; the table's tests of 5.2 pass; an off-domain link to an unknown host is dropped; a full re-read that lacks a room ends it with a `left_list` row, a shortened one ends nothing, and one the owner confirmed only gets `missing_since`; a list confirmed tonight has its listings in tonight's pack; the seeds load twice without a change, and over a database seeded before them give Set A and Set B with My Zone's link intact.
 4. Each gap of section 6 appears for a seeded database that has it and goes when fixed; the number of lounges equals what the pack gives for that card; *Not right* on a fact-backed link takes it out of the next snapshot, and *Undo* brings it back; *Same room as* and its undo restore every row; setting one list for several cards asks first above 5; the old D70 tests pass on the new routes.

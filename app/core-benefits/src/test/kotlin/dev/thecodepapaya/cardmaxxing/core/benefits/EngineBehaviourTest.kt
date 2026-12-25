@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.core.benefits
 
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
+import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Event
@@ -16,6 +17,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.QuotaLimit
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendGate
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendRegion
 import dev.thecodepapaya.cardmaxxing.core.model.estimated
 import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import java.time.Instant
@@ -67,8 +73,8 @@ class EngineBehaviourTest {
         balanceAfter = null,
     )
 
-    private fun logged(id: String, at: String, type: BenefitType = BenefitType.DOMESTIC_AIRPORT_LOUNGE, count: Int = 1) =
-        BenefitUsageLogged(EventId(id), cardA, Instant.parse(at), EventSource.Manual, type, count)
+    private fun logged(id: String, at: String, type: BenefitType = BenefitType.DOMESTIC_AIRPORT_LOUNGE, count: Int = 1, series: String? = null) =
+        BenefitUsageLogged(EventId(id), cardA, Instant.parse(at), EventSource.Manual, type, count, series)
 
     @Test
     fun `result does not depend on input order and is repeatable`() {
@@ -107,13 +113,17 @@ class EngineBehaviourTest {
         assertTrue(exhausted.totals.single().contributions.isEmpty())
     }
 
-    private fun EntitlementState.sureOfAll() = copy(entitlements = entitlements.map { it.copy(gate = it.gate?.copy(estimatedPaise = Paise.ZERO)) })
+    private fun EntitlementState.sureOfAll() = copy(entitlements = entitlements.map {
+        it.copy(gate = it.gate?.copy(estimatedPaise = Paise.ZERO, unconverted = 0), earn = it.earn?.copy(unconverted = 0))
+    })
 
     @Test
     fun `a spend not in rupees yet counts toward no gate or cap until it has a rupee value, and an estimate is one`() {
         val locked = Fixtures.load("04-")
         val abroad = spend("usd", "2026-11-10T06:30:00Z", 0).copy(foreign = ForeignAmount(100_000_00, "USD"), international = true)
-        assertEquals(locked.expected, locked.run(events = locked.events + abroad))
+        val without = locked.run(events = locked.events + abroad)
+        assertEquals(locked.expected, without.sureOfAll())
+        assertEquals(setOf(1), without.entitlements.mapNotNull { it.gate?.unconverted }.toSet(), "and the gate says that one is left out")
         // The bank's figure, the user's or an estimate then counts exactly as a spend in rupees does.
         val rupees = Paise(10_000_000_00)
         for (from in RupeeSource.entries) {
@@ -128,7 +138,7 @@ class EngineBehaviourTest {
         val capped = Fixtures.load("07-")
         val first = capped.events.filterIsInstance<Spend>()[1] // in the cycle that is asked about
         val open = abroad.copy(occurredAt = first.occurredAt, instrumentId = first.instrumentId, category = first.category)
-        assertEquals(capped.expected, capped.run(events = capped.events + open))
+        assertEquals(capped.expected, capped.run(events = capped.events + open).sureOfAll())
         // An estimate fills a cap exactly as the same rupees do.
         val estimated = open.estimated(RupeeEstimate(84_000_000, LocalDate.of(2026, 12, 1), 350)) as Spend
         assertEquals(Paise(8_694_000_00), estimated.amount)
@@ -266,5 +276,180 @@ class EngineBehaviourTest {
         val state = f.run(catalog = other, events = events)
         assertEquals("2 uses this month on Northwind Aurora Credit x4401: included with the card (1 of 3 used)", state.entitlements.single().explanation)
         assertEquals("2 uses available: 2 on Northwind Aurora Credit x4401 this month", state.totals.single().explanation)
+    }
+
+    /** Fixture 01's only rule as [change] makes it, on a card with [events]; as-of is 23 December 2026. */
+    private fun evaluate(vararg events: Event, change: (BenefitRule) -> BenefitRule): EntitlementState {
+        val f = Fixtures.load("01-")
+        return f.run(catalog = f.catalog.copy(benefitRules = f.catalog.benefitRules.map(change)), events = events.toList())
+    }
+
+    private fun one(vararg events: Event, change: (BenefitRule) -> BenefitRule) = evaluate(*events, change = change).entitlements.single()
+
+    @Test
+    fun `every kind with a quota is counted under its own name`() {
+        val names = mapOf(
+            BenefitType.DOMESTIC_AIRPORT_LOUNGE to "domestic airport lounge visit", BenefitType.INTERNATIONAL_AIRPORT_LOUNGE to "international airport lounge visit",
+            BenefitType.AIRPORT_LOUNGE to "airport lounge visit", BenefitType.RAILWAY_LOUNGE to "railway lounge visit",
+            BenefitType.LOUNGE_GUEST_VISIT to "guest lounge visit", BenefitType.GOLF_ROUND to "golf round", BenefitType.GOLF_LESSON to "golf lesson",
+            BenefitType.MEET_AND_GREET to "airport meet-and-greet", BenefitType.AIRPORT_TRANSFER to "airport transfer", BenefitType.SPA_VISIT to "spa visit",
+            BenefitType.MOVIE_OFFER to "movie offer", BenefitType.DINING_OFFER to "dining offer",
+        )
+        for (type in BenefitType.entries) {
+            val e = one(logged("u", "2026-12-04T06:30:00Z", type = type)) { it.copy(benefitType = type) }
+            assertEquals("2 ${names[type] ?: "use"}s this month on Northwind Aurora Credit x4401: included with the card (1 of 3 used)", e.explanation)
+        }
+    }
+
+    @Test
+    fun `a described kind is only told, and with a gate it is reached by spending`() {
+        for (type in BenefitType.entries.filter { it.isDescribed }) {
+            val told = one { it.copy(benefitType = type, quota = null, period = null, rewardDescription = "Someone to call") }
+            assertEquals(EntitlementStatus.INFO, told.status)
+            assertEquals(null, told.period)
+        }
+        val gate = SpendGate(Paise(1_000_000), GateMeasuredOver.PREVIOUS_MONTHS, months = 1)
+        fun cover(vararg events: Event) = one(*events) { it.copy(benefitType = BenefitType.INSURANCE_COVER, title = "Travel cover", quota = null, period = null, spendGate = gate, rewardDescription = "Cover") }
+        assertEquals(EntitlementStatus.MISSED, cover().status)
+        assertEquals("Travel cover on Northwind Aurora Credit x4401: ₹0 spent last month, ₹10,000 needed", cover().explanation)
+        val met = cover(spend("s", "2026-11-10T06:30:00Z", 1_000_000))
+        assertEquals(EntitlementStatus.ACHIEVED, met.status)
+        assertEquals("Travel cover on Northwind Aurora Credit x4401: unlocked by ₹10,000 spend last month", met.explanation)
+    }
+
+    @Test
+    fun `unlimited visits open and lock with their gate`() {
+        val gate = SpendGate(Paise(1_000_000), GateMeasuredOver.CURRENT_PERIOD)
+        fun visits(vararg events: Event) = evaluate(*events) { it.copy(quota = null, unlimited = true, spendGate = gate) }
+        val locked = visits(spend("s", "2026-12-04T06:30:00Z", 400_000)).entitlements.single()
+        assertEquals(0, locked.available)
+        assertEquals(
+            "0 domestic airport lounge visits this month on Northwind Aurora Credit x4401: spend ₹6,000 more this month to unlock unlimited domestic airport lounge visits",
+            locked.explanation,
+        )
+        val open = visits(spend("s", "2026-12-04T06:30:00Z", 1_000_000), logged("u", "2026-12-05T06:30:00Z"))
+        val e = open.entitlements.single()
+        assertEquals(EntitlementStatus.UNLOCKED, e.status)
+        assertEquals(listOf(null, null, null), listOf(e.quota, e.used, e.available), "nothing to count down")
+        assertEquals("Unlimited domestic airport lounge visits on Northwind Aurora Credit x4401: unlocked by ₹10,000 spend this month", e.explanation)
+        assertEquals(1, open.totals.single().unlimitedCards)
+    }
+
+    @Test
+    fun `a gate over past months takes whole months, across a year's end`() {
+        val f = Fixtures.load("01-")
+        val rule = f.catalog.benefitRules.single().copy(spendGate = SpendGate(Paise(1_000_000), GateMeasuredOver.PREVIOUS_MONTHS, months = 12))
+        val gate = f.run(catalog = f.catalog.copy(benefitRules = listOf(rule)), asOf = LocalDate.parse("2026-03-31")).entitlements.single().gate!!
+        assertEquals(DateWindow(LocalDate.parse("2025-03-01"), LocalDate.parse("2026-02-28")), gate.window)
+    }
+
+    @Test
+    fun `a second limit locks with the gate and never adds to the first`() {
+        val yearly: (BenefitRule) -> BenefitRule = { it.copy(period = PeriodType.CALENDAR_YEAR, quota = 3, quotaLimit = QuotaLimit(2, PeriodType.CALENDAR_QUARTER)) }
+        assertEquals(2, one(change = yearly).available)
+        val e = one(logged("a", "2026-02-04T06:30:00Z", count = 2), change = yearly)
+        assertEquals(1, e.available, "one of three is left, though the quarter would allow two")
+        assertEquals(false, e.quotaLimit!!.binds)
+        val locked = one { yearly(it).copy(spendGate = SpendGate(Paise(1_000_000), GateMeasuredOver.CURRENT_PERIOD)) }
+        assertEquals(EntitlementStatus.LOCKED, locked.status)
+        assertEquals(0, locked.available)
+    }
+
+    @Test
+    fun `spending in one region alone counts for a rule that says so`() {
+        val home = spend("in", "2026-12-04T06:30:00Z", 100_000)
+        val abroad = spend("out", "2026-12-05T06:30:00Z", 300_000).copy(international = true)
+        val back = refund("back", "2026-12-06T06:30:00Z", 50_000).copy(international = true)
+        fun spent(region: SpendRegion?) = one(home, abroad, back) { it.copy(spendRegion = region, spendGate = SpendGate(Paise(1), GateMeasuredOver.CURRENT_PERIOD)) }
+            .gate!!.eligibleSpendPaise.value
+        assertEquals(listOf(350_000L, 250_000L, 100_000L), listOf(null, SpendRegion.FOREIGN, SpendRegion.INDIA).map(::spent))
+    }
+
+    @Test
+    fun `an estimate opens a gate over spending abroad, and the gate says how much of it is one`() {
+        val abroad = spend("usd", "2026-12-05T06:30:00Z", 0).copy(foreign = ForeignAmount(100_00, "USD"), international = true)
+            .estimated(RupeeEstimate(84_000_000, LocalDate.of(2026, 12, 1), 0)) as Spend
+        val e = one(abroad) { it.copy(spendRegion = SpendRegion.FOREIGN, spendGate = SpendGate(Paise(840_000), GateMeasuredOver.CURRENT_PERIOD)) }
+        assertEquals(EntitlementStatus.UNLOCKED, e.status)
+        assertEquals(Paise(840_000), e.gate!!.estimatedPaise)
+    }
+
+    @Test
+    fun `a use counts on the benefit it names, else on the only one of its kind`() {
+        fun left(type: BenefitType, vararg uses: Event): List<Int?> {
+            val f = Fixtures.load("01-")
+            val golf = f.catalog.benefitRules.single().copy(id = "g.v1", series = "g", benefitType = BenefitType.GOLF_ROUND)
+            val rules = listOf(golf.copy(benefitType = type), golf.copy(id = "l.v1", series = "l", benefitType = BenefitType.GOLF_LESSON, quota = 2))
+            return f.run(catalog = f.catalog.copy(benefitRules = rules), events = uses.toList()).entitlements.map { it.available }
+        }
+        val at = "2026-12-04T06:30:00Z"
+        assertEquals(listOf(2, 2), left(BenefitType.GOLF_ROUND, logged("a", at, BenefitType.GOLF_ROUND, series = "g")))
+        assertEquals(listOf(2, 2), left(BenefitType.GOLF_ROUND, logged("a", at, BenefitType.GOLF_ROUND, series = "gone")), "a series the card no longer has")
+        assertEquals(listOf(3, 2), left(BenefitType.GOLF_ROUND, logged("a", at, BenefitType.SPA_VISIT)), "none of its kind")
+        assertEquals(listOf(2, 2), left(BenefitType.AIRPORT_LOUNGE, logged("a", at, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE)), "one count for both airport kinds")
+        assertEquals(listOf(3, 2), left(BenefitType.AIRPORT_LOUNGE, logged("a", at, BenefitType.RAILWAY_LOUNGE)))
+    }
+
+    @Test
+    fun `a use of an unlimited kind takes nothing from the count for any airport lounge`() {
+        val f = Fixtures.load("01-")
+        val any = f.catalog.benefitRules.single().copy(id = "any.v1", series = "any", benefitType = BenefitType.AIRPORT_LOUNGE)
+        val free = any.copy(id = "dom.v1", series = "dom", benefitType = BenefitType.DOMESTIC_AIRPORT_LOUNGE, quota = null, unlimited = true)
+        val left = f.run(catalog = f.catalog.copy(benefitRules = listOf(any, free)), events = listOf(logged("u", "2026-12-04T06:30:00Z"))).entitlements.associate { it.ruleSeries to it.available }
+        assertEquals(mapOf("any" to 3, "dom" to null), left)
+    }
+
+    @Test
+    fun `a second limit starts again at the India quarter while the year goes on, and the year does at new year`() {
+        val f = Fixtures.load("01-")
+        val rule = f.catalog.benefitRules.single().copy(period = PeriodType.CALENDAR_YEAR, quota = 4, quotaLimit = QuotaLimit(2, PeriodType.CALENDAR_QUARTER), effectiveFrom = LocalDate.parse("2025-01-01"), effectiveTo = null)
+        // 23:59 on 30 June and 00:00 on 1 July in India.
+        val uses = listOf(logged("a", "2026-06-30T18:29:00Z"), logged("b", "2026-06-30T18:30:00Z"), logged("c", "2026-06-10T06:30:00Z"))
+        fun left(day: String, events: List<Event> = uses) = f.run(catalog = f.catalog.copy(benefitRules = listOf(rule)), events = events, asOf = LocalDate.parse(day)).entitlements.single().available
+        assertEquals(listOf(0, 1, 1, 4 - 2), listOf(left("2026-06-30"), left("2026-07-01"), left("2026-12-31"), left("2027-01-01")))
+        assertEquals(2, left("2026-07-01", uses - uses[1]), "a use taken back is there again")
+        assertEquals(1, left("2026-07-01", uses - uses[1] + logged("again", "2026-07-01T06:30:00Z")), "and marked again counts once")
+    }
+
+    @Test
+    fun `a gate over past months opens and locks again on the first of a month in India`() {
+        val f = Fixtures.load("01-")
+        val rule = f.catalog.benefitRules.single().copy(
+            period = PeriodType.CALENDAR_QUARTER, effectiveFrom = LocalDate.parse("2025-01-01"), effectiveTo = null,
+            spendGate = SpendGate(Paise(1_000_000), GateMeasuredOver.PREVIOUS_MONTHS, months = 1),
+        )
+        // 00:00 on 1 October in India.
+        val spent = listOf(spend("s", "2026-09-30T18:30:00Z", 1_000_000))
+        fun status(day: String) = f.run(catalog = f.catalog.copy(benefitRules = listOf(rule)), events = spent, asOf = LocalDate.parse(day)).entitlements.single().status
+        assertEquals(
+            listOf(EntitlementStatus.LOCKED, EntitlementStatus.UNLOCKED, EntitlementStatus.UNLOCKED, EntitlementStatus.LOCKED),
+            listOf("2026-10-31", "2026-11-01", "2026-11-30", "2026-12-01").map(::status),
+        )
+    }
+
+    @Test
+    fun `two benefits of a kind on two cards are counted each on its own, and a use that names neither on none`() {
+        val f = Fixtures.load("01-")
+        val a = f.catalog.benefitRules.single()
+        val b = a.copy(id = "b.v1", series = "b", quota = 5)
+        val second = f.instruments.first { it.id == cardA }.copy(id = InstrumentId("card-b"), last4 = "9002")
+        val at = "2026-12-04T06:30:00Z"
+        val state = f.run(
+            catalog = f.catalog.copy(benefitRules = listOf(a, b)), instruments = listOf(f.instruments.first { it.id == cardA }, second),
+            events = listOf(logged("named", at, series = "b"), logged("vague", at), logged("other", at, series = a.series).copy(instrumentId = second.id)),
+        )
+        assertEquals(
+            mapOf((cardA to a.series) to 3, (cardA to "b") to 4, (second.id to a.series) to 2, (second.id to "b") to 5),
+            state.entitlements.associate { (it.instrumentId to it.ruleSeries) to it.available },
+        )
+        assertEquals(14, state.totals.single().available)
+    }
+
+    @Test
+    fun `very large spending and use neither overflow nor go below nothing`() {
+        val gate = SpendGate(Paise(Long.MAX_VALUE / 4), GateMeasuredOver.CURRENT_PERIOD)
+        val e = one(spend("s", "2026-12-04T06:30:00Z", 900_000_000_000_000), logged("u", "2026-12-04T06:30:00Z", count = Int.MAX_VALUE)) { it.copy(quota = Int.MAX_VALUE) }
+        assertEquals(0, e.available)
+        assertEquals(EntitlementStatus.LOCKED, one(spend("s", "2026-12-04T06:30:00Z", 900_000_000_000_000)) { it.copy(spendGate = gate) }.status)
     }
 }

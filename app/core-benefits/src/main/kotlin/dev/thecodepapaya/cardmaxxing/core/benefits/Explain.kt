@@ -39,16 +39,21 @@ object Explain {
         EarnUnit.POINTS -> pts(v)
     }
 
-    /**
-     * Lounge nouns per the spec. The schema also lets `welcome_benefit` and `other` rules carry a quota, for which the
-     * spec defines no noun; those read "use"/"uses" (reported as a spec gap).
-     */
+    /** What a quota counts; a type with no noun of its own reads "use". */
     fun noun(type: BenefitType, n: Int): String {
         val base = when (type) {
             BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "domestic airport lounge visit"
             BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "international airport lounge visit"
             BenefitType.AIRPORT_LOUNGE -> "airport lounge visit"
             BenefitType.RAILWAY_LOUNGE -> "railway lounge visit"
+            BenefitType.LOUNGE_GUEST_VISIT -> "guest lounge visit"
+            BenefitType.GOLF_ROUND -> "golf round"
+            BenefitType.GOLF_LESSON -> "golf lesson"
+            BenefitType.MEET_AND_GREET -> "airport meet-and-greet"
+            BenefitType.AIRPORT_TRANSFER -> "airport transfer"
+            BenefitType.SPA_VISIT -> "spa visit"
+            BenefitType.MOVIE_OFFER -> "movie offer"
+            BenefitType.DINING_OFFER -> "dining offer"
             else -> "use"
         }
         return if (n == 1) base else base + "s"
@@ -61,6 +66,9 @@ object Explain {
         PeriodType.STATEMENT_CYCLE -> "this statement cycle"
         PeriodType.CARD_ANNIVERSARY_YEAR -> "this card year"
     }
+
+    /** The window of a gate over whole calendar months. */
+    fun previousMonths(months: Int): String = if (months == 1) "last month" else "in the previous $months months"
 
     fun lastPeriod(type: PeriodType): String = when (type) {
         PeriodType.CALENDAR_MONTH -> "last month"

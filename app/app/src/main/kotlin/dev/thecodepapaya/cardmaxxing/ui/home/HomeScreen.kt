@@ -379,7 +379,7 @@ private fun LazyListScope.benefits(
                         headline = t.label,
                         supporting = t.summary,
                         leading = { IconTile(t.type.icon(), tone = Tone.Accent) },
-                        trailing = { AnimatedCount(t.available.toString(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface) },
+                        trailing = { AnimatedCount(t.figure, style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface) },
                         onClick = onOpenBenefits,
                         onClickLabel = "Open benefits",
                     )
@@ -402,13 +402,13 @@ private fun HeadlineCard(
     onOpenCard: (InstrumentId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val available = total.available > 0
+    val available = total.usable
     val foldable = total.byCard.size > 1
     CcCard(modifier, contentPadding = PaddingValues(0.dp), spacing = 0.dp) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clearAndSetSemantics { contentDescription = "${total.available} ${total.unit} ready to use. ${total.summary}" }
+                .clearAndSetSemantics { contentDescription = "${total.figure} ${total.unit} ready to use. ${total.summary}" }
                 .padding(Spacing.lg),
             verticalAlignment = Alignment.Top,
         ) {
@@ -419,7 +419,7 @@ private fun HeadlineCard(
                 // quota (D84); then what it counts and across which cards, on the full width.
                 Row {
                     AnimatedCount(
-                        total.available.toString(),
+                        total.figure,
                         Modifier.alignByBaseline(),
                         style = CcTheme.numbers.large,
                         color = if (available) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -486,7 +486,7 @@ private fun ContributionLine(c: ContributionRow, showCount: Boolean, onClick: ()
             {
                 // Stacked, so the unit costs no width the reason needs at large text.
                 Column(horizontalAlignment = Alignment.End) {
-                    AnimatedCount(c.available.toString(), style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface)
+                    AnimatedCount(c.figure, style = CcTheme.numbers.row, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         c.availableUnit,
                         style = MaterialTheme.typography.bodySmall,

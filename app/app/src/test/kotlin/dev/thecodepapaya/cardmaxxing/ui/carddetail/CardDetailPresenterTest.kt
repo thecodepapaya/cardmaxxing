@@ -36,6 +36,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import org.junit.Test
 
 /** The card detail presenter's display fields and the view model's error and retry path (synthetic data only). */
@@ -447,5 +449,46 @@ class CardDetailPresenterTest {
         assertEquals("Your actual bill may be higher.", s.cycle!!.caveat)
         val row = s.recent.first { it.amount == "≈ ₹2,404" }
         assertTrue(row.subtitle, row.subtitle.replace('\u00A0', ' ').endsWith("USD 25.00"))
+    }
+
+    @Test fun aPremiumCardListsLoungesFirstAndWhatIsOnlyDescribedLast() {
+        val s = PremiumSamples.detail()
+        assertEquals(listOf("Domestic airport lounge visits", "International lounge visits"), s.benefits.take(2).map { it.title })
+        assertEquals(listOf(BenefitStage.ALSO), s.benefits.takeLast(5).map { it.stage }.distinct())
+        assertEquals("Paying in another currency: 2% extra, plus tax", s.forexLine)
+        assertEquals("6 in 4 cities", s.loungeAccess!!.summary)
+        assertTrue(s.loungeAccess!!.notes.isEmpty())
+        assertTrue("the finder can show the other cards' too", s.lounges.size > 6)
+    }
+
+    @Test fun aMissingLoungeListIsSaidAndNeverHidesTheVisits() {
+        val none = PremiumSamples.detailWithoutLists()
+        assertNull(none.loungeAccess!!.summary)
+        assertEquals(
+            listOf("We don't have this card's domestic airport lounge list yet. Check with your bank.", "Use your international lounge visits at Globe Pass lounges outside India."),
+            none.loungeAccess!!.notes.map { it.text.replace('\u00A0', ' ') },
+        )
+        assertEquals(listOf(null, "https://globepass.example/lounges"), none.loungeAccess!!.notes.map { it.findUrl })
+        assertTrue(none.benefits.first().isLounge)
+        // One kind has a list and the other does not: the line names the missing one.
+        val partly = PremiumSamples.detail(PremiumSamples.catalog.copy(cardProgrammes = PremiumSamples.catalog.cardProgrammes.filter { it.programmeId != "globe-pass" }))
+        assertEquals("We don't have this card's international lounge list yet. Check with your bank.", partly.loungeAccess!!.notes.single().text.replace('\u00A0', ' '))
+        // A card with no lounge visits says nothing about lounges.
+        val noVisits = PremiumSamples.catalog.copy(benefitRules = PremiumSamples.catalog.benefitRules.filterNot { it.benefitType == BenefitType.DOMESTIC_AIRPORT_LOUNGE || it.benefitType == BenefitType.INTERNATIONAL_AIRPORT_LOUNGE })
+        assertNull(PremiumSamples.detail(noVisits).loungeAccess)
+    }
+
+    @Test fun noChargeAbroadIsSaidAndAnUnknownOneIsNot() {
+        fun line(bp: Int?) = PremiumSamples.detail(PremiumSamples.catalog.let { c -> c.copy(products = c.products.map { it.copy(forexMarkupBp = bp) }) }).forexLine
+        assertEquals("No extra charge for paying in another currency", line(0))
+        assertEquals("Paying in another currency: 3.5% extra, plus tax", line(350))
+        assertNull(line(null))
+    }
+
+    @Test fun marksAreThisPeriodsAndFallBackToTheKind() {
+        val e = PremiumSamples.detail().benefits.first { it.type == BenefitType.INTERNATIONAL_AIRPORT_LOUNGE }
+        assertEquals(3, e.marks.size)
+        assertEquals("manual:3", e.marks.first().id)
+        assertTrue(PremiumSamples.detail().benefits.first { it.type == BenefitType.LOUNGE_GUEST_VISIT }.marks.isEmpty())
     }
 }

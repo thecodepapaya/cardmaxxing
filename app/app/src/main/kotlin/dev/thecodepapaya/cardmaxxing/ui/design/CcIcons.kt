@@ -103,6 +103,61 @@ object CcIcons {
             curveTo(13.4f, 4.8f, 16.5f, 4.6f, 16.5f, 6.6f); curveTo(16.5f, 8.6f, 14f, 9f, 12f, 9f)
         }
     }
+    /** A flag on a green, with the ball beside it. */
+    val Golf: ImageVector by lazy {
+        icon("Golf", REGULAR) {
+            line(8f, 3.5f, 8f, 20f); moveTo(8f, 4f); lineTo(17f, 7.5f); lineTo(8f, 11f)
+            line(4.5f, 20f, 19.5f, 20f); circle(15.5f, 16.2f, 1.3f)
+        }
+    }
+
+    /** A desk bell. */
+    val Bell: ImageVector by lazy {
+        icon("Bell", REGULAR) {
+            moveTo(4.5f, 16f); arcTo(7.5f, 7.5f, 0f, false, true, 19.5f, 16f); close()
+            line(12f, 8.5f, 12f, 6f); line(10f, 6f, 14f, 6f); line(4f, 19.5f, 20f, 19.5f)
+        }
+    }
+
+    val Ticket: ImageVector by lazy {
+        icon("Ticket", REGULAR) {
+            moveTo(5f, 6.5f); lineTo(19f, 6.5f); arcTo(1.5f, 1.5f, 0f, false, true, 20.5f, 8f); lineTo(20.5f, 10f)
+            arcTo(2f, 2f, 0f, false, false, 20.5f, 14f); lineTo(20.5f, 16f); arcTo(1.5f, 1.5f, 0f, false, true, 19f, 17.5f); lineTo(5f, 17.5f)
+            arcTo(1.5f, 1.5f, 0f, false, true, 3.5f, 16f); lineTo(3.5f, 14f); arcTo(2f, 2f, 0f, false, false, 3.5f, 10f); lineTo(3.5f, 8f)
+            arcTo(1.5f, 1.5f, 0f, false, true, 5f, 6.5f); close()
+            line(14f, 9.5f, 14f, 10.5f); line(14f, 13.5f, 14f, 14.5f)
+        }
+    }
+
+    /** Fork and knife. */
+    val Dining: ImageVector by lazy {
+        icon("Dining", REGULAR) {
+            line(8f, 3.5f, 8f, 20.5f); moveTo(5.5f, 3.5f); lineTo(5.5f, 7.5f); arcTo(2.5f, 2.5f, 0f, false, false, 10.5f, 7.5f); lineTo(10.5f, 3.5f)
+            moveTo(16f, 20.5f); lineTo(16f, 3.5f); curveTo(18.2f, 5f, 18.8f, 9f, 18.8f, 13f); lineTo(16f, 13f)
+        }
+    }
+
+    /** A flower of three petals. */
+    val Spa: ImageVector by lazy {
+        icon("Spa", REGULAR) {
+            moveTo(12f, 4.5f); curveTo(15.4f, 8.2f, 15.4f, 14f, 12f, 18.5f); curveTo(8.6f, 14f, 8.6f, 8.2f, 12f, 4.5f); close()
+            moveTo(9.3f, 11.8f); curveTo(7.6f, 10.7f, 5.6f, 10.2f, 3.5f, 10.3f); curveTo(4.3f, 15.2f, 7.6f, 18.4f, 12f, 18.5f)
+            curveTo(16.4f, 18.4f, 19.7f, 15.2f, 20.5f, 10.3f); curveTo(18.4f, 10.2f, 16.4f, 10.7f, 14.7f, 11.8f)
+        }
+    }
+
+    /** A car from the front. */
+    val Car: ImageVector by lazy {
+        icon("Car", REGULAR) {
+            moveTo(4f, 17f); lineTo(4f, 12.5f); lineTo(6.2f, 7.2f); arcTo(1.5f, 1.5f, 0f, false, true, 7.6f, 6.2f); lineTo(16.4f, 6.2f)
+            arcTo(1.5f, 1.5f, 0f, false, true, 17.8f, 7.2f); lineTo(20f, 12.5f); lineTo(20f, 17f); close()
+            line(4.2f, 12f, 19.8f, 12f); line(6.5f, 17f, 6.5f, 19.5f); line(17.5f, 17f, 17.5f, 19.5f); dot(7.7f, 14.5f); dot(16.3f, 14.5f)
+        }
+    }
+
+    val Person: ImageVector by lazy {
+        icon("Person", REGULAR) { circle(12f, 8f, 3.8f); moveTo(4.8f, 20f); curveTo(5.4f, 16.2f, 8.3f, 14.4f, 12f, 14.4f); curveTo(15.7f, 14.4f, 18.6f, 16.2f, 19.2f, 20f) }
+    }
     val Percent: ImageVector by lazy { icon("Percent", REGULAR) { line(6f, 18f, 18f, 6f); circle(7.5f, 7.5f, 2f); circle(16.5f, 16.5f, 2f) } }
     val Calendar: ImageVector by lazy {
         icon("Calendar", REGULAR) { roundRect(4f, 5.5f, 20f, 20f, 2.5f); line(4f, 10f, 20f, 10f); line(8.5f, 3.5f, 8.5f, 7f); line(15.5f, 3.5f, 15.5f, 7f) }

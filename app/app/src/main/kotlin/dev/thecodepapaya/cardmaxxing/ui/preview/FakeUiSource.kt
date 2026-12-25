@@ -239,9 +239,15 @@ class FakeUiSource(
     /** When set, logBenefitUse, declineUpload and dismissReview throw it (tests of failure handling). */
     var writeError: Exception? = null
 
-    override suspend fun logBenefitUse(id: InstrumentId, type: BenefitType, at: Instant) {
+    override suspend fun logBenefitUse(id: InstrumentId, series: String, type: BenefitType, at: Instant): EventId {
         writeError?.let { throw it }
-        actions += "log ${id.value} ${type.name} $at"
+        actions += "log ${id.value} $series ${type.name} $at"
+        return EventId("manual:" + actions.size)
+    }
+
+    override suspend fun removeBenefitUse(use: EventId) {
+        writeError?.let { throw it }
+        actions += "remove use ${use.value}"
     }
 
     override suspend fun scrubPreview(id: RawSmsId): ScrubResult? { actions += "preview ${id.value}"; return scrub }
