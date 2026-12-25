@@ -81,6 +81,11 @@ def listing(c, run, programme, name, code="DEL", terminal=None, kind="airport", 
     )
 
 
+def card_link(c, run, card, programme, series, zones=None, without=(), **kw):
+    value = {"rule_series": series, "zones": zones, "except": list(without)}
+    return add_fact(c, run, "card_programme", f"{card}:{programme}:{series}", "link", value, **kw)
+
+
 def rows(c, sql):
     return c.execute(sql).fetchall()
 
@@ -90,9 +95,7 @@ def test_merges_across_programmes_and_records_everything(db):
     listing(c, run, "visa-pass", "Aurora Premium Lounge", terminal="Terminal 3")
     listing(c, run, "bank-own", "AURORA PREMIUM LOUNGE", terminal="T3")
     listing(c, run, "bank-own", "Executive Lounge Metro Station", "NDLS", kind="railway")
-    add_fact(
-        c, run, "card_programme", "nw-aurora:visa-pass", "rule_series", "nw-aurora.domestic-lounge"
-    )
+    card_link(c, run, "nw-aurora", "visa-pass", "nw-aurora.domestic-lounge")
 
     res = merge_lounges(c, run)
 
@@ -188,12 +191,31 @@ def test_domestic_and_international_lounge_of_one_name_and_terminal_are_two(db):
 
 def test_card_programme_without_a_published_rule_is_counted_every_night(db):
     c, run = db
-    add_fact(c, run, "card_programme", "nw-aurora:visa-pass", "rule_series", "nw-aurora.lounge")
+    card_link(c, run, "nw-aurora", "visa-pass", "nw-aurora.lounge")
     assert merge_lounges(c, run).unlinked_card_programmes == 1
     assert merge_lounges(c, run).unlinked_card_programmes == 1
     rule = {"product_id": "nw-aurora"}
     add_fact(c, run, "benefit_rule", "nw-aurora.lounge", "rule", rule)
     assert merge_lounges(c, run).unlinked_card_programmes == 0
+
+
+def test_a_card_has_one_link_to_a_list_for_each_rule(db):
+    """Its domestic and its international visits can both be spent at one list."""
+    c, run = db
+    card_link(c, run, "nw-aurora", "visa-pass", "nw-aurora.dom", ["domestic"], ["del-t3-x"])
+    old = card_link(c, run, "nw-aurora", "visa-pass", "nw-aurora.intl", ["international"])
+    merge_lounges(c, run)
+    query = "SELECT rule_series, zones, except_lounges FROM card_programmes ORDER BY 1"
+    first = {"rule_series": "nw-aurora.dom", "zones": ["domestic"], "except_lounges": ["del-t3-x"]}
+    second = {"rule_series": "nw-aurora.intl", "zones": ["international"], "except_lounges": []}
+    assert rows(c, query) == [first, second]
+
+    # A newer statement for one of them changes that row alone.
+    c.execute("UPDATE extracted_facts SET status = 'rejected' WHERE id = %s", (old,))
+    card_link(c, run, "nw-aurora", "visa-pass", "nw-aurora.intl", ["abroad", "international"])
+    merge_lounges(c, run)
+    assert rows(c, query) == [first, {**second, "zones": ["abroad", "international"]}]
+    assert rows(c, "SELECT 1 FROM conflicts") == []
 
 
 def test_zone_is_normalised_and_bad_zone_is_a_conflict(db):
@@ -286,24 +308,23 @@ def test_incomplete_listing_is_skipped_with_conflict(db):
 def test_unknown_programme_and_bad_card_programme_are_conflicts(db):
     c, run = db
     listing(c, run, "ghost-pass", "Aurora Lounge")
-    add_fact(c, run, "card_programme", "nope:visa-pass", "rule_series", "x.y")
+    card_link(c, run, "nope", "visa-pass", "x.y")
+    # The id names one series and the value another.
+    other = {"rule_series": "x.z", "zones": None, "except": []}
+    add_fact(c, run, "card_programme", "nw-aurora:visa-pass:x.y", "link", other)
     merge_lounges(c, run)
     details = sorted(x["detail"] for x in rows(c, "SELECT detail FROM conflicts"))
-    assert details == ["unknown_card_or_programme", "unknown_programme: ghost-pass"]
+    assert details == [
+        "invalid_card_programme",
+        "unknown_card_or_programme",
+        "unknown_programme: ghost-pass",
+    ]
 
 
 def test_dated_listing_and_card_programme_update_in_place(db):
     c, run = db
     listing(c, run, "visa-pass", "Aurora Lounge", dates=(date(2026, 1, 1), None))
-    add_fact(
-        c,
-        run,
-        "card_programme",
-        "nw-aurora:visa-pass",
-        "rule_series",
-        "s1",
-        dates=(date(2026, 1, 1), None),
-    )
+    card_link(c, run, "nw-aurora", "visa-pass", "s1", dates=(date(2026, 1, 1), None))
     merge_lounges(c, run)
     # a corrected fact for the same period replaces the first: the link row takes its dates
     c.execute("UPDATE extracted_facts SET status = 'rejected' WHERE entity_type = 'lounge_listing'")

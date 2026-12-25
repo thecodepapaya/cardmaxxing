@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.pack
 import dev.thecodepapaya.cardmaxxing.core.domain.FxRatesTable
 import dev.thecodepapaya.cardmaxxing.core.merchant.MerchantRules
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.MccTable
 import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
@@ -31,6 +32,8 @@ class Pack private constructor(
     val merchantRules: MerchantRules by part(PackPart.MERCHANT_RULES, MerchantRules::parse)
     /** Daily rates to the rupee (phone-data-model.md 8.8). */
     val fxRates: FxRatesTable by part(PackPart.FX_RATES, FxRatesTable::parse)
+    /** The lounges and the lists that name them (lounges-and-benefits.md section 3). */
+    val lounges: LoungeDirectory by part(PackPart.LOUNGES, LoungeDirectory::parse)
     val mcc: MccTable by part(PackPart.MCC, MccTable::parse)
     val bankSenders: BankSenderList by part(PackPart.BANK_SENDERS, BankSenderList::parse)
     val senderHeaders: PackedHeaderClasses by part(PackPart.SENDER_HEADERS, PackedHeaderClasses::read)
@@ -43,7 +46,7 @@ class Pack private constructor(
     fun bytes(part: PackPart): ByteArray = content(part)
 
     /** Decodes every part, and throws [PackException] for the first that breaks its rules. */
-    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::fxRates, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules).forEach { it.get() } }
+    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::fxRates, ::lounges, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules).forEach { it.get() } }
 
     private fun <T> part(part: PackPart, read: (ByteArray) -> T): Lazy<T> = lazy {
         try {

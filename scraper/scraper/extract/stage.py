@@ -761,7 +761,7 @@ def _check_variant(fact: ExtractedFact, variants: Mapping[str, str]) -> None:
     """Raise InvalidFact for a fact about one network of a card whose quote names only
     other networks: "1% on UPI (RuPay cards only)" is not a rule of the Visa one."""
     product = fact.value.get("product_id") if fact.entity_type == "benefit_rule" else fact.entity_id
-    # A card_programme's id is <card>:<programme>.
+    # A card_programme's id is <card>:<programme>:<rule series>.
     network = variants.get(product.partition(":")[0])
     named = networks_named(fact.citation.quote)
     if network is not None and named and network not in named:

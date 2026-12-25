@@ -1,0 +1,244 @@
+{
+  "name": "21-previous-months-gate-met",
+  "description": "Two visits a quarter after ₹50,000 in the previous 3 calendar months. As of 10 January the window is October to December: a spend at 00:10 IST on 1 October (30 September in UTC) counts, one at 23:50 IST on 30 September does not.",
+  "as_of": "2027-01-10",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "issuers": [
+      {
+        "id": "nwb",
+        "name": "Northwind Bank Ltd",
+        "short_name": "Northwind",
+        "typical_grace_days": 18,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "payment due date is 18 days from the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "nwb-aurora-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Aurora Credit Card",
+        "short_name": "Northwind Aurora Credit",
+        "kind": "credit",
+        "network": "visa",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Aurora Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "nwb-aurora-credit.dom-lounge.v1",
+        "series": "nwb-aurora-credit.dom-lounge",
+        "product_id": "nwb-aurora-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_quarter",
+        "quota": 2,
+        "spend_gate": {
+          "threshold_paise": 5000000,
+          "measured_over": "previous_months",
+          "months": 3
+        },
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "2 domestic lounge visits a quarter on spends of Rs. 50,000 in the previous 3 calendar months",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-a",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "4401",
+      "product_id": "nwb-aurora-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "spend",
+      "id": "s1",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-09-30T18:20:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0001",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 900000,
+      "rail": "card",
+      "merchant_raw": "ZENTRO MART",
+      "merchant_key": "zentro mart",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    },
+    {
+      "type": "spend",
+      "id": "s2",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-09-30T18:40:00Z",
+      "source": {
+        "type": "sms",
+        "raw_sms_id": "sms-0002",
+        "parser_version": {
+          "pipeline": 1,
+          "template_set": 7
+        }
+      },
+      "amount": 5000000,
+      "rail": "card",
+      "merchant_raw": "ZENTRO MART",
+      "merchant_key": "zentro mart",
+      "category": "online_shopping",
+      "upi_ref": null,
+      "balance_after": null
+    }
+  ],
+  "expected": {
+    "as_of": "2027-01-10",
+    "entitlements": [
+      {
+        "instrument_id": "card-a",
+        "product_id": "nwb-aurora-credit",
+        "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+        "rule_series": "nwb-aurora-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": {
+          "type": "calendar_quarter",
+          "start": "2027-01-01",
+          "end": "2027-03-31"
+        },
+        "quota": 2,
+        "used": 0,
+        "available": 2,
+        "gate": {
+          "threshold_paise": 5000000,
+          "measured_over": "previous_months",
+          "window": {
+            "start": "2026-10-01",
+            "end": "2026-12-31"
+          },
+          "eligible_spend_paise": 5000000,
+          "remaining_paise": 0,
+          "met": true
+        },
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "2 domestic airport lounge visits this quarter on Northwind Aurora Credit x4401: unlocked by ₹50,000 spend in the previous 3 months"
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "domestic_airport_lounge",
+        "available": 2,
+        "contributions": [
+          {
+            "instrument_id": "card-a",
+            "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+            "available": 2,
+            "period_end": "2027-03-31"
+          }
+        ],
+        "explanation": "2 domestic airport lounge visits available: 2 on Northwind Aurora Credit x4401 this quarter"
+      }
+    ]
+  }
+}

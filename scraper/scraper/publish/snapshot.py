@@ -18,7 +18,13 @@ whatever names them.
 A published rule that gives the cardholder nothing ("No reward points on rent") is left
 out too (``benefits.not_a_benefit``), whoever approved it. Its fact stays published and
 still cites the card. A latest snapshot that carries such a rule is reason enough to
-build, unless it is a rollback, which holds until facts change.
+build, unless it is a rollback, which holds until facts change. So is a latest snapshot
+that no longer fits the schema.
+
+Lounges and the lists that name them are not in the snapshot: they are the data pack's
+part ``lounges`` (lounges-and-benefits.md 3), made from the tables. Only the links from a
+card's rule to a list are here. A ledger row about a lounge starts no build; it is stamped
+with the newest version, so the lounges stage can tell what it has handled.
 """
 
 from __future__ import annotations
@@ -38,15 +44,19 @@ from scraper.core.db import Jsonb, transaction
 from scraper.core.log import get_logger
 from scraper.core.models import Run, SnapshotResult
 from scraper.publish.changelog import (
-    CARD_RULES,
     COLLECTIONS,
-    LOUNGES,
     Explanation,
-    dataset_changed,
+    content_changed,
     diff_entries,
     explain,
 )
-from scraper.publish.validate import SnapshotInvalid, validate_snapshot
+from scraper.publish.validate import (
+    CARD_LINK_KEY,
+    SnapshotInvalid,
+    link_problem,
+    schema_problems,
+    validate_snapshot,
+)
 from scraper.reconcile.benefits import not_a_benefit
 from scraper.reconcile.periods import contains
 
@@ -84,6 +94,9 @@ RULE_BODY_KEYS = (
 )
 # Rule properties that are left out when empty.
 RULE_CODE_KEYS = ("mcc_include", "mcc_exclude")
+RULE_OPTIONAL_KEYS = (*RULE_CODE_KEYS, "unlimited", "quota_limit", "spend_region", "note")
+# What the ledger calls the rows behind the part `lounges`.
+LOUNGE_ENTITIES = frozenset({"lounge_listing", "lounge_programme", "programme_lounge"})
 
 __all__ = ["SnapshotInvalid", "build_document", "build_snapshot", "instant", "serialise"]
 
@@ -122,57 +135,6 @@ def _rows(conn: psycopg.Connection, query: str, params: Any = None) -> list[dict
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(query, params)
         return cur.fetchall()
-
-
-# Programme memberships, with what an owner-confirmed seeded row is cited from: the
-# programme's earliest alias for that lounge that comes from a seed document (the raw
-# name transcribed from the list is the quote; server-interfaces.md 4.4, snapshot).
-PROGRAMME_LOUNGES_QUERY = """
-SELECT pl.programme_id, pl.lounge_id, pl.effective_from, pl.effective_to, pl.fact_id,
-       pl.owner_decision, sc.source_id AS seed_source_id, sc.tier AS seed_tier,
-       sc.url AS seed_url, sc.document_sha256 AS seed_document_sha256,
-       sc.raw_name AS seed_quote, sc.retrieved_at AS seed_retrieved_at
-  FROM programme_lounges pl
-  LEFT JOIN LATERAL (
-        SELECT a.source_id, s.tier, s.url, d.document_sha256, a.raw_name, d.retrieved_at
-          FROM lounge_aliases a
-          JOIN sources s ON s.id = a.source_id
-          JOIN seed_documents d ON d.source_id = a.source_id
-         WHERE a.lounge_id = pl.lounge_id AND a.programme_id = pl.programme_id
-           AND s.tier BETWEEN 1 AND 3
-         ORDER BY a.id
-         LIMIT 1) sc ON true
- ORDER BY pl.lounge_id, pl.programme_id, pl.effective_from NULLS FIRST
-"""
-
-
-def seed_citation(row: dict[str, Any]) -> dict[str, Any] | None:
-    """The citation of an owner-confirmed seeded membership, or None if it has no seed document."""
-    if row.get("seed_source_id") is None:
-        return None
-    return {
-        "source_id": str(row["seed_source_id"]),
-        "tier": row["seed_tier"],
-        "url": row["seed_url"],
-        "document_sha256": row["seed_document_sha256"],
-        "quote": row["seed_quote"][:QUOTE_MAX],
-        "retrieved_at": instant(row["seed_retrieved_at"]),
-    }
-
-
-def membership_citation(row: dict[str, Any], fact_by_id: dict[int, Fact]) -> dict[str, Any] | None:
-    """What a programme_lounges row is cited by, or None when it must stay out.
-
-    A row with a published fact is cited by that fact. A row with no fact is cited only
-    when the owner confirmed it, from its seed document. Everything else (unconfirmed or
-    rejected seeded rows, rows whose fact is not published) is left out.
-    """
-    if row["fact_id"] is not None:
-        fact = fact_by_id.get(row["fact_id"])
-        return fact.citation if fact is not None else None
-    if row.get("owner_decision") == "confirmed":
-        return seed_citation(row)
-    return None
 
 
 @dataclass
@@ -285,7 +247,7 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     by_type: dict[str, list[Fact]] = defaultdict(list)
     for f in facts:
         by_type[f.entity_type].append(f)
-        if f.entity_type in ("issuer", "card_product", "lounge_programme") and contains(
+        if f.entity_type in ("issuer", "card_product") and contains(
             f.effective_from, f.effective_to, night
         ):
             in_force[(f.entity_type, f.entity_id, f.field)] = f
@@ -307,19 +269,15 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         # network nobody knows is in no snapshot, whatever facts name it (P37, P39).
         " WHERE lifecycle = 'listed' AND network IS NOT NULL ORDER BY id",
     )
-    programme_rows = _rows(conn, "SELECT id, name, operator FROM lounge_programmes ORDER BY id")
-    lounge_rows = _rows(
-        conn,
-        "SELECT id, kind, name, normalised_name, location_code, city, terminal, zone"
-        " FROM lounges WHERE status = 'active' ORDER BY id",
-    )
-    pl_rows = _rows(conn, PROGRAMME_LOUNGES_QUERY)
     cp_rows = _rows(
         conn,
-        "SELECT card_product_id, programme_id, rule_series, effective_from, effective_to, fact_id,"
-        "       owner_decision"
-        " FROM card_programmes"
-        " ORDER BY card_product_id, programme_id, effective_from NULLS FIRST",
+        "SELECT c.card_product_id, c.programme_id, c.rule_series, c.zones, c.except_lounges,"
+        "       c.effective_from, c.effective_to, c.fact_id, c.owner_decision"
+        " FROM card_programmes c JOIN lounge_programmes g ON g.id = c.programme_id"
+        # A list nobody confirmed, or one taken back, opens nothing.
+        " WHERE g.lifecycle = 'listed'"
+        " ORDER BY c.card_product_id, c.programme_id, c.rule_series,"
+        "          c.effective_from NULLS FIRST",
     )
     sender_rows = _rows(
         conn, "SELECT id, issuer_id, kind FROM senders WHERE status = 'active' ORDER BY id"
@@ -353,7 +311,10 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             continue
         rule = {"id": rule_id, "series": f.entity_id, "product_id": product_id}
         rule.update({k: f.value.get(k) for k in RULE_BODY_KEYS})
-        rule.update({k: f.value[k] for k in RULE_CODE_KEYS if f.value.get(k)})
+        rule.update({k: f.value[k] for k in RULE_OPTIONAL_KEYS if f.value.get(k)})
+        if rule["spend_gate"]:  # `months` is null in the fact unless previous_months
+            gate = rule["spend_gate"].items()
+            rule["spend_gate"] = {k: v for k, v in gate if v is not None}
         rule["effective_from"] = render_from(f.effective_from)
         rule["effective_to"] = render_to(f.effective_to)
         rule["citations"] = citations
@@ -367,10 +328,12 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         if fact is not None:
             fact_entities[fact.id] = (
                 "card_programme",
-                f"{r['card_product_id']}/{r['programme_id']}",
+                f"{r['card_product_id']}/{r['programme_id']}/{r['rule_series']}",
             )
         if r["rule_series"] is None or r["card_product_id"] not in product_ids:
             continue  # no series yet, or a card that is not in the snapshot
+        if r["owner_decision"] == "rejected":
+            continue  # whatever stated it
         if fact is not None:
             citations = [fact.citation]
         elif r["fact_id"] is None and r["owner_decision"] == "confirmed":
@@ -386,19 +349,21 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             continue
         if not citations or range_empty(r["effective_from"], r["effective_to"]):
             continue
-        card_programmes.append(
-            {
-                "product_id": r["card_product_id"],
-                "programme_id": r["programme_id"],
-                "rule_series": r["rule_series"],
-                "effective_from": render_from(r["effective_from"]),
-                "effective_to": render_to(r["effective_to"]),
-                "citations": citations,
-            }
-        )
+        link = {
+            "product_id": r["card_product_id"],
+            "programme_id": r["programme_id"],
+            "rule_series": r["rule_series"],
+        }
+        if r["zones"]:
+            link["zones"] = r["zones"]
+        if r["except_lounges"]:
+            link["except"] = r["except_lounges"]
+        link["effective_from"] = render_from(r["effective_from"])
+        link["effective_to"] = render_to(r["effective_to"])
+        link["citations"] = citations
+        card_programmes.append(link)
     for f in by_type["card_programme"]:
-        product, _, programme = f.entity_id.partition(":")
-        fact_entities.setdefault(f.id, ("card_programme", f"{product}/{programme}"))
+        fact_entities.setdefault(f.id, ("card_programme", f.entity_id.replace(":", "/")))
     cp_citations: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for cp in card_programmes:
         cp_citations[cp["product_id"]].extend(cp["citations"])
@@ -434,6 +399,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
                 "mcc": fact.value["mcc"],
                 "citations": fact_citations(fact),
             }
+        if fact := sf.get("forex_markup"):
+            product["forex_markup_bp"] = fact.value["rate_bp"]
         product["status"] = val("status", row["status"])
         # The schema refuses an empty alias; one typed on the review page is dropped here.
         product["aliases"] = [a for a in val("aliases", row["aliases"] or []) if a]
@@ -476,83 +443,26 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
     products = [p for p in products if p["issuer_id"] in kept_issuers]
     kept_products = {p["id"] for p in products}
 
-    # --- lounge programmes and lounges
-    # Snapshot lounges carry no dates: only memberships in force tonight count, and only
-    # cited ones: a published fact, or an owner confirmation of a seeded row (cited from
-    # the seed document). Unconfirmed seeded rows are left out entirely.
-    current_pl: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    for r in pl_rows:
-        if not contains(r["effective_from"], r["effective_to"], night):
-            continue
-        cite = membership_citation(r, fact_by_id)
-        if cite is not None:
-            current_pl.append((r, cite))
-    listing_facts = [f for f in by_type["lounge_listing"] if f.field == "listing"]
-    for r in pl_rows:
-        if r["fact_id"] is not None:
-            fact_entities[r["fact_id"]] = ("lounge", r["lounge_id"])
-    programmes: list[dict[str, Any]] = []
-    for row in programme_rows:
-        gid = row["id"]
-        sf = scalar("lounge_programme", gid)
-        for f in sf.values():
-            fact_entities[f.id] = ("lounge_programme", gid)
-        citations = [f.citation for f in sf.values()]
-        citations += [f.citation for f in listing_facts if f.entity_id.split(":", 1)[0] == gid]
-        citations += [c for r, c in current_pl if r["programme_id"] == gid and r["fact_id"] is None]
-        citations += [
-            c for cp in card_programmes if cp["programme_id"] == gid for c in cp["citations"]
-        ]
-        programmes.append(
-            {
-                "id": gid,
-                "name": sf["name"].value if "name" in sf else row["name"],
-                "operator": sf["operator"].value if "operator" in sf else row["operator"],
-                "citations": _dedupe(citations),
-            }
-        )
-    programmes = [g for g in programmes if g["citations"]]
-    kept_programmes = {g["id"] for g in programmes}
-
-    lounges: list[dict[str, Any]] = []
-    for row in lounge_rows:
-        mine = [
-            (r, c)
-            for r, c in current_pl
-            if r["lounge_id"] == row["id"] and r["programme_id"] in kept_programmes
-        ]
-        citations = _dedupe([c for _, c in mine])
-        programme_ids = sorted({r["programme_id"] for r, _ in mine})
-        if not programme_ids or not citations:
-            continue
-        lounges.append(
-            {
-                "id": row["id"],
-                "kind": row["kind"],
-                "name": row["name"],
-                "normalised_name": row["normalised_name"],
-                "location_code": row["location_code"],
-                "city": row["city"],
-                "terminal": row["terminal"],
-                "zone": row["zone"],
-                "programme_ids": programme_ids,
-                "citations": citations,
-            }
-        )
-
     rules = [r for pid in sorted(rules_by_product) for r in rules_by_product[pid]]
     rules = [r for r in rules if r["product_id"] in kept_products]
     rules.sort(key=lambda r: (r["series"], r["effective_from"], r["id"]))
     # A card programme whose series has no rule of its product in this snapshot
-    # (for example the rule still awaits review) is left out, not a failed build.
-    series_of_product = {(r["product_id"], r["series"]) for r in rules}
-    card_programmes = [
-        cp
-        for cp in card_programmes
-        if cp["product_id"] in kept_products
-        and cp["programme_id"] in kept_programmes
-        and (cp["product_id"], cp["rule_series"]) in series_of_product
-    ]
+    # (for example the rule still awaits review), or that a rule of its type may not have
+    # (international visits that do not say where), is left out, not a failed build.
+    series_type = {(r["product_id"], r["series"]): r["benefit_type"] for r in rules}
+    kept_links = []
+    for cp in card_programmes:
+        benefit_type = series_type.get((cp["product_id"], cp["rule_series"]))
+        if cp["product_id"] not in kept_products or benefit_type is None:
+            continue
+        problem = link_problem(benefit_type, cp.get("zones"))
+        if problem is None:
+            kept_links.append(cp)
+        else:
+            log.warning(
+                "snapshot.card_programme_left_out",
+                extra={k: cp[k] for k in CARD_LINK_KEY} | {"reason": problem},
+            )
 
     senders = [
         {"key": r["id"], "issuer_id": r["issuer_id"], "kind": r["kind"]}
@@ -566,9 +476,7 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         "products": products,
         "spend_categories": categories,
         "benefit_rules": rules,
-        "lounge_programmes": programmes,
-        "lounges": lounges,
-        "card_programmes": card_programmes,
+        "card_programmes": kept_links,
         "senders": senders,
     }
     return Built(body=body, fact_entities=fact_entities, not_benefits=not_benefits)
@@ -619,12 +527,10 @@ OWNER_NOTES = {
 def owner_targets(row: dict[str, Any]) -> list[tuple[str, str]]:
     """Changelog entities an owner-review ledger row explains, strongest first."""
     eid = row["entity_id"] or ""
-    if row["entity_type"] == "programme_lounge":
-        programme, _, lounge = eid.partition(":")
-        return [("lounge", lounge), ("lounge_programme", programme)]
-    if row["entity_type"] == "card_programme":
-        product, _, programme = eid.partition(":")
-        return [("card_programme", f"{product}/{programme}"), ("lounge_programme", programme)]
+    if row["entity_type"] == "card_programme":  # the link's series is in its value
+        states = (row["new_value"], row["old_value"])
+        series = [s["rule_series"] for s in states if isinstance(s, dict) and s.get("rule_series")]
+        return [("card_programme", f"{eid.replace(':', '/')}/{s}") for s in dict.fromkeys(series)]
     if row["entity_type"] == "card_product":  # rename, network, discontinued (P37)
         return [("product", eid)]
     if row["entity_type"] == "sender":  # assigned, retired or restored on /senders
@@ -687,12 +593,9 @@ def _entity_for_unpublished(f: Fact) -> tuple[str, str]:
     if f.entity_type == "card_product":
         return ("product", f.entity_id)
     if f.entity_type == "card_programme":
-        product, _, programme = f.entity_id.partition(":")
-        return ("card_programme", f"{product}/{programme}")
+        return ("card_programme", f.entity_id.replace(":", "/"))
     if f.entity_type == "benefit_rule":
         return ("benefit_rule", f"{f.entity_id}.v{f.id}")  # the rule id, 4.4 changelog entities
-    if f.entity_type == "lounge_listing":
-        return ("lounge", f.entity_id)
     return (f.entity_type, f.entity_id)
 
 
@@ -718,26 +621,13 @@ def assemble(
     now: datetime,
     rollback_of: int | None = None,
 ) -> dict[str, Any]:
-    """Header + datasets + body + changelog, in the schema's field order."""
-    stamp = instant(now)
-    datasets = {}
-    for name, colls in (("card_rules", CARD_RULES), ("lounges", LOUNGES)):
-        if previous is None:
-            datasets[name] = {"version": 1, "updated_at": stamp}
-        elif dataset_changed(previous, body, colls):
-            datasets[name] = {
-                "version": previous["datasets"][name]["version"] + 1,
-                "updated_at": stamp,
-            }
-        else:
-            datasets[name] = dict(previous["datasets"][name])
+    """Header + body + changelog, in the schema's field order."""
     doc: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "snapshot_version": version}
     if previous is not None:
         doc["previous_version"] = previous["snapshot_version"]
     if rollback_of is not None:
         doc["rollback_of"] = rollback_of
-    doc["generated_at"] = stamp
-    doc["datasets"] = datasets
+    doc["generated_at"] = instant(now)
     for coll in COLLECTIONS:
         doc[coll] = body[coll]
     doc["changelog"] = changelog
@@ -791,35 +681,45 @@ def _carries_non_benefits(latest: dict[str, Any]) -> bool:
     return "rollback_of" not in doc and any(not_a_benefit(r) for r in doc["benefit_rules"])
 
 
+def _stamp(conn: psycopg.Connection, ledger: list[dict[str, Any]], version: int) -> None:
+    conn.execute(
+        "UPDATE change_ledger SET snapshot_version = %s WHERE id = ANY(%s)",
+        (version, [r["id"] for r in ledger]),
+    )
+
+
 def build_snapshot(conn: psycopg.Connection, run: Run, *, now: datetime) -> SnapshotResult | None:
     """Build and store the next snapshot, or return None when nothing changed."""
     with transaction(conn):
         # Serialise concurrent builds; the insert trigger takes the same lock.
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('catalog_snapshots_version'))")
         latest = latest_snapshot(conn)
+        previous = json.loads(bytes(latest["content"])) if latest is not None else None
+        # One from before a change of the schema is replaced, or no pack could carry it.
+        outdated = previous is not None and bool(schema_problems(previous))
         ledger = _rows(
             conn,
             "SELECT * FROM change_ledger WHERE snapshot_version IS NULL ORDER BY id FOR UPDATE",
         )
+        causes = [r for r in ledger if r["entity_type"] not in LOUNGE_ENTITIES]
         if (
             latest is not None
-            and not ledger
+            and not outdated
+            and not causes
             and not _seed_tables_changed(conn, latest["created_at"])
             and not _carries_non_benefits(latest)
         ):
+            if ledger:
+                _stamp(conn, ledger, latest["version"])
             return None
 
         built = build_document(conn, run.run_date)
-        previous = json.loads(bytes(latest["content"])) if latest is not None else None
-        if previous is not None and not dataset_changed(previous, built.body, COLLECTIONS):
+        if latest is not None and not outdated and not content_changed(previous, built.body):
             # Nothing visible changed: the pending rows are covered by the latest
             # snapshot. Stamping them stops them forcing a rebuild later, which
             # would silently undo a manual rollback with no new facts.
             if ledger:
-                conn.execute(
-                    "UPDATE change_ledger SET snapshot_version = %s WHERE id = ANY(%s)",
-                    (latest["version"], [r["id"] for r in ledger]),
-                )
+                _stamp(conn, ledger, latest["version"])
             return None
 
         entries = diff_entries(previous, built.body)
@@ -832,8 +732,5 @@ def build_snapshot(conn: psycopg.Connection, run: Run, *, now: datetime) -> Snap
         )
         result = store_snapshot(conn, doc, run_id=run.id)
         if ledger:
-            conn.execute(
-                "UPDATE change_ledger SET snapshot_version = %s WHERE id = ANY(%s)",
-                (version, [r["id"] for r in ledger]),
-            )
+            _stamp(conn, ledger, version)
     return replace(result, not_benefits=len(built.not_benefits))

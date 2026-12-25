@@ -127,7 +127,7 @@ def test_writer_reproduces_the_golden_pack_byte_for_byte():
 
 
 def test_generated_fixture_parts_are_canonical():
-    for name in ("bank_senders", "catalog", "templates"):
+    for name in ("bank_senders", "catalog", "lounges", "templates"):
         content = fixture_parts()[name]
         assert canonical(load(content)) == content, name
 

@@ -24,7 +24,7 @@ class BenefitsUnlistedTest {
     private val fromMessages = FakeUiSource.cardFromMessages
 
     private fun build(cards: List<Instrument>, entitlements: EntitlementState? = null, catalog: CatalogSnapshot = this.catalog) =
-        BenefitsPresenter.build(catalog, cards, entitlements, "", f.TODAY)
+        BenefitsPresenter.build(catalog, BenefitsPreviewData.lounges, cards, entitlements, "", f.TODAY)
 
     @Test fun allUnlistedIsNoBenefitsListedYetWithNothingToAnswer() {
         val s = BenefitsSamples.allUnlisted

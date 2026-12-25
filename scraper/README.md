@@ -2,7 +2,7 @@
 
 The nightly CardMaxxing catalog pipeline. It fetches issuer and network documents, discovers the cards each issuer lists on its own site, extracts cited facts through OpenRouter, reconciles them by source tier, publishes them, merges lounge lists, builds a catalog snapshot, and assembles and signs the data pack phones download. The contract is [docs/specs/server-interfaces.md](../docs/specs/server-interfaces.md) section 4.
 
-Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0009_pack`, `0010_stepped_fetch`, `0011_reset_confirmed_cards` and `0012_header_list` are recorded in `schema_migrations`.
+Python 3.15, managed with [uv](https://docs.astral.sh/uv/). The Go API owns database migrations; the scraper refuses to run until `0009_pack`, `0010_stepped_fetch`, `0011_reset_confirmed_cards`, `0012_header_list` and `0013_lounge_lists` are recorded in `schema_migrations`.
 
 Fetch stores every raw document, PDF or HTML, exactly as served under the sha256 of its bytes, so citations always point at exact bytes. For HTML it also records the sha256 of the page's normalised main text in `sources.last_text_sha256` (migration `0002`); that hash alone decides whether the page counts as `new`, so navigation or timestamp noise does not trigger re-extraction. Noisy-but-unchanged bytes are still stored and recorded in `source_fetches`, while `sources.last_sha256` keeps naming the document the current facts came from. Tier 4 (community) pages are never stored: a stub holding the URL and the text hash stands in for them.
 
@@ -96,7 +96,7 @@ uv run scraper fetch              # one stage: fetch | discover | extract | reco
 uv run scraper fetch --retry-failed --dry-run   # pages whose last fetch failed; drop --dry-run to ask for them now
 uv run scraper requeue --source 12 --source 31 --dry-run   # which documents; drop --dry-run to do it
 uv run scraper pack               # a new data pack now, if anything changed (no run record)
-uv run scraper rollback --to 3 --reason "bad lounge list"   # then packs
+uv run scraper rollback --to 3 --reason "bad card rules"   # then packs
 uv run scraper keygen --key-id prod-2027-01
 uv run scraper pack-bundle --check   # the data pack the app ships (../data/README.md); drop --check to rewrite its manifest
 uv run scraper fx-rates           # bring ../data/pack/fx_rates.json up to date (then pack-bundle)

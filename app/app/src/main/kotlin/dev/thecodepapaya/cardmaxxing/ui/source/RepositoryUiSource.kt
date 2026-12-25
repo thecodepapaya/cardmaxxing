@@ -24,6 +24,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
@@ -74,6 +75,8 @@ import kotlinx.coroutines.flow.map
 interface UiHooks {
     /** The active data pack's catalog, decoded. */
     val catalog: Flow<CatalogSnapshot>
+    /** Its lounges, decoded. */
+    val lounges: Flow<LoungeDirectory>
     val setupProgress: Flow<SetupProgress>
     val onboardingDone: Flow<Boolean>
     val syncRunning: Flow<Boolean> get() = flowOf(false)
@@ -149,6 +152,7 @@ class RepositoryUiSource(
     override val movedCards: Flow<Map<InstrumentId, InstrumentId>> =
         combine(store.observeMerges(), instruments) { merges, cards -> movedCards(merges, cards) }.distinctUntilChanged()
     override val catalog: Flow<CatalogSnapshot> = hooks.catalog.shared(scope)
+    override val lounges: Flow<LoungeDirectory> = hooks.lounges.shared(scope)
 
     override val nowListedOffers: Flow<List<NowListedOffer>> =
         combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }.distinctUntilChanged()

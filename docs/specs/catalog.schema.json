@@ -9,13 +9,10 @@
     "schema_version",
     "snapshot_version",
     "generated_at",
-    "datasets",
     "issuers",
     "products",
     "spend_categories",
     "benefit_rules",
-    "lounge_programmes",
-    "lounges",
     "card_programmes",
     "senders",
     "changelog"
@@ -41,22 +38,10 @@
       "type": "integer",
       "minimum": 1
     },
-    "datasets": {
-      "description": "Card rules and lounge lists are separate datasets (decision D14), each with its own version, published together in one signed file.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["card_rules", "lounges"],
-      "properties": {
-        "card_rules": { "$ref": "#/$defs/dataset_version" },
-        "lounges": { "$ref": "#/$defs/dataset_version" }
-      }
-    },
     "issuers": { "type": "array", "items": { "$ref": "#/$defs/issuer" } },
     "products": { "type": "array", "items": { "$ref": "#/$defs/product" } },
     "spend_categories": { "type": "array", "items": { "$ref": "#/$defs/spend_category" } },
     "benefit_rules": { "type": "array", "items": { "$ref": "#/$defs/benefit_rule" } },
-    "lounge_programmes": { "type": "array", "items": { "$ref": "#/$defs/lounge_programme" } },
-    "lounges": { "type": "array", "items": { "$ref": "#/$defs/lounge" } },
     "card_programmes": { "type": "array", "items": { "$ref": "#/$defs/card_programme" } },
     "senders": { "type": "array", "items": { "$ref": "#/$defs/sender" } },
     "changelog": {
@@ -93,15 +78,6 @@
     "sha256_hex": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
-    },
-    "dataset_version": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["version", "updated_at"],
-      "properties": {
-        "version": { "type": "integer", "minimum": 1 },
-        "updated_at": { "$ref": "#/$defs/instant" }
-      }
     },
     "citation": {
       "type": "object",
@@ -185,6 +161,12 @@
           }
         },
         "not_earned": { "$ref": "#/$defs/not_earned" },
+        "forex_markup_bp": {
+          "description": "What the bank adds to a payment in another currency, in basis points, without tax. A cost, not a benefit; for display.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
         "status": { "enum": ["active", "discontinued"] },
         "aliases": {
           "description": "Other names the product is known by, for the mapping picker search.",
@@ -238,7 +220,19 @@
       "enum": [
         "domestic_airport_lounge",
         "international_airport_lounge",
+        "airport_lounge",
         "railway_lounge",
+        "lounge_guest_visit",
+        "golf_round",
+        "golf_lesson",
+        "meet_and_greet",
+        "airport_transfer",
+        "spa_visit",
+        "movie_offer",
+        "dining_offer",
+        "concierge",
+        "membership",
+        "insurance_cover",
         "milestone_reward",
         "fee_waiver",
         "reward_rate",
@@ -249,7 +243,8 @@
       ]
     },
     "delivery": {
-      "enum": ["swipe", "voucher", "app", "statement_credit", "reward_points", "on_request"]
+      "description": "membership_card: a separate card, such as Priority Pass, that the cardholder asks for.",
+      "enum": ["swipe", "voucher", "app", "statement_credit", "reward_points", "on_request", "membership_card"]
     },
     "spend_gate": {
       "type": "object",
@@ -258,9 +253,28 @@
       "properties": {
         "threshold_paise": { "type": "integer", "minimum": 1 },
         "measured_over": {
-          "description": "previous_period: spend in the period immediately before the current benefit period. current_period: spend in the current benefit period so far.",
-          "enum": ["previous_period", "current_period"]
+          "description": "previous_period: spend in the period immediately before the current benefit period. current_period: spend in the current benefit period so far. previous_months: spend in the full calendar months before the month of as-of, whatever the benefit period.",
+          "enum": ["previous_period", "current_period", "previous_months"]
+        },
+        "months": {
+          "description": "How many months previous_months measures. Only with it, and always with it.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
         }
+      },
+      "if": { "properties": { "measured_over": { "const": "previous_months" } } },
+      "then": { "required": ["months"] },
+      "else": { "properties": { "months": false } }
+    },
+    "quota_limit": {
+      "description": "A second limit over a shorter period than the rule's: 8 a year, at most 2 a quarter.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quota", "period"],
+      "properties": {
+        "quota": { "type": "integer", "minimum": 1 },
+        "period": { "enum": ["calendar_month", "calendar_quarter"] }
       }
     },
     "earn": {
@@ -324,12 +338,20 @@
         "product_id": { "$ref": "#/$defs/id" },
         "benefit_type": { "$ref": "#/$defs/benefit_type" },
         "title": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "period": { "$ref": "#/$defs/period_type" },
+        "period": {
+          "description": "Null only when nothing needs one: no quota, no earn, and no gate or one over previous_months.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/period_type" }]
+        },
         "quota": {
           "description": "Uses per period (for example lounge visits). Null when the benefit is not counted.",
           "type": ["integer", "null"],
           "minimum": 1
         },
+        "unlimited": {
+          "description": "Uses are not counted. Absent when they are, never false.",
+          "const": true
+        },
+        "quota_limit": { "$ref": "#/$defs/quota_limit" },
         "spend_gate": {
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/spend_gate" }]
         },
@@ -374,6 +396,16 @@
           "type": ["string", "null"],
           "maxLength": 200
         },
+        "spend_region": {
+          "description": "Only spending abroad (foreign), or only spending in India (india), counts toward the gate or earn. Absent when both do.",
+          "enum": ["foreign", "india"]
+        },
+        "note": {
+          "description": "A condition the engine does not compute, shown with the benefit. Absent when there is none.",
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 200
+        },
         "effective_from": { "$ref": "#/$defs/date" },
         "effective_to": {
           "description": "Inclusive last day. Null means open-ended.",
@@ -383,12 +415,48 @@
       },
       "allOf": [
         {
-          "description": "Lounge benefits are counted.",
+          "description": "Visits, rounds and lessons are counted, or unlimited.",
           "if": {
-            "properties": { "benefit_type": { "enum": ["domestic_airport_lounge", "international_airport_lounge", "railway_lounge"] } }
+            "properties": {
+              "benefit_type": {
+                "enum": [
+                  "domestic_airport_lounge", "international_airport_lounge", "airport_lounge", "railway_lounge",
+                  "lounge_guest_visit", "golf_round", "golf_lesson", "meet_and_greet", "airport_transfer", "spa_visit"
+                ]
+              }
+            }
           },
           "then": {
-            "properties": { "quota": { "type": "integer" }, "earn": { "type": "null" } }
+            "properties": { "earn": { "type": "null" } },
+            "anyOf": [{ "properties": { "quota": { "type": "integer" } } }, { "required": ["unlimited"] }]
+          }
+        },
+        {
+          "description": "Movie and dining offers are counted, or say what they give.",
+          "if": {
+            "properties": { "benefit_type": { "enum": ["movie_offer", "dining_offer"] } }
+          },
+          "then": {
+            "properties": { "earn": { "type": "null" } },
+            "anyOf": [
+              { "properties": { "quota": { "type": "integer" } } },
+              { "required": ["unlimited"] },
+              { "properties": { "reward_description": { "type": "string", "pattern": "\\S" } } }
+            ]
+          }
+        },
+        {
+          "description": "Concierge, memberships and insurance are not counted: they say what they give.",
+          "if": {
+            "properties": { "benefit_type": { "enum": ["concierge", "membership", "insurance_cover"] } }
+          },
+          "then": {
+            "properties": {
+              "quota": { "type": "null" },
+              "unlimited": false,
+              "earn": { "type": "null" },
+              "reward_description": { "type": "string", "pattern": "\\S" }
+            }
           }
         },
         {
@@ -400,6 +468,7 @@
             "properties": {
               "earn": { "type": "object" },
               "quota": { "type": "null" },
+              "unlimited": false,
               "spend_gate": { "type": "null" }
             }
           }
@@ -413,6 +482,7 @@
             "properties": {
               "spend_gate": { "type": "object" },
               "quota": { "type": "null" },
+              "unlimited": false,
               "earn": { "type": "null" }
             }
           }
@@ -425,68 +495,71 @@
         {
           "description": "Earn rules carry no quota or gate even when typed welcome_benefit or other.",
           "if": { "properties": { "earn": { "type": "object" } } },
-          "then": { "properties": { "quota": { "type": "null" }, "spend_gate": { "type": "null" } } }
+          "then": { "properties": { "quota": { "type": "null" }, "unlimited": false, "spend_gate": { "type": "null" } } }
+        },
+        {
+          "description": "What is unlimited has no quota.",
+          "if": { "required": ["unlimited"] },
+          "then": { "properties": { "quota": { "type": "null" }, "quota_limit": false } }
+        },
+        {
+          "description": "A second limit goes with a quota over a longer period.",
+          "if": { "required": ["quota_limit"] },
+          "then": {
+            "properties": {
+              "quota": { "type": "integer" },
+              "period": { "enum": ["calendar_quarter", "calendar_year", "card_anniversary_year"] }
+            }
+          }
+        },
+        {
+          "description": "A limit a quarter needs a period longer than a quarter.",
+          "if": {
+            "required": ["quota_limit"],
+            "properties": { "quota_limit": { "properties": { "period": { "const": "calendar_quarter" } } } }
+          },
+          "then": { "properties": { "period": { "enum": ["calendar_year", "card_anniversary_year"] } } }
+        },
+        {
+          "description": "No period: nothing is counted or earned by period.",
+          "if": { "properties": { "period": { "type": "null" } } },
+          "then": {
+            "properties": {
+              "quota": { "type": "null" },
+              "earn": { "type": "null" },
+              "spend_gate": {
+                "anyOf": [{ "type": "null" }, { "properties": { "measured_over": { "const": "previous_months" } } }]
+              }
+            }
+          }
         }
       ]
     },
-    "lounge_programme": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "name", "operator", "citations"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "name": { "type": "string", "minLength": 1 },
-        "operator": {
-          "description": "Who runs the programme: a card network, an aggregator, or the issuer itself.",
-          "enum": ["visa", "mastercard", "rupay", "amex", "diners", "aggregator", "issuer"]
-        },
-        "citations": { "$ref": "#/$defs/citations" }
-      }
-    },
-    "lounge": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "kind", "name", "normalised_name", "location_code", "city", "terminal", "zone", "programme_ids", "citations"],
-      "properties": {
-        "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["airport", "railway"] },
-        "name": { "type": "string", "minLength": 1 },
-        "normalised_name": {
-          "description": "Lower case, punctuation removed, used to merge the same lounge across provider lists.",
-          "type": "string",
-          "pattern": "^[a-z0-9 ]+$"
-        },
-        "location_code": {
-          "description": "IATA airport code for airports, Indian Railways station code for railway lounges.",
-          "type": "string",
-          "pattern": "^[A-Z]{2,5}$"
-        },
-        "city": { "type": "string", "minLength": 1 },
-        "terminal": { "type": ["string", "null"] },
-        "zone": {
-          "description": "Which passengers can reach it. Null for railway lounges.",
-          "enum": ["domestic", "international", null]
-        },
-        "programme_ids": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/id" }
-        },
-        "citations": { "$ref": "#/$defs/citations" }
-      }
-    },
     "card_programme": {
-      "description": "Which lounge programme a card product uses, and for which rule series.",
+      "description": "The visits of this rule are spent at this lounge list (programme). The lists and their lounges are the data pack's part lounges.",
       "type": "object",
       "additionalProperties": false,
       "required": ["product_id", "programme_id", "rule_series", "effective_from", "effective_to", "citations"],
       "properties": {
         "product_id": { "$ref": "#/$defs/id" },
-        "programme_id": { "$ref": "#/$defs/id" },
+        "programme_id": { "description": "A programme of the part lounges.", "$ref": "#/$defs/id" },
         "rule_series": {
           "description": "The lounge rule series whose quota is spent at this programme's lounges.",
           "$ref": "#/$defs/id"
+        },
+        "zones": {
+          "description": "Which rooms of the list these visits open: abroad (any country but India), domestic, international (both in India). Ascending. Absent: every room of the rule's kind.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["abroad", "domestic", "international"] }
+        },
+        "except": {
+          "description": "Lounges on the list this card does not open. Ascending. Absent when none.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
         },
         "effective_from": { "$ref": "#/$defs/date" },
         "effective_to": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/date" }] },
@@ -517,10 +590,10 @@
       "properties": {
         "op": { "enum": ["add", "update", "remove"] },
         "entity": {
-          "enum": ["issuer", "product", "spend_category", "benefit_rule", "lounge_programme", "lounge", "card_programme", "sender"]
+          "enum": ["issuer", "product", "spend_category", "benefit_rule", "card_programme", "sender"]
         },
         "id": {
-          "description": "Entity id. For card_programme: product_id/programme_id. For sender: the key.",
+          "description": "Entity id. For card_programme: product_id/programme_id/rule_series. For sender: the key.",
           "type": "string",
           "minLength": 1
         },

@@ -255,6 +255,7 @@ class AnyCardPhone(
 
     private val hooks = object : UiHooks {
         override val catalog: Flow<CatalogSnapshot> = current.flow.map { it.catalog }
+        override val lounges = current.flow.map { it.lounges }
         override val setupProgress = flowOf(SetupProgress(BackfillProgress.NotStarted))
         override val onboardingDone = flowOf(true)
         override fun startFirstLaunchSync() = Unit
@@ -313,7 +314,7 @@ class AnyCardPhone(
                         readingMessages = false, notCounted = HomePresenter.notCountedThisMonth(review, WORLD_TODAY), offers = offers,
                     ),
                     cards = CardsPresenter.build(catalog, instruments, balances, now, WORLD_TODAY, events = events, cycles = cycles, entitlements = entitlements, bankSenders = banks),
-                    benefits = BenefitsPresenter.build(catalog, instruments, entitlements, "", WORLD_TODAY),
+                    benefits = BenefitsPresenter.build(catalog, current.pack.lounges, instruments, entitlements, "", WORLD_TODAY),
                     details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY, reporters[it.id].orEmpty(), bankSenders = banks) },
                     reporters = reporters,
                     names = Names(catalog, instruments) { banks().names[it] },

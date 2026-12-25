@@ -318,6 +318,7 @@ object CardDetailPresenter {
     fun benefitTitle(title: String, type: BenefitType, rule: BenefitRule? = null): String = when (type) {
         BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic airport lounge visits"
         BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International lounge visits"
+        BenefitType.AIRPORT_LOUNGE -> "Airport lounge visits"
         BenefitType.RAILWAY_LOUNGE -> "Railway lounge visits"
         BenefitType.MILESTONE_REWARD -> rupees(rule?.rewardDescription?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: title)
         else -> rupees(title)
@@ -453,6 +454,7 @@ object CardDetailPresenter {
             Delivery.STATEMENT_CREDIT -> "It's credited to your card."
             Delivery.REWARD_POINTS -> "It's paid as reward points."
             Delivery.ON_REQUEST -> "You have to ask for it."
+            Delivery.MEMBERSHIP_CARD -> "Use the membership card from your bank."
         }
         fun words(categories: List<String>, codes: List<String>) = MerchantCodes.list(categories, codes, CurrentPack.shared.pack.mcc, worded = true) {
             Format.spendCategory(it, it.replace('_', ' ')).replaceFirstChar(Char::lowercase)

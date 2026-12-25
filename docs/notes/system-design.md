@@ -31,7 +31,7 @@ flowchart LR
     CF["Cloudflare<br/>proxy, TLS<br/>(Full strict to the VM: not yet)"]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
-        CAT["Data pack<br/>catalog, templates, header lists,<br/>merchant and scrub rules;<br/>a bundled one is the floor"]
+        CAT["Data pack<br/>catalog, lounges, templates, header lists,<br/>merchant and scrub rules;<br/>a bundled one is the floor"]
         LRN["Learned senders<br/>this phone only"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
@@ -54,7 +54,7 @@ flowchart LR
     NPM --- CF
     PG -. "nightly dump" .-> BAK
 
-    CF -- "signed data pack: catalog, templates,<br/>sender lists, rules; first launch, then daily" --> CAT
+    CF -- "signed data pack: catalog, lounges, templates,<br/>sender lists, rules; first launch, then daily" --> CAT
     ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CF
     API -- "write template; record an<br/>unlisted sender as unverified" --> OR
     CF -- "new template" --> ING

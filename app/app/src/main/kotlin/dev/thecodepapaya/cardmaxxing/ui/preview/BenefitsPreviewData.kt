@@ -14,7 +14,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.RuleShape
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Lounge
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeZone
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
@@ -41,15 +40,20 @@ object BenefitsPreviewData {
             baseRule.copy(id = "nwb-aurora-credit.milestone.v1", series = "nwb-aurora-credit.milestone", productId = "nwb-aurora-credit",
                 benefitType = BenefitType.MILESTONE_REWARD, title = "Quarterly spend milestone", rewardDescription = "2,000 bonus points"),
         ),
-        lounges = FakeData.catalog.lounges + listOf(
-            Lounge("bom-t2-horizon", LoungeKind.AIRPORT, "Horizon Lounge", "horizon lounge", "BOM", "Mumbai", "T2", LoungeZone.INTERNATIONAL,
-                listOf("mastercard-lounges"), emptyList()),
-            Lounge("maa-t1-palm", LoungeKind.AIRPORT, "Palm Court Lounge", "palm court lounge", "MAA", "Chennai", "T1", LoungeZone.DOMESTIC,
-                listOf("visa-domestic-lounges", "mastercard-lounges"), emptyList()),
-            Lounge("hyd-main-orchid", LoungeKind.AIRPORT, "Orchid Lounge", "orchid lounge", "HYD", "Hyderabad", null, LoungeZone.DOMESTIC,
-                listOf("visa-domestic-lounges"), emptyList()),
-            Lounge("hwh-rail-riverside", LoungeKind.RAILWAY, "Riverside Executive Lounge", "riverside executive lounge", "HWH", "Howrah", null, null,
-                listOf("mastercard-lounges"), emptyList()),
+    )
+
+    val lounges = FakeData.lounges.copy(
+        lounges = FakeData.lounges.lounges + listOf(
+            FakeData.lounge("bom-t2-horizon", "Horizon Lounge", "BOM", "T2", LoungeZone.INTERNATIONAL, "mastercard-lounges"),
+            FakeData.lounge("maa-t1-palm", "Palm Court Lounge", "MAA", "T1", LoungeZone.DOMESTIC, "mastercard-lounges", "visa-domestic-lounges"),
+            FakeData.lounge("hyd-main-orchid", "Orchid Lounge", "HYD", null, LoungeZone.DOMESTIC, "visa-domestic-lounges"),
+            FakeData.lounge("hwh-rail-riverside", "Riverside Executive Lounge", "HWH", null, null, "mastercard-lounges"),
+        ),
+        places = FakeData.lounges.places + listOf(
+            FakeData.place("BOM", "Mumbai", "Chhatrapati Shivaji Maharaj International Airport"),
+            FakeData.place("MAA", "Chennai", "Chennai International Airport"),
+            FakeData.place("HYD", "Hyderabad", "Rajiv Gandhi International Airport"),
+            FakeData.place("HWH", "Howrah", "Howrah Junction", LoungeKind.RAILWAY),
         ),
     )
 
@@ -75,10 +79,10 @@ object BenefitsPreviewData {
     val entitlements = FakeData.entitlements.copy(entitlements = FakeData.entitlements.entitlements + extra)
 
     /** Everything: tiles, four lounge benefits, three other benefits, seven lounges. */
-    val populated: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, entitlements, "", FakeData.TODAY)
+    val populated: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, "", FakeData.TODAY)
 
     /** [populated] after one visit is logged on the first available card: its count and the hero drop by one. */
-    val afterLog: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments,
+    val afterLog: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments,
         entitlements.copy(entitlements = entitlements.entitlements.map {
             if (it.instrumentId == populated.loungeEntitlements.first().instrumentId && it.status == EntitlementStatus.UNLOCKED && it.available != null)
                 it.copy(used = (it.used ?: 0) + 1, available = it.available!! - 1)
@@ -86,20 +90,20 @@ object BenefitsPreviewData {
         }), "", FakeData.TODAY)
 
     /** Only the shipped fake data (one unmatched card, no other benefits). */
-    val basic: BenefitsUiState = BenefitsPresenter.build(FakeData.catalog, FakeData.instruments, FakeData.entitlements, "", FakeData.TODAY)
+    val basic: BenefitsUiState = BenefitsPresenter.build(FakeData.catalog, FakeData.lounges, FakeData.instruments, FakeData.entitlements, "", FakeData.TODAY)
 
     /** A search that matches nothing. */
-    val noMatch: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, entitlements, "Goa", FakeData.TODAY)
+    val noMatch: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, "Goa", FakeData.TODAY)
 
     /** A search that narrows to Delhi. */
-    val searchDelhi: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, entitlements, "delhi", FakeData.TODAY)
+    val searchDelhi: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, entitlements, "delhi", FakeData.TODAY)
 
     /** Cards named, but their benefits have not been worked out yet. */
-    val pending: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments, null, "", FakeData.TODAY)
+    val pending: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments, null, "", FakeData.TODAY)
 
     /** All visits used and the railway gate not met: nothing to log. */
     val usedUp: BenefitsUiState = BenefitsPresenter.build(
-        catalog, FakeData.instruments.filter { it.id != FakeData.NEW_CARD },
+        catalog, lounges, FakeData.instruments.filter { it.id != FakeData.NEW_CARD },
         FakeData.entitlements.copy(entitlements = FakeData.entitlements.entitlements.map {
             if (it.status == EntitlementStatus.UNLOCKED) it.copy(status = EntitlementStatus.EXHAUSTED, used = it.quota, available = 0) else it
         }),
@@ -107,10 +111,10 @@ object BenefitsPreviewData {
     )
 
     /** Catalog in, but no card has been seen in SMS yet. */
-    val noCards: BenefitsUiState = BenefitsPresenter.build(catalog, emptyList(), null, "", FakeData.TODAY)
+    val noCards: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, emptyList(), null, "", FakeData.TODAY)
 
     /** Cards seen, none matched to a catalog product. */
-    val unmatched: BenefitsUiState = BenefitsPresenter.build(catalog, FakeData.instruments.map { it.copy(productId = null) }, null, "", FakeData.TODAY)
+    val unmatched: BenefitsUiState = BenefitsPresenter.build(catalog, lounges, FakeData.instruments.map { it.copy(productId = null) }, null, "", FakeData.TODAY)
 
     val error = BenefitsUiState(loading = false, error = true)
 

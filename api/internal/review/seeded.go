@@ -2,13 +2,13 @@ package review
 
 // Owner review of seeded lounge data (decisions.md D70, server-interfaces.md 3.5).
 //
-// Seeded programme_lounges rows have no fact behind them, so the snapshot leaves
+// Seeded programme_lounges rows have no fact behind them, so the data pack leaves
 // them out until the owner confirms them here. The owner can also set and
 // confirm which lounge programme a card's lounge rule series is spent at
 // (card_programmes). Every decision is recorded on the row (owner_decision,
 // owner_decided_at, owner_decided_by = 'owner-review') and written to the change
-// ledger with reason 'owner_review'; those unsnapshotted ledger rows make the
-// next nightly build publish a new snapshot version. Only rows with no fact take
+// ledger with reason 'owner_review'; the next data pack carries it (its lounges
+// part, data-pack.md section 14). Only rows with no fact take
 // an owner decision: a fact-backed row is governed by its citation.
 
 import (
@@ -17,6 +17,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +30,29 @@ const ownerBy = "owner-review"
 
 // loungeRuleTypes are the benefit types whose quota is spent at lounges
 // (catalog-schema.md section 3).
-var loungeRuleTypes = []string{"domestic_airport_lounge", "international_airport_lounge", "railway_lounge"}
+var loungeRuleTypes = []string{"domestic_airport_lounge", "international_airport_lounge", "airport_lounge", "railway_lounge", "lounge_guest_visit"}
+
+// linkZones are the answers to "where do these visits work": what card_programmes.zones may
+// hold, by the form's value. The empty value is every room of the rule's kind.
+var linkZones = map[string][]string{
+	"":                     nil,
+	"domestic":             {"domestic"},
+	"international":        {"international"},
+	"abroad":               {"abroad"},
+	"abroad,international": {"abroad", "international"},
+}
+
+// zonesProblem is link_problem of scraper/publish/validate.py (catalog-schema.md rule 9): a
+// link it names would be left out of every snapshot.
+func zonesProblem(benefitType string, zones []string) string {
+	switch {
+	case benefitType == "railway_lounge" && zones != nil:
+		return "a railway rule has no zones"
+	case benefitType == "international_airport_lounge" && zones == nil:
+		return "say where these international visits work: banks differ, and it is not guessed"
+	}
+	return ""
+}
 
 type seededProgramme struct {
 	ID, Name                               string
@@ -56,6 +79,7 @@ type ownerCardProgramme struct {
 	ID                 int64
 	Product, Programme string
 	Series             *string
+	Zones              []string
 	Decision           *string
 	DecidedAt          *time.Time
 	From, To           *time.Time
@@ -151,7 +175,7 @@ ORDER BY pl.programme_id, l.location_code, l.name, pl.id`)
 
 func (s *server) ownerCardProgrammes(ctx context.Context) ([]ownerCardProgramme, error) {
 	rows, err := s.db.Query(ctx, `
-SELECT id, card_product_id, programme_id, rule_series, owner_decision, owner_decided_at, effective_from, effective_to
+SELECT id, card_product_id, programme_id, rule_series, zones, owner_decision, owner_decided_at, effective_from, effective_to
 FROM card_programmes WHERE fact_id IS NULL ORDER BY card_product_id, programme_id, id`)
 	if err != nil {
 		return nil, err
@@ -160,7 +184,7 @@ FROM card_programmes WHERE fact_id IS NULL ORDER BY card_product_id, programme_i
 	var out []ownerCardProgramme
 	for rows.Next() {
 		var c ownerCardProgramme
-		if err := rows.Scan(&c.ID, &c.Product, &c.Programme, &c.Series, &c.Decision, &c.DecidedAt, &c.From, &c.To); err != nil {
+		if err := rows.Scan(&c.ID, &c.Product, &c.Programme, &c.Series, &c.Zones, &c.Decision, &c.DecidedAt, &c.From, &c.To); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -476,12 +500,15 @@ WHERE programme_id = $1 AND fact_id IS NULL AND `+where, programme, d, s.now(), 
 	return seededRedirect("bulk_"+action, programme), nil
 }
 
-func cardState(series *string, decision *string, from, to *time.Time) map[string]any {
+func cardState(series *string, zones []string, decision *string, from, to *time.Time) map[string]any {
 	m := membershipState(decision, from, to)
 	if series != nil {
 		m["rule_series"] = *series
 	} else {
 		m["rule_series"] = nil
+	}
+	if zones != nil {
+		m["zones"] = zones
 	}
 	return m
 }
@@ -493,44 +520,58 @@ func (s *server) setCardProgramme(r *http.Request) (string, error) {
 	if !ok || product == "" || series == "" || programme == "" {
 		return "", badRequest("choose a card lounge rule and a programme")
 	}
+	zones, ok := linkZones[r.PostFormValue("zones")]
+	if !ok {
+		return "", badRequest("unknown zones")
+	}
 	ctx := r.Context()
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var ruleOK, progOK bool
+	var benefitType *string
+	var progOK bool
 	if err := tx.QueryRow(ctx, `
-SELECT EXISTS (SELECT 1 FROM extracted_facts f WHERE f.status = 'published' AND f.entity_type = 'benefit_rule'
-               AND f.field = 'rule' AND f.entity_id = $2 AND f.value->>'product_id' = $1
-               AND f.value->>'benefit_type' = ANY($4)
-               AND EXISTS (SELECT 1 FROM card_products p WHERE p.id = $1)),
+SELECT (SELECT f.value->>'benefit_type' FROM extracted_facts f
+         WHERE f.status = 'published' AND f.entity_type = 'benefit_rule'
+           AND f.field = 'rule' AND f.entity_id = $2 AND f.value->>'product_id' = $1
+           AND f.value->>'benefit_type' = ANY($4)
+           AND EXISTS (SELECT 1 FROM card_products p WHERE p.id = $1)
+         ORDER BY f.id DESC LIMIT 1),
        EXISTS (SELECT 1 FROM lounge_programmes WHERE id = $3)`, product, series, programme, loungeRuleTypes).
-		Scan(&ruleOK, &progOK); err != nil {
+		Scan(&benefitType, &progOK); err != nil {
 		return "", err
 	}
-	if !ruleOK {
+	if benefitType == nil {
 		return "", badRequest("%s is not a published lounge rule series of %s", series, product)
 	}
 	if !progOK {
 		return "", badRequest("unknown lounge programme")
 	}
+	if problem := zonesProblem(*benefitType, zones); problem != "" {
+		return "", badRequest("%s", problem)
+	}
 	type existing struct {
 		id       int64
 		factID   *int64
 		series   *string
+		zones    []string
 		decision *string
 		from, to *time.Time
 	}
-	rows, err := tx.Query(ctx, `SELECT id, fact_id, rule_series, owner_decision, effective_from, effective_to
-FROM card_programmes WHERE card_product_id = $1 AND programme_id = $2 ORDER BY id FOR UPDATE`, product, programme)
+	// A card has one link to a list for each rule: its domestic and its international visits
+	// can both be spent there.
+	rows, err := tx.Query(ctx, `SELECT id, fact_id, rule_series, zones, owner_decision, effective_from, effective_to
+FROM card_programmes WHERE card_product_id = $1 AND programme_id = $2 AND coalesce(rule_series, $3) = $3
+ORDER BY id FOR UPDATE`, product, programme, series)
 	if err != nil {
 		return "", err
 	}
 	var ex []existing
 	for rows.Next() {
 		var e existing
-		if err := rows.Scan(&e.id, &e.factID, &e.series, &e.decision, &e.from, &e.to); err != nil {
+		if err := rows.Scan(&e.id, &e.factID, &e.series, &e.zones, &e.decision, &e.from, &e.to); err != nil {
 			rows.Close()
 			return "", err
 		}
@@ -542,29 +583,29 @@ FROM card_programmes WHERE card_product_id = $1 AND programme_id = $2 ORDER BY i
 	}
 	confirmed := "confirmed"
 	entry := ledgerEntry{Kind: "owner_confirmed", EntityType: "card_programme", EntityID: product + ":" + programme,
-		Field: "rule_series", New: cardState(&series, &confirmed, nil, nil),
+		Field: "rule_series", New: cardState(&series, zones, &confirmed, nil, nil),
 		Note: ownerNote(r, "card lounge programme set on the review page")}
 	switch {
 	case len(ex) == 0:
-		if _, err := tx.Exec(ctx, `INSERT INTO card_programmes (card_product_id, programme_id, rule_series,
-  owner_decision, owner_decided_at, owner_decided_by) VALUES ($1, $2, $3, 'confirmed', $4, $5)`,
-			product, programme, series, s.now(), ownerBy); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO card_programmes (card_product_id, programme_id, rule_series, zones,
+  owner_decision, owner_decided_at, owner_decided_by) VALUES ($1, $2, $3, $4, 'confirmed', $5, $6)`,
+			product, programme, series, zones, s.now(), ownerBy); err != nil {
 			return "", err
 		}
 	case len(ex) == 1 && ex[0].factID == nil:
 		e := ex[0]
-		if e.series != nil && *e.series == series && sameDecision(e.decision, &confirmed) {
+		if e.series != nil && *e.series == series && slices.Equal(e.zones, zones) && sameDecision(e.decision, &confirmed) {
 			return seededRedirect("unchanged", ""), nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE card_programmes SET rule_series = $2, owner_decision = 'confirmed',
-  owner_decided_at = $3, owner_decided_by = $4 WHERE id = $1`, e.id, series, s.now(), ownerBy); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE card_programmes SET rule_series = $2, zones = $3, owner_decision = 'confirmed',
+  owner_decided_at = $4, owner_decided_by = $5 WHERE id = $1`, e.id, series, zones, s.now(), ownerBy); err != nil {
 			return "", err
 		}
-		entry.Old = cardState(e.series, e.decision, e.from, e.to)
-		entry.New = cardState(&series, &confirmed, e.from, e.to)
+		entry.Old = cardState(e.series, e.zones, e.decision, e.from, e.to)
+		entry.New = cardState(&series, zones, &confirmed, e.from, e.to)
 		entry.From, entry.To = e.from, e.to
 	default:
-		return "", conflictErr("%s already has a programme row for %s backed by a fact or with dated periods; resolve it in conflicts", product, programme)
+		return "", conflictErr("%s already has a link of this rule to %s backed by a fact or with dated periods; resolve it in conflicts", product, programme)
 	}
 	if err := s.writeLedger(ctx, tx, entry); err != nil {
 		return "", err
@@ -593,10 +634,11 @@ func (s *server) cardRowAction(r *http.Request) (string, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var product, programme string
 	var series, old *string
+	var zones []string
 	var factID *int64
 	var from, to *time.Time
-	err = tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, fact_id, owner_decision, effective_from, effective_to
-FROM card_programmes WHERE id = $1 FOR UPDATE`, id).Scan(&product, &programme, &series, &factID, &old, &from, &to)
+	err = tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, zones, fact_id, owner_decision, effective_from, effective_to
+FROM card_programmes WHERE id = $1 FOR UPDATE`, id).Scan(&product, &programme, &series, &zones, &factID, &old, &from, &to)
 	if noRows(err) {
 		return "", notFound("card programme row")
 	}
@@ -617,7 +659,7 @@ WHERE id = $1`, id, d, s.now(), by); err != nil {
 	}
 	if err := s.writeLedger(ctx, tx, ledgerEntry{
 		Kind: kind, EntityType: "card_programme", EntityID: product + ":" + programme, Field: "rule_series",
-		Old: cardState(series, old, from, to), New: cardState(series, decision, from, to), From: from, To: to,
+		Old: cardState(series, zones, old, from, to), New: cardState(series, zones, decision, from, to), From: from, To: to,
 		Note: ownerNote(r, "owner review on the review page"),
 	}); err != nil {
 		return "", err
@@ -652,7 +694,7 @@ func ownerConflictTarget(detail *string) (table string, id int64, err error) {
 // resolveOwnerConflict settles a fact that disagrees with an owner decision.
 // keep_existing keeps the owner's decision and leaves the fact as it is;
 // accept_new applies the fact to the row now (dates, fact_id and, for a card
-// programme, rule series) and clears the owner decision, with a ledger row.
+// programme, rule series, zones and exceptions) and clears the owner decision, with a ledger row.
 func (s *server) resolveOwnerConflict(ctx context.Context, tx pgx.Tx, conflictID, factID int64, resolution string, note *string) error {
 	if resolution == "accept_new" {
 		var detail *string
@@ -708,21 +750,20 @@ FROM programme_lounges WHERE id = $1 FOR UPDATE`, rowID).Scan(&programme, &loung
 		entry = ledgerEntry{Kind: "owner_cleared", EntityType: "programme_lounge", EntityID: programme + ":" + lounge,
 			Field: "membership", Old: membershipState(old, oFrom, oTo), New: membershipState(nil, from, to)}
 	case "card_programmes":
-		var series string
-		if err := json.Unmarshal(value, &series); err != nil {
-			var obj struct {
-				RuleSeries string `json:"rule_series"`
-			}
-			if json.Unmarshal(value, &obj) != nil || obj.RuleSeries == "" {
-				return conflictErr("fact %d has no rule series", factID)
-			}
-			series = obj.RuleSeries
+		var link struct {
+			RuleSeries string   `json:"rule_series"`
+			Zones      []string `json:"zones"`
+			Except     []string `json:"except"`
+		}
+		if json.Unmarshal(value, &link) != nil || link.RuleSeries == "" {
+			return conflictErr("fact %d has no rule series", factID)
 		}
 		var product, programme string
 		var oldSeries, old *string
+		var oldZones []string
 		var oFrom, oTo *time.Time
-		err := tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, owner_decision, effective_from, effective_to
-FROM card_programmes WHERE id = $1 FOR UPDATE`, rowID).Scan(&product, &programme, &oldSeries, &old, &oFrom, &oTo)
+		err := tx.QueryRow(ctx, `SELECT card_product_id, programme_id, rule_series, zones, owner_decision, effective_from, effective_to
+FROM card_programmes WHERE id = $1 FOR UPDATE`, rowID).Scan(&product, &programme, &oldSeries, &oldZones, &old, &oFrom, &oTo)
 		if noRows(err) {
 			return conflictErr("the link row this conflict names no longer exists")
 		}
@@ -730,11 +771,13 @@ FROM card_programmes WHERE id = $1 FOR UPDATE`, rowID).Scan(&product, &programme
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE card_programmes SET effective_from = $2, effective_to = $3, fact_id = $4, rule_series = $5,
-  owner_decision = NULL, owner_decided_at = NULL, owner_decided_by = NULL WHERE id = $1`, rowID, from, to, factID, series); err != nil {
+  zones = $6, except_lounges = coalesce($7::text[], '{}'),
+  owner_decision = NULL, owner_decided_at = NULL, owner_decided_by = NULL WHERE id = $1`, rowID, from, to, factID,
+			link.RuleSeries, link.Zones, link.Except); err != nil {
 			return asOverlap(err)
 		}
 		entry = ledgerEntry{Kind: "owner_cleared", EntityType: "card_programme", EntityID: product + ":" + programme,
-			Field: "rule_series", Old: cardState(oldSeries, old, oFrom, oTo), New: cardState(&series, nil, from, to)}
+			Field: "rule_series", Old: cardState(oldSeries, oldZones, old, oFrom, oTo), New: cardState(&link.RuleSeries, link.Zones, nil, from, to)}
 	}
 	entry.From, entry.To, entry.Note = from, to, &text
 	return s.writeLedger(ctx, tx, entry)

@@ -27,7 +27,7 @@ from scraper.publish.validate import catalog_schema, crossref_problems
 
 # The parts a generator writes: their bytes are canonical JSON. The other JSON parts
 # are shipped as committed.
-CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "fx_rates", "templates"})
+CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "fx_rates", "lounges", "templates"})
 # The phone holds these catalog numbers in 32 bits.
 INT32_KEYS = frozenset({"page", "points", "quota"})
 # Above the packed key of twelve Z, the longest header.
@@ -54,6 +54,8 @@ def _validator(part: str) -> Any:
         return _Validator(catalog_schema())
     if part == "scrub_rules":
         return _Validator(_schema("scrub-check.schema.json"))
+    if part == "lounges":
+        return _Validator(_schema("lounges.schema.json"))
     manifest, template = _schema("manifest.schema.json"), _schema("template.schema.json")
     # Without "$schema": with it a "$ref" into the document goes on with the stock validator
     # of that draft, and `_pattern` would no longer apply.
@@ -139,6 +141,38 @@ def _templates(doc: dict[str, Any]) -> list[str]:
     both = set(ids) & set(doc["withdrawn"])
     if both:
         problems.append(f"both active and withdrawn: {sorted(both)[:5]}")
+    return problems
+
+
+def _lounges(doc: dict[str, Any]) -> list[str]:
+    """lounges-and-benefits.md section 3. A programme no lounge names may still be named
+    by a card link: _cross_problems looks at that."""
+    problems = _ascending([d["id"] for d in doc["documents"]], "document ids")
+    problems += _ascending([p["id"] for p in doc["programmes"]], "programme ids")
+    problems += _ascending([x["id"] for x in doc["lounges"]], "lounge ids")
+    # A kind is lower case letters and a code upper case ones, so the text orders the pair.
+    problems += _ascending([f"{p['kind']} {p['code']}" for p in doc["places"]], "places")
+    for d in doc["documents"]:
+        try:
+            date.fromisoformat(d["read_on"])
+        except ValueError:
+            problems.append(f"document {d['id']}: read_on {d['read_on']} is not a day")
+    access = [a for x in doc["lounges"] for a in x["access"]]
+    for x in doc["lounges"]:
+        problems += _ascending([a["programme"] for a in x["access"]], f"access of {x['id']}")
+    held = {
+        "documents": ({d["id"] for d in doc["documents"]}, {a["document"] for a in access}),
+        "places": (
+            {f"{p['kind']} {p['code']}" for p in doc["places"]},
+            {f"{x['kind']} {x['place']}" for x in doc["lounges"]},
+        ),
+        "programmes": ({p["id"] for p in doc["programmes"]}, {a["programme"] for a in access}),
+    }
+    for what, (have, named) in held.items():
+        if named - have:
+            problems.append(f"{what} named and not there: {sorted(named - have)[:5]}")
+        if what != "programmes" and have - named:
+            problems.append(f"{what} no lounge names: {sorted(have - named)[:5]}")
     return problems
 
 
@@ -235,6 +269,7 @@ _RULES = {
     "bank_senders": _bank_senders,
     "catalog": _catalog,
     "fx_rates": _fx_rates,
+    "lounges": _lounges,
     "mcc": _mcc,
     "scrub_rules": _scrub_rules,
     "templates": _templates,
@@ -273,6 +308,14 @@ def _cross_problems(docs: Mapping[str, Any]) -> list[str]:
         unknown = sorted(values - categories - {None})
         if unknown:
             problems.append(f"{name}: categories the catalog lacks: {unknown[:10]}")
+    listed = {p["id"] for p in docs["lounges"]["programmes"]}
+    linked = {c["programme_id"] for c in docs["catalog"]["card_programmes"]}
+    opened = {a["programme"] for x in docs["lounges"]["lounges"] for a in x["access"]}
+    if linked - listed:
+        problems.append(f"catalog: lounge lists not in lounges: {sorted(linked - listed)[:5]}")
+    if listed - linked - opened:
+        unnamed = sorted(listed - linked - opened)
+        problems.append(f"lounges: programmes nothing names: {unnamed[:5]}")
     others = set(docs["sender_headers"])
     both = sorted(
         h

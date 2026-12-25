@@ -10,7 +10,7 @@ import pytest
 
 from scraper.publish import build_snapshot, publish, rollback_snapshot
 from scraper.publish.rollback import RollbackError
-from scraper.publish.snapshot import SnapshotInvalid
+from scraper.publish.snapshot import SnapshotInvalid, build_document
 from scraper.reconcile import reconcile
 
 pytestmark = pytest.mark.db
@@ -59,8 +59,8 @@ def night_one(world) -> None:
         quote="2 complimentary domestic lounge visits per calendar quarter",
     )  # fmt: skip
     cp_fact = world.fact(
-        run, SERIES, entity_type="card_programme",
-        entity_id=f"{world.credit}:{world.programme}", field="rule_series",
+        run, {"rule_series": SERIES, "zones": None, "except": []}, entity_type="card_programme",
+        entity_id=f"{world.credit}:{world.programme}:{SERIES}", field="link",
         quote="lounge access is through ZZ Lounge Club",
     )  # fmt: skip
     listing = {
@@ -128,7 +128,8 @@ def test_first_snapshot_is_built_unsigned_and_stamps_the_ledger(world) -> None:
     assert row["signature"] is None and row["key_id"] is None  # the pack is what is signed
     assert "previous_version" not in doc and "rollback_of" not in doc
     assert doc["generated_at"] == "2026-12-22T21:30:00Z"
-    assert doc["datasets"]["card_rules"]["version"] == doc["datasets"]["lounges"]["version"] == 1
+    # The lounges and their lists are a part of the data pack of their own.
+    assert not {"datasets", "lounge_programmes", "lounges"} & set(doc)
 
     [issuer] = doc["issuers"]
     assert (issuer["id"], issuer["typical_grace_days"], issuer["short_name"]) == (
@@ -152,14 +153,15 @@ def test_first_snapshot_is_built_unsigned_and_stamps_the_ledger(world) -> None:
     assert cit["retrieved_at"] == "2026-12-22T21:30:00Z"
     [cp] = doc["card_programmes"]
     assert (cp["effective_from"], cp["effective_to"]) == ("2000-01-01", None)
-    [lounge] = doc["lounges"]
-    assert lounge["programme_ids"] == [world.programme] and lounge["citations"][0]["tier"] == 3
+    assert "zones" not in cp and "except" not in cp
     assert [s["key"] for s in doc["senders"]] == ["ZZBANK"]
     assert {c["id"] for c in doc["spend_categories"]} >= {"dining", "fuel", "rent"}
 
     reasons = {(e["entity"], e["id"]): e["reason"] for e in doc["changelog"]}
     assert reasons[("benefit_rule", rid)] == "new_source"
-    assert reasons[("lounge", "del-t3-zz-lounge")] == "review_approved"
+    link_id = f"{world.credit}/{world.programme}/{SERIES}"
+    assert reasons[("card_programme", link_id)] == "new_source"
+    assert not any("lounge" in entity for entity, _ in reasons)
     assert all(e["op"] == "add" for e in doc["changelog"])
     assert world.rows("SELECT id FROM change_ledger WHERE snapshot_version IS NULL") == []
 
@@ -229,8 +231,6 @@ def test_future_dated_devaluation_and_rollback(world) -> None:
     assert result is not None and result.version == 2
     _, doc = stored(world, 2)
     assert doc["previous_version"] == 1
-    assert doc["datasets"]["card_rules"] == {"version": 2, "updated_at": "2026-12-23T21:30:00Z"}
-    assert doc["datasets"]["lounges"]["version"] == 1  # lounges did not change
     r1, r2 = rule_ids(world)
     v1, v2 = doc["benefit_rules"]
     assert (v1["id"], v1["effective_from"], v1["effective_to"]) == (
@@ -260,8 +260,6 @@ def test_future_dated_devaluation_and_rollback(world) -> None:
     _, doc1 = stored(world, 1)
     assert (doc3["rollback_of"], doc3["previous_version"]) == (1, 2)
     assert doc3["benefit_rules"] == doc1["benefit_rules"]
-    assert doc3["datasets"]["card_rules"]["version"] == 3
-    assert doc3["datasets"]["lounges"]["version"] == 1
     assert {e["reason"] for e in doc3["changelog"]} == {"rollback"}
     assert {(e["op"], e["id"]) for e in doc3["changelog"]} == {
         ("remove", r2), ("update", r1),
@@ -309,16 +307,108 @@ def test_rule_product_comes_from_the_fact_value(world) -> None:
     assert by_series["zzb-partner.lounge"]["id"] == f"zzb-partner.lounge.v{odd}"
 
 
-def test_lounge_joining_a_programme_later_is_not_listed_yet(world) -> None:
+def _build(world, run, now=NOW1) -> dict | None:
+    result = build_snapshot(world.conn, run, now=now)
+    return None if result is None else stored(world, result.version)[1]
+
+
+def test_a_list_that_is_not_listed_opens_nothing(world) -> None:
+    """Taken back after a snapshot, its links leave with the next one."""
     run = night_one(world)
+    assert _build(world, run)["card_programmes"]
+    for lifecycle in ("candidate", "rejected"):
+        world.conn.execute(
+            "UPDATE lounge_programmes SET lifecycle = %s, updated_at = now() + interval '1 day'",
+            (lifecycle,),
+        )
+        world.conn.commit()
+        built = build_document(world.conn, NIGHT1)
+        assert built.body["card_programmes"] == [] and built.body["benefit_rules"]
+        world.conn.rollback()
+    doc = _build(world, run, NOW2)
+    assert doc["card_programmes"] == []
+    [gone] = [e for e in doc["changelog"] if e["entity"] == "card_programme"]
+    assert gone["op"] == "remove"
+
+
+def test_a_link_the_owner_took_back_is_left_out_though_a_fact_states_it(world) -> None:
+    night_one(world)
     world.conn.execute(
-        "UPDATE programme_lounges SET effective_from = %s WHERE lounge_id = 'del-t3-zz-lounge'",
-        (date(2027, 2, 1),),
+        "UPDATE card_programmes SET owner_decision = 'rejected', owner_decided_at = now(),"
+        " owner_decided_by = 'owner-review'"
+    )
+    assert build_document(world.conn, NIGHT1).body["card_programmes"] == []
+
+
+def test_two_rules_of_a_card_are_spent_at_one_list(world) -> None:
+    run = night_one(world)
+    intl = f"{world.credit}.intl-lounge"
+    world.fact(
+        run, dict(LOUNGE_RULE, product_id=world.credit, benefit_type="international_airport_lounge",
+                  title="International airport lounge access", spend_gate=None, unlimited=True,
+                  quota=None, period=None, note="Primary card only"),
+        entity_type="benefit_rule", entity_id=intl, field="rule",
+        effective_from=date(2025, 4, 1), quote="Unlimited international lounge access",
+    )  # fmt: skip
+    world.fact(
+        run, {"rate_bp": 200}, entity_type="card_product", entity_id=world.credit,
+        field="forex_markup", quote="Foreign currency markup: 2%",
+    )  # fmt: skip
+    # The rule and the markup as publish leaves them; how they are read comes later.
+    world.conn.execute(
+        "UPDATE extracted_facts SET status = 'published', published_at = now()"
+        " WHERE status = 'staging'"
+    )
+    world.conn.execute(
+        "INSERT INTO card_programmes (card_product_id, programme_id, rule_series, owner_decision,"
+        " owner_decided_at, owner_decided_by) VALUES (%s, %s, %s, 'confirmed', now(),"
+        " 'owner-review')",
+        (world.credit, world.programme, intl),
     )
     world.conn.commit()
-    build_snapshot(world.conn, run, now=NOW1)
-    _, doc = stored(world, 1)
-    assert doc["lounges"] == []
+
+    # International visits that do not say where they work are left out, not guessed.
+    body = build_document(world.conn, NIGHT1).body
+    assert [c["rule_series"] for c in body["card_programmes"]] == [SERIES]
+
+    world.conn.execute(
+        "UPDATE card_programmes SET zones = '{abroad,international}',"
+        " except_lounges = '{del-t3-zz-lounge}' WHERE rule_series = %s",
+        (intl,),
+    )
+    world.conn.commit()
+    doc = _build(world, run)
+    links = {c["rule_series"]: c for c in doc["card_programmes"]}
+    assert set(links) == {SERIES, intl}
+    assert links[intl]["zones"] == ["abroad", "international"]
+    assert links[intl]["except"] == ["del-t3-zz-lounge"]
+    [rule] = [r for r in doc["benefit_rules"] if r["series"] == intl]
+    assert (rule["unlimited"], rule["period"], rule["note"]) == (True, None, "Primary card only")
+    [product] = doc["products"]
+    assert product["forex_markup_bp"] == 200
+    assert "Foreign currency markup: 2%" in {c["quote"] for c in product["citations"]}
+
+
+def test_a_snapshot_of_an_older_shape_is_replaced_and_never_restored(world) -> None:
+    run = night_one(world)
+    old = {
+        "schema_version": 1, "snapshot_version": 1, "generated_at": "2026-12-21T21:30:00Z",
+        "lounge_programmes": [], "lounges": [], "changelog": [],
+        **build_document(world.conn, NIGHT1).body,
+    }  # fmt: skip
+    content = json.dumps(old).encode()
+    world.conn.execute(
+        "INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256,"
+        " changelog) VALUES (1, 1, %s, %s, %s, '[]')",
+        (content, len(content), hashlib.sha256(content).hexdigest()),
+    )
+    # Nothing new since: only its shape calls for another.
+    world.conn.execute("UPDATE change_ledger SET snapshot_version = 1")
+    world.conn.commit()
+    doc = _build(world, run, NOW2)
+    assert doc["snapshot_version"] == 2 and "lounges" not in doc
+    with pytest.raises(RollbackError, match="no longer fits"):
+        rollback_snapshot(world.conn, to_version=1, reason="x", now=NOW2)
 
 
 def test_card_programme_without_its_rule_is_left_out(world) -> None:

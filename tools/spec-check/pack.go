@@ -28,12 +28,13 @@ import (
 // rules are the writer's in scraper/scraper/pack; this is the check that needs no Python.
 
 const (
-	packSchemaPath  = "docs/specs/data-pack/manifest.schema.json"
-	packExamplePath = "docs/specs/data-pack/example-manifest.json"
-	packFixtureDir  = "docs/specs/fixtures/pack"
-	packTestKeyPath = "docs/specs/fixtures/catalog/test-signing-key.json"
-	packBundleDir   = "data/pack"
-	productionPath  = "data/production-pack.json"
+	packSchemaPath    = "docs/specs/data-pack/manifest.schema.json"
+	loungesSchemaPath = "docs/specs/data-pack/lounges.schema.json"
+	packExamplePath   = "docs/specs/data-pack/example-manifest.json"
+	packFixtureDir    = "docs/specs/fixtures/pack"
+	packTestKeyPath   = "docs/specs/fixtures/catalog/test-signing-key.json"
+	packBundleDir     = "data/pack"
+	productionPath    = "data/production-pack.json"
 
 	maxSignedPack = 64 << 10
 	maxAllParts   = 10 << 20
@@ -52,6 +53,7 @@ var packPartList = []packPart{
 	{"bank_senders", "bank_senders.json", "format", 64 << 10, true},
 	{"catalog", "catalog.json", "schema_version", 8 << 20, true},
 	{"fx_rates", "fx_rates.json", "format", 256 << 10, true},
+	{"lounges", "lounges.json", "format", 1 << 20, true},
 	{"mcc", "mcc.json", "format", 128 << 10, false},
 	{"merchant_rules", "merchant_rules.json", "format", 256 << 10, false},
 	{"scrub_rules", "scrub_rules.json", "format_version", 64 << 10, false},
@@ -91,7 +93,7 @@ type packSchemas struct {
 func loadPackSchemas(root string) (*packSchemas, error) {
 	c := jsonschema.NewCompiler()
 	ids := map[string]string{}
-	for _, p := range []string{packSchemaPath, templateSchemaPath, catalogSchemaPath, scrubSchemaPath} {
+	for _, p := range []string{packSchemaPath, templateSchemaPath, catalogSchemaPath, scrubSchemaPath, loungesSchemaPath} {
 		b, err := os.ReadFile(filepath.Join(root, p))
 		if err != nil {
 			return nil, err
@@ -124,6 +126,7 @@ func loadPackSchemas(root string) (*packSchemas, error) {
 		signed:   compile(m + "#/$defs/signed_pack"),
 		part: map[string]*jsonschema.Schema{
 			"catalog":     compile(ids[catalogSchemaPath]),
+			"lounges":     compile(ids[loungesSchemaPath]),
 			"scrub_rules": compile(ids[scrubSchemaPath]),
 		},
 	}
@@ -464,6 +467,8 @@ func checkPackRules(rep *Report, dir string, raws map[string][]byte) {
 			known("mcc", &category)
 		}
 	}
+	checkLounges(rep, dir, raws)
+
 	var merchants struct {
 		Merchants []struct {
 			Category *string `json:"category"`
@@ -708,7 +713,7 @@ func checkBundle(rep *Report, root string, schemas *packSchemas) {
 		rep.Fail("pack", productionPath, "%v", err)
 		return
 	} else {
-		rep.Note("%s not there yet: the bundle's catalog and templates are not proven to be production's (data-pack.md 12)", productionPath)
+		rep.Note("%s not there yet: the bundle's catalog, lounges and templates are not proven to be production's (data-pack.md 12)", productionPath)
 	}
 
 	manifestPath := packBundleDir + "/manifest.json"

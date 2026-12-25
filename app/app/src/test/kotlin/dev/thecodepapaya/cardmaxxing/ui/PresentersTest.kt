@@ -147,17 +147,17 @@ class PresentersTest {
     }
 
     @Test fun benefitsLoungeListLinksCardsThroughProgrammes() {
-        val s = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements, "", f.TODAY)
+        val s = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements, "", f.TODAY)
         assertEquals(4, s.loungeEntitlements.size)
         val sky = s.lounges.first { it.id == "blr-t1-sky-lounge" }
         assertEquals(setOf(f.AURORA, f.HARBOR, f.COMPASS), sky.access.map { it.instrumentId }.toSet())
         assertEquals(1, sky.access.first { it.instrumentId == f.AURORA }.available)
         assertEquals(2, sky.access.first { it.instrumentId == f.HARBOR }.available)
-        assertEquals(setOf("del-t3-meadow", "ndls-rail-rest"), BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements, "delhi", f.TODAY).lounges.map { it.id }.toSet())
-        assertEquals(listOf("ndls-rail-rest"), BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements, "ndls", f.TODAY).lounges.map { it.id })
+        assertEquals(setOf("del-t3-meadow", "ndls-rail-rest"), BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements, "delhi", f.TODAY).lounges.map { it.id }.toSet())
+        assertEquals(listOf("ndls-rail-rest"), BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements, "ndls", f.TODAY).lounges.map { it.id })
         // An unmapped card reaches no lounge.
         val unmapped = f.instruments.map { it.copy(productId = null) }
-        assertTrue(BenefitsPresenter.build(f.catalog, unmapped, null, "", f.TODAY).lounges.isEmpty())
+        assertTrue(BenefitsPresenter.build(f.catalog, f.lounges, unmapped, null, "", f.TODAY).lounges.isEmpty())
     }
 
     @Test fun reviewRowsAndUploadSafety() {

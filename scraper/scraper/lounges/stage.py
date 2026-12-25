@@ -16,7 +16,7 @@ facts shorten their row, superseded or rejected facts lose it).
 
 Owner decisions (migration 0003) are never overridden silently. A fact that lands on a
 row the owner confirmed, with the same period (and, for a card programme, the same rule
-series), attaches to it; any other fact that overlaps a row carrying an owner decision
+series, zones and exceptions), attaches to it; any other fact that overlaps a row carrying an owner decision
 (a different period or series, or a row the owner rejected) leaves the row alone and opens
 an ``owner_review_disagrees`` conflict whose detail starts ``<table>:<row id>;``.
 """
@@ -127,7 +127,7 @@ class _Stage:
               JOIN change_ledger l ON l.fact_id = f.id
              WHERE (l.night = %s OR l.snapshot_version IS NULL) AND f.status = 'published'
                AND ((f.entity_type = 'lounge_listing' AND f.field = 'listing')
-                 OR (f.entity_type = 'card_programme' AND f.field = 'rule_series'))
+                 OR (f.entity_type = 'card_programme' AND f.field = 'link'))
              ORDER BY f.id
             """,
             (self.run_.run_date,),
@@ -259,10 +259,11 @@ class _Stage:
         )  # fmt: skip
 
     def _card_programme(self, fact: dict[str, Any]) -> None:
-        card_id, _, programme_id = fact["entity_id"].partition(":")
-        value = fact["value"]
-        rule_series = value.get("rule_series") if isinstance(value, dict) else value
-        if not isinstance(rule_series, str) or not card_id or not programme_id:
+        value = fact["value"] if isinstance(fact["value"], dict) else {}
+        rule_series = value.get("rule_series")
+        # The id is <card>:<programme>:<rule series>; the value repeats the series.
+        card_id, programme_id, stated = (*fact["entity_id"].split(":", 2), "", "")[:3]
+        if not (card_id and programme_id and rule_series) or stated != rule_series:
             self._conflict(fact["id"], "needs_review", "invalid_card_programme")
             return
         self.cur.execute("SELECT 1 FROM card_products WHERE id = %s", (card_id,))
@@ -274,7 +275,9 @@ class _Stage:
             return
         self._upsert_dated(
             "card_programmes", {"card_product_id": card_id, "programme_id": programme_id},
-            fact, {"rule_series": rule_series},
+            fact,
+            {"rule_series": rule_series, "zones": value.get("zones"),
+             "except_lounges": value.get("except") or []},
         )  # fmt: skip
 
     def _upsert_dated(
@@ -282,16 +285,17 @@ class _Stage:
     ) -> None:
         """Insert or update the dated link row. A row that starts on the same date, or that
         overlaps the fact's period, takes the fact's dates (the newest published fact wins),
-        which keeps the no-overlap exclusion constraint satisfied."""
+        which keeps the no-overlap exclusion constraint satisfied. A card has one link to a
+        list for each rule series, so there only a row of the same series counts."""
         start, end = fact["effective_from"], fact["effective_to"]
         if start is not None and end is not None and end <= start:
             self._conflict(fact["id"], "needs_review", "invalid_period")
             return
         self._sync_other_facts(table, fact)
         where = " AND ".join(f"{k} = %s" for k in keys)
-        series_col = ", rule_series" if table == "card_programmes" else ""
+        more = "".join(f", {k}" for k in extra)
         self.cur.execute(
-            f"SELECT id, fact_id, effective_from, effective_to, owner_decision{series_col}"
+            f"SELECT id, fact_id, effective_from, effective_to, owner_decision{more}"
             f" FROM {table} WHERE {where} ORDER BY id",
             tuple(keys.values()),
         )
@@ -300,7 +304,13 @@ class _Stage:
         if target is None and self._owner_rows_block(table, rows, fact, start, end, extra):
             return
         target = target or next(
-            (r for r in rows if _overlaps(r["effective_from"], r["effective_to"], start, end)), None
+            (
+                r
+                for r in rows
+                if _overlaps(r["effective_from"], r["effective_to"], start, end)
+                and r.get("rule_series") == extra.get("rule_series")
+            ),
+            None,
         )
         sets = {"effective_from": start, "effective_to": end, "fact_id": fact["id"], **extra}
         if target is not None:
@@ -345,8 +355,8 @@ class _Stage:
                 )
                 return True
         r = owned[0]
-        said = ", ".join(f"{k} {v}" for k, v in extra.items())
-        theirs = ", ".join(f"{k} {r.get(k)}" for k in extra)
+        said = ", ".join(f"{k} {v}" for k, v in extra.items() if v)
+        theirs = ", ".join(f"{k} {r[k]}" for k in extra if r[k])
         self._conflict(
             fact["id"], "owner_review_disagrees",
             f"{table}:{r['id']}; owner {r['owner_decision']} "

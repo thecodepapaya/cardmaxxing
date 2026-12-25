@@ -39,8 +39,8 @@ def key(test_signing_key) -> Ed25519PrivateKey:
 @pytest.fixture
 def pack_dir(tmp_path) -> Path:
     shutil.copytree(GOLDEN / "parts", tmp_path / "pack")
-    # Both come from the database: a file here must not be read.
-    for name in ("catalog.json", "templates.json"):
+    # These come from the database: a file here must not be read.
+    for name in ("catalog.json", "lounges.json", "templates.json"):
         (tmp_path / "pack" / name).write_text("not used")
     return tmp_path / "pack"
 
@@ -57,11 +57,89 @@ def add_snapshot(conn, version: int, *, spaced: bool = False) -> None:
     conn.commit()
 
 
+LIST = b"LoungeClub list 2026"  # the content of the golden part's document 1
+
+
+def add_fact(conn, entity: str, field: str, *, page=None, quote="q", source=1, content=LIST) -> int:
+    """A published fact cited from `content`, first read on 2026-12-23 in India."""
+    sha = hashlib.sha256(content).hexdigest()
+    conn.execute(
+        "INSERT INTO raw_documents (sha256, content, content_type, byte_size, first_seen_at)"
+        " VALUES (%s, %s, 'application/pdf', %s, '2026-12-22T18:30:00Z') ON CONFLICT DO NOTHING",
+        (sha, content, len(content)),
+    )
+    run = conn.execute(
+        "INSERT INTO pipeline_runs (run_date, status, finished_at) VALUES ('2020-01-01', 'succeeded',"
+        " now()) ON CONFLICT (run_date) DO UPDATE SET error = NULL RETURNING id"
+    ).fetchone()["id"]
+    return conn.execute(
+        "INSERT INTO extracted_facts (run_id, entity_type, entity_id, field, value, source_id, tier,"
+        " citation_document_sha256, citation_page, citation_quote, citation_verified, status,"
+        " published_at) VALUES (%s, 'lounge_listing', %s, %s, '{}', %s, 3, %s, %s, %s, true,"
+        " 'published', now()) RETURNING id",
+        (run, entity, field, source, sha, page, quote),
+    ).fetchone()["id"]
+
+
+def add_golden_lounges(c) -> None:
+    """The rows behind parts/lounges.json: most stated by a document, one membership (of the
+    second list) copied from a seed and confirmed by the owner."""
+    part = json.loads((GOLDEN / "parts" / "lounges.json").read_bytes())
+    for p in part["programmes"]:
+        c.execute(
+            "INSERT INTO lounge_programmes (id, name, operator, website) VALUES (%s, %s, %s, %s)",
+            (p["id"], p["name"], p["operator"], p["finder_url"] or "http://example.com/no-https"),
+        )
+    for d in part["documents"]:
+        c.execute(
+            "INSERT INTO sources (id, url, tier, source_type, format) OVERRIDING SYSTEM VALUE"
+            " VALUES (%s, %s, 3, 'lounge_programme_page', 'pdf')",
+            (int(d["id"]), d["url"]),
+        )
+    c.execute(
+        "INSERT INTO seed_documents (source_id, document_sha256, retrieved_at)"
+        " VALUES (2, %s, '2026-12-23T18:29:59Z')",
+        (part["documents"][1]["sha256"],),
+    )
+    for x in part["lounges"]:
+        normal = x["name"].lower().replace("(", "").replace(")", "")
+        c.execute(
+            "INSERT INTO lounges (id, kind, location_code, location_name, city, terminal, zone, name,"
+            " normalised_name) VALUES (%s, %s, %s, 'as the list says', %s, %s, %s, %s, %s)",
+            (x["id"], x["kind"], x["place"], "bangalore" if x["place"] == "BLR" else "New Delhi",
+             x["terminal"], x["zone"], x["name"], normal),
+        )  # fmt: skip
+        for a in x["access"]:
+            if a["document"] == "1":
+                fact = add_fact(c, f"{a['programme']}:{x['id']}", "listing", page=a["page"],
+                                quote=a["quote"].replace(" - ", "  -\n"))  # fmt: skip
+                c.execute(
+                    "INSERT INTO programme_lounges (programme_id, lounge_id, fact_id)"
+                    " VALUES (%s, %s, %s)",
+                    (a["programme"], x["id"], fact),
+                )
+            else:
+                c.execute(
+                    "INSERT INTO lounge_aliases (lounge_id, programme_id, source_id, raw_name,"
+                    " location_code, normalised_name, match_method)"
+                    " VALUES (%s, %s, 2, %s, %s, %s, 'exact')",
+                    (x["id"], a["programme"], a["quote"], x["place"], normal),
+                )
+                c.execute(
+                    "INSERT INTO programme_lounges (programme_id, lounge_id, owner_decision,"
+                    " owner_decided_at, owner_decided_by)"
+                    " VALUES (%s, %s, 'confirmed', now(), 'owner-review')",
+                    (a["programme"], x["id"]),
+                )
+    c.commit()
+
+
 @pytest.fixture
 def db(pg_conn) -> psycopg.Connection:
     """A database whose next pack is the golden one: snapshot 128, one active template
-    (version 7), one withdrawn, and a candidate that no pack may name."""
+    (version 7), one withdrawn, and a candidate that no pack may name; its four lounges."""
     c = pg_conn
+    add_golden_lounges(c)
     [active] = json.loads((GOLDEN / "parts" / "templates.json").read_bytes())["active"]
     c.execute("INSERT INTO issuers (id, name, short_name) VALUES ('nwb', 'Northwind', 'NWB')")
     c.execute("INSERT INTO senders (id, issuer_id, display_name) VALUES ('NWBCRD', 'nwb', 'NWB')")
@@ -148,7 +226,7 @@ def test_unchanged_parts_store_nothing(db, pack) -> None:
     add_snapshot(db, 129)
     assert pack(NOW + timedelta(days=2)).version == 1798234805 + 2 * 86400
     # Every part but the catalog is shared.
-    assert counts(db) == (2, 16, 9)
+    assert counts(db) == (2, 18, 10)
 
 
 def test_changed_file_or_template_makes_a_pack(db, pack, pack_dir) -> None:
@@ -202,10 +280,122 @@ def test_fetched_rates_are_kept_by_the_packs_that_fetch_none(db, pack, pack_dir)
     assert fx_days(db) == want
 
 
+def lounges_part(db) -> dict:
+    [(content,)] = rows(
+        db,
+        "SELECT content FROM pack_contents JOIN pack_parts USING (sha256)"
+        " WHERE pack_contents.name = 'lounges' ORDER BY version DESC LIMIT 1",
+    )
+    return json.loads(content)
+
+
+SKY = "programme_id = 'visa-domestic-lounges' AND lounge_id = 'blr-t1-sky-lounge'"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        f"UPDATE programme_lounges SET owner_decision = NULL, owner_decided_at = NULL,"
+        f" owner_decided_by = NULL WHERE {SKY}",
+        f"UPDATE programme_lounges SET owner_decision = 'rejected' WHERE {SKY}",
+        f"UPDATE programme_lounges SET effective_to = '2026-12-26' WHERE {SKY}",
+        f"UPDATE programme_lounges SET effective_from = '2026-12-27' WHERE {SKY}",
+        "DELETE FROM seed_documents",
+    ],
+    ids=["not confirmed", "rejected", "ended today", "from tomorrow", "nothing to cite"],
+)
+def test_a_seeded_lounge_is_in_the_pack_only_while_the_owner_confirms_it(db, pack, change) -> None:
+    """D70. NOW is 2026-12-26 in India."""
+    db.execute(change)
+    db.commit()
+    pack()
+    part = lounges_part(db)
+    [sky] = [x for x in part["lounges"] if x["id"] == "blr-t1-sky-lounge"]
+    assert [a["programme"] for a in sky["access"]] == ["loungeclub"]
+    assert [d["id"] for d in part["documents"]] == ["1"]
+    # The catalog links a card to that list, so it stays, with the rooms left.
+    assert "visa-domestic-lounges" in {p["id"] for p in part["programmes"]}
+
+
+def test_a_list_a_card_links_to_is_there_whatever_happened_to_it(db, pack) -> None:
+    db.execute("UPDATE lounge_programmes SET lifecycle = 'rejected'")
+    db.commit()
+    pack()
+    part = lounges_part(db)
+    assert part["lounges"] == part["places"] == part["documents"] == []
+    linked = {
+        link["programme_id"]
+        for link in json.loads((GOLDEN / "parts" / "catalog.json").read_bytes())["card_programmes"]
+    }
+    assert {p["id"] for p in part["programmes"]} == linked
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE lounges SET status = 'closed' WHERE id = 'ndls-railrest'",
+        "UPDATE programme_lounges SET owner_decision = 'rejected', owner_decided_at = now(),"
+        " owner_decided_by = 'owner-review' WHERE lounge_id = 'ndls-railrest'",
+        "UPDATE extracted_facts SET status = 'rejected' WHERE entity_id = 'railrest:ndls-railrest'",
+        "UPDATE lounges SET location_code = 'ZZZ' WHERE id = 'ndls-railrest'",
+        "UPDATE lounges SET city = 'Agra' WHERE id = 'ndls-railrest'",
+    ],
+    ids=["closed", "taken back", "fact rejected", "unknown code", "another city's code"],
+)
+def test_a_lounge_that_must_not_be_shown_leaves_with_its_place(db, pack, change) -> None:
+    db.execute(change)
+    db.commit()
+    pack()
+    part = lounges_part(db)
+    assert "ndls-railrest" not in {x["id"] for x in part["lounges"]}
+    assert "NDLS" not in {p["code"] for p in part["places"]}
+
+
+def test_versions_of_one_document_get_ids_by_age(db, pack) -> None:
+    for i, first_seen in enumerate(("2026-12-25", "2026-12-20")):
+        fact = add_fact(db, f"loungeclub:v{i}", "listing", content=f"version {i}".encode())
+        db.execute(
+            "UPDATE raw_documents SET first_seen_at = %s WHERE content = %s",
+            (first_seen, f"version {i}".encode()),
+        )
+        db.execute(
+            "UPDATE programme_lounges SET fact_id = %s WHERE programme_id = 'loungeclub'"
+            " AND lounge_id = %s",
+            (fact, ("blr-t1-sky-lounge", "blr-t2-intl-horizon")[i]),
+        )
+    db.commit()
+    pack()
+    days = {d["id"]: d["read_on"] for d in lounges_part(db)["documents"]}
+    assert days == {"1": "2026-12-20", "1-2": "2026-12-23", "1-3": "2026-12-25", "2": "2026-12-23"}
+
+
+def test_a_decision_on_a_lounge_alone_makes_a_pack(db, pack) -> None:
+    first = pack().version
+    db.execute("UPDATE lounges SET status = 'closed' WHERE id = 'ndls-railrest'")
+    db.commit()
+    assert pack().version == first + 1
+
+
+def test_a_snapshot_from_before_the_part_still_makes_a_pack(db, pack) -> None:
+    """The deploy that brings the part packs the newest snapshot, which has the lounges."""
+    doc = json.loads((GOLDEN / "parts" / "catalog.json").read_bytes())
+    moved = {"op": "add", "id": "x", "summary": "x", "reason": "new_source"}
+    doc |= {"snapshot_version": 129, "datasets": {}, "lounge_programmes": [{}], "lounges": [{}]}
+    doc["changelog"] += [{**moved, "entity": "lounge"}, {**moved, "entity": "lounge_programme"}]
+    content = json.dumps(doc).encode()
+    db.execute(
+        "INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256)"
+        " VALUES (129, 1, %s, %s, %s)",
+        (content, len(content), hashlib.sha256(content).hexdigest()),
+    )
+    db.commit()
+    assert pack() is not None
+
+
 def test_new_key_id_makes_a_new_pack(db, pack) -> None:
     pack()
     assert pack(NOW + timedelta(days=1), key_id="prod-2027-01").key_id == "prod-2027-01"
-    assert counts(db) == (2, 16, 8)
+    assert counts(db) == (2, 18, 9)
     # Only the newest pack is compared: going back to the old key id is a change too.
     assert pack(NOW + timedelta(days=2)) is not None
 
@@ -234,7 +424,7 @@ def test_overlapping_runs_make_one_pack(db, pack_dir, key, settings) -> None:
         for conn in others:
             conn.close()
     assert sorted(r is not None for r in results) == [False, False, False, True]
-    assert counts(db) == (1, 8, 8)
+    assert counts(db) == (1, 9, 9)
 
 
 def test_pack_after_a_deploy_does_not_wait_for_a_run(db, pack, settings) -> None:
@@ -261,8 +451,8 @@ def test_prunes_old_packs_and_the_parts_only_they_name(db, pack, monkeypatch) ->
     for n in range(5):
         add_snapshot(db, 200 + n)
         pack(NOW + timedelta(days=n))
-    # Three packs: seven shared parts and one catalog each.
-    assert counts(db) == (3, 24, 10)
+    # Three packs: eight shared parts and one catalog each.
+    assert counts(db) == (3, 27, 11)
     versions = [v for (v,) in rows(db, "SELECT version FROM packs ORDER BY version")]
     assert versions == [1798234805 + n * 86400 for n in (2, 3, 4)]
     catalogs = rows(db, "SELECT content FROM pack_parts WHERE name = 'catalog'")
@@ -300,6 +490,9 @@ def test_invalid_file_stores_nothing(db, pack, pack_dir, spoil) -> None:
 
 # --- the command ------------------------------------------------------------
 
+# Not the run behind the facts of the golden lounges.
+TONIGHT = " WHERE run_date > '2020-01-01'"
+
 
 @pytest.fixture
 def run_cli(db, pack_dir, settings, test_signing_key):
@@ -325,7 +518,7 @@ def test_pack_command_needs_no_run(db, run_cli) -> None:
     code, out = run_cli("pack")
     assert code == 0 and json.loads(out) == {"new_version": None}
     assert rows(db, "SELECT run_id FROM packs") == [(None,)]
-    assert rows(db, "SELECT id FROM pipeline_runs") == []
+    assert rows(db, f"SELECT id FROM pipeline_runs{TONIGHT}") == []
     assert run_cli("pack", env={"SNAPSHOT_SIGNING_KEY": ""})[0] == 2
 
 
@@ -343,11 +536,11 @@ def test_pack_command_without_a_snapshot_succeeds(pg_conn, settings, test_signin
 def test_invalid_part_exits_1_and_fails_the_run(db, run_cli, pack_dir) -> None:
     _wrong_format(pack_dir)
     assert run_cli("pack")[0] == 1
-    assert rows(db, "SELECT id FROM pipeline_runs") == []
+    assert rows(db, f"SELECT id FROM pipeline_runs{TONIGHT}") == []
     stages = {name: lambda ctx: None for name in cli.PIPELINE} | {"pack": cli._run_pack}
     code, _ = run_cli("run", stages=stages, env={"OPENROUTER_API_KEY": "x"})
     assert code == 1
-    [(status, error)] = rows(db, "SELECT status, error FROM pipeline_runs")
+    [(status, error)] = rows(db, f"SELECT status, error FROM pipeline_runs{TONIGHT}")
     assert status == "failed" and error.startswith("pack: ")
     assert counts(db) == (0, 0, 0)
 
@@ -356,9 +549,9 @@ def test_run_ends_with_a_pack(db, run_cli) -> None:
     assert cli.PIPELINE[-2:] == ("snapshot", "pack")
     stages = {name: lambda ctx: None for name in cli.PIPELINE} | {"pack": cli._run_pack}
     assert run_cli("run", stages=stages, env={"OPENROUTER_API_KEY": "x"})[0] == 0
-    [(stats,)] = rows(db, "SELECT stats FROM pipeline_runs")
+    [(stats,)] = rows(db, f"SELECT stats FROM pipeline_runs{TONIGHT}")
     assert stats["pack"] == {"version": 1798234805, "key_id": KEY_ID}
-    assert rows(db, "SELECT p.run_id = r.id FROM packs p, pipeline_runs r") == [(True,)]
+    assert rows(db, f"SELECT p.run_id = r.id FROM packs p, pipeline_runs r{TONIGHT}") == [(True,)]
 
 
 def test_only_the_nightly_run_asks_for_rates(db, run_cli, monkeypatch) -> None:
@@ -374,13 +567,13 @@ def test_only_the_nightly_run_asks_for_rates(db, run_cli, monkeypatch) -> None:
     assert run_cli("run", stages=stages, env={"OPENROUTER_API_KEY": "x"})[0] == 0
     assert asked == [NO_RATES] and fx_days(db)["2026-12-25"] == {"USD": 93_000_000}
     report = {"error": None, "newest": "2026-12-25", "refused": {"EUR": "2026-12-25"}}
-    assert rows(db, "SELECT stats->'fx_rates' FROM pipeline_runs") == [(report,)]
+    assert rows(db, f"SELECT stats->'fx_rates' FROM pipeline_runs{TONIGHT}") == [(report,)]
 
 
 def test_a_night_without_rates_is_told_and_fails_nothing(db, run_cli) -> None:
     stages = {name: lambda ctx: None for name in cli.PIPELINE} | {"pack": cli._run_pack}
     assert run_cli("run", stages=stages, env={"OPENROUTER_API_KEY": "x"})[0] == 0
-    [(report,)] = rows(db, "SELECT stats->'fx_rates' FROM pipeline_runs")
+    [(report,)] = rows(db, f"SELECT stats->'fx_rates' FROM pipeline_runs{TONIGHT}")
     assert "ConnectError" in report["error"] and report["newest"] == "2026-12-24"
     assert list(fx_days(db)) == ["2026-12-23", "2026-12-24"]
 

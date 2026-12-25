@@ -2,16 +2,6 @@
   "schema_version": 1,
   "snapshot_version": 1,
   "generated_at": "2026-12-22T21:30:00Z",
-  "datasets": {
-    "card_rules": {
-      "version": 1,
-      "updated_at": "2026-12-22T21:30:00Z"
-    },
-    "lounges": {
-      "version": 1,
-      "updated_at": "2026-12-22T21:30:00Z"
-    }
-  },
   "issuers": [
     {
       "id": "mrd",
@@ -248,8 +238,6 @@
       ]
     }
   ],
-  "lounge_programmes": [],
-  "lounges": [],
   "card_programmes": [],
   "senders": [
     {

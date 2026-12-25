@@ -61,11 +61,6 @@ class StrictJsonTypesTest {
             return JsonObject(fixture + (listKey to JsonArray(listOf(first) + list.drop(1))))
         }
 
-        val datasets = fixture.getValue("datasets").jsonObject
-        val cardRules = JsonObject(datasets.getValue("card_rules").jsonObject + ("version" to JsonPrimitive("3")))
-        val quotedDataset = JsonObject(fixture + ("datasets" to JsonObject(datasets + ("card_rules" to cardRules))))
-        assertEquals("$.datasets.card_rules.version must be a JSON number", JsonTypeCheck.firstProblem(descriptor, quotedDataset))
-
         assertEquals("$.issuers[0].id must be a JSON string", JsonTypeCheck.firstProblem(descriptor, withFirst("issuers", "id", JsonPrimitive(7))))
         assertEquals(
             "$.products[0].digital_only must be a JSON boolean",

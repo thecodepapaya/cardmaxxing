@@ -369,6 +369,12 @@ def test_the_next_pack_carries_the_accepted_parts(world, test_signing_key):
     for name in ("fx_rates.json", "mcc.json", "merchant_rules.json", "scrub_rules.json"):
         shutil.copy(golden / name, world.pack_dir / name)
     catalog = (golden / "catalog.json").read_bytes()
+    for link in json.loads(catalog)["card_programmes"]:  # a linked list is always a row
+        world.conn.execute(
+            "INSERT INTO lounge_programmes (id, name, operator) VALUES (%(p)s, %(p)s, 'issuer')"
+            " ON CONFLICT DO NOTHING",
+            {"p": link["programme_id"]},
+        )
     world.conn.execute(
         "INSERT INTO catalog_snapshots (version, schema_version, content, size_bytes, sha256)"
         " VALUES (%s, 1, %s, %s, %s)",

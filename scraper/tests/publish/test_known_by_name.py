@@ -99,7 +99,7 @@ def assert_known_by_name_catalog(doc: dict) -> None:
         assert word not in text
 
     # No empty citations and no null network.
-    for coll in ("issuers", "products", "benefit_rules", "lounge_programmes", "lounges"):
+    for coll in ("issuers", "products", "benefit_rules"):
         assert all(x["citations"] for x in doc[coll])
     assert all(p["network"] is not None for p in doc["products"])
     assert doc["schema_version"] == 1

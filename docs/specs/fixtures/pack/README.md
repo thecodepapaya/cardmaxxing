@@ -6,17 +6,17 @@ The golden pack for [data-pack.md](../../data-pack.md): one signed pack with inv
 |---|---|
 | `pack.json` | The signed file, as `GET /v1/pack/manifest` serves it. Its `manifest` string equals [example-manifest.json](../../data-pack/example-manifest.json) |
 | `pack.tampered.json` | The same signature over a manifest whose `version` is one higher. Must fail at the signature |
-| `parts/` | The eight parts, under the file names of data-pack.md section 2 |
+| `parts/` | The nine parts, under the file names of data-pack.md section 2 |
 | `mutations.json` | One change to a golden part per case, and whether the part may then be read. `part` and `case` name it, `reads` is the answer; `set` is the path to change and `value` the new value, `drop` the path to remove, `hex` whole bytes for the binary part |
 
-`parts/catalog.json` is the canonical form of `../catalog/sample-snapshot.json`. `parts/scrub_rules.json` is `data/pack/scrub_rules.json` as it was on 2026-12-25; a later change of the rules need not change this copy.
+`parts/catalog.json` is the canonical form of `../catalog/sample-snapshot.json`. `scraper/tests/pack/make_golden.py` writes it, both signed files and the example manifest; a test fails when they are not what it writes. `parts/scrub_rules.json` is `data/pack/scrub_rules.json` as it was on 2026-12-25; a later change of the rules need not change this copy.
 
 A reader must:
 
 1. verify `pack.json` with the test key, and refuse it when only another key is known;
 2. refuse `pack.tampered.json`;
 3. match every part's `size` and `sha256`, and refuse a part with one byte changed, added or missing;
-4. read: 3 header keys (`ACMESH`, `ORCHSC`, `ZEDHSP`); banks `lsb` (1 header) and `nwb` (2); one active template, `nwb-cc-spend-v1`, and one withdrawn id, `nwb-cc-spend-old`; catalog version 128;
+4. read: 3 header keys (`ACMESH`, `ORCHSC`, `ZEDHSP`); banks `lsb` (1 header) and `nwb` (2); one active template, `nwb-cc-spend-v1`, and one withdrawn id, `nwb-cc-spend-old`; catalog version 128; 4 lounges, 3 places and 4 programmes, and the list of the card link `lsb-harbor-credit.intl-lounge` (`mastercard-lounges`) found among them, opening `blr-t2-intl-horizon` by its zone;
 5. look up rates: `USD` on 2026-12-24 → 94, on 2026-12-31 the same, on 2027-01-01 none; `EUR` on 2026-12-24 → 99, of the day before;
 6. look up codes: `5541` → `fuel`, main; `5814` → `dining`, not main; `8999` → known, no category; `3150` → `travel` by its range; `9999` → unknown.
 

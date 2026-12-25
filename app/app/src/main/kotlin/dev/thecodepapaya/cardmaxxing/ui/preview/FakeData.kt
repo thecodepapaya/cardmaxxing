@@ -40,13 +40,15 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CardProgramme
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Citation
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.DatasetVersion
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Datasets
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Lounge
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeAccessEntry
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDocument
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungePlace
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeProgramme
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeZone
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
@@ -95,7 +97,6 @@ object FakeData {
         schemaVersion = 1,
         snapshotVersion = 42,
         generatedAt = Instant.parse("2026-12-22T21:05:00Z"),
-        datasets = Datasets(DatasetVersion(42, Instant.parse("2026-12-22T21:05:00Z")), DatasetVersion(17, Instant.parse("2026-12-22T21:05:00Z"))),
         issuers = listOf(
             Issuer("nwb", "Northwind Bank Ltd", "Northwind", 18, citations = emptyList()),
             Issuer("lsb", "Lakeshore Bank Ltd", "Lakeshore", 20, citations = emptyList()),
@@ -117,25 +118,39 @@ object FakeData {
             rule("mrb-compass-debit.dom-lounge.v1", "mrb-compass-debit", BenefitType.DOMESTIC_AIRPORT_LOUNGE, "Domestic airport lounge access", PeriodType.CALENDAR_MONTH, 1,
                 SpendGate(Paise(1_000_000), GateMeasuredOver.PREVIOUS_PERIOD)),
         ),
-        loungeProgrammes = listOf(
-            LoungeProgramme("visa-domestic-lounges", "Visa domestic lounge programme", ProgrammeOperator.VISA, emptyList()),
-            LoungeProgramme("mastercard-lounges", "Mastercard lounge programme", ProgrammeOperator.MASTERCARD, emptyList()),
-        ),
-        lounges = listOf(
-            Lounge("blr-t1-sky-lounge", LoungeKind.AIRPORT, "Sky Lounge (Domestic)", "sky lounge", "BLR", "Bengaluru", "T1", LoungeZone.DOMESTIC,
-                listOf("visa-domestic-lounges", "mastercard-lounges"), emptyList()),
-            Lounge("del-t3-meadow", LoungeKind.AIRPORT, "Meadow Lounge", "meadow lounge", "DEL", "New Delhi", "T3", LoungeZone.DOMESTIC,
-                listOf("visa-domestic-lounges"), emptyList()),
-            Lounge("ndls-rail-rest", LoungeKind.RAILWAY, "Platform Rest Lounge", "platform rest lounge", "NDLS", "New Delhi", null, null,
-                listOf("mastercard-lounges"), emptyList()),
-        ),
         cardProgrammes = listOf(
-            CardProgramme("nwb-aurora-credit", "visa-domestic-lounges", "nwb-aurora-credit.dom-lounge", LocalDate.of(2025, 1, 1), null, emptyList()),
-            CardProgramme("lsb-harbor-credit", "mastercard-lounges", "lsb-harbor-credit.dom-lounge", LocalDate.of(2025, 1, 1), null, emptyList()),
-            CardProgramme("mrb-compass-debit", "visa-domestic-lounges", "mrb-compass-debit.dom-lounge", LocalDate.of(2025, 1, 1), null, emptyList()),
+            CardProgramme("nwb-aurora-credit", "visa-domestic-lounges", "nwb-aurora-credit.dom-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
+            CardProgramme("lsb-harbor-credit", "mastercard-lounges", "lsb-harbor-credit.dom-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
+            CardProgramme("mrb-compass-debit", "visa-domestic-lounges", "mrb-compass-debit.dom-lounge", effectiveFrom = LocalDate.of(2025, 1, 1), effectiveTo = null, citations = emptyList()),
         ),
         senders = emptyList(),
         changelog = emptyList(),
+    )
+
+    internal fun lounge(id: String, name: String, place: String, terminal: String?, zone: LoungeZone?, vararg programmes: String) = Lounge(
+        access = programmes.map { LoungeAccessEntry(document = "1", programme = it, quote = name) }, id = id,
+        kind = if (zone == null) LoungeKind.RAILWAY else LoungeKind.AIRPORT, name = name, place = place, terminal = terminal, zone = zone,
+    )
+
+    internal fun place(code: String, city: String, name: String, kind: LoungeKind = LoungeKind.AIRPORT) = LoungePlace(city, code, "IN", kind, name)
+
+    val lounges = LoungeDirectory(
+        documents = listOf(LoungeDocument("1", "2026-12-12", "0".repeat(64), tier = 1, url = "https://bank.example/lounges")),
+        format = 1,
+        lounges = listOf(
+            lounge("blr-t1-sky-lounge", "Sky Lounge (Domestic)", "BLR", "T1", LoungeZone.DOMESTIC, "mastercard-lounges", "visa-domestic-lounges"),
+            lounge("del-t3-meadow", "Meadow Lounge", "DEL", "T3", LoungeZone.DOMESTIC, "visa-domestic-lounges"),
+            lounge("ndls-rail-rest", "Platform Rest Lounge", "NDLS", null, null, "mastercard-lounges"),
+        ),
+        places = listOf(
+            place("BLR", "Bengaluru", "Kempegowda International Airport"),
+            place("DEL", "New Delhi", "Indira Gandhi International Airport"),
+            place("NDLS", "New Delhi", "New Delhi", LoungeKind.RAILWAY),
+        ),
+        programmes = listOf(
+            LoungeProgramme(null, "mastercard-lounges", "Mastercard lounge programme", ProgrammeOperator.MASTERCARD),
+            LoungeProgramme(null, "visa-domestic-lounges", "Visa domestic lounge programme", ProgrammeOperator.VISA),
+        ),
     )
 
     private fun inst(id: InstrumentId, kind: InstrumentKind, issuer: String, last4: String, product: String?, override: Int? = null) = Instrument(

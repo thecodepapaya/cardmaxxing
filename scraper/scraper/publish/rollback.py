@@ -18,6 +18,7 @@ from scraper.core.db import transaction
 from scraper.core.runs import night_of
 from scraper.publish.changelog import COLLECTIONS, diff_entries, explain
 from scraper.publish.snapshot import _rows, assemble, store_snapshot
+from scraper.publish.validate import schema_problems
 
 
 class RollbackError(ValueError):
@@ -46,6 +47,11 @@ def rollback_snapshot(
 
         current = json.loads(bytes(latest["content"]))
         target = json.loads(bytes(target_rows[0]["content"]))
+        # A snapshot from before a change of the shape cannot come back.
+        if problems := schema_problems(target):
+            raise RollbackError(
+                f"version {to_version} no longer fits catalog.schema.json: {problems[0]}"
+            )
         body = {coll: target[coll] for coll in COLLECTIONS}
         changelog = explain(diff_entries(current, body), {}, default_reason="rollback")
         version = latest["version"] + 1

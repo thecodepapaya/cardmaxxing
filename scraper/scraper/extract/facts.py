@@ -16,7 +16,8 @@ benefit_rule    rule series (catalog id, <= 60)     rule                catalog 
                                                                         mcc_exclude, mcc_quote
 lounge_listing  <programme_id>:<CODE>/<terminal>/   listing             {name, location_code, terminal,
                 <zone>:<norm name>                                       kind, zone, city}
-card_programme  <card_product_id>:<programme_id>    rule_series         a benefit_rule series (string)
+card_programme  <card_product_id>:<programme_id>:   link                {rule_series, zones, except}; the
+                <rule series>                                           model gives the series alone
 ==============  ==================================  ==================  =================================
 
 Spend categories (D86). A benefit_rule may only name spend_categories keys. A
@@ -403,13 +404,19 @@ def _series_id(v: Any, what: str = "rule series") -> str:
     return v
 
 
+def _link(v: Any) -> dict:
+    """The model names the series; which rooms of the list it opens is not read yet
+    (lounges-and-benefits.md 5.4): silent is `zones` null and `except` []."""
+    return {"rule_series": _series_id(v), "zones": None, "except": []}
+
+
 # entity_type -> field -> value checker (server-interfaces.md 4.4, complete for v1)
 FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
     "issuer": {"typical_grace_days": _nullable(_int_range(0, 60))},
     "card_product": {"fees": _fees, "not_earned": _not_earned},
     "benefit_rule": {"rule": _rule},
     "lounge_listing": {"listing": _listing},
-    "card_programme": {"rule_series": _series_id},
+    "card_programme": {"link": _link},
 }
 
 
@@ -433,12 +440,12 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
             raise InvalidFact(f"unknown lounge programme {programme!r}")
         return listing_entity_id(programme, value)
     if entity_type == "card_programme":
-        product, _, programme = raw_id.partition(":")
+        product, programme = (*raw_id.split(":"), "")[:2]
         if product not in known.products:
             raise InvalidFact(f"unknown card product {product!r}")
         if programme not in known.programmes:
             raise InvalidFact(f"unknown lounge programme {programme!r}")
-        return raw_id
+        return f"{product}:{programme}:{value['rule_series']}"
     if entity_type == "benefit_rule":
         _series_id(raw_id)
         product = value["product_id"]

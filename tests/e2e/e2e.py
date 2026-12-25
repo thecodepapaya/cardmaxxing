@@ -440,7 +440,9 @@ class Schemas:
         self.pack_uri = (SPECS / "data-pack" / "manifest.schema.json").as_uri()
         pack = json.loads((SPECS / "data-pack" / "manifest.schema.json").read_text())
         resources = [(OPENAPI.as_uri(), DRAFT202012.create_resource(self.openapi))]
+        lounges = SPECS / "data-pack" / "lounges.schema.json"
         for path, doc in ((SPECS / "catalog.schema.json", catalog),
+                          (lounges, json.loads(lounges.read_text())),
                           (SPECS / "template.schema.json", template),
                           (SPECS / "data-pack" / "manifest.schema.json", pack)):
             res = DRAFT202012.create_resource(doc)
@@ -449,6 +451,7 @@ class Schemas:
                 resources.append((doc["$id"], res))
         self.registry = Registry().with_resources(resources)
         self.catalog_uri = (SPECS / "catalog.schema.json").as_uri()
+        self.own_schema = {"lounges": lounges.as_uri()}  # the other parts are $defs of the manifest's
 
     def _validate(self, ref: str, instance: Any, what: str) -> None:
         v = Draft202012Validator({"$ref": ref}, registry=self.registry)
@@ -469,7 +472,7 @@ class Schemas:
         self._validate(self.pack_uri, instance, "manifest")
 
     def part(self, name: str, instance: Any) -> None:
-        self._validate(f"{self.pack_uri}#/$defs/{name}", instance, f"part {name}")
+        self._validate(self.own_schema.get(name, f"{self.pack_uri}#/$defs/{name}"), instance, f"part {name}")
 
     def error(self, resp: httpx.Response, status: int, code: str) -> None:
         check(resp.status_code == status,
@@ -1168,7 +1171,7 @@ def phase_api(ctx: Ctx) -> None:
           "included; fx_rates is its file and the rates fetched tonight", committed_parts, needs=["A3"])
 
     def part_shapes() -> None:
-        for name in ("bank_senders", "fx_rates", "mcc", "merchant_rules", "templates"):
+        for name in ("bank_senders", "fx_rates", "lounges", "mcc", "merchant_rules", "templates"):
             s.part(name, json.loads(ctx.run1["parts"][name]))
     r.run("A6", "the JSON parts match their schemas", part_shapes, needs=["A3"])
 
@@ -1490,7 +1493,7 @@ def phase_api(ctx: Ctx) -> None:
 
 
 def phase_owner_review(ctx: Ctx) -> None:
-    """Seeded lounges reach the snapshot only after the owner confirms them (D70)."""
+    """Seeded lounges reach the data pack only after the owner confirms them (D70)."""
     r = ctx.report
     pick: dict[str, Any] = {}
 
@@ -1506,16 +1509,17 @@ def phase_owner_review(ctx: Ctx) -> None:
             ctx.dsn, "SELECT lounge_id FROM programme_lounges WHERE programme_id = %s",
             (row["programme_id"],))}
         with http_client() as c:
-            doc = served_catalog(ctx, c)
+            m, bodies = served_pack(ctx, c)
             page = c.get(ctx.internal + "/seeded")
-        pick["version"] = doc["snapshot_version"]
+        doc = json.loads(bodies["lounges"])
+        pick["version"], pick["catalog"] = m["version"], bodies["catalog"]
         check(not pick["lounges"] & {x["id"] for x in doc["lounges"]},
-              "a seeded, unconfirmed lounge is in the snapshot")
-        check(pick["programme"] not in {g["id"] for g in doc["lounge_programmes"]},
-              "a programme backed only by unconfirmed seed rows is in the snapshot")
+              "a seeded, unconfirmed lounge is in the pack")
+        check(pick["programme"] not in {g["id"] for g in doc["programmes"]},
+              "a programme backed only by unconfirmed seed rows is in the pack")
         check(page.status_code == 200 and pick["programme"] in page.text,
               f"/seeded -> {page.status_code}, programme not listed")
-    r.run("O1", "seeded lounges are absent from the snapshot before owner confirmation",
+    r.run("O1", "seeded lounges are absent from the pack before owner confirmation",
           absent, needs=["A2"])
 
     def confirm() -> None:
@@ -1545,25 +1549,25 @@ def phase_owner_review(ctx: Ctx) -> None:
     def published() -> None:
         run_scraper(ctx, "run-owner-review")
         with http_client() as c:
-            doc = served_catalog(ctx, c)
-        check(doc["snapshot_version"] > pick["version"],
-              f"no new snapshot version after confirmation ({doc['snapshot_version']})")
+            m, bodies = served_pack(ctx, c)
+        doc = json.loads(bodies["lounges"])
+        assert ctx.schemas is not None
+        ctx.schemas.part("lounges", doc)
+        check(m["version"] > pick["version"], f"no new pack after confirmation ({m['version']})")
+        # Lounges are the pack's own part: confirming one is no change of the catalog.
+        check(bodies["catalog"] == pick["catalog"], "confirming lounges made a new snapshot")
         got = {x["id"]: x for x in doc["lounges"] if x["id"] in pick["lounges"]}
         check(set(got) == pick["lounges"], f"confirmed lounges missing: {pick['lounges'] - set(got)}")
         seed = {x["document_sha256"] for x in q(ctx.dsn, "SELECT document_sha256 FROM seed_documents")}
+        documents = {d["id"]: d["sha256"] for d in doc["documents"]}
         for x in got.values():
-            check(pick["programme"] in x["programme_ids"], f"{x['id']} programme_ids {x['programme_ids']}")
-            check(any(cit["document_sha256"] in seed for cit in x["citations"]),
-                  f"{x['id']} not cited from its seed document: {x['citations']}")
-        entries = [e for e in doc["changelog"] if e["entity"] == "lounge" and e["id"] in got]
-        check(entries and all(e["reason"] == "review_approved" and
-                              e["summary"].endswith("Confirmed by owner review.") for e in entries),
-              f"changelog for confirmed lounges: {entries[:2]}")
+            cited = {documents[a["document"]] for a in x["access"] if a["programme"] == pick["programme"]}
+            check(cited and cited <= seed, f"{x['id']} not cited from its seed document: {x['access']}")
         unstamped = q1(ctx.dsn, "SELECT count(*) AS n FROM change_ledger "
                        "WHERE snapshot_version IS NULL")["n"]
         check(unstamped == 0, f"{unstamped} ledger rows left without a snapshot version")
-    r.run("O3", "after confirmation the next scraper run publishes a new pack whose catalog is a new "
-          "version with the lounges, cited from their seed document", published, needs=["O2"])
+    r.run("O3", "after confirmation the next scraper run publishes a new pack with the lounges, cited from "
+          "their seed document, and the same catalog", published, needs=["O2"])
 
 
 def phase_discovery(ctx: Ctx) -> None:

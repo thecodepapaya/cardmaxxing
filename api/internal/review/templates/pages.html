@@ -274,7 +274,7 @@
 {{define "seeded"}}{{template "head" .}}
 <h1>Lounges to confirm</h1>
 <p class="lead">Lounges copied from the programmes' own lists. A lounge reaches phones only after you confirm it here. <b>{{.Unreviewed}}</b> {{if eq .Unreviewed 1}}lounge waits{{else}}lounges wait{{end}} for you.</p>
-<details class="help"><summary>How this works</summary><p>A confirmed lounge is published in the next nightly snapshot, cited from the list it was copied from (the quote in its row), and the change ledger records it as owner review. A rejected one never reaches phones. Undo withdraws a decision. Rows already backed by a published fact are listed for context and take no decision.</p></details>
+<details class="help"><summary>How this works</summary><p>A confirmed lounge is in the next data pack (tonight, or at once with <code>make pack</code>), cited from the list it was copied from (the quote in its row), and the change ledger records it as owner review. A rejected one never reaches phones. Undo withdraws a decision. Rows already backed by a published fact are listed for context and take no decision.</p></details>
 {{if not .Programmes}}<p class="empty">No lounges to confirm.</p>{{end}}
 {{range .Programmes}}
 <details id="p-{{.ID}}"{{if .Open}} open{{end}} class="fold"><summary><b class="wide">{{.Name}}</b> {{if .Unreviewed}}<span class="tag warn">{{.Unreviewed}} waiting</span>{{else}}<span class="tag ok">all decided</span>{{end}} <span class="muted">{{.Confirmed}} confirmed, {{.Rejected}} rejected{{with .Cited}}, {{.}} backed by a fact{{end}}</span></summary>
@@ -301,11 +301,12 @@
 {{end}}
 
 <h2>Which lounges a card opens</h2>
-<p class="lead">Link a card's published lounge rule to the programme whose lounges it covers. The link reaches phones with the next snapshot, if that rule is in it.</p>
+<p class="lead">Link a card's published lounge rule to the programme whose lounges it covers. A card with domestic and international visits gets a link for each rule. The link reaches phones with the next snapshot, if that rule is in it.</p>
 {{if .Rules}}
 <form class="card do" method="post" action="{{base}}/seeded/card-programmes">
 <select class="grow" name="rule" required aria-label="Card lounge rule"><option value="">Card lounge rule</option>{{range .Rules}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
 <select class="grow" name="programme" required aria-label="Programme"><option value="">Programme</option>{{range .AllProgrammes}}<option value="{{.ID}}">{{.Label}} ({{.ID}})</option>{{end}}</select>
+<select class="grow" name="zones" aria-label="Where these visits work"><option value="">Works at: every lounge on the list</option><option value="domestic">Works at: domestic lounges in India</option><option value="international">Works at: international lounges in India</option><option value="abroad">Works at: lounges outside India</option><option value="abroad,international">Works at: international lounges in India and abroad</option></select>
 <input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note"><button class="approve" type="submit">Set and confirm</button>
 </form>
 {{else}}<p class="empty">No published lounge rule yet; a link needs one.</p>{{end}}
@@ -313,7 +314,7 @@
 <div class="panel"><table class="stack">
 <thead><tr><th>Card</th><th>Programme</th><th>Rule</th><th>Status</th><th>Decision</th></tr></thead><tbody>
 {{range .Cards}}{{$d := deref .Decision}}
-<tr><td><code>{{.Product}}</code></td><td data-l="Programme"><code>{{.Programme}}</code></td><td data-l="Rule"><code>{{deref .Series}}</code></td>
+<tr><td><code>{{.Product}}</code></td><td data-l="Programme"><code>{{.Programme}}</code></td><td data-l="Rule"><code>{{deref .Series}}</code>{{range .Zones}} <span class="tag">{{.}}</span>{{end}}</td>
 <td data-l="Status">{{with deref .Decision}}<span class="tag{{if eq . "confirmed"}} ok{{else}} bad{{end}}">{{.}}</span>{{else}}<span class="tag warn">waiting</span>{{end}}{{with .DecidedAt}}<span class="row muted">{{tsp .}}</span>{{end}}</td>
 <td><div class="do">{{if ne $d "confirmed"}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/confirm"><button class="approve" type="submit">Confirm</button></form>{{end}}
 {{if ne $d "rejected"}}<form method="post" action="{{base}}/seeded/card-programmes/{{.ID}}/reject"><button class="reject" type="submit">Reject</button></form>{{end}}

@@ -2,9 +2,9 @@
 
 Last updated: 2026-12-25
 
-> **Built (D105 to D107):** everything in sections 1 to 13. Section 14 is a target. Nothing is frozen until the commit before app 0.1.3 (section 4), and a release build waits for the first `make pack-refresh` against production (section 7).
+> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. Nothing is frozen until the commit before app 0.1.3 (section 4), and a release build waits for the first `make pack-refresh` against production (section 7).
 
-Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names eight **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
+Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names nine **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
 Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.json); one manifest, byte for byte: [data-pack/example-manifest.json](data-pack/example-manifest.json); a signed golden pack: [fixtures/pack/](fixtures/pack/).
 
@@ -26,15 +26,15 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 | `bank_senders` | `bank_senders.json` | Banks' SMS headers with issuer id and name (D104) | `$defs/bank_senders`; no id and no header twice | the header list: nightly by the `headers` stage; `tools/sender-headers/gen.py` for the bundle | 64 KiB |
 | `catalog` | `catalog.json` | The latest catalog snapshot | [catalog-schema.md](catalog-schema.md) sections 1 to 3, and section 9 here | `catalog_snapshots` | 8 MiB |
 | `fx_rates` | `fx_rates.json` | Daily reference rates to the rupee (D113) | `$defs/fx_rates`; section 15 | the ECB's rates, fetched by the nightly run | 256 KiB |
-| `lounges` (target, D108) | `lounges.json` | Every reviewed lounge, its place, and the lounge lists that name it | [data-pack/lounges.schema.json](data-pack/lounges.schema.json); section 14 | the lounge tables | 1 MiB |
+| `lounges` | `lounges.json` | Every reviewed lounge, its place, and the lounge lists that name it | [data-pack/lounges.schema.json](data-pack/lounges.schema.json); section 14 | the lounge tables | 1 MiB |
 | `mcc` | `mcc.json` | Merchant category codes with our name and spend category (D106) | `$defs/mcc`; section 9 | edited by hand | 128 KiB |
 | `merchant_rules` | `merchant_rules.json` | Merchant dictionary | `$defs/merchant_rules`; the phone also runs `MerchantRules.validate`, and an app test runs it on the committed file | edited by hand | 256 KiB |
 | `scrub_rules` | `scrub_rules.json` | Scrubbed-text rules (D68) | [scrub-check.md](scrub-check.md), [scrub-check.schema.json](scrub-check.schema.json) | edited by hand | 64 KiB |
 | `sender_headers` | `sender_headers.bin` | Headers of non-financial businesses (D102) | the header-class file of phone-data-model.md 8.5, unchanged | the same | 1 MiB |
 | `templates` | `templates.json` | Active templates, and ids of withdrawn ones | `$defs/templates`. A reader checks the shape only: a pattern its engine cannot use never matches (as today) and does not refuse the pack | `sms_templates` | 1 MiB |
 
-- All eight are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
-- `bank_senders` becomes JSON: one JSON reader then serves seven parts, and the second binary reader goes. It is 15.5 KB raw and 5 KB compressed, against 3.7 KB. The 168,409 headers stay binary: they are looked up in place, never decoded.
+- All nine are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
+- `bank_senders` becomes JSON: one JSON reader then serves eight parts, and the second binary reader goes. It is 15.5 KB raw and 5 KB compressed, against 3.7 KB. The 168,409 headers stay binary: they are looked up in place, never decoded.
 - `templates` holds no `scrubbed_sample` and no `description`: the phone needs neither, and the part is committed in this public repo (section 7).
 - `merchant_rules.json` gets `format` in place of `version`.
 - **Each part states its own format**, and a reader refuses a part whose number is not the manifest entry's: `format`; in `catalog` `schema_version`; in `scrub_rules` `format_version`; in `sender_headers` the version byte.
@@ -47,6 +47,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 
 1. Every category in `merchant_rules` and `mcc` is a spend category of `catalog`.
 2. No header is in both sender parts.
+3. Every list a card link of `catalog` names is a programme of `lounges`, and every programme there is named by a card link or by a lounge (section 14).
 
 ## 3. Bytes
 
@@ -60,7 +61,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 
 In Python: `json.dumps(o, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()`, after checking keys (ASCII), numbers (`int`, not `bool` or `float`, in range) and depth; `.encode()` itself fails on an unpaired surrogate.
 
-- **Canonical:** the manifest, the signed file, `bank_senders`, `catalog`, `fx_rates`, `templates`. The same input therefore gives the same bytes and hash.
+- **Canonical:** the manifest, the signed file, `bank_senders`, `catalog`, `fx_rates`, `lounges`, `templates`. The same input therefore gives the same bytes and hash.
 - **As committed:** `mcc`, `merchant_rules`, `scrub_rules`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
 - **Only Python writes.** `scraper/scraper/headers/lists.py` writes `bank_senders` in the same form, with the line above. Go and Kotlin hash the bytes they receive. No reader re-serialises, and none checks that a file is canonical.
 
@@ -98,7 +99,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 
 **`scraper pack`** (stage `pack`, also the last stage of `scraper run`, after `snapshot`), in one transaction under `pg_advisory_xact_lock(hashtext('pack'))`. It needs `DATABASE_URL`, `SNAPSHOT_SIGNING_KEY` and `SNAPSHOT_KEY_ID`, and no run (`packs.run_id` is then null):
 
-1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). The other three: the files in the image (`PACK_DIR`).
+1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). `lounges`: section 14. The other three: the files in the image (`PACK_DIR`).
 2. **No snapshot yet:** log `pack.no_snapshot`, store nothing, succeed.
 3. **Check** every part: size, schema, the rules of section 2, the catalog's cross-reference rules, and after the freeze the released formats (section 4). Template patterns are not checked again: the API validated them on insert, and spec-check the seeded ones. Any failure: nothing is stored, exit 1, the run is `failed`, and phones keep the pack they have.
 4. **Unchanged:** the same (name, format, sha256) set under the same key id as the newest pack stores nothing.
@@ -165,7 +166,7 @@ Package `internal/pack` replaces `internal/catalog`. Shapes: [openapi.yaml](../.
 
 ## 7. The bundled pack
 
-`data/pack/` holds the pack the app ships: an **unsigned** `manifest.json` of the same shape, and the eight part files of section 2. Each file exists once in the repo, and every reader uses that one: the app, the scraper, the generator. (`internal/scrubcheck` keeps its embedded copy, because `go:embed` cannot leave the module.)
+`data/pack/` holds the pack the app ships: an **unsigned** `manifest.json` of the same shape, and the nine part files of section 2. Each file exists once in the repo, and every reader uses that one: the app, the scraper, the generator. (`internal/scrubcheck` keeps its embedded copy, because `go:embed` cannot leave the module.)
 
 - **Why unsigned.** Android's check of the app's own signature protects the bundle. CI can then rebuild it on any commit without a key, a debug build needs no production key, and no test-signed pack can ship.
 - **Packaging.** `core-model` adds `../../data` as a resource directory and includes only `pack/**`, so app and JVM modules read `pack/<file>` from the classpath.
@@ -176,18 +177,18 @@ One generator, `scraper/scraper/pack/`, the same code that assembles on the serv
 | Command | Does |
 |---|---|
 | `scraper pack-bundle [--check]` | Writes `data/pack/manifest.json` from the files beside it. `version` and `created_at` come from `data/production-pack.json`; without that file, 1 and `2026-01-01T00:00:00Z`. `--check` fails if the manifest is stale or a part breaks its rules. It takes no more than version and time from `production-pack.json`: between an edit and its deploy a part rightly differs from production's, and `checkReleasePack` below is what refuses that in a release. Needs no database and no key. CI runs it |
-| `scraper pack-refresh --api URL --keys SPEC` | Downloads the live pack, verifies it with `SPEC` (`ccCatalogKeys` syntax), writes `catalog.json`, `fx_rates.json`, `templates.json` and `data/production-pack.json` (the signed file as served), then runs `pack-bundle`. `make pack-refresh` |
+| `scraper pack-refresh --api URL --keys SPEC` | Downloads the live pack, verifies it with `SPEC` (`ccCatalogKeys` syntax), writes `catalog.json`, `fx_rates.json`, `lounges.json`, `templates.json` and `data/production-pack.json` (the signed file as served), then runs `pack-bundle`. `make pack-refresh` |
 
-`production-pack.json` is not packaged. It proves where the committed catalog, rates and templates come from.
+`production-pack.json` is not packaged. It proves where the committed catalog, rates, lounges and templates come from.
 
 **Before a release:** deploy, `make pack-refresh`, commit, tag. A release is then built from the tag alone, offline, and always gives the same pack.
 
-- **Gradle `checkReleasePack`** (release builds, beside the `ccCatalogKeys` check) fails unless `manifest.json` matches the files; `production-pack.json` exists and verifies with a key of `ccCatalogKeys` (which already refuses the test key); and `version`, `created_at` and every entry of `manifest.json` are in the production manifest. So all eight bundled parts are ones production signed, the scrub floor included, and one version never means two contents.
+- **Gradle `checkReleasePack`** (release builds, beside the `ccCatalogKeys` check) fails unless `manifest.json` matches the files; `production-pack.json` exists and verifies with a key of `ccCatalogKeys` (which already refuses the test key); and `version`, `created_at` and every entry of `manifest.json` are in the production manifest. So all nine bundled parts are ones production signed, the scrub floor included, and one version never means two contents.
 - **The release and Play workflows** also ask the live API and fail when its version is more than 14 days (1,209,600) above the bundled one. This is in the workflow, not in Gradle, because it depends on the day.
 - A hand-edited part that production does not serve yet fails the check. That is why the deploy comes first; `pack-refresh` names the parts that differ from the live pack.
 - **What gets committed** is what the public API already serves. The refresh is still read before it is committed, because git keeps it for good: a template's pattern is checked for a name or number the scrubber missed.
 
-No test may assert what `catalog.json`, `fx_rates.json` or `templates.json` contain; a refresh changes them. Tests use [fixtures/pack/](fixtures/pack/).
+No test may assert what `catalog.json`, `fx_rates.json`, `lounges.json` or `templates.json` contain; a refresh changes them. Tests use [fixtures/pack/](fixtures/pack/).
 
 ## 8. Phone
 
@@ -237,7 +238,7 @@ The bundled pack is activated by the same step 7, without storing parts. There i
 | `catalog`, `bank_senders` | The sender directory is rebuilt and cards move to the bank now known (phone-data-model.md 8.7). The inbox is read again only if a key is new |
 | `catalog`, `merchant_rules` | One pass over stored events, no message is parsed: the user's correction, else what the rules give for the stored `merchant_key`, else the category it has if the catalog still lists it. The key itself is not recomputed |
 | `fx_rates` | Payments in other currencies that have no rupee value are estimated (phone-data-model.md 8.8). One that has an estimate keeps it |
-| `sender_headers`, `mcc` | Nothing. They count from the next message, or the next time a screen is drawn |
+| `sender_headers`, `mcc`, `lounges` | Nothing. They count from the next message, or the next time a screen is drawn |
 | `scrub_rules` | Nothing. A waiting message is checked when it is about to be sent |
 
 A new pack never raises `PIPELINE_VERSION`; that is for changes of code.
@@ -370,15 +371,16 @@ Gone from the API, the scraper, the app and the specs: the `/v1/catalog/*` route
 
 ## 14. The part `lounges` (D108)
 
-> **Target, not built yet, and not part of the build of sections 1 to 13.** Wherever those say "eight parts", it is nine once this is built. Contract: [lounges-and-benefits.md](lounges-and-benefits.md).
+How cards, lists and lounges fit together, and every check: [lounges-and-benefits.md](lounges-and-benefits.md) section 3.
 
-1. **A ninth part, `lounges`,** format 1, canonical JSON, written by `scraper pack` from the reviewed lounge tables. Only rows the owner confirmed or a published fact backs are in it (D70).
-2. **Lounges and lounge lists leave the `catalog` part** for this one. The links from a card's rule to a list (`card_programmes`) stay in `catalog`, with the rule they name.
-3. **Third rule across parts** (section 2): every list a card link names is in `lounges`. The writer puts it there, with no lounges if need be, whatever has happened to the list since the snapshot, so one bad list never stops a pack; its check only guards against a bug. The phone stands a miss.
-4. **A changed `lounges` part sets off nothing** on the phone (section 8).
-5. **Before the freeze** (section 4). It changes the shape of `catalog`, so after the freeze it would need `catalog` format 2 beside format 1.
-6. **`pack-refresh`** also writes `lounges.json`. The first bundle has the lists that the committed catalog's card links name, and no lounges; the committed catalog is brought into the new shape in the same commit.
-7. **Regenerated with it,** once, by package 1 of lounges-and-benefits.md section 11: the golden pack, its tampered copy and the example manifest; `manifest.schema.json` gets the name and `minItems` 9, and the scraper's copies of the schemas follow. In `parts.py`, `lounges` is one of the canonical parts.
+1. **Format 1, canonical JSON,** written by `scraper pack` from the reviewed lounge tables (`pack/lounges.py`). Only rows the owner confirmed or a published fact backs are in it (D70).
+2. **Lounges and lounge lists are nowhere else.** The links from a card's rule to a list (`card_programmes`) stay in `catalog`, with the rule they name.
+3. **The rule across parts** (section 2). The collector puts every linked list there, with no lounges if need be, whatever has happened to the list since the snapshot, so one bad list never stops a pack; the check only guards against a bug. The phone stands a miss.
+4. **A changed `lounges` part sets off nothing** on the phone (section 8); the screens read the new one. A decision on a lounge starts no snapshot either: the next pack has it, with the same catalog.
+5. **A snapshot from before the part** still has the lounges in it, until the first night after the deploy. `scraper pack` leaves them out of the catalog, so that the deploy's own pack is made at once.
+6. **The first bundle** has the lists that the committed catalog's card links name, and no lounges, until `pack-refresh`.
+7. **The golden pack** is written by `scraper/tests/pack/make_golden.py`; run it after a change of a fixture part or of the sample snapshot.
+8. **Size:** all 139 seeded lounges on 11 lists, with 323 entries and 72 places, are 59 KB (7 KB compressed). On a development machine's JVM the phone's reader takes 82 ms the first time and under 8 ms after that; a phone is not measured.
 
 ## 15. The part `fx_rates` (D113, P78)
 

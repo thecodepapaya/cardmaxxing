@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
@@ -177,6 +178,7 @@ interface UiSource {
      */
     val movedCards: Flow<Map<InstrumentId, InstrumentId>> get() = flowOf(emptyMap())
     val catalog: Flow<CatalogSnapshot>
+    val lounges: Flow<LoungeDirectory>
     val events: Flow<List<Event>>
     val balances: Flow<List<BalanceEstimate>>
     val billingCycles: Flow<List<BillingCycleEstimate>>

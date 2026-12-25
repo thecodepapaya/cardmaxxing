@@ -6,16 +6,6 @@
     "schema_version": 1,
     "snapshot_version": 1,
     "generated_at": "2026-12-21T02:00:00Z",
-    "datasets": {
-      "card_rules": {
-        "version": 1,
-        "updated_at": "2026-12-21T02:00:00Z"
-      },
-      "lounges": {
-        "version": 1,
-        "updated_at": "2026-12-21T02:00:00Z"
-      }
-    },
     "issuers": [
       {
         "id": "lsb",
@@ -177,8 +167,6 @@
         ]
       }
     ],
-    "lounge_programmes": [],
-    "lounges": [],
     "card_programmes": [],
     "senders": [],
     "changelog": []

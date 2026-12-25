@@ -31,7 +31,7 @@ MANIFEST = "manifest.json"
 PRODUCTION = "production-pack.json"
 NO_PRODUCTION = (1, "2026-01-01T00:00:00Z")
 # The parts only production can give: the rest are committed by hand or by a generator.
-FROM_PRODUCTION = ("catalog", "fx_rates", "templates")
+FROM_PRODUCTION = ("catalog", "fx_rates", "lounges", "templates")
 
 
 def production_path(pack_dir: Path) -> Path:
@@ -136,7 +136,7 @@ def _get(http: httpx.Client, url: str, limit: int) -> bytes:
 
 
 def refresh(pack_dir: Path, api: str, keys: Mapping[str, str], http: httpx.Client) -> Refreshed:
-    """Take `catalog`, `fx_rates`, `templates` and production-pack.json from the live pack, then
+    """Take the parts of FROM_PRODUCTION and production-pack.json from the live pack, then
     rebuild manifest.json. Nothing is written unless everything verifies."""
     base = api.rstrip("/")
     signed = _get(http, f"{base}/v1/pack/manifest", MAX_SIGNED_BYTES)

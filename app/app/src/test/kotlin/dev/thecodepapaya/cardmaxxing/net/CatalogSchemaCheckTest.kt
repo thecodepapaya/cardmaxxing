@@ -44,13 +44,13 @@ class CatalogSchemaCheckTest {
     @Test
     fun loungeRuleNeedsQuota() {
         val r = ruleOf(BenefitType.DOMESTIC_AIRPORT_LOUNGE)
-        assertProblem(withRule(r, r.copy(quota = null)), "lounge benefit without a quota")
+        assertProblem(withRule(r, r.copy(quota = null)), "without a count")
     }
 
     @Test
     fun loungeRuleHasNoEarn() {
         val r = ruleOf(BenefitType.RAILWAY_LOUNGE)
-        assertProblem(withRule(r, r.copy(earn = Earn.Cashback(100))), "lounge benefit with an earn rate")
+        assertProblem(withRule(r, r.copy(earn = Earn.Cashback(100))), "visit benefit without a count or with an earn rate")
     }
 
     @Test
@@ -103,8 +103,6 @@ class CatalogSchemaCheckTest {
         assertProblem(withRule(r, r.copy(eligibleCategories = listOf("Dining"))), "key pattern")
         val sender = sample.senders.first()
         assertProblem(sample.copy(senders = listOf(sender.copy(key = "tst-bnk")) + sample.senders.drop(1)), "sender key")
-        val lounge = sample.lounges.first()
-        assertProblem(sample.copy(lounges = listOf(lounge.copy(locationCode = "x1")) + sample.lounges.drop(1)), "location_code")
     }
 
     @Test
@@ -116,8 +114,6 @@ class CatalogSchemaCheckTest {
         assertProblem(withRule(c, c.copy(title = "x".repeat(81))), "title length")
         val issuer = sample.issuers.first()
         assertProblem(sample.copy(issuers = listOf(issuer.copy(typicalGraceDays = 61)) + sample.issuers.drop(1)), "grace")
-        val lounge = sample.lounges.first()
-        assertProblem(sample.copy(lounges = listOf(lounge.copy(programmeIds = emptyList())) + sample.lounges.drop(1)), "no programme_ids")
     }
 
     private fun notEarned(categories: List<String> = emptyList(), mcc: List<String> = emptyList(), citations: List<Citation> = sample.issuers.first().citations) =

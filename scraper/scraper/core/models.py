@@ -269,8 +269,8 @@ ChangeKind = Literal[
     "owner_confirmed", "owner_rejected", "owner_cleared",
 ]  # fmt: skip
 LedgerReason = Literal[
-    "auto_publish_tier1", "review_approved", "duplicate_benefit", "snapshot_rollback",
-    "owner_review",
+    "auto_publish_tier1", "review_approved", "duplicate_benefit", "left_list",
+    "snapshot_rollback", "owner_review",
 ]  # fmt: skip
 SourceType = Literal[
     "issuer_document", "issuer_page", "network_page", "lounge_programme_page", "community"
@@ -345,6 +345,10 @@ class LoungeProgrammeRow:
     website: str | None
     created_at: datetime
     updated_at: datetime
+    issuer_id: str | None  # 0013_lounge_lists, and the rest
+    label: str | None
+    aliases: list[str]
+    lifecycle: Literal["candidate", "listed", "rejected"]
 
 
 @dataclass(frozen=True)
@@ -356,7 +360,7 @@ class LoungeRow:
     city: str | None
     country: str
     terminal: str | None
-    zone: Literal["domestic", "international"] | None
+    zone: Literal["domestic", "international", "both"] | None
     name: str
     normalised_name: str
     status: Literal["active", "closed"]
@@ -523,6 +527,7 @@ class ProgrammeLoungeRow:
     owner_decision: str | None  # 'confirmed' | 'rejected' (0003, owner review)
     owner_decided_at: datetime | None
     owner_decided_by: str | None  # 'owner-review'
+    missing_since: date | None  # 0013_lounge_lists
 
 
 @dataclass(frozen=True)
@@ -538,6 +543,8 @@ class CardProgrammeRow:
     owner_decision: str | None  # 'confirmed' | 'rejected' (0003, owner review)
     owner_decided_at: datetime | None
     owner_decided_by: str | None  # 'owner-review'
+    zones: list[str] | None  # 0013_lounge_lists
+    except_lounges: list[str]
 
 
 @dataclass(frozen=True)

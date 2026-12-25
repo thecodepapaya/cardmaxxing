@@ -22,13 +22,10 @@ One JSON file per published version. Top-level fields:
 | `previous_version` | The version this one replaces. Absent only on the first snapshot. |
 | `rollback_of` | Present when this snapshot re-publishes an older version's content. |
 | `generated_at` | UTC timestamp, `Z` suffix. |
-| `datasets` | Separate versions for `card_rules` and `lounges` (D14). Each has `version` and `updated_at`. |
 | `issuers` | Banks, with facts the phone needs. |
 | `products` | Card products, credit and debit. |
 | `spend_categories` | The closed list of category keys used by rules and by the phone's merchant categoriser. |
 | `benefit_rules` | Benefits, built from the primitives in section 3. |
-| `lounge_programmes` | Programmes that admit cardholders: network, aggregator or issuer. |
-| `lounges` | The merged lounge database (D8). |
 | `card_programmes` | Which programme a product's lounge rule is spent at. |
 | `senders` | The sender registry (D18). |
 | `changelog` | What changed since `previous_version`. |
@@ -58,7 +55,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 
 ### Product
 
-`id`, `issuer_id`, `name`, `short_name`, `kind` (`credit` | `debit`), `network` (`visa` | `mastercard` | `rupay` | `amex` | `diners`), `digital_only`, `upi_capable`, `co_brand`, `fees`, `not_earned`, `status` (`active` | `discontinued`), `aliases`, `citations`.
+`id`, `issuer_id`, `name`, `short_name`, `kind` (`credit` | `debit`), `network` (`visa` | `mastercard` | `rupay` | `amex` | `diners`), `digital_only`, `upi_capable`, `co_brand`, `fees`, `not_earned`, `forex_markup_bp`, `status` (`active` | `discontinued`), `aliases`, `citations`.
 
 - `short_name` is what explanations print, for example `Northwind Aurora Credit`.
 - `digital_only` is true when no physical card exists.
@@ -67,7 +64,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 - `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
 - **One product per network (P45).** A card issued on several networks is one product for each, with the same `name` and `short_name` and its own `id`, `network` and rules. Two products of one issuer may therefore differ only by `id` and `network`; a reader shows the network next to the name when it offers them. Nothing in the data links them.
 - **`not_earned` (D107)**, optional: `{categories, mcc, citations}`, what the bank says the card as a whole earns nothing on. `categories` are spend category keys and `mcc` merchant category codes as on a rule (section 3); both are always there, ascending, and at least one has an item. It has its own citations, because many banks list this in a document that gives no rate. For display (4.2); it changes no figure. [data-pack.md](data-pack.md) section 9.
-- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup has no benefit type or field (decisions.md Q27). Target (P60): a rule's `spend_region` and a card's `forex_markup_bp`, [lounges-and-benefits.md](lounges-and-benefits.md) section 7. The app already reads an optional `product.forex_markup_bp` (0 to 1000, without tax) for its estimate of a foreign payment, and takes 350 when it is absent (D113); nothing publishes it yet.
+- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup is no benefit (decisions.md Q27). The shapes for both are here (P60): a rule's `spend_region` and a card's optional `forex_markup_bp` (0 to 1000 basis points, without tax; a cost, so it is no rule). Nothing publishes them yet: [lounges-and-benefits.md](lounges-and-benefits.md) section 7. The app uses `forex_markup_bp` for its estimate of a foreign payment, and takes 350 when it is absent (D113); it leaves a rule with a `spend_region` out until its engine computes one.
 
 ### Citation
 
@@ -144,14 +141,16 @@ Notes:
 
 `telecom` was carved out of `utilities` (D85). A rule whose source names "utilities" or "utility bills" lists `utilities` only; it lists `telecom` as well only where its cited text or MCC list names telecom, mobile, recharge, DTH or broadband.
 
-### Lounge programme, lounge, card programme
+### Card programme
 
-- **Lounge programme:** `id`, `name`, `operator` (`visa` | `mastercard` | `rupay` | `amex` | `diners` | `aggregator` | `issuer`), `citations`.
-- **Lounge:** `id`, `kind` (`airport` | `railway`), `name`, `normalised_name`, `location_code` (IATA code for airports, station code for railway), `city`, `terminal`, `zone` (`domestic` | `international` for airports, `null` for railway), `programme_ids`, `citations`.
-  - The scraper merges the same lounge across provider lists by `location_code`, `terminal`, `zone` and `normalised_name`, and unions the programme ids and citations.
-  - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed. The scraper computes it with `normalise_lounge_name` ([server-interfaces.md](server-interfaces.md) 4.4), which also folds accents and writes `&` as `and`.
-- **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`, `citations`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
-- **Target, not built yet (D108):** programmes and lounges move to a data pack part of their own, `lounges`; card programmes stay here and gain `zones` and `except`. [lounges-and-benefits.md](lounges-and-benefits.md) sections 3 and 4.
+A link from a rule of a card to a list of lounges: the visits of rule series `rule_series` are spent at the lounges of `programme_id`. The lists and their lounges are not here: they are the part `lounges` of the data pack ([lounges-and-benefits.md](lounges-and-benefits.md) section 3).
+
+| Field | Meaning |
+|---|---|
+| `product_id`, `programme_id`, `rule_series` | Together the key, at most one in force on a day. So a card's domestic and international visits can both be spent at one list, each with its own zones, and one rule can have several lists |
+| `zones` | Optional. Which rooms of the list these visits open: a non-empty, ascending set of `abroad` (any country but India), `domestic`, `international` (both: airports in India). Absent: every room of the rule's kind on the list. Never on a link of a railway rule, always on one of an `international_airport_lounge` rule, whose visits may work outside India only |
+| `except` | Optional. Lounge ids on the list this card does not open (a footnote: "only for Diamant cards"), ascending. An id the part no longer has is no error |
+| `effective_from`, `effective_to`, `citations` | As in a rule |
 
 ### Sender
 
@@ -165,7 +164,7 @@ The registry is what the server knows, not the limit of what the phone reads (P3
 
 `op` (`add` | `update` | `remove`), `entity`, `id`, `summary` (one human sentence), `fields` (for updates: `path`, `before`, `after`), `reason` (`source_changed` | `new_source` | `review_approved` | `correction` | `rollback` | `expired`), `citation`.
 
-- For a `card_programme` the `id` is `<product_id>/<programme_id>`. For a sender it is the key.
+- For a `card_programme` the `id` is `<product_id>/<programme_id>/<rule_series>`. Lounges and lists have no entries. For a sender it is the key.
 - `review_approved` covers both a fact a reviewer approved and an owner-review decision on a seeded row (D70); the latter has no `citation` and its summary says so.
 - The snapshot carries only the entries since `previous_version`. The API serves the full history. The ledger in Postgres is the source of truth; the changelog is its public, per-version projection.
 
@@ -178,11 +177,11 @@ A rule is one dated version of one benefit on one product.
 | `id` | Unique per version. |
 | `series` | Stable across versions of the same benefit. One benefit has one series: the engine evaluates each series on its own, so the scraper holds back or withdraws a second one ([server-interfaces.md](server-interfaces.md) 4.4). All versions in a series share `product_id` and `benefit_type`. |
 | `product_id` | The product. |
-| `benefit_type` | `domestic_airport_lounge`, `international_airport_lounge`, `railway_lounge`, `milestone_reward`, `fee_waiver`, `reward_rate`, `cashback`, `fuel_surcharge_waiver`, `welcome_benefit`, `other`. The order here is the order of totals. |
+| `benefit_type` | One of the closed list below. |
 | `title` | Short display title, used in explanations. |
-| `period` | `calendar_month`, `calendar_quarter`, `calendar_year`, `statement_cycle`, `card_anniversary_year`. |
+| `period` | `calendar_month`, `calendar_quarter`, `calendar_year`, `statement_cycle`, `card_anniversary_year`. `null` only when nothing needs one: `quota`, `earn` and `quota_limit` absent or null, and no gate or one over `previous_months`. |
 | `quota` | Uses per period, or `null`. |
-| `spend_gate` | `{threshold_paise, measured_over}` or `null`. `measured_over` is `previous_period` or `current_period`. |
+| `spend_gate` | `{threshold_paise, measured_over}` or `null`. `measured_over` is `previous_period`, `current_period` or `previous_months`; only the last has `months`, 1 to 12. |
 | `earn` | `{unit: "paise", rate_bp}` (cashback in basis points) or `{unit: "points", points, per_spend_paise}`, or `null`. |
 | `cap` | `{amount}` in the earn unit, per period, or `null`. Only with `earn`. |
 | `eligible_categories` | Empty means all. Otherwise spend counts only if its category is listed or its merchant is in `eligible_merchants`. |
@@ -190,23 +189,51 @@ A rule is one dated version of one benefit on one product.
 | `excluded_categories` | Spend in these categories never counts. |
 | `mcc_include`, `mcc_exclude` | Optional (D106). Merchant category codes the cited document names as earning or counting, and as not: a code or a range, both ends in full and the lower first (`"6513"`, `"3000-3299"`), ascending as text, unique, no item in both lists. For display; absent when empty. The categories they stand for are already in the two category lists. A rule whose codes stand in another place of the document than its rate has a second citation for them, and one with a very long list may have more. [data-pack.md](data-pack.md) section 9. |
 | `upi_spend_counts` | Whether spend on the UPI rail counts. |
-| `delivery` | How the entitlement reaches the user: `swipe`, `voucher`, `app`, `statement_credit`, `reward_points`, `on_request`. |
+| `delivery` | How the entitlement reaches the user: `swipe`, `voucher`, `app`, `statement_credit`, `reward_points`, `on_request`, or `membership_card`: a separate card, such as Priority Pass, that the cardholder asks for. |
 | `reward_description` | What a milestone, waiver or welcome benefit gives, for display. |
 | `effective_from`, `effective_to` | Inclusive dates. |
 | `citations` | At least one. |
 
-**Target, not built yet (D108):** more benefit types (golf, concierge, insurance and others), `unlimited`, `quota_limit`, a gate over the previous months, `spend_region` and `note`. [lounges-and-benefits.md](lounges-and-benefits.md) section 4 has them with their engine rules and explanations.
+**Optional properties** (D108), absent when they do not apply:
+
+| Property | Meaning | Example |
+|---|---|---|
+| `unlimited` | `true`, never `false`; then `quota` and `quota_limit` are not there | "Unlimited complimentary lounge access" |
+| `quota_limit` | `{quota, period}`: a second limit over a shorter period. Its period is `calendar_month` or `calendar_quarter`; the rule's is a longer one of `calendar_quarter`, `calendar_year`, `card_anniversary_year` | 8 a year, at most 2 a quarter |
+| `spend_gate.months` | Only with `measured_over` `previous_months`: that many full calendar months before the month of as-of, 1 to 12 | "₹50,000 in the previous 3 calendar months" |
+| `spend_region` | `foreign` or `india`: only such spending counts ([lounges-and-benefits.md](lounges-and-benefits.md) section 7) | "5X on international spends" |
+| `note` | At most 200 characters, a condition the engine does not compute, shown with the benefit | "No spend needed in the first 3 months of a new card." |
+
+> **Not used yet.** The schema, the scraper's checks and spec-check know the new types and properties. Extract does not read them, and the engine (section 4) does not compute them: [lounges-and-benefits.md](lounges-and-benefits.md) sections 4 and 5. The same holds for a card's `forex_markup_bp`: the snapshot takes it from a `forex_markup` fact, which nothing writes yet.
+
+**Benefit types.** The order, read down and left to right, is the order of the enum and of totals. Those of D108 in bold.
+
+| Type | Shape | Notes |
+|---|---|---|
+| `domestic_airport_lounge` | quota | The bank's "domestic" visits |
+| `international_airport_lounge` | quota | The bank's "international" visits. Where they work is the link's `zones`, which such a link always has: it can be *outside India only* |
+| **`airport_lounge`** | quota | One count for both. Never in force on a card together with either of the two above (rule 4) |
+| `railway_lounge` | quota | |
+| **`lounge_guest_visit`** | quota | Free visits counted for guests alone. A guest who pays is no benefit. When a guest uses up the cardholder's own visits there is one rule, the cardholder's, and `note` says so |
+| **`golf_round`**, **`golf_lesson`** | quota | One count for games *or* lessons is `golf_round`, and the title says so |
+| **`meet_and_greet`**, **`airport_transfer`**, **`spa_visit`** | quota | |
+| **`movie_offer`**, **`dining_offer`** | quota or described | "Buy one ticket, get one, twice a month" has a quota of 2 |
+| **`concierge`**, **`membership`**, **`insurance_cover`** | described | A membership is a third party's programme the card pays for |
+| `milestone_reward`, `fee_waiver`, `reward_rate`, `cashback`, `fuel_surcharge_waiver`, `welcome_benefit`, `other` | by their primitives | |
+
+- **Quota types** have a `quota` or `unlimited`, and no `earn`. `movie_offer` and `dining_offer` with a count are quota rules, without one described.
+- **Described types** are `concierge`, `membership`, `insurance_cover`, `movie_offer`, `dining_offer`. Such a rule needs a `reward_description` that is not blank, may have a gate, and has no `earn`.
 
 ### Shapes
 
 The engine's behaviour follows from which primitives are present, checked in this order:
 
 1. **earn**: `earn` is not null. Reward rates, cashback, fuel surcharge waivers. No quota, no gate.
-2. **quota**: `quota` is not null. Lounge visits. Optional gate.
+2. **quota**: `quota` is not null, or `unlimited`. Lounge visits. Optional gate.
 3. **threshold**: `spend_gate` is not null. Milestones and fee waivers.
 4. **info**: none of the above. Not computed, and shown only when it is a benefit (4.2): a welcome benefit that says what it gives.
 
-The schema enforces that lounge types have a quota, earn types have `earn`, and milestones and fee waivers have a gate.
+The schema enforces that quota types have a quota or `unlimited`, described types a description, earn types have `earn`, and milestones and fee waivers have a gate.
 
 ### What a rule must give
 
@@ -236,15 +263,16 @@ This is a check on what the scraper publishes, not a cross-reference rule: the p
 The phone rejects a snapshot that breaks any of these, exactly as it rejects one with a bad signature.
 
 1. Ids are unique within their collection (sender `key` likewise).
-2. Every `issuer_id`, `product_id`, `programme_id` and category key (a product's `not_earned.categories` included) refers to an entity in the same snapshot.
+2. Every `issuer_id`, `product_id`, `programme_id` and category key (a product's `not_earned.categories` included) refers to an entity in the same snapshot. A `programme_id` names a list of the part `lounges`: the writer of a pack checks it, the phone does not.
 3. Versions of one series do not overlap in effective dates, and share product and benefit type.
-4. For one product and one benefit type, at most one quota series is effective on any date. (Usage events name a benefit type, not a series.)
+4. For one product and one of the five lounge types, at most one series with a `quota` or `unlimited` is effective on any date (a voucher SMS names a type, not a series). `airport_lounge` counts as the same type as `domestic_airport_lounge` and `international_airport_lounge`. Other types may have several.
 5. No rule on a `debit` product uses `statement_cycle`.
 6. A category is not both eligible and excluded on the same rule, and no item is in both `mcc_include` and `mcc_exclude`.
 7. `upi_capable` is true only on RuPay credit products.
-8. A lounge's `zone` is null exactly when it is a railway lounge.
-9. A card programme's `rule_series` exists and belongs to its `product_id`.
+8. (A lounge's `zone`: now in the schema of the part `lounges`.)
+9. A card programme's `rule_series` exists, belongs to its `product_id` and is of a lounge type, `lounge_guest_visit` included. Its `zones` and `except` are ascending, and `zones` is there or not as section 2 says.
 10. `previous_version`, when present, is lower than `snapshot_version`.
+11. A card programme's key is in force once on a date.
 
 ## 4. Benefits engine semantics
 
@@ -261,7 +289,7 @@ The engine is a pure function (D24): catalog, instruments, statement days, event
 
 For each instrument, take the rules of its product with `effective_from <= as_of <= effective_to` (open end if null). If more than one version of a series qualifies (a broken catalog), take the one with the latest `effective_from`. The version effective on as-of governs everything, including a gate measured over a previous period that fell under an older version.
 
-**What counts as a benefit.** Of those rules, only the ones that give the cardholder something are evaluated: a rule with `earn`, `quota` or `spend_gate`, or a `welcome_benefit` with a `reward_description` (it has no figure to state). Any other rule is not a benefit, whatever its title: one that only lists `excluded_categories` ("No reward points on rent"), or only describes something. It gets no entitlement and counts nowhere as a benefit of the card. No text is matched to decide this.
+**What counts as a benefit.** Of those rules, only the ones that give the cardholder something are evaluated: a rule with `earn`, `quota` or `spend_gate`, or a `welcome_benefit` with a `reward_description` (it has no figure to state). Any other rule is not a benefit, whatever its title: one that only lists `excluded_categories` ("No reward points on rent"), or only describes something. It gets no entitlement and counts nowhere as a benefit of the card. No text is matched to decide this. Until the app's engine computes them (D108, P70), a rule without a `period`, with `unlimited`, `quota_limit` or `spend_region`, or with a gate over `previous_months` is left out in the same way: shown nowhere rather than with a wrong figure.
 
 **One benefit, stated twice.** Rules of different series on one product are the same benefit when `benefit_type`, `period`, `earn`, `cap`, `spend_gate`, `quota` and scope (`eligible_categories`, `eligible_merchants`, `excluded_categories`, each as a set, and `upi_spend_counts`) are equal. Title, reward text, delivery and citations do not tell them apart, with two exceptions. Two welcome benefits with no figures are the same only when their `reward_description` is equal too, ignoring case and spacing. Two `milestone_reward` rules are different when each `reward_description` holds a number the other lacks ("₹1,000 voucher", "500 points").
 
@@ -382,9 +410,8 @@ Example from fixture 14: `4 domestic airport lounge visits available: 1 on North
 ## 5. Versioning
 
 - `snapshot_version` only ever increases. A rollback is a new publish with a higher version, `rollback_of` set to the version whose content it restores, and changelog entries with reason `rollback`. The phone therefore needs one rule: accept a snapshot only if its version is higher than the installed one.
-- `datasets.*.version` increases only when that dataset's content changes.
 - `schema_version` changes only on a breaking change to this spec. Additive changes (a new optional field) keep it, so readers must ignore unknown fields **only** where the schema allows them. The current schema allows none, so any additive change also ships a schema update before the scraper writes it.
-- **What a released app protects (P39, D105).** The app decodes strictly: a property or an enum value it does not know, a null `network`, `kind` or `status`, an empty `citations` list, a tier 4 citation, a quote over 1,000 code points or `upi_capable` on anything but a RuPay credit card refuses the snapshot. The first protected app is 0.1.3; v0.1.0 to v0.1.2 are not. Until the commit just before its tag nothing is frozen and this schema may change; from then on a new property or value is a new format of the `catalog` part ([data-pack.md](data-pack.md) section 4). More issuers, products, senders, rules, programmes and lounges in the existing shapes are always safe, as are an issuer with no product and a product with no rule.
+- **What a released app protects (P39, D105).** The app decodes strictly: a property or an enum value it does not know, a null `network`, `kind` or `status`, an empty `citations` list, a tier 4 citation, a quote over 1,000 code points or `upi_capable` on anything but a RuPay credit card refuses the snapshot. The first protected app is 0.1.3; v0.1.0 to v0.1.2 are not. Until the commit just before its tag nothing is frozen and this schema may change; from then on a new property or value is a new format of the `catalog` part ([data-pack.md](data-pack.md) section 4). More issuers, products, senders, rules and links in the existing shapes are always safe, as are an issuer with no product and a product with no rule.
 
 ## 6. Signing
 

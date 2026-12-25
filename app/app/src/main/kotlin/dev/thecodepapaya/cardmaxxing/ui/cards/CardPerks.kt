@@ -43,15 +43,18 @@ data class CardPerks(private val catalog: CatalogSnapshot, private val today: Lo
         val title = CardDetailPresenter.benefitTitle(rule.title, rule.benefitType, rule)
         val text = if (Format.isLounge(rule.benefitType) && quota != null) {
             val noun = title.replaceFirstChar(Char::lowercase).let { if (quota == 1) it.removeSuffix("s") else it }
-            "$quota\u00A0$noun a ${CardDetailPresenter.periodName(rule.period)}"
+            "$quota\u00A0$noun a ${periodName(rule)}"
         } else {
             title
         }
         return CardPerk(rule.benefitType, text, gate(rule) ?: cap(rule) ?: welcome(rule))
     }
 
+    /** Every rule [CardBenefits.of] gives has a period. */
+    private fun periodName(rule: BenefitRule): String = CardDetailPresenter.periodName(checkNotNull(rule.period))
+
     private fun gate(rule: BenefitRule): String? = rule.spendGate?.let { g ->
-        val period = CardDetailPresenter.periodName(rule.period)
+        val period = periodName(rule)
         val amount = Format.money(g.thresholdPaise)
         if (g.measuredOver == GateMeasuredOver.PREVIOUS_PERIOD) "When you spent $amount the $period before" else "When you spend $amount in a $period"
     }
@@ -59,7 +62,7 @@ data class CardPerks(private val catalog: CatalogSnapshot, private val today: Lo
     private fun cap(rule: BenefitRule): String? {
         val cap = rule.cap?.amount ?: return null
         val most = if (rule.earn?.unit == EarnUnit.PAISE) Format.money(Paise(cap)) else Format.points(cap)
-        return "Up to $most a ${CardDetailPresenter.periodName(rule.period)}"
+        return "Up to $most a ${periodName(rule)}"
     }
 
     private fun welcome(rule: BenefitRule): String? =
@@ -67,7 +70,7 @@ data class CardPerks(private val catalog: CatalogSnapshot, private val today: Lo
 
     private companion object {
         val ORDER = listOf(
-            BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.RAILWAY_LOUNGE,
+            BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE, BenefitType.RAILWAY_LOUNGE,
             BenefitType.CASHBACK, BenefitType.REWARD_RATE, BenefitType.MILESTONE_REWARD, BenefitType.FEE_WAIVER,
             BenefitType.WELCOME_BENEFIT, BenefitType.FUEL_SURCHARGE_WAIVER, BenefitType.OTHER,
         )

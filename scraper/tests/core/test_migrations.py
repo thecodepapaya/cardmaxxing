@@ -1,5 +1,5 @@
-"""0006_discovery, 0007_unverified_senders, 0008_sitemaps, 0009_pack,
-0010_stepped_fetch and 0012_header_list (server-interfaces.md section 6).
+"""0006_discovery, 0007_unverified_senders, 0008_sitemaps, 0009_pack, 0010_stepped_fetch,
+0012_header_list and 0013_lounge_lists (server-interfaces.md section 6).
 
 Two kinds of test: the migrations applied to a database that already holds the
 seeds of the previous release (what production looks like when they run), and
@@ -27,10 +27,14 @@ from scraper.core.db import REQUIRED_MIGRATIONS, Jsonb, require_schema, select_r
 from scraper.core.llm import LLMUsage
 from scraper.core.models import (
     CardProductRow,
+    CardProgrammeRow,
     DiscoverResult,
     FetchResult,
     FetchStageResult,
     IssuerRow,
+    LoungeProgrammeRow,
+    LoungeRow,
+    ProgrammeLoungeRow,
     SenderRow,
     SourceRow,
     summarise_result,
@@ -42,6 +46,7 @@ SEEDS_DIR = REPO_ROOT / "db" / "seeds"
 NEW_MIGRATIONS = (
     "0006_discovery", "0007_unverified_senders", "0008_sitemaps", "0009_pack", "0010_stepped_fetch",
     "0012_header_list",
+    "0013_lounge_lists",
 )  # fmt: skip
 # Seed files of the release before these migrations; 0310 and later need them.
 FIRST_NEW_SEED = "0310"
@@ -118,6 +123,51 @@ def test_migrations_apply_on_seeded_database(seeded_old_db):
         _one(conn, "SELECT count(*) FROM senders WHERE issuer_id IS NULL OR status = 'unverified'")
         == 0
     )
+
+
+def test_card_links_get_their_series_in_the_id(seeded_old_db):
+    """0013: a fact of the field rule_series is a link; the ledger row keeps its words."""
+    conn = seeded_old_db
+    sha = hashlib.sha256(b"terms").hexdigest()
+    conn.execute(
+        "INSERT INTO raw_documents (sha256, content, content_type, byte_size)"
+        " VALUES (%s, 'terms', 'text/html', 5)",
+        (sha,),
+    )
+    run = _one(conn, "INSERT INTO pipeline_runs (run_date) VALUES ('2026-12-23') RETURNING id")
+    source, tier = conn.execute("SELECT id, tier FROM sources ORDER BY tier, id").fetchone()
+    card = _one(conn, "SELECT id FROM card_products ORDER BY id LIMIT 1")
+    programme = _one(conn, "SELECT id FROM lounge_programmes ORDER BY id LIMIT 1")
+    series = f"{card}.dom-lounge"
+    fact = _one(
+        conn,
+        "INSERT INTO extracted_facts (run_id, entity_type, entity_id, field, value, source_id,"
+        " tier, citation_document_sha256, citation_quote, citation_verified, status, published_at)"
+        " VALUES (%s, 'card_programme', %s, 'rule_series', %s, %s, %s, %s, 'q', true, 'published',"
+        " now()) RETURNING id",
+        (run, f"{card}:{programme}", Jsonb(series), source, tier, sha),
+    )
+    conn.execute(
+        "INSERT INTO card_programmes (card_product_id, programme_id, rule_series, fact_id)"
+        " VALUES (%s, %s, %s, %s)",
+        (card, programme, series, fact),
+    )
+    for name in NEW_MIGRATIONS:
+        _apply(conn, MIGRATIONS_DIR / f"{name}.sql")
+    assert conn.execute(
+        "SELECT entity_id, field, value, status FROM extracted_facts WHERE id = %s", (fact,)
+    ).fetchone() == (
+        f"{card}:{programme}:{series}",
+        "link",
+        {"rule_series": series, "zones": None, "except": []},
+        "published",
+    )
+    assert conn.execute(
+        "SELECT rule_series, zones, except_lounges FROM card_programmes"
+    ).fetchall() == [(series, None, [])]
+    assert conn.execute("SELECT DISTINCT lifecycle, aliases FROM lounge_programmes").fetchall() == [
+        ("listed", [])
+    ]
 
 
 def test_blocked_seed_leaves_a_source_production_has_fetched(seeded_old_db):
@@ -268,10 +318,57 @@ CARD = (
 )
 
 
+def test_lounge_lists_and_card_links(pg_conn, issuer):
+    c = pg_conn
+    c.execute(CARD, ("northwind-aurora-credit", "Northwind Aurora", "Aurora", "visa", "listed"))
+    c.execute(
+        "INSERT INTO lounge_programmes (id, name, operator, issuer_id, label, aliases, lifecycle)"
+        " VALUES ('northwind-set-a', 'Northwind lounges', 'issuer', 'northwind', 'Set A',"
+        " '{Northwind Lounge Access}', 'candidate')"
+    )
+    c.execute(
+        "INSERT INTO lounges (id, kind, location_code, location_name, city, zone, name, normalised_name)"
+        " VALUES ('del-t3-x', 'airport', 'DEL', 'Delhi', 'Delhi', 'both', 'X', 'x')"
+    )
+    c.execute(
+        "INSERT INTO programme_lounges (programme_id, lounge_id, missing_since)"
+        " VALUES ('northwind-set-a', 'del-t3-x', '2026-12-25')"
+    )
+    link = (
+        "INSERT INTO card_programmes (card_product_id, programme_id, rule_series, zones)"
+        " VALUES ('northwind-aurora-credit', 'northwind-set-a', %s, %s)"
+    )
+    c.execute(link, ("aurora.dom", ["domestic"]))
+    c.execute(link, ("aurora.intl", ["abroad", "international"]))  # same card, same list
+    c.commit()
+    [programme] = select_rows(c, LoungeProgrammeRow, "lounge_programmes")
+    assert (programme.label, programme.lifecycle) == ("Set A", "candidate")
+    assert programme.aliases == ["Northwind Lounge Access"]
+    assert select_rows(c, LoungeRow, "lounges")[0].zone == "both"
+    assert select_rows(c, ProgrammeLoungeRow, "programme_lounges")[0].missing_since == date(
+        2026, 12, 25
+    )
+    links = select_rows(c, CardProgrammeRow, "card_programmes", order_by="id")
+    assert [(x.zones, x.except_lounges) for x in links] == [
+        (["domestic"], []),
+        (["abroad", "international"], []),
+    ]
+    c.rollback()
+    _rejected(c, link, ("aurora.dom", None), constraint="card_programmes_no_overlap")
+    for zones in ([], ["international", "abroad"], ["both"], ["domestic", "domestic"], [None]):
+        _rejected(c, link, ("aurora.guest", zones), constraint="card_programmes_zones_check")
+    _rejected(
+        c,
+        "UPDATE lounge_programmes SET lifecycle = 'draft'",
+        constraint="lounge_programmes_lifecycle_check",
+    )
+    _rejected(c, "UPDATE lounges SET zone = 'abroad'", constraint="lounges_zone_check")
+
+
 def test_required_migrations_are_there_up_to_the_newest(pg_conn):
     files = sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))
     assert set(REQUIRED_MIGRATIONS) <= set(files) and files[-1] in REQUIRED_MIGRATIONS
-    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards", "0012_header_list"} <= set(
+    assert {"0009_pack", "0010_stepped_fetch", "0011_reset_confirmed_cards", "0012_header_list", "0013_lounge_lists"} <= set(
         REQUIRED_MIGRATIONS
     )  # fmt: skip
     require_schema(pg_conn, *REQUIRED_MIGRATIONS)

@@ -1,7 +1,7 @@
 """Pack stage: assemble, sign and store the data pack (data-pack.md section 5).
 
-Two parts come from the database (the latest catalog snapshot, the templates), two
-from the newest accepted header list (else PACK_DIR), and the rest from the files of
+Three parts come from the database (the latest catalog snapshot, the reviewed lounges, the
+templates), two from the newest accepted header list (else PACK_DIR), and the rest from the files of
 PACK_DIR; `fx_rates` also holds the days of the newest pack and those fetched tonight
 (section 15). The API serves what is stored here unchanged.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -22,10 +23,11 @@ from scraper.core.models import PackResult, Run
 from scraper.headers.parts import parts_in_force
 from scraper.pack import PARTS, build_manifest, canonical, check_pack, sign
 from scraper.pack.fx_rates import Table, merge, next_part, read_part
+from scraper.pack.lounges import collect
 
 log = get_logger(__name__)
 
-FROM_DATABASE = ("catalog", "templates")
+FROM_DATABASE = ("catalog", "lounges", "templates")
 FILES = {name: file for name, (file, _, _) in PARTS.items() if name not in FROM_DATABASE}
 KEEP_PACKS = 30
 
@@ -52,7 +54,10 @@ def assemble_pack(
             return None
         parts = {name: (pack_dir / file).read_bytes() for name, file in FILES.items()}
         parts.update(parts_in_force(conn, pack_dir))
-        parts["catalog"] = canonical(json.loads(snapshot["content"]))
+        catalog = _catalog(snapshot["content"])
+        parts["catalog"] = canonical(catalog)
+        linked = {link["programme_id"] for link in catalog["card_programmes"]}
+        parts["lounges"] = canonical(collect(cur, linked, now))
         parts["templates"] = canonical(_templates(cur))
         parts["fx_rates"] = _fx_rates(cur, parts["fx_rates"], fx_fetched, now)
         check_pack(parts)
@@ -98,6 +103,18 @@ def assemble_pack(
         )
     log.info("pack.stored", extra={"version": version, "key_id": key_id})
     return PackResult(version=version, key_id=key_id)
+
+
+def _catalog(content: bytes) -> dict[str, Any]:
+    """The newest snapshot. One stored before lounges moved to their own part (D108) loses
+    them here, so the deploy that brings the part makes a pack at once and not the next
+    night, whose run replaces that snapshot."""
+    doc = json.loads(content)
+    for gone in ("datasets", "lounge_programmes", "lounges"):
+        doc.pop(gone, None)
+    moved = ("lounge", "lounge_programme")
+    doc["changelog"] = [e for e in doc["changelog"] if e["entity"] not in moved]
+    return doc
 
 
 def known_rates(conn: psycopg.Connection, pack_dir: Path) -> dict[date, dict[str, int]]:

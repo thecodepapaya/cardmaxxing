@@ -1,8 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.DatasetVersion
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Datasets
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
@@ -29,7 +27,7 @@ class KnownBanksTest {
         Product(id, "northwind", "$id card", id, kind, Network.VISA, false, false, null, status = status, aliases = emptyList(), citations = emptyList())
 
     private val catalog = CatalogSnapshot(
-        1, 1, null, null, t0, Datasets(DatasetVersion(1, t0), DatasetVersion(1, t0)),
+        1, 1, null, null, t0,
         issuers = listOf(
             Issuer("northwind", "Northwind Bank Ltd", "Northwind", null, citations = emptyList()),
             Issuer("lakeshore", "Lakeshore Bank Ltd", "Lakeshore", null, citations = emptyList()),
@@ -38,7 +36,7 @@ class KnownBanksTest {
             product("nw-daily", ProductKind.DEBIT), product("nw-old", ProductKind.CREDIT, ProductStatus.DISCONTINUED),
             product("nw-zenith", ProductKind.CREDIT), product("nw-aurora", ProductKind.CREDIT),
         ),
-        spendCategories = emptyList(), benefitRules = emptyList(), loungeProgrammes = emptyList(), lounges = emptyList(),
+        spendCategories = emptyList(), benefitRules = emptyList(),
         cardProgrammes = emptyList(), senders = emptyList(), changelog = emptyList(),
     )
 

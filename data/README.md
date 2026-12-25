@@ -8,7 +8,7 @@ Last updated: 2026-12-25
 cd scraper
 uv run scraper pack-bundle            # rewrite pack/manifest.json after any change below
 uv run scraper pack-bundle --check    # fail on a stale manifest or a part that breaks its rules
-uv run scraper pack-refresh --api URL --keys 'keyId=base64'   # catalog, rates and templates from the live pack
+uv run scraper pack-refresh --api URL --keys 'keyId=base64'   # catalog, rates, lounges and templates from the live pack
 uv run scraper fx-rates               # newer exchange rates from the ECB; then pack-bundle
 ```
 
@@ -22,6 +22,7 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 | `pack/bank_senders.json` | `tools/sender-headers/gen.py`; on the server a newer list read at night replaces it (D111) | [its README](../tools/sender-headers/README.md) |
 | `pack/sender_headers.bin` | the same | the same |
 | `pack/catalog.json` | production, canonical | `pack-refresh` |
+| `pack/lounges.json` | production, canonical | `pack-refresh` |
 | `pack/templates.json` | production, canonical | `pack-refresh` |
 | `pack/fx_rates.json` | the European Central Bank's reference rates, crossed to the rupee | `scraper fx-rates`, or `pack-refresh` |
 | `pack/mcc.json` | edited by hand: one entry a line, `codes` by `code`, `ranges` by `from`, no overlap | Edit, then `pack-bundle` |
@@ -31,14 +32,15 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 
 The app takes the pack from here at build time (`core-model` packages `data/pack/` as resources); no copy lives under `app/`.
 
-## Where the bundled catalog and templates come from
+## Where the bundled catalog, lounges and templates come from
 
 Made by hand on 2026-12-25 (data-pack.md 12), before production served a pack:
 
-- `catalog.json`: `GET /v1/catalog/5` (a route since removed), the latest snapshot (generated 2026-12-25T08:09:18Z), in canonical form. Before the conversion, its size, SHA-256 and signature were checked against the key `prod-2027-01`.
+- `catalog.json`: `GET /v1/catalog/5` (a route since removed), the latest snapshot (generated 2026-12-25T08:09:18Z), in canonical form. Before the conversion, its size, SHA-256 and signature were checked against the key `prod-2027-01`. Then `lounges`, `lounge_programmes` and `datasets` were taken out, which are no longer in a catalog (D108).
+- `lounges.json`: only the one list that a card link of that catalog names (`axis-domestic-airport`), and no lounges. The 26 lounges of the snapshot are left out: all are on ICICI's list, which no card links to. The first `pack-refresh` brings production's.
 - `templates.json`: `GET /v1/templates?since_version=0` (also removed; dataset version 130): the 115 active templates, none withdrawn, sorted by id, without `description` and `scrubbed_sample`. Every one is a hand-written template of `db/seeds/` with the same pattern; none was written from a user's message.
 
-Until `production-pack.json` exists, nothing proves these two came from production, the manifest is version 1 of 2026-01-01, and a release build fails. Once production serves a pack (`GET /v1/pack/manifest` is no longer 404): `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
+Until `production-pack.json` exists, nothing proves these three came from production, the manifest is version 1 of 2026-01-01, and a release build fails. Once production serves a pack (`GET /v1/pack/manifest` is no longer 404): `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
 
 ## Exchange rates (`pack/fx_rates.json`)
 

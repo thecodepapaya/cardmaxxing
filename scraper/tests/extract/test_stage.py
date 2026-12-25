@@ -91,7 +91,7 @@ FABRICATED = fact(
 WRONG_PAGE = fact(
     "card_programme",
     f"{PRODUCT}:visa-domestic-lounges",
-    "rule_series",
+    "link",
     f"{PRODUCT}.dom-lounge",
     "Northwind Aurora Credit Card",
     2,
@@ -142,7 +142,7 @@ def test_extracts_verifies_and_stages_facts(catalog, make_pdf):
     rows = facts_rows(catalog.conn, catalog.run.id)
     assert [r["id"] for r in rows] == result.fact_ids
     by_field = {r["field"]: r for r in rows}
-    assert set(by_field) == {"fees", "rule", "typical_grace_days", "rule_series"}
+    assert set(by_field) == {"fees", "rule", "typical_grace_days", "link"}
     assert all(r["status"] == "staging" and r["tier"] == 1 for r in rows)
     assert all(
         r["source_id"] == doc.source_id and r["citation_document_sha256"] == doc.sha256
@@ -162,7 +162,7 @@ def test_extracts_verifies_and_stages_facts(catalog, make_pdf):
     fabricated = by_field["typical_grace_days"]
     assert fabricated["citation_verified"] is False
     assert fabricated["status_reason"] == "citation_not_found: quote_not_on_cited_page"
-    wrong_page = by_field["rule_series"]
+    wrong_page = by_field["link"]
     assert wrong_page["citation_verified"] is False
     assert wrong_page["status_reason"] == "citation_not_found: quote_not_on_cited_page"
 

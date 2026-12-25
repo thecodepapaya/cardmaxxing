@@ -160,7 +160,7 @@ wallet loads are wallet_load; skill-based or online gaming is gaming.
 value {{"name", "location_code" (IATA airport code or railway station code, upper case), \
 "terminal" (e.g. "T1" or null), "kind" (airport | railway), "zone" (domestic | \
 international, or null; always null for railway), "city"}}. One fact per lounge.
-- card_programme: entity_id "<card_product_id>:<programme_id>"; field "rule_series"; value \
+- card_programme: entity_id "<card_product_id>:<programme_id>"; field "link"; value \
 the benefit rule series (a string) whose quota is spent at that programme's lounges.
 
 If the document holds no facts about the listed entities, reply {{"facts": []}}."""

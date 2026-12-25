@@ -32,8 +32,13 @@ object Fixtures {
         File(base, "benefits").also { require(it.isDirectory) { "missing fixture dir $it" } }
     }
 
-    fun files(): List<File> =
-        dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
+    /** The vectors whose figures the engine states. */
+    fun files(): List<File> = all().filter { it.name.take(2).toInt() <= 18 }
+
+    /** 19 onwards: rules the engine leaves out until it computes them (lounges-and-benefits.md section 11, package 5). */
+    fun later(): List<File> = all() - files().toSet()
+
+    private fun all() = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
 
     fun load(file: File): BenefitsFixture = CoreJson.decodeFromString(BenefitsFixture.serializer(), file.readText())
 

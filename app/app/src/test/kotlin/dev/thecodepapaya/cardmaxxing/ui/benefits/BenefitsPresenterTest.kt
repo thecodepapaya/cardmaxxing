@@ -8,6 +8,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LinkZone
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeZone
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +34,7 @@ class BenefitsPresenterTest {
     private val f = FakeData
 
     @Test fun summaryTilesCountVisitsAvailableNowAndSayWhatUnlocksTheRest() {
-        val s = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements, "", f.TODAY)
+        val s = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements, "", f.TODAY)
         assertEquals(listOf("airport", "railway"), s.summary.map { it.key })
         val airport = s.summary[0]
         assertEquals("4", airport.value)
@@ -46,7 +48,7 @@ class BenefitsPresenterTest {
     }
 
     @Test fun loungeCardsPutAvailableFirstWithCountCaptionAndValidity() {
-        val rows = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements, "", f.TODAY).loungeEntitlements
+        val rows = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements, "", f.TODAY).loungeEntitlements
         assertEquals(EntitlementStatus.LOCKED, rows.last().benefit.status)
         val harbor = rows.first()
         assertEquals(f.HARBOR, harbor.instrumentId)
@@ -137,7 +139,7 @@ class BenefitsPresenterTest {
             e.copy(status = EntitlementStatus.LOCKED, available = 0,
                 gate = e.gate!!.copy(eligibleSpendPaise = Paise(400_000), remainingPaise = Paise(600_000), met = false))
         }
-        val s = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements.copy(entitlements = listOf(missed)), "", f.TODAY)
+        val s = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements.copy(entitlements = listOf(missed)), "", f.TODAY)
         assertTrue(s.close.isEmpty())
         val row = s.rest.single().benefit
         assertNull(row.gate)
@@ -152,11 +154,33 @@ class BenefitsPresenterTest {
         val airportOnly = BenefitsPreviewData.entitlements.copy(
             entitlements = BenefitsPreviewData.entitlements.entitlements.filterNot { it.benefitType == BenefitType.RAILWAY_LOUNGE },
         )
-        val s = BenefitsPresenter.build(BenefitsPreviewData.catalog, f.instruments, airportOnly, "", f.TODAY)
+        val s = BenefitsPresenter.build(BenefitsPreviewData.catalog, BenefitsPreviewData.lounges, f.instruments, airportOnly, "", f.TODAY)
         val access = s.lounges.first { it.id == "ndls-rail-rest" }.access.single()
         assertEquals(f.HARBOR, access.instrumentId)
         assertNull(access.available)
         assertNull(access.availableText)
+    }
+
+    @Test fun aLinkOpensOnlyTheRoomsItsZonesAndExceptionsLeave() {
+        fun opened(zones: List<LinkZone>?, except: List<String> = emptyList()): Set<String> {
+            val link = f.catalog.cardProgrammes.single { it.productId == "lsb-harbor-credit" }.copy(zones = zones, except = except)
+            val lounges = BenefitsPreviewData.lounges.let { d -> d.copy(lounges = d.lounges.map { if (it.id == "maa-t1-palm") it.copy(zone = LoungeZone.BOTH) else it }) }
+            return BenefitsPresenter.build(f.catalog.copy(cardProgrammes = listOf(link)), lounges, f.instruments, f.entitlements, "", f.TODAY)
+                .lounges.map { it.id }.toSet()
+        }
+        val all = setOf("blr-t1-sky-lounge", "bom-t2-horizon", "maa-t1-palm", "ndls-rail-rest", "hwh-rail-riverside")
+        assertEquals(all, opened(null))
+        assertEquals(all - "bom-t2-horizon", opened(null, except = listOf("bom-t2-horizon", "closed-long-ago")))
+        assertEquals(setOf("blr-t1-sky-lounge", "maa-t1-palm"), opened(listOf(LinkZone.DOMESTIC)))
+        assertEquals(setOf("bom-t2-horizon", "maa-t1-palm"), opened(listOf(LinkZone.ABROAD, LinkZone.INTERNATIONAL)))
+        assertEquals(emptySet<String>(), opened(listOf(LinkZone.ABROAD)))
+    }
+
+    @Test fun aRoomForBothKindsOfPassengersShowsTheCountTheCardHas() {
+        val both = f.lounges.copy(lounges = f.lounges.lounges.map { if (it.id == "blr-t1-sky-lounge") it.copy(zone = LoungeZone.BOTH) else it })
+        val sky = BenefitsPresenter.build(f.catalog, both, f.instruments, f.entitlements, "", f.TODAY).lounges.first { it.id == "blr-t1-sky-lounge" }
+        assertEquals(listOf("2 left", "1 left", "1 left"), sky.access.map { it.availableText })
+        assertEquals("Domestic and international", sky.zoneLabel)
     }
 
     @Test fun visitCountKeepsUsedUpCardsAndLeavesOutLockedOnes() {
@@ -175,11 +199,11 @@ class BenefitsPresenterTest {
         val s = BenefitsPreviewData.populated.summary
         assertEquals(listOf("Domestic airport", "Railway"), s.map { it.label })
         val abroad = f.entitlements.entitlements.first { it.instrumentId == f.HARBOR }.copy(benefitType = BenefitType.INTERNATIONAL_AIRPORT_LOUNGE)
-        val both = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements.copy(entitlements = f.entitlements.entitlements + abroad), "", f.TODAY).summary.first()
+        val both = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements.copy(entitlements = f.entitlements.entitlements + abroad), "", f.TODAY).summary.first()
         assertEquals("Airport", both.label)
         assertEquals("Domestic and international, on 3 cards", both.short)
         assertEquals(6, both.count)
-        val only = BenefitsPresenter.build(f.catalog, f.instruments, f.entitlements.copy(entitlements = listOf(abroad)), "", f.TODAY).summary.single()
+        val only = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, f.entitlements.copy(entitlements = listOf(abroad)), "", f.TODAY).summary.single()
         assertEquals("International airport", only.label)
     }
 

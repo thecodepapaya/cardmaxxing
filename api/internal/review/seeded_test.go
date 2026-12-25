@@ -290,3 +290,57 @@ func TestOwnerConflictAcceptAppliesFactAndKeepLeavesRow(t *testing.T) {
 		t.Fatalf("conflict %s", status)
 	}
 }
+
+// A card's domestic and international visits may be spent on one list: two links, each its own row.
+func TestCardProgrammeLinksPerRuleWithZones(t *testing.T) {
+	e := newEnv(t)
+	e.seedBase()
+	e.seedLounges()
+	e.addLoungeRule()
+	e.addFact(1, "benefit_rule", "example-gold.intl-lounge", "rule",
+		`{"product_id":"example-gold","benefit_type":"international_airport_lounge","title":"Lounge abroad","quota":4}`, "published", "4 lounge visits")
+	set := func(series, zones string) resp {
+		return e.post("/seeded/card-programmes", url.Values{
+			"rule": {"example-gold|example-gold." + series}, "programme": {"seed-pass"}, "zones": {zones}})
+	}
+	rows := func() string {
+		var out string
+		e.queryOne(&out, `SELECT coalesce(string_agg(rule_series || ' ' || coalesce(zones::text, '-'), '; ' ORDER BY id), '') FROM card_programmes`)
+		return out
+	}
+	// Without zones the snapshot would leave the link out, so it is refused here.
+	for _, zones := range []string{"", "moon", "international,abroad"} {
+		if r := set("intl-lounge", zones); r.Code != 400 {
+			t.Fatalf("zones %q: %d", zones, r.Code)
+		}
+	}
+	set("dom-lounge", "")
+	set("intl-lounge", "abroad,international")
+	if got := rows(); got != "example-gold.dom-lounge -; example-gold.intl-lounge {abroad,international}" {
+		t.Fatalf("rows %q", got)
+	}
+	if r := set("intl-lounge", "abroad,international"); !strings.Contains(r.Loc, "msg=unchanged") {
+		t.Fatalf("same again: %s", r.Loc)
+	}
+	set("intl-lounge", "abroad")
+	if got := rows(); got != "example-gold.dom-lounge -; example-gold.intl-lounge {abroad}" {
+		t.Fatalf("rows after a change %q", got)
+	}
+	contains(t, e.get("/seeded"), `<span class="tag">abroad</span>`)
+
+	// Taking a fact over the owner's link takes all of it.
+	var id, conflict int64
+	e.queryOne(&id, `SELECT id FROM card_programmes WHERE rule_series = 'example-gold.intl-lounge'`)
+	fact := e.addFact(1, "card_programme", "example-gold:seed-pass:example-gold.intl-lounge", "link",
+		`{"rule_series":"example-gold.intl-lounge","zones":["international"],"except":["bom-t2-alpha"]}`, "published", "at the lounges listed")
+	e.queryOne(&conflict, `INSERT INTO conflicts (run_id, fact_id, kind, detail) VALUES ((SELECT id FROM pipeline_runs LIMIT 1), $1,
+	  'owner_review_disagrees', 'card_programmes:' || $2::bigint || '; owner confirmed') RETURNING id`, fact, id)
+	if r := e.post(fmt.Sprintf("/conflicts/%d/resolve", conflict), url.Values{"resolution": {"accept_new"}}); r.Code != 303 {
+		t.Fatalf("accept: %d %s", r.Code, r.Body)
+	}
+	var got string
+	e.queryOne(&got, `SELECT zones::text || except_lounges::text || (owner_decision IS NULL)::text FROM card_programmes WHERE id = $1`, id)
+	if got != "{international}{bom-t2-alpha}true" {
+		t.Fatalf("applied %q", got)
+	}
+}

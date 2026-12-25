@@ -20,22 +20,18 @@ COLLECTIONS: dict[str, tuple[str, Callable[[dict], str]]] = {
     "products": ("product", lambda x: x["id"]),
     "spend_categories": ("spend_category", lambda x: x["id"]),
     "benefit_rules": ("benefit_rule", lambda x: x["id"]),
-    "lounge_programmes": ("lounge_programme", lambda x: x["id"]),
-    "lounges": ("lounge", lambda x: x["id"]),
-    "card_programmes": ("card_programme", lambda x: f"{x['product_id']}/{x['programme_id']}"),
+    "card_programmes": (
+        "card_programme",
+        lambda x: f"{x['product_id']}/{x['programme_id']}/{x['rule_series']}",
+    ),
     "senders": ("sender", lambda x: x["key"]),
 }
-
-CARD_RULES = ("issuers", "products", "spend_categories", "benefit_rules", "senders")
-LOUNGES = ("lounge_programmes", "lounges", "card_programmes")
 
 LABELS = {
     "issuer": "Issuer",
     "product": "Card product",
     "spend_category": "Spend category",
     "benefit_rule": "Benefit rule",
-    "lounge_programme": "Lounge programme",
-    "lounge": "Lounge",
     "card_programme": "Card lounge programme",
     "sender": "Sender",
 }
@@ -151,9 +147,7 @@ def explain(
     return out
 
 
-def dataset_changed(
-    old: dict[str, Any] | None, new: dict[str, Any], collections: Iterable[str]
-) -> bool:
+def content_changed(old: dict[str, Any] | None, new: dict[str, Any]) -> bool:
     if old is None:
         return True
-    return any(old.get(c) != new.get(c) for c in collections)
+    return any(old.get(c) != new.get(c) for c in COLLECTIONS)

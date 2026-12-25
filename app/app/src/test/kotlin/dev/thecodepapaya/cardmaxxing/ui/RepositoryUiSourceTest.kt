@@ -161,6 +161,7 @@ private class FakeUiStore(
 
 private class FakeHooks(var outcome: ParseOutcome? = null) : UiHooks {
     override val catalog = MutableStateFlow(FakeData.catalog)
+    override val lounges = MutableStateFlow(FakeData.lounges)
     override val setupProgress = flowOf(SetupProgress(BackfillProgress.NotStarted))
     override val onboardingDone = flowOf(true)
     override fun startFirstLaunchSync() = Unit

@@ -53,9 +53,11 @@ fun EntitlementStatus.tone(): Tone = when (this) {
 
 /** Glyph of a benefit type, the same on every screen. */
 fun BenefitType.icon(): ImageVector = when (this) {
-    BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> CcIcons.Plane
+    BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE,
+    BenefitType.LOUNGE_GUEST_VISIT, BenefitType.MEET_AND_GREET, BenefitType.AIRPORT_TRANSFER -> CcIcons.Plane
     BenefitType.RAILWAY_LOUNGE -> CcIcons.Train
     BenefitType.MILESTONE_REWARD, BenefitType.WELCOME_BENEFIT -> CcIcons.Gift
     BenefitType.FEE_WAIVER, BenefitType.FUEL_SURCHARGE_WAIVER, BenefitType.CASHBACK -> CcIcons.Percent
-    BenefitType.REWARD_RATE, BenefitType.OTHER -> CcIcons.Sparkle
+    BenefitType.REWARD_RATE, BenefitType.GOLF_ROUND, BenefitType.GOLF_LESSON, BenefitType.SPA_VISIT, BenefitType.MOVIE_OFFER,
+    BenefitType.DINING_OFFER, BenefitType.CONCIERGE, BenefitType.MEMBERSHIP, BenefitType.INSURANCE_COVER, BenefitType.OTHER -> CcIcons.Sparkle
 }

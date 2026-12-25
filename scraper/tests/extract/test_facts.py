@@ -133,22 +133,23 @@ def test_card_programme():
     f = build(
         entity_type="card_programme",
         entity_id="nwb-aurora-credit:visa-domestic-lounges",
-        field="rule_series",
+        field="link",
         value_json=json.dumps("nwb-aurora-credit.dom-lounge"),
     )
-    assert f.value == "nwb-aurora-credit.dom-lounge"
+    assert f.entity_id == ("nwb-aurora-credit:visa-domestic-lounges:nwb-aurora-credit.dom-lounge")
+    assert f.value == {"rule_series": "nwb-aurora-credit.dom-lounge", "zones": None, "except": []}
     with pytest.raises(InvalidFact, match="catalog id"):
         build(
             entity_type="card_programme",
             entity_id="nwb-aurora-credit:visa-domestic-lounges",
-            field="rule_series",
+            field="link",
             value_json=json.dumps({"rule_series": "nwb-aurora-credit.dom-lounge"}),
         )
     with pytest.raises(InvalidFact, match="unknown lounge programme"):
         build(
             entity_type="card_programme",
             entity_id="nwb-aurora-credit:nope",
-            field="rule_series",
+            field="link",
             value_json=json.dumps("nwb-aurora-credit.dom-lounge"),
         )
 

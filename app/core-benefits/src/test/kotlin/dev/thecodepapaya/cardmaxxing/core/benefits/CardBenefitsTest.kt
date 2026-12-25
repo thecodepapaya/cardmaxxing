@@ -9,7 +9,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.QuotaLimit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendGate
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendRegion
 import java.time.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -47,6 +49,17 @@ class CardBenefitsTest {
         assertFalse(CardBenefits.gives(rule("a").copy(rewardDescription = "Points can be earned on UPI purchases.")))
         assertFalse(CardBenefits.gives(rule("a")))
         assertFalse(CardBenefits.gives(rule("a", BenefitType.WELCOME_BENEFIT).copy(rewardDescription = " ")))
+    }
+
+    @Test
+    fun `a rule the engine cannot state exactly is listed nowhere yet`() {
+        val visits = rule("a", BenefitType.DOMESTIC_AIRPORT_LOUNGE).copy(quota = 8, period = PeriodType.CALENDAR_YEAR)
+        assertTrue(CardBenefits.gives(visits))
+        assertFalse(CardBenefits.gives(visits.copy(quota = null, unlimited = true)))
+        assertFalse(CardBenefits.gives(visits.copy(quotaLimit = QuotaLimit(2, PeriodType.CALENDAR_QUARTER))))
+        assertFalse(CardBenefits.gives(visits.copy(spendGate = SpendGate(Paise(1), GateMeasuredOver.PREVIOUS_MONTHS, months = 3))))
+        assertFalse(CardBenefits.gives(cashback("b").copy(spendRegion = SpendRegion.FOREIGN)))
+        assertFalse(CardBenefits.gives(rule("c", BenefitType.CONCIERGE).copy(period = null, rewardDescription = "Someone to call")))
     }
 
     @Test

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 
 from scraper.pack import PARTS, PackError, canonical, check_pack, check_part
 from scraper.pack.parts import _cross_problems
+from tests.pack import make_golden
 
 REPO = Path(__file__).resolve().parents[3]
 FIXTURE = REPO / "docs" / "specs" / "fixtures" / "pack" / "parts"
@@ -22,6 +24,7 @@ def fixture_parts() -> dict[str, bytes]:
 def test_the_schema_copies_are_the_specs():
     copies = REPO / "scraper" / "scraper" / "pack" / "schemas"
     for spec in (
+        "docs/specs/data-pack/lounges.schema.json",
         "docs/specs/data-pack/manifest.schema.json",
         "docs/specs/template.schema.json",
         "docs/specs/scrub-check.schema.json",
@@ -113,6 +116,90 @@ CASES = {
         lambda d: d.update(withdrawn=[d["active"][0]["id"]]),
         "both active and withdrawn",
     ),
+    "a lounge twice": (
+        "lounges",
+        lambda d: d["lounges"].insert(0, d["lounges"][0]),
+        "lounge ids are not ascending",
+    ),
+    "lounges out of order": ("lounges", lambda d: d["lounges"].reverse(), "lounge ids are not"),
+    "a place twice": (
+        "lounges",
+        lambda d: d["places"].insert(0, d["places"][0]),
+        "places are not ascending",
+    ),
+    "places out of order": ("lounges", lambda d: d["places"].reverse(), "places are not ascending"),
+    "documents out of order": (
+        "lounges",
+        lambda d: d["documents"].reverse(),
+        "document ids are not ascending",
+    ),
+    "a programme twice": (
+        "lounges",
+        lambda d: d["programmes"].insert(0, d["programmes"][0]),
+        "programme ids are not ascending",
+    ),
+    "a programme twice in one lounge": (
+        "lounges",
+        lambda d: d["lounges"][0]["access"].insert(0, d["lounges"][0]["access"][0]),
+        "access of blr-t1-sky-lounge are not ascending",
+    ),
+    "a place that is not there": (
+        "lounges",
+        lambda d: d["lounges"][0].update(place="BOM"),
+        "places named and not there: ['airport BOM']",
+    ),
+    "a station's code for an airport": (
+        "lounges",
+        lambda d: d["lounges"][0].update(place="NDLS"),
+        "places named and not there: ['airport NDLS']",
+    ),
+    "a document that is not there": (
+        "lounges",
+        lambda d: d["lounges"][0]["access"][0].update(document="other"),
+        "documents named and not there: ['other']",
+    ),
+    "a programme that is not there": (
+        "lounges",
+        lambda d: d["lounges"][0]["access"][1].update(programme="zz-other"),
+        "programmes named and not there: ['zz-other']",
+    ),
+    "a place no lounge names": (
+        "lounges",
+        lambda d: d["lounges"].pop(),
+        "places no lounge names: ['railway NDLS']",
+    ),
+    "a document no lounge names": (
+        "lounges",
+        lambda d: d["documents"].append({**d["documents"][0], "id": "zz"}),
+        "documents no lounge names: ['zz']",
+    ),
+    "a programme nothing names": (
+        "lounges",
+        lambda d: d["programmes"].append({**d["programmes"][0], "id": "zz"}),
+        "programmes nothing names: ['zz']",
+    ),
+    "a card link to a list that is not there": (
+        "catalog",
+        lambda d: d["card_programmes"][0].update(programme_id="zz"),
+        "lounge lists not in lounges: ['zz']",
+    ),
+    "a document read on no day": (
+        "lounges",
+        lambda d: d["documents"][0].update(read_on="2026-02-30"),
+        "not a day",
+    ),
+    "an airport lounge without a zone": (
+        "lounges",
+        lambda d: d["lounges"][0].update(zone=None),
+        "schema",
+    ),
+    "a railway lounge with a zone": (
+        "lounges",
+        lambda d: d["lounges"][-1].update(zone="domestic"),
+        "schema",
+    ),
+    "a lounge on no list": ("lounges", lambda d: d["lounges"][0].update(access=[]), "schema"),
+    "a new lounges property": ("lounges", lambda d: d.update(more=1), "schema"),
     "codes out of order": ("mcc", lambda d: d["codes"].reverse(), "not ascending"),
     "a code twice": ("mcc", lambda d: d["codes"].insert(0, d["codes"][0]), "not ascending"),
     "ranges overlap": (
@@ -173,7 +260,29 @@ def test_refused(case):
     assert message in refused_with(name, edit)
 
 
-@pytest.mark.parametrize("name", ["bank_senders", "catalog", "templates"])
+def test_a_list_only_a_card_names_and_an_exception_that_has_closed():
+    """A list whose lounges are not known yet, and a lounge id the part no longer has."""
+    parts = fixture_parts()
+    catalog, lounges = json.loads(parts["catalog"]), json.loads(parts["lounges"])
+    lounges["lounges"].pop()  # the one railway lounge, alone on its list
+    lounges["places"].pop()
+    lounges["lounges"][0]["zone"] = "both"
+    catalog["card_programmes"][0]["except"] = ["a-lounge-that-closed"]
+    check_pack({**parts, "catalog": canonical(catalog), "lounges": canonical(lounges)})
+
+
+def test_the_golden_fixture_is_what_its_script_writes(tmp_path):
+    specs = REPO / "docs" / "specs"
+    names = ("fixtures/catalog", "fixtures/pack", "data-pack")
+    for name in names:
+        shutil.copytree(specs / name, tmp_path / name)
+    make_golden.main(tmp_path)
+    for name in names:
+        for path in (p for p in (tmp_path / name).rglob("*") if p.is_file()):
+            assert path.read_bytes() == (specs / path.relative_to(tmp_path)).read_bytes(), path
+
+
+@pytest.mark.parametrize("name", ["bank_senders", "catalog", "lounges", "templates"])
 def test_a_generated_part_must_be_canonical(name):
     raw = fixture_parts()[name] + b"\n"
     assert "not in canonical form" in refused_with(name, None, raw=raw)

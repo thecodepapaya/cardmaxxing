@@ -38,7 +38,6 @@ def test_sample_snapshot_passes_schema_and_cross_reference_rules(sample) -> None
         (lambda d: d["products"].append(copy.deepcopy(d["products"][0])), "rule 1"),
         (lambda d: d["products"][0].__setitem__("issuer_id", "nobody"), "rule 2"),
         (lambda d: d["benefit_rules"][0].__setitem__("effective_to", None), "rule 3"),
-        (lambda d: d["lounges"][0].__setitem__("zone", None), "rule 8"),
         (
             lambda d: d["card_programmes"][0].__setitem__(
                 "rule_series", d["benefit_rules"][-1]["series"]

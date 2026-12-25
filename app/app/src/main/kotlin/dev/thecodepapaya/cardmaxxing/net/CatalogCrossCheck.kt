@@ -1,8 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.net
 
+import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CardProgramme
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
@@ -21,15 +22,12 @@ object CatalogCrossCheck {
         duplicate(s.products.map { it.id })?.let { return "duplicate product id $it" }
         duplicate(s.spendCategories.map { it.id })?.let { return "duplicate spend category $it" }
         duplicate(s.benefitRules.map { it.id })?.let { return "duplicate benefit rule id $it" }
-        duplicate(s.loungeProgrammes.map { it.id })?.let { return "duplicate lounge programme id $it" }
-        duplicate(s.lounges.map { it.id })?.let { return "duplicate lounge id $it" }
         duplicate(s.senders.map { it.key })?.let { return "duplicate sender key $it" }
 
         // 2. References resolve inside the snapshot.
         val issuers = s.issuers.map { it.id }.toSet()
         val products = s.products.associateBy { it.id }
         val categories = s.spendCategories.map { it.id }.toSet()
-        val programmes = s.loungeProgrammes.map { it.id }.toSet()
         s.products.firstOrNull { it.issuerId !in issuers }?.let { return "product ${it.id} names unknown issuer ${it.issuerId}" }
         for (product in s.products) {
             product.notEarned?.categories?.firstOrNull { it !in categories }?.let { return "product ${product.id} not_earned names unknown category $it" }
@@ -40,12 +38,8 @@ object CatalogCrossCheck {
             (rule.eligibleCategories + rule.excludedCategories).firstOrNull { it !in categories }
                 ?.let { return "rule ${rule.id} names unknown category $it" }
         }
-        for (lounge in s.lounges) {
-            lounge.programmeIds.firstOrNull { it !in programmes }?.let { return "lounge ${lounge.id} names unknown programme $it" }
-        }
         for (cp in s.cardProgrammes) {
             if (cp.productId !in products) return "card programme names unknown product ${cp.productId}"
-            if (cp.programmeId !in programmes) return "card programme names unknown programme ${cp.programmeId}"
         }
 
         // 3. Series: shared product and benefit type, no overlapping versions.
@@ -56,14 +50,14 @@ object CatalogCrossCheck {
             overlappingPair(rules)?.let { return "series $series has overlapping versions ${it.first} and ${it.second}" }
         }
 
-        // 4. At most one quota series effective per (product, benefit type) on any date.
-        val quotaRules = s.benefitRules.filter { it.quota != null }.groupBy { it.productId to it.benefitType }
-        for ((key, rules) in quotaRules) {
+        // 4. One counted series per product and lounge type on any date: a voucher message names a type, not a series.
+        val counted = s.benefitRules.filter { it.benefitType in LOUNGE_TYPES && (it.quota != null || it.unlimited) }.groupBy { it.productId }.values
+        for (rules in counted) {
             for (i in rules.indices) for (j in i + 1 until rules.size) {
                 val a = rules[i]
                 val b = rules[j]
-                if (a.series != b.series && overlaps(a, b)) {
-                    return "two quota series for ${key.first} ${key.second} overlap: ${a.id} and ${b.id}"
+                if (a.series != b.series && oneCount(a.benefitType, b.benefitType) && overlaps(a, b)) {
+                    return "two counted lounge series overlap: ${a.id} and ${b.id}"
                 }
             }
         }
@@ -83,19 +77,28 @@ object CatalogCrossCheck {
         s.products.firstOrNull { it.upiCapable && (it.kind != ProductKind.CREDIT || it.network != Network.RUPAY) }
             ?.let { return "product ${it.id} is upi_capable but not a RuPay credit card" }
 
-        // 8. zone is null exactly for railway lounges.
-        s.lounges.firstOrNull { (it.zone == null) != (it.kind == LoungeKind.RAILWAY) }
-            ?.let { return "lounge ${it.id} zone does not fit its kind" }
-
-        // 9. A card programme's rule_series exists and belongs to its product.
+        // 9. A card programme's rule_series is a lounge rule of its product, with the zones that rule needs.
         for (cp in s.cardProgrammes) {
             val rules = bySeries[cp.ruleSeries] ?: return "card programme names unknown rule series ${cp.ruleSeries}"
             if (rules.any { it.productId != cp.productId }) return "rule series ${cp.ruleSeries} is not on product ${cp.productId}"
+            val fits = when (val type = rules.first().benefitType) {
+                BenefitType.RAILWAY_LOUNGE -> cp.zones == null
+                BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> cp.zones != null
+                else -> type in LOUNGE_TYPES
+            }
+            if (!fits) return "card programme of ${cp.ruleSeries} does not fit its rule"
         }
 
         // 10. previous_version below snapshot_version.
         val previous = s.previousVersion
         if (previous != null && previous >= s.snapshotVersion) return "previous_version is not lower than snapshot_version"
+
+        // 11. One link of a series to a list is in force on a day.
+        for (links in s.cardProgrammes.groupBy { Triple(it.productId, it.programmeId, it.ruleSeries) }.values) {
+            for (i in links.indices) for (j in i + 1 until links.size) {
+                if (overlaps(links[i], links[j])) return "card programme of ${links[i].ruleSeries} is in force twice"
+            }
+        }
 
         // Inclusive date ranges must not run backwards.
         s.benefitRules.firstOrNull { r -> r.effectiveTo?.isBefore(r.effectiveFrom) == true }
@@ -117,9 +120,20 @@ object CatalogCrossCheck {
         return null
     }
 
-    private fun overlaps(a: BenefitRule, b: BenefitRule): Boolean {
-        val aEnd = a.effectiveTo ?: LocalDate.MAX
-        val bEnd = b.effectiveTo ?: LocalDate.MAX
-        return !a.effectiveFrom.isAfter(bEnd) && !b.effectiveFrom.isAfter(aEnd)
-    }
+    private fun overlaps(a: BenefitRule, b: BenefitRule) = overlaps(a.effectiveFrom, a.effectiveTo, b.effectiveFrom, b.effectiveTo)
+
+    private fun overlaps(a: CardProgramme, b: CardProgramme) = overlaps(a.effectiveFrom, a.effectiveTo, b.effectiveFrom, b.effectiveTo)
+
+    /** Inclusive ranges; no end is open. */
+    private fun overlaps(aFrom: LocalDate, aTo: LocalDate?, bFrom: LocalDate, bTo: LocalDate?) =
+        !aFrom.isAfter(bTo ?: LocalDate.MAX) && !bFrom.isAfter(aTo ?: LocalDate.MAX)
+
+    /** One count for both airport types is never beside either of them. */
+    private fun oneCount(a: BenefitType, b: BenefitType) = a == b ||
+        (a == BenefitType.AIRPORT_LOUNGE && b in SPLIT_AIRPORT_TYPES) || (b == BenefitType.AIRPORT_LOUNGE && a in SPLIT_AIRPORT_TYPES)
+
+    private val SPLIT_AIRPORT_TYPES = setOf(BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE)
+
+    /** The types a card link may name. */
+    private val LOUNGE_TYPES = SPLIT_AIRPORT_TYPES + setOf(BenefitType.AIRPORT_LOUNGE, BenefitType.RAILWAY_LOUNGE, BenefitType.LOUNGE_GUEST_VISIT)
 }

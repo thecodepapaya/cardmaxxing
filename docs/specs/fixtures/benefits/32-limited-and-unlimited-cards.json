@@ -1,0 +1,296 @@
+{
+  "name": "32-limited-and-unlimited-cards",
+  "description": "One card with two visits a quarter and one with unlimited visits.",
+  "as_of": "2026-12-16",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "issuers": [
+      {
+        "id": "nwb",
+        "name": "Northwind Bank Ltd",
+        "short_name": "Northwind",
+        "typical_grace_days": 18,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "payment due date is 18 days from the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb",
+        "name": "Lakeshore Bank Ltd",
+        "short_name": "Lakeshore",
+        "typical_grace_days": 20,
+        "citations": [
+          {
+            "source_id": "lsb-mitc-pdf",
+            "tier": 1,
+            "url": "https://example.com/lakeshore/mitc.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "20 days after the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "nwb-aurora-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Aurora Credit Card",
+        "short_name": "Northwind Aurora Credit",
+        "kind": "credit",
+        "network": "visa",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Aurora Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "lsb-harbor-credit",
+        "issuer_id": "lsb",
+        "name": "Lakeshore Harbor Credit Card",
+        "short_name": "Lakeshore Harbor Credit",
+        "kind": "credit",
+        "network": "mastercard",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Lakeshore Harbor Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "lsb-harbor-credit.dom-lounge.v1",
+        "series": "lsb-harbor-credit.dom-lounge",
+        "product_id": "lsb-harbor-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": null,
+        "quota": null,
+        "unlimited": true,
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Unlimited complimentary domestic lounge access",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      },
+      {
+        "id": "nwb-aurora-credit.dom-lounge.v1",
+        "series": "nwb-aurora-credit.dom-lounge",
+        "product_id": "nwb-aurora-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_quarter",
+        "quota": 2,
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "2 complimentary domestic lounge visits",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-a",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "4401",
+      "product_id": "nwb-aurora-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    },
+    {
+      "id": "card-h",
+      "kind": "credit_card",
+      "issuer_id": "lsb",
+      "last4": "7720",
+      "product_id": "lsb-harbor-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [],
+  "expected": {
+    "as_of": "2026-12-16",
+    "entitlements": [
+      {
+        "instrument_id": "card-a",
+        "product_id": "nwb-aurora-credit",
+        "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+        "rule_series": "nwb-aurora-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": {
+          "type": "calendar_quarter",
+          "start": "2026-10-01",
+          "end": "2026-12-31"
+        },
+        "quota": 2,
+        "used": 0,
+        "available": 2,
+        "gate": null,
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "2 domestic airport lounge visits this quarter on Northwind Aurora Credit x4401: included with the card"
+      },
+      {
+        "instrument_id": "card-h",
+        "product_id": "lsb-harbor-credit",
+        "rule_id": "lsb-harbor-credit.dom-lounge.v1",
+        "rule_series": "lsb-harbor-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": null,
+        "quota": null,
+        "used": null,
+        "available": null,
+        "gate": null,
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "Unlimited domestic airport lounge visits on Lakeshore Harbor Credit x7720: included with the card",
+        "unlimited": true
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "domestic_airport_lounge",
+        "available": 2,
+        "contributions": [
+          {
+            "instrument_id": "card-a",
+            "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+            "available": 2,
+            "period_end": "2026-12-31"
+          }
+        ],
+        "explanation": "2 domestic airport lounge visits available, and unlimited on 1 card: 2 on Northwind Aurora Credit x4401 this quarter",
+        "unlimited_cards": 1
+      }
+    ]
+  }
+}

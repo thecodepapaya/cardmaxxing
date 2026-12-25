@@ -677,7 +677,9 @@ error and get no row.
 
 **Lounge finder** (`ui/benefits/LoungeFinder.kt`, P19). "Find a lounge" opens a sheet with a search ("City, airport or
 station") over the lounges the user's cards open, in "Airport lounges" and "Railway lounges" groups, with a chip per card
-that carries its last four digits and speaks up only when no visit is left. Closing it clears the search.
+that carries its last four digits and speaks up only when no visit is left. An airport lounge says "Domestic",
+"International" or "Domestic and international". A card shows only under lounges its lists and its rule open (the zones and
+exceptions of the link, [lounges-and-benefits.md](lounges-and-benefits.md) section 4). Closing it clears the search.
 
 **Lounges and premium benefits** (target, not built yet, D108; data: [lounges-and-benefits.md](lounges-and-benefits.md)). It changes the
 Benefits layout, the lounge finder and Card detail as follows; everything not named stays.

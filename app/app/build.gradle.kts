@@ -473,7 +473,7 @@ abstract class CheckReleasePack : DefaultTask() {
 
     private companion object {
         /** The files of data-pack.md section 2, in the manifest's order. */
-        val PARTS = listOf("bank_senders.json", "catalog.json", "fx_rates.json", "mcc.json", "merchant_rules.json", "scrub_rules.json", "sender_headers.bin", "templates.json")
+        val PARTS = listOf("bank_senders.json", "catalog.json", "fx_rates.json", "lounges.json", "mcc.json", "merchant_rules.json", "scrub_rules.json", "sender_headers.bin", "templates.json")
 
         /** What stands before the 32 raw bytes in an X.509 Ed25519 public key. */
         val ED25519_PREFIX = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)

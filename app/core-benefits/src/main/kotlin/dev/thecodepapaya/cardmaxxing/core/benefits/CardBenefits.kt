@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.core.benefits
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import java.time.LocalDate
 
@@ -21,8 +22,15 @@ data class NotEarnedOn(val categories: Set<String>, val codes: Set<String>, val 
 object CardBenefits {
 
     /** [rule] gives the cardholder something: it earns, has a count or unlocks at a spend, or is a welcome gift that says what it is. */
-    fun gives(rule: BenefitRule): Boolean =
-        rule.hasFigure || (rule.benefitType == BenefitType.WELCOME_BENEFIT && !rule.rewardDescription.isNullOrBlank())
+    fun gives(rule: BenefitRule): Boolean = isComputed(rule) &&
+        (rule.hasFigure || (rule.benefitType == BenefitType.WELCOME_BENEFIT && !rule.rewardDescription.isNullOrBlank()))
+
+    /**
+     * The engine states [rule] exactly. One without a period, without a limit, with a second limit, with a gate over some
+     * months or for spending in one region only is listed nowhere until the engine does (lounges-and-benefits.md section 11).
+     */
+    private fun isComputed(rule: BenefitRule): Boolean = rule.period != null && !rule.unlimited && rule.quotaLimit == null &&
+        rule.spendGate?.measuredOver != GateMeasuredOver.PREVIOUS_MONTHS && rule.spendRegion == null
 
     /** The products with at least one benefit among [rules], now or at another time. */
     fun productsWithBenefits(rules: List<BenefitRule>): Set<String> = rules.filter(::gives).mapTo(HashSet()) { it.productId }

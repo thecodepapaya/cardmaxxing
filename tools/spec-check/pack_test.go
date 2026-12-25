@@ -70,6 +70,19 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"a rate day that is no day", packFixtureDir + "/parts/fx_rates.json", `"2026-12-23"`, `"2026-11-31"`, "not a day"},
 		{"a day short of a rate", packFixtureDir + "/parts/fx_rates.json", `[99000000,95000000]`, `[99000000]`, "1 rates for 2 currencies"},
 		{"a header twice", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["ZZZZZZ","ZZZZZZ",`, "bank_senders"},
+		{"a zone nobody knows", parts + "lounges.json", `"zone":"domestic"`, `"zone":"abroad"`, "lounges.json"},
+		{"an airport lounge without a zone", parts + "lounges.json", `"zone":"domestic"`, `"zone":null`, "lounges.json"},
+		{"lounges out of order", parts + "lounges.json", `"id":"blr-t1-sky-lounge"`, `"id":"zzz"`, "lounges are not ascending"},
+		{"access out of order", parts + "lounges.json", `"programme":"loungeclub"`, `"programme":"zzz"`, "access of blr-t1-sky-lounge are not ascending"},
+		{"documents out of order", parts + "lounges.json", `{"id":"1"`, `{"id":"zzz"`, "documents are not ascending"},
+		{"places out of order", parts + "lounges.json", `"code":"BLR"`, `"code":"ZZZ"`, "places are not ascending"},
+		{"programmes out of order", parts + "lounges.json", `"id":"loungeclub","name"`, `"id":"zzz","name"`, "programmes are not ascending"},
+		{"a document that is not there", parts + "lounges.json", `"document":"2"`, `"document":"other-list"`, "documents: other-list is named and not there"},
+		{"a place that is not there", parts + "lounges.json", `"place":"BLR"`, `"place":"BOM"`, "places: airport BOM is named and not there"},
+		{"a place no lounge names", parts + "lounges.json", `"place":"NDLS"`, `"place":"BCT"`, "places: nothing names railway NDLS"},
+		{"a list a card names and the part lacks", bundle + "lounges.json", `"id":"axis-domestic-airport"`, `"id":"other"`, "programmes: axis-domestic-airport is named and not there"},
+		{"a list nothing names", bundle + "lounges.json", `"id":"axis-domestic-airport"`, `"id":"other"`, "programmes: nothing names other"},
+		{"a day that is none", parts + "lounges.json", `"read_on":"2026-12-23"`, `"read_on":"2026-02-30"`, "is not a day"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

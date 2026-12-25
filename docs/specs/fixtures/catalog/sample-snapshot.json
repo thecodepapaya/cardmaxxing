@@ -3,16 +3,6 @@
   "snapshot_version": 128,
   "previous_version": 127,
   "generated_at": "2026-12-22T21:30:00Z",
-  "datasets": {
-    "card_rules": {
-      "version": 96,
-      "updated_at": "2026-12-22T21:20:00Z"
-    },
-    "lounges": {
-      "version": 41,
-      "updated_at": "2026-12-15T21:20:00Z"
-    }
-  },
   "issuers": [
     {
       "id": "nwb",
@@ -707,180 +697,6 @@
       ]
     }
   ],
-  "lounge_programmes": [
-    {
-      "id": "visa-domestic-lounges",
-      "name": "Visa domestic lounge programme",
-      "operator": "visa",
-      "citations": [
-        {
-          "source_id": "network-lounge-list",
-          "tier": 3,
-          "url": "https://example.com/networks/lounge-programme-list",
-          "document_sha256": "dec2fafafd8b7eaaf2db7d5b948a641ce82811313c61150fcfa3ac19a5fba7dd",
-          "quote": "Visa domestic lounge programme participating lounges",
-          "retrieved_at": "2026-12-22T21:05:00Z"
-        }
-      ]
-    },
-    {
-      "id": "mastercard-lounges",
-      "name": "Mastercard lounge programme",
-      "operator": "mastercard",
-      "citations": [
-        {
-          "source_id": "network-lounge-list",
-          "tier": 3,
-          "url": "https://example.com/networks/lounge-programme-list",
-          "document_sha256": "dec2fafafd8b7eaaf2db7d5b948a641ce82811313c61150fcfa3ac19a5fba7dd",
-          "quote": "Mastercard lounge programme participating lounges",
-          "retrieved_at": "2026-12-22T21:05:00Z"
-        }
-      ]
-    },
-    {
-      "id": "loungeclub",
-      "name": "LoungeClub (sample aggregator)",
-      "operator": "aggregator",
-      "citations": [
-        {
-          "source_id": "loungeclub-list",
-          "tier": 3,
-          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
-          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
-          "quote": "LoungeClub participating lounges 2026",
-          "retrieved_at": "2026-12-22T21:05:00Z",
-          "page": 1
-        }
-      ]
-    },
-    {
-      "id": "railrest",
-      "name": "RailRest railway lounges (sample)",
-      "operator": "aggregator",
-      "citations": [
-        {
-          "source_id": "loungeclub-list",
-          "tier": 3,
-          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
-          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
-          "quote": "RailRest executive lounges",
-          "retrieved_at": "2026-12-22T21:05:00Z",
-          "page": 9
-        }
-      ]
-    }
-  ],
-  "lounges": [
-    {
-      "id": "blr-t1-sky-lounge",
-      "kind": "airport",
-      "name": "Sky Lounge (Domestic)",
-      "normalised_name": "sky lounge",
-      "location_code": "BLR",
-      "city": "Bengaluru",
-      "terminal": "T1",
-      "zone": "domestic",
-      "programme_ids": [
-        "visa-domestic-lounges",
-        "loungeclub"
-      ],
-      "citations": [
-        {
-          "source_id": "loungeclub-list",
-          "tier": 3,
-          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
-          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
-          "quote": "Bengaluru T1 Domestic - Sky Lounge",
-          "retrieved_at": "2026-12-22T21:05:00Z",
-          "page": 2
-        },
-        {
-          "source_id": "network-lounge-list",
-          "tier": 3,
-          "url": "https://example.com/networks/lounge-programme-list",
-          "document_sha256": "dec2fafafd8b7eaaf2db7d5b948a641ce82811313c61150fcfa3ac19a5fba7dd",
-          "quote": "BLR Terminal 1 Sky Lounge",
-          "retrieved_at": "2026-12-22T21:05:00Z"
-        }
-      ]
-    },
-    {
-      "id": "blr-t2-intl-horizon",
-      "kind": "airport",
-      "name": "Horizon International Lounge",
-      "normalised_name": "horizon international lounge",
-      "location_code": "BLR",
-      "city": "Bengaluru",
-      "terminal": "T2",
-      "zone": "international",
-      "programme_ids": [
-        "mastercard-lounges",
-        "loungeclub"
-      ],
-      "citations": [
-        {
-          "source_id": "loungeclub-list",
-          "tier": 3,
-          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
-          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
-          "quote": "Bengaluru T2 International - Horizon International Lounge",
-          "retrieved_at": "2026-12-22T21:05:00Z",
-          "page": 2
-        }
-      ]
-    },
-    {
-      "id": "del-t3-cedar-lounge",
-      "kind": "airport",
-      "name": "Cedar Lounge",
-      "normalised_name": "cedar lounge",
-      "location_code": "DEL",
-      "city": "New Delhi",
-      "terminal": "T3",
-      "zone": "domestic",
-      "programme_ids": [
-        "visa-domestic-lounges",
-        "mastercard-lounges",
-        "loungeclub"
-      ],
-      "citations": [
-        {
-          "source_id": "loungeclub-list",
-          "tier": 3,
-          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
-          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
-          "quote": "Delhi T3 Domestic - Cedar Lounge",
-          "retrieved_at": "2026-12-22T21:05:00Z",
-          "page": 3
-        }
-      ]
-    },
-    {
-      "id": "ndls-railrest",
-      "kind": "railway",
-      "name": "RailRest Executive Lounge",
-      "normalised_name": "railrest executive lounge",
-      "location_code": "NDLS",
-      "city": "New Delhi",
-      "terminal": null,
-      "zone": null,
-      "programme_ids": [
-        "railrest"
-      ],
-      "citations": [
-        {
-          "source_id": "loungeclub-list",
-          "tier": 3,
-          "url": "https://example.com/loungeclub/participating-lounges-2026.pdf",
-          "document_sha256": "7a4783475bb5f115fc6f8fb33d76d535fa96729dc72427d6553654c0105c0074",
-          "quote": "New Delhi (NDLS) Platform 16 - RailRest Executive Lounge",
-          "retrieved_at": "2026-12-22T21:05:00Z",
-          "page": 9
-        }
-      ]
-    }
-  ],
   "card_programmes": [
     {
       "product_id": "nwb-aurora-credit",
@@ -934,6 +750,9 @@
           "retrieved_at": "2026-12-22T21:05:00Z",
           "page": 3
         }
+      ],
+      "zones": [
+        "international"
       ]
     },
     {
@@ -1048,7 +867,7 @@
     {
       "op": "add",
       "entity": "card_programme",
-      "id": "nwb-aurora-credit/loungeclub",
+      "id": "nwb-aurora-credit/loungeclub/nwb-aurora-credit.dom-lounge",
       "summary": "Northwind Aurora Credit: lounge access moves to LoungeClub vouchers from 1 Jan 2027.",
       "reason": "source_changed",
       "citation": {
@@ -1064,7 +883,7 @@
     {
       "op": "update",
       "entity": "card_programme",
-      "id": "nwb-aurora-credit/visa-domestic-lounges",
+      "id": "nwb-aurora-credit/visa-domestic-lounges/nwb-aurora-credit.dom-lounge",
       "summary": "Northwind Aurora Credit: Visa domestic lounge access ends on 31 Dec 2026.",
       "fields": [
         {

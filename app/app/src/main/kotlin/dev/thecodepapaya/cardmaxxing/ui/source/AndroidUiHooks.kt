@@ -27,6 +27,7 @@ import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
@@ -66,6 +67,7 @@ class AndroidUiHooks(
     /** The active pack's catalog. What screens read of a pack is decoded here, before the main thread asks for it. */
     override val catalog: Flow<CatalogSnapshot> = packs.flow
         .onEach { listOf(it.mcc, it.bankSenders) }.map { it.catalog }.distinctUntilChanged().flowOn(Dispatchers.Default)
+    override val lounges: Flow<LoungeDirectory> = packs.flow.map { it.lounges }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     override val setupProgress: Flow<SetupProgress> =
         SmsWork.observeBackfill(appContext).map { SetupProgress(it.toProgress(), missedMessages = it.stats.missed) }

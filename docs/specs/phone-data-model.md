@@ -104,7 +104,20 @@ data class DateWindow(val start: LocalDate, val end: LocalDate) {
 enum class BenefitType {
     @SerialName("domestic_airport_lounge") DOMESTIC_AIRPORT_LOUNGE,
     @SerialName("international_airport_lounge") INTERNATIONAL_AIRPORT_LOUNGE,
+    /** One count for domestic and international visits. */
+    @SerialName("airport_lounge") AIRPORT_LOUNGE,
     @SerialName("railway_lounge") RAILWAY_LOUNGE,
+    @SerialName("lounge_guest_visit") LOUNGE_GUEST_VISIT,
+    @SerialName("golf_round") GOLF_ROUND,
+    @SerialName("golf_lesson") GOLF_LESSON,
+    @SerialName("meet_and_greet") MEET_AND_GREET,
+    @SerialName("airport_transfer") AIRPORT_TRANSFER,
+    @SerialName("spa_visit") SPA_VISIT,
+    @SerialName("movie_offer") MOVIE_OFFER,
+    @SerialName("dining_offer") DINING_OFFER,
+    @SerialName("concierge") CONCIERGE,
+    @SerialName("membership") MEMBERSHIP,
+    @SerialName("insurance_cover") INSURANCE_COVER,
     @SerialName("milestone_reward") MILESTONE_REWARD,
     @SerialName("fee_waiver") FEE_WAIVER,
     @SerialName("reward_rate") REWARD_RATE,
@@ -1074,28 +1087,13 @@ data class CatalogSnapshot(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("previous_version") val previousVersion: Long? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("rollback_of") val rollbackOf: Long? = null,
     @SerialName("generated_at") val generatedAt: Instant,
-    val datasets: Datasets,
     val issuers: List<Issuer>,
     val products: List<Product>,
     @SerialName("spend_categories") val spendCategories: List<SpendCategory>,
     @SerialName("benefit_rules") val benefitRules: List<BenefitRule>,
-    @SerialName("lounge_programmes") val loungeProgrammes: List<LoungeProgramme>,
-    val lounges: List<Lounge>,
     @SerialName("card_programmes") val cardProgrammes: List<CardProgramme>,
     val senders: List<Sender>,
     val changelog: List<ChangelogEntry>,
-)
-
-@Serializable
-data class Datasets(
-    @SerialName("card_rules") val cardRules: DatasetVersion,
-    val lounges: DatasetVersion,
-)
-
-@Serializable
-data class DatasetVersion(
-    val version: Long,
-    @SerialName("updated_at") val updatedAt: Instant,
 )
 
 @Serializable
@@ -1157,6 +1155,8 @@ data class Product(
     val status: ProductStatus,
     val aliases: List<String>,
     val citations: List<Citation>,
+    /** What the card adds to a payment in another currency, in basis points without tax; null when no document states it. */
+    @SerialName("forex_markup_bp") @EncodeDefault(EncodeDefault.Mode.NEVER) val forexMarkupBp: Int? = null,
 )
 
 /** [mcc] holds codes and ranges as on [BenefitRule.mccInclude]. At least one of the two lists has an item. */
@@ -1179,13 +1179,25 @@ enum class PeriodType {
 enum class GateMeasuredOver {
     @SerialName("previous_period") PREVIOUS_PERIOD,
     @SerialName("current_period") CURRENT_PERIOD,
+    /** The [SpendGate.months] full calendar months before the month of the day asked about. */
+    @SerialName("previous_months") PREVIOUS_MONTHS,
 }
 
 @Serializable
 data class SpendGate(
     @SerialName("threshold_paise") val thresholdPaise: Paise,
     @SerialName("measured_over") val measuredOver: GateMeasuredOver,
+    /** With [GateMeasuredOver.PREVIOUS_MONTHS] and only with it: how many, 1 to 12. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val months: Int? = null,
 )
+
+/** A second limit over a shorter period than the rule's: 8 a year, at most 2 a quarter. */
+@Serializable
+data class QuotaLimit(val quota: Int, val period: PeriodType)
+
+/** Which spending counts toward a gate or an earn rate. */
+@Serializable
+enum class SpendRegion { @SerialName("foreign") FOREIGN, @SerialName("india") INDIA }
 
 @Serializable
 enum class EarnUnit { @SerialName("paise") PAISE, @SerialName("points") POINTS }
@@ -1226,6 +1238,8 @@ enum class Delivery {
     @SerialName("statement_credit") STATEMENT_CREDIT,
     @SerialName("reward_points") REWARD_POINTS,
     @SerialName("on_request") ON_REQUEST,
+    /** A separate card, such as Priority Pass, that the cardholder asks for. */
+    @SerialName("membership_card") MEMBERSHIP_CARD,
 }
 
 @Serializable
@@ -1235,8 +1249,12 @@ data class BenefitRule(
     @SerialName("product_id") val productId: String,
     @SerialName("benefit_type") val benefitType: BenefitType,
     val title: String,
-    val period: PeriodType,
+    /** Null only when nothing needs one: no quota, no earn, and no gate or one over the previous months. */
+    val period: PeriodType?,
     val quota: Int?,
+    /** Uses are not counted; [quota] is null. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val unlimited: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("quota_limit") val quotaLimit: QuotaLimit? = null,
     @SerialName("spend_gate") val spendGate: SpendGate?,
     val earn: Earn?,
     val cap: Cap?,
@@ -1250,6 +1268,10 @@ data class BenefitRule(
     @SerialName("upi_spend_counts") val upiSpendCounts: Boolean,
     val delivery: Delivery,
     @SerialName("reward_description") val rewardDescription: String?,
+    /** Null when spending anywhere counts. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("spend_region") val spendRegion: SpendRegion? = null,
+    /** A condition the engine does not compute. For display. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val note: String? = null,
     @SerialName("effective_from") val effectiveFrom: LocalDate,
     @SerialName("effective_to") val effectiveTo: LocalDate?,
     val citations: List<Citation>,
@@ -1258,50 +1280,20 @@ data class BenefitRule(
         !date.isBefore(effectiveFrom) && (effectiveTo == null || !date.isAfter(effectiveTo))
 }
 
+/** Where a card's visits work: outside India, or in rooms of one kind in India. In the order the catalog lists them. */
 @Serializable
-enum class ProgrammeOperator {
-    @SerialName("visa") VISA,
-    @SerialName("mastercard") MASTERCARD,
-    @SerialName("rupay") RUPAY,
-    @SerialName("amex") AMEX,
-    @SerialName("diners") DINERS,
-    @SerialName("aggregator") AGGREGATOR,
-    @SerialName("issuer") ISSUER,
-}
+enum class LinkZone { @SerialName("abroad") ABROAD, @SerialName("domestic") DOMESTIC, @SerialName("international") INTERNATIONAL }
 
-@Serializable
-data class LoungeProgramme(
-    val id: String,
-    val name: String,
-    val operator: ProgrammeOperator,
-    val citations: List<Citation>,
-)
-
-@Serializable
-enum class LoungeKind { @SerialName("airport") AIRPORT, @SerialName("railway") RAILWAY }
-
-@Serializable
-enum class LoungeZone { @SerialName("domestic") DOMESTIC, @SerialName("international") INTERNATIONAL }
-
-@Serializable
-data class Lounge(
-    val id: String,
-    val kind: LoungeKind,
-    val name: String,
-    @SerialName("normalised_name") val normalisedName: String,
-    @SerialName("location_code") val locationCode: String,
-    val city: String,
-    val terminal: String?,
-    val zone: LoungeZone?,
-    @SerialName("programme_ids") val programmeIds: List<String>,
-    val citations: List<Citation>,
-)
-
+/** The visits of the rule [ruleSeries] are spent at the lounges of the list [programmeId] of the part `lounges` ([LoungeDirectory]). */
 @Serializable
 data class CardProgramme(
     @SerialName("product_id") val productId: String,
     @SerialName("programme_id") val programmeId: String,
     @SerialName("rule_series") val ruleSeries: String,
+    /** Null: every room of the rule's kind. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val zones: List<LinkZone>? = null,
+    /** Lounges on the list that this card does not open. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val except: List<String> = emptyList(),
     @SerialName("effective_from") val effectiveFrom: LocalDate,
     @SerialName("effective_to") val effectiveTo: LocalDate?,
     val citations: List<Citation>,
@@ -1330,8 +1322,6 @@ enum class ChangeEntity {
     @SerialName("product") PRODUCT,
     @SerialName("spend_category") SPEND_CATEGORY,
     @SerialName("benefit_rule") BENEFIT_RULE,
-    @SerialName("lounge_programme") LOUNGE_PROGRAMME,
-    @SerialName("lounge") LOUNGE,
     @SerialName("card_programme") CARD_PROGRAMME,
     @SerialName("sender") SENDER,
 }
@@ -1360,6 +1350,8 @@ data class ChangelogEntry(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val citation: Citation? = null,
 )
 ```
+
+`LoungeDirectory.kt` in the same package is the part `lounges`, one to one with [data-pack/lounges.schema.json](data-pack/lounges.schema.json): `LoungeDirectory(documents, format, lounges, places, programmes)` with `LoungeDocument`, `Lounge`, `LoungeAccessEntry`, `LoungePlace`, `LoungeProgramme`, and the enums `LoungeKind`, `LoungeZone` and `ProgrammeOperator`. `LoungeDirectory.parse` refuses what [lounges-and-benefits.md](lounges-and-benefits.md) section 3 says a reader refuses.
 
 ### SmsTemplate
 
@@ -2092,9 +2084,9 @@ Confidence is internal: it is shown only in settings or advanced settings (D23).
 
 ### 8.4 BenefitsEngine
 
-**Target, not built yet (D108):** which lounges a card opens, uses marked by rule series with undo, and the entry charge as a hint: [lounges-and-benefits.md](lounges-and-benefits.md) section 8.
+**Target, not built yet (D108):** the engine for the rules it leaves out today ([catalog-schema.md](catalog-schema.md) 4.2), a "count beside a room" by the link's own rule, uses marked by rule series with undo, and the entry charge as a hint: [lounges-and-benefits.md](lounges-and-benefits.md) sections 4 and 8. **Built:** the types of section 7, and the part `lounges` as `LoungeDirectory` (`Pack.lounges`), which Benefits joins with the card links (`BenefitsPresenter`): a link opens the rooms of its list, without those in `except`, and where it has `zones` only the airport rooms in them. The count beside a room is the card's own for that kind of lounge.
 
-`BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) exactly, explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
+`BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) 01 to 18 exactly (19 to 32 wait for the engine of D108; until then it leaves their rules out and does not fail), explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
 
 A card with no product, with a product id the catalog does not hold, or with a product that has no benefit in the catalog (no rule, or none that is a benefit by catalog-schema.md 4.2) contributes nothing and is never an error. The last case is a card the catalog knows by name only (catalog-schema.md, Product): the phone derives "no benefits listed yet" from the absence of rules, because the snapshot has no field for it (P39).
 

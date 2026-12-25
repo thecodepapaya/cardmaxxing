@@ -39,7 +39,7 @@ object TestPacks {
     val noCatalog: CatalogSnapshot by lazy {
         Fixtures.snapshot.copy(
             issuers = emptyList(), products = emptyList(), senders = emptyList(), benefitRules = emptyList(),
-            loungeProgrammes = emptyList(), lounges = emptyList(), cardProgrammes = emptyList(), changelog = emptyList(),
+            cardProgrammes = emptyList(), changelog = emptyList(),
         )
     }
 

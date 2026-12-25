@@ -17,7 +17,19 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
-LOUNGE_TYPES = ("domestic_airport_lounge", "international_airport_lounge", "railway_lounge")
+# The types a card link may name, and of which a card has one counted series at a time: a
+# voucher message names a type, not a series.
+LOUNGE_TYPES = (
+    "domestic_airport_lounge",
+    "international_airport_lounge",
+    "airport_lounge",
+    "railway_lounge",
+    "lounge_guest_visit",
+)
+# One count for both airport types, so never beside either of them.
+SPLIT_AIRPORT_TYPES = frozenset({"domestic_airport_lounge", "international_airport_lounge"})
+# What tells card links apart; at most one with the same key is in force on a day.
+CARD_LINK_KEY = ("product_id", "programme_id", "rule_series")
 
 
 class SnapshotInvalid(ValueError):
@@ -60,8 +72,26 @@ def _overlap(a_from: str, a_to: str | None, b_from: str, b_to: str | None) -> bo
     return (bt is None or af <= bt) and (at is None or bf <= at)
 
 
+def _one_count(a: str, b: str) -> bool:
+    """Whether two lounge types share the count a voucher message is taken from."""
+    if a == b:
+        return True
+    return "airport_lounge" in (a, b) and bool(SPLIT_AIRPORT_TYPES & {a, b})
+
+
+def link_problem(benefit_type: str, zones: list[str] | None) -> str | None:
+    """Why a card link of a rule of this type with these zones is not allowed, or None."""
+    if benefit_type not in LOUNGE_TYPES:
+        return f"its rule is a {benefit_type}, not a lounge benefit"
+    if benefit_type == "railway_lounge" and zones is not None:
+        return "a railway rule has no zones"
+    if benefit_type == "international_airport_lounge" and zones is None:
+        return "where international visits work is not stated (zones)"
+    return None
+
+
 def crossref_problems(doc: dict[str, Any]) -> list[str]:
-    """catalog-schema.md section 3, rules 1 to 10."""
+    """catalog-schema.md section 3, rules 1 to 11 (8 is the part lounges's, `pack/parts.py`)."""
     p: list[str] = []
 
     def unique(items: list[dict], key: str, what: str) -> set[str]:
@@ -79,9 +109,6 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
     categories = unique(doc.get("spend_categories", []), "id", "spend category")
     rules = doc.get("benefit_rules", [])
     unique(rules, "id", "benefit rule")
-    programmes = unique(doc.get("lounge_programmes", []), "id", "lounge programme")
-    lounges = doc.get("lounges", [])
-    unique(lounges, "id", "lounge")
     unique(doc.get("senders", []), "key", "sender")
     product_by_id = {x["id"]: x for x in products_list}
 
@@ -112,13 +139,6 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
         prod = product_by_id.get(r["product_id"])
         if prod and prod["kind"] == "debit" and r["period"] == "statement_cycle":
             p.append(f"rule 5: rule {r['id']} on debit product uses statement_cycle")
-    for lounge in lounges:
-        for pid in lounge["programme_ids"]:
-            if pid not in programmes:
-                p.append(f"rule 2: lounge {lounge['id']} names unknown programme {pid}")
-        # Rule 8.
-        if (lounge["zone"] is None) != (lounge["kind"] == "railway"):
-            p.append(f"rule 8: lounge {lounge['id']} zone does not match its kind")
 
     # Rule 3: series versions do not overlap and agree on product and type.
     series: dict[str, list[dict]] = defaultdict(list)
@@ -134,37 +154,53 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
                 ):
                     p.append(f"rule 3: {a['id']} and {b['id']} overlap")
 
-    # Rule 4: one quota series per product and benefit type on any date.
-    quota = [r for r in rules if r["quota"] is not None]
-    for i, a in enumerate(quota):
-        for b in quota[i + 1 :]:
+    # Rule 4: one counted series per product and lounge type on any date.
+    counted = [
+        r
+        for r in rules
+        if r["benefit_type"] in LOUNGE_TYPES and (r["quota"] is not None or r.get("unlimited"))
+    ]
+    for i, a in enumerate(counted):
+        for b in counted[i + 1 :]:
             if (
                 a["series"] != b["series"]
                 and a["product_id"] == b["product_id"]
-                and a["benefit_type"] == b["benefit_type"]
+                and _one_count(a["benefit_type"], b["benefit_type"])
                 and _overlap(
                     a["effective_from"], a["effective_to"], b["effective_from"], b["effective_to"]
                 )
             ):
-                p.append(f"rule 4: quota rules {a['id']} and {b['id']} overlap")
+                p.append(f"rule 4: lounge rules {a['id']} and {b['id']} overlap")
 
     # Rule 7.
     for x in products_list:
         if x["upi_capable"] and not (x["network"] == "rupay" and x["kind"] == "credit"):
             p.append(f"rule 7: product {x['id']} is upi_capable but not RuPay credit")
 
-    # Rule 9.
-    series_product = {r["series"]: r["product_id"] for r in rules}
+    # Rules 9 and 11. Whether the list exists is a rule across parts (`pack/parts.py`).
+    series_rule = {r["series"]: r for r in rules}
+    links: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     for cp in doc.get("card_programmes", []):
+        name = "/".join(cp[k] for k in CARD_LINK_KEY)
         if cp["product_id"] not in products:
             p.append(f"rule 2: card programme names unknown product {cp['product_id']}")
-        if cp["programme_id"] not in programmes:
-            p.append(f"rule 2: card programme names unknown programme {cp['programme_id']}")
-        if series_product.get(cp["rule_series"]) != cp["product_id"]:
-            p.append(
-                f"rule 9: card programme {cp['product_id']}/{cp['programme_id']} names series"
-                f" {cp['rule_series']} that is not a rule of that product"
-            )
+        rule = series_rule.get(cp["rule_series"])
+        if rule is None or rule["product_id"] != cp["product_id"]:
+            p.append(f"rule 9: card programme {name} names a series that is no rule of the product")
+        elif problem := link_problem(rule["benefit_type"], cp.get("zones")):
+            p.append(f"rule 9: card programme {name}: {problem}")
+        for key in ("zones", "except"):
+            if cp.get(key, []) != sorted(cp.get(key, [])):
+                p.append(f"rule 9: card programme {name}: {key} is not ascending")
+        for other in links[tuple(cp[k] for k in CARD_LINK_KEY)]:
+            if _overlap(
+                cp["effective_from"],
+                cp["effective_to"],
+                other["effective_from"],
+                other["effective_to"],
+            ):
+                p.append(f"rule 11: card programme {name} is in force twice")
+        links[tuple(cp[k] for k in CARD_LINK_KEY)].append(cp)
 
     # Rule 10.
     prev = doc.get("previous_version")

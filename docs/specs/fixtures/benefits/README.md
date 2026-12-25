@@ -38,9 +38,23 @@ Each `NN-name.json` decodes with `CoreJson` into `BenefitsFixture` (phone-data-m
 | 16 | `needs_setup` for a statement-cycle rule without a statement day and an anniversary rule without a card-since date; `info` shape. |
 | 17 | Statement cycle with a previous-cycle gate; anniversary on 29 Feb clamped to 28 Feb. |
 | 18 | Rules that are not benefits (only an exclusion, only a description) and a repeat of a benefit under another series: nothing is added to case 08. |
+| 19 | Unlimited visits, no gate, no period; logged visits change nothing. |
+| 20 | Unlimited, locked by a gate over the previous 3 calendar months. |
+| 21, 22 | That gate on a quarterly quota: met, with spends either side of midnight IST at the window's edge; locked again a month later in the same quarter. |
+| 23 to 25 | A second limit per quarter within a yearly quota: it binds; it is used up; a tie, where it does not bind. |
+| 26, 27 | The limit's quarter begins before the card year; the same with no card start date. |
+| 28 | Two golf rules: a mark that names its rule, and one that names none and counts nowhere. |
+| 29 | Only foreign spends earn; one with no rupee value yet counts 0 and is reported in `unconverted`. |
+| 30 | Described benefits (insurance) and a repeat. |
+| 31 | One count for both airport types; a voucher that names the domestic one counts on it. |
+| 32 | A total over a limited and an unlimited card. |
+
+Cases 19 to 32 (D108) follow [lounges-and-benefits.md](../../lounges-and-benefits.md) section 4. The engine does not compute them yet: they wait for its work package 5.
 
 Period types: calendar month (01, 10, 11, 14, 15), calendar quarter (02 to 05, 12 to 14), calendar year (06, 16), statement cycle (07, 08, 16 to 18), card anniversary year (09, 16, 17).
 
 ## Provenance
 
-The expected outputs were computed by an independent reference implementation of catalog-schema.md section 4 and checked by hand. Every catalog in these files was validated against catalog.schema.json and the cross-reference rules, and every file decodes into the Kotlin types of phone-data-model.md and re-encodes to identical JSON. If an implementation disagrees with a fixture, check the spec first; a fixture that contradicts the spec is a bug to report, not to code around.
+Cases 19 to 32 come from a second reference implementation, which reproduces 01 to 18 exactly; their explanations were written in the spec first.
+
+The expected outputs were computed by an independent reference implementation of catalog-schema.md section 4 and checked by hand. Every catalog in these files was validated against catalog.schema.json and the cross-reference rules, and each of 01 to 18 decodes into the Kotlin types of phone-data-model.md and re-encodes to identical JSON. If an implementation disagrees with a fixture, check the spec first; a fixture that contradicts the spec is a bug to report, not to code around.

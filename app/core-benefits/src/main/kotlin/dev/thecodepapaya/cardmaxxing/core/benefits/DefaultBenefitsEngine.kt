@@ -123,7 +123,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
 
         fun evaluate(rule: BenefitRule): Evaluated {
             val shape = shapeOf(rule)
-            val current = Periods.containing(rule.period, asOf, statementDay, instrument.cardSince)
+            val current = Periods.containing(rule.countedOver, asOf, statementDay, instrument.cardSince)
                 ?: return Evaluated(needsSetup(rule, shape), card)
             val entitlement = when (shape) {
                 RuleShape.EARN -> earn(rule, current)
@@ -136,6 +136,11 @@ class DefaultBenefitsEngine : BenefitsEngine {
             }
             return Evaluated(entitlement, card)
         }
+
+        /** [CardBenefits.of] gives no rule without a period, and none with a gate over some months. */
+        private val BenefitRule.countedOver: PeriodType get() = period ?: notComputed()
+
+        private fun notComputed(): Nothing = error("a rule the engine does not compute")
 
         private fun shapeOf(rule: BenefitRule): RuleShape = when {
             rule.earn != null -> RuleShape.EARN
@@ -152,7 +157,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
             benefitType = rule.benefitType,
             shape = shape,
             status = EntitlementStatus.INFO,
-            period = period?.let { BenefitPeriod(rule.period, it.start, it.end) },
+            period = period?.let { BenefitPeriod(rule.countedOver, it.start, it.end) },
             quota = null,
             used = null,
             available = null,
@@ -163,7 +168,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
         )
 
         private fun needsSetup(rule: BenefitRule, shape: RuleShape): Entitlement {
-            val missing = when (rule.period) {
+            val missing = when (rule.countedOver) {
                 PeriodType.STATEMENT_CYCLE -> "needs the statement day"
                 else -> "needs the card anniversary date"
             }
@@ -206,7 +211,8 @@ class DefaultBenefitsEngine : BenefitsEngine {
             val window = when (g.measuredOver) {
                 GateMeasuredOver.CURRENT_PERIOD -> current
                 GateMeasuredOver.PREVIOUS_PERIOD ->
-                    Periods.previous(rule.period, current, statementDay, instrument.cardSince)!!
+                    Periods.previous(rule.countedOver, current, statementDay, instrument.cardSince)!!
+                GateMeasuredOver.PREVIOUS_MONTHS -> notComputed()
             }
             val spent = netEligibleSpend(rule, window)
             val threshold = g.thresholdPaise.value
@@ -222,8 +228,9 @@ class DefaultBenefitsEngine : BenefitsEngine {
         }
 
         private fun gateWord(rule: BenefitRule, g: GateProgress): String = when (g.measuredOver) {
-            GateMeasuredOver.PREVIOUS_PERIOD -> lastPeriod(rule.period)
-            GateMeasuredOver.CURRENT_PERIOD -> thisPeriod(rule.period)
+            GateMeasuredOver.PREVIOUS_PERIOD -> lastPeriod(rule.countedOver)
+            GateMeasuredOver.CURRENT_PERIOD -> thisPeriod(rule.countedOver)
+            GateMeasuredOver.PREVIOUS_MONTHS -> notComputed()
         }
 
         // ------------------------------------------------------------ quota (4.6, 4.8)
@@ -242,7 +249,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
             val u = used(rule, current)
             val g = gate(rule, current)
             val type = rule.benefitType
-            val thisP = thisPeriod(rule.period)
+            val thisP = thisPeriod(rule.countedOver)
             val status: EntitlementStatus
             val available: Int
             val explanation: String
@@ -254,7 +261,8 @@ class DefaultBenefitsEngine : BenefitsEngine {
                         "0 ${noun(type, 0)} $thisP on $card: spend ${money(g.remainingPaise.value)} more $thisP to unlock $q"
                     GateMeasuredOver.PREVIOUS_PERIOD ->
                         "0 ${noun(type, 0)} $thisP on $card: ${money(g.eligibleSpendPaise.value)} spent " +
-                            "${lastPeriod(rule.period)}, ${money(g.thresholdPaise.value)} needed"
+                            "${lastPeriod(rule.countedOver)}, ${money(g.thresholdPaise.value)} needed"
+                    GateMeasuredOver.PREVIOUS_MONTHS -> notComputed()
                 }
             } else {
                 available = maxOf(0, q - u)
@@ -292,10 +300,10 @@ class DefaultBenefitsEngine : BenefitsEngine {
                 g.met -> EntitlementStatus.ACHIEVED to
                     "${rule.title} on $card: unlocked by $s spend ${gateWord(rule, g)}"
                 g.measuredOver == GateMeasuredOver.CURRENT_PERIOD -> EntitlementStatus.IN_PROGRESS to
-                    "${rule.title} on $card: $s of $t spent ${thisPeriod(rule.period)}, " +
+                    "${rule.title} on $card: $s of $t spent ${thisPeriod(rule.countedOver)}, " +
                     "${money(g.remainingPaise.value)} to go"
                 else -> EntitlementStatus.MISSED to
-                    "${rule.title} on $card: $s spent ${lastPeriod(rule.period)}, $t needed"
+                    "${rule.title} on $card: $s spent ${lastPeriod(rule.countedOver)}, $t needed"
             }
             return base(rule, RuleShape.THRESHOLD, current).copy(status = status, gate = g, explanation = explanation)
         }
@@ -316,7 +324,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
             val cap = rule.cap?.amount
             val earned = if (cap != null) minOf(uncapped, cap) else uncapped
             val capped = cap != null && uncapped >= cap
-            val thisP = thisPeriod(rule.period)
+            val thisP = thisPeriod(rule.countedOver)
             val explanation = when {
                 capped -> "${rule.title} on $card: ${unit(earn.unit, cap)} earned $thisP, cap reached"
                 else -> {

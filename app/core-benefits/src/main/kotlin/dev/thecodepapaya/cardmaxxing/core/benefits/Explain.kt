@@ -47,6 +47,7 @@ object Explain {
         val base = when (type) {
             BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "domestic airport lounge visit"
             BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "international airport lounge visit"
+            BenefitType.AIRPORT_LOUNGE -> "airport lounge visit"
             BenefitType.RAILWAY_LOUNGE -> "railway lounge visit"
             else -> "use"
         }

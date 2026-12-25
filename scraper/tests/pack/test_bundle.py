@@ -121,14 +121,15 @@ def files(root: Path) -> dict[str, bytes]:
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-def test_refresh_takes_catalog_and_templates_and_names_what_differs(pack_dir):
+def test_refresh_takes_catalog_lounges_and_templates_and_names_what_differs(pack_dir):
     (pack_dir / "templates.json").write_bytes(b'{"active":[],"format":1,"withdrawn":[]}')
+    empty = b'{"documents":[],"format":1,"lounges":[],"places":[],"programmes":[]}'
+    (pack_dir / "lounges.json").write_bytes(empty)
     signed = (FIXTURE / "pack.json").read_bytes()
     done = bundle.refresh(pack_dir, "https://api.invalid/", KEYS, serve(signed))
     assert (done.version, done.differing) == (1798234805, ("mcc",))
-    assert (pack_dir / "templates.json").read_bytes() == (
-        FIXTURE / "parts/templates.json"
-    ).read_bytes()
+    for name in ("catalog.json", "lounges.json", "templates.json"):
+        assert (pack_dir / name).read_bytes() == (FIXTURE / "parts" / name).read_bytes()
     assert (pack_dir.parent / "production-pack.json").read_bytes() == signed
     bundle.check_bundle(pack_dir)
 

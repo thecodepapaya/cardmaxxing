@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thecodepapaya.dev/cardmaxxing/specs/data-pack/lounges.schema.json",
+  "title": "Data pack part lounges, format 1",
+  "description": "Every reviewed lounge, where it is, and the lounge lists (programmes) that name it, each with its citation. Semantics, order and the rules a schema cannot state: docs/specs/lounges-and-benefits.md section 3.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["documents", "format", "lounges", "places", "programmes"],
+  "properties": {
+    "format": { "const": 1 },
+    "documents": {
+      "description": "The documents the access entries cite. Ascending by id as text; none that no entry names.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "read_on", "sha256", "tier", "url"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id", "description": "sources.id as a decimal string, then -2, -3 when one source is cited in more than one version, by read_on." },
+          "read_on": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "India date this content was first read." },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "tier": { "type": "integer", "minimum": 1, "maximum": 3 },
+          "url": { "type": "string", "pattern": "^https?://", "maxLength": 2000 }
+        }
+      }
+    },
+    "places": {
+      "description": "Airports and stations. Ascending by kind, then code; none that no lounge names.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["city", "code", "country", "kind", "name"],
+        "properties": {
+          "city": { "type": "string", "pattern": "\\S", "maxLength": 60 },
+          "code": { "$ref": "#/$defs/place_code" },
+          "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+          "kind": { "$ref": "#/$defs/kind" },
+          "name": { "type": "string", "pattern": "\\S", "maxLength": 120 }
+        }
+      }
+    },
+    "programmes": {
+      "description": "Lounge lists. Ascending by id. One may have no lounge here: a card names it and its list is not known yet.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["finder_url", "id", "name", "operator"],
+        "properties": {
+          "finder_url": { "type": ["string", "null"], "pattern": "^https://", "maxLength": 2000, "description": "The operator's own page for this list." },
+          "id": { "$ref": "#/$defs/id" },
+          "name": { "type": "string", "pattern": "\\S", "maxLength": 120 },
+          "operator": { "enum": ["visa", "mastercard", "rupay", "amex", "diners", "aggregator", "issuer"] }
+        }
+      }
+    },
+    "lounges": {
+      "description": "Ascending by id.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["access", "id", "kind", "name", "place", "terminal", "zone"],
+        "properties": {
+          "access": {
+            "description": "Ascending by programme; a programme occurs once.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["document", "programme", "quote"],
+              "properties": {
+                "document": { "$ref": "#/$defs/id" },
+                "page": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+                "programme": { "$ref": "#/$defs/id" },
+                "quote": { "type": "string", "pattern": "\\S", "maxLength": 300, "description": "The line of the document for this lounge, runs of white space as one space. A name that wraps in a table may not be whole in it." }
+              }
+            }
+          },
+          "id": { "$ref": "#/$defs/id" },
+          "kind": { "$ref": "#/$defs/kind" },
+          "name": { "type": "string", "pattern": "\\S", "maxLength": 120 },
+          "place": { "$ref": "#/$defs/place_code" },
+          "terminal": { "type": ["string", "null"], "pattern": "^[A-Z0-9]{1,8}$" },
+          "zone": { "enum": ["domestic", "international", "both", null], "description": "The passengers it serves; null exactly for a railway lounge." }
+        },
+        "if": { "properties": { "kind": { "const": "railway" } } },
+        "then": { "properties": { "zone": { "type": "null" } } },
+        "else": { "properties": { "zone": { "type": "string" } } }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$" },
+    "kind": { "enum": ["airport", "railway"] },
+    "place_code": { "type": "string", "pattern": "^[A-Z]{2,5}$" }
+  }
+}

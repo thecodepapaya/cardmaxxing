@@ -70,7 +70,7 @@ object MessyCatalogSamples {
         CardDetailPresenter.build(f.AURORA, catalog, cards, f.events, f.balances, f.cycles, entitlements(catalog), f.NOW, f.TODAY)
 
     fun benefits(catalog: CatalogSnapshot = messy): BenefitsUiState =
-        BenefitsPresenter.build(catalog, cards, entitlements(catalog), "", f.TODAY)
+        BenefitsPresenter.build(catalog, f.lounges, cards, entitlements(catalog), "", f.TODAY)
 
     fun home(catalog: CatalogSnapshot = messy): HomeUiState =
         HomePresenter.build(catalog, cards, f.events, f.cycles, entitlements(catalog), 0, f.TODAY)

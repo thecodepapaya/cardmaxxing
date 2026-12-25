@@ -76,6 +76,7 @@ class FakeUiSource(
     val actions = mutableListOf<String>()
 
     override val catalog = MutableStateFlow(catalog)
+    override val lounges = MutableStateFlow(FakeData.lounges)
     override val instruments = MutableStateFlow(instruments)
     override val movedCards = MutableStateFlow(emptyMap<InstrumentId, InstrumentId>())
     override val events = MutableStateFlow(events)

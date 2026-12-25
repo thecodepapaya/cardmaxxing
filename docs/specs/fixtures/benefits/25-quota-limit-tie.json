@@ -1,0 +1,279 @@
+{
+  "name": "25-quota-limit-tie",
+  "description": "Same rule as 23 with seven visits used this year, one of them this quarter. Year and quarter both leave one: the limit does not bind.",
+  "as_of": "2026-12-16",
+  "catalog": {
+    "schema_version": 1,
+    "snapshot_version": 1,
+    "generated_at": "2026-12-21T02:00:00Z",
+    "issuers": [
+      {
+        "id": "nwb",
+        "name": "Northwind Bank Ltd",
+        "short_name": "Northwind",
+        "typical_grace_days": 18,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "payment due date is 18 days from the statement date",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "id": "nwb-aurora-credit",
+        "issuer_id": "nwb",
+        "name": "Northwind Aurora Credit Card",
+        "short_name": "Northwind Aurora Credit",
+        "kind": "credit",
+        "network": "visa",
+        "digital_only": false,
+        "upi_capable": false,
+        "co_brand": null,
+        "fees": {
+          "joining_paise": 50000,
+          "annual_paise": 50000
+        },
+        "status": "active",
+        "aliases": [],
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "Northwind Aurora Credit Card key features",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "spend_categories": [
+      {
+        "id": "fuel",
+        "name": "Fuel"
+      },
+      {
+        "id": "rent",
+        "name": "Rent"
+      },
+      {
+        "id": "wallet_load",
+        "name": "Wallet load"
+      },
+      {
+        "id": "utilities",
+        "name": "Utilities"
+      },
+      {
+        "id": "groceries",
+        "name": "Groceries"
+      },
+      {
+        "id": "dining",
+        "name": "Dining"
+      },
+      {
+        "id": "online_shopping",
+        "name": "Online shopping"
+      },
+      {
+        "id": "travel",
+        "name": "Travel"
+      }
+    ],
+    "benefit_rules": [
+      {
+        "id": "nwb-aurora-credit.dom-lounge.v1",
+        "series": "nwb-aurora-credit.dom-lounge",
+        "product_id": "nwb-aurora-credit",
+        "benefit_type": "domestic_airport_lounge",
+        "title": "Domestic airport lounge access",
+        "period": "calendar_year",
+        "quota": 8,
+        "quota_limit": {
+          "quota": 2,
+          "period": "calendar_quarter"
+        },
+        "spend_gate": null,
+        "earn": null,
+        "cap": null,
+        "eligible_categories": [],
+        "eligible_merchants": [],
+        "excluded_categories": [],
+        "upi_spend_counts": true,
+        "delivery": "swipe",
+        "reward_description": null,
+        "effective_from": "2025-01-01",
+        "effective_to": null,
+        "citations": [
+          {
+            "source_id": "nwb-terms-pdf",
+            "tier": 1,
+            "url": "https://example.com/northwind/aurora-terms.pdf",
+            "document_sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "page": 3,
+            "quote": "8 domestic lounge visits a year, maximum 2 per quarter",
+            "retrieved_at": "2026-12-20T20:30:00Z"
+          }
+        ]
+      }
+    ],
+    "card_programmes": [],
+    "senders": [],
+    "changelog": []
+  },
+  "instruments": [
+    {
+      "id": "card-a",
+      "kind": "credit_card",
+      "issuer_id": "nwb",
+      "last4": "4401",
+      "product_id": "nwb-aurora-credit",
+      "nickname": null,
+      "discovered_at": "2025-06-01T04:30:00Z",
+      "discovered_from": null,
+      "card_since": null,
+      "statement_day_override": null,
+      "archived": false
+    }
+  ],
+  "statement_days": {},
+  "events": [
+    {
+      "type": "benefit_usage_logged",
+      "id": "u1",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-01-10T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u2",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-02-10T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u3",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-04-15T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u4",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-05-15T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u5",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-07-20T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u6",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-08-20T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    },
+    {
+      "type": "benefit_usage_logged",
+      "id": "u7",
+      "instrument_id": "card-a",
+      "occurred_at": "2026-11-20T06:30:00Z",
+      "source": {
+        "type": "manual"
+      },
+      "benefit_type": "domestic_airport_lounge",
+      "count": 1
+    }
+  ],
+  "expected": {
+    "as_of": "2026-12-16",
+    "entitlements": [
+      {
+        "instrument_id": "card-a",
+        "product_id": "nwb-aurora-credit",
+        "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+        "rule_series": "nwb-aurora-credit.dom-lounge",
+        "benefit_type": "domestic_airport_lounge",
+        "shape": "quota",
+        "status": "unlocked",
+        "period": {
+          "type": "calendar_year",
+          "start": "2026-01-01",
+          "end": "2026-12-31"
+        },
+        "quota": 8,
+        "used": 7,
+        "available": 1,
+        "gate": null,
+        "earn": null,
+        "delivery": "swipe",
+        "explanation": "1 domestic airport lounge visit this year on Northwind Aurora Credit x4401: included with the card (7 of 8 used)",
+        "quota_limit": {
+          "quota": 2,
+          "used": 1,
+          "period": {
+            "type": "calendar_quarter",
+            "start": "2026-10-01",
+            "end": "2026-12-31"
+          },
+          "binds": false
+        }
+      }
+    ],
+    "totals": [
+      {
+        "benefit_type": "domestic_airport_lounge",
+        "available": 1,
+        "contributions": [
+          {
+            "instrument_id": "card-a",
+            "rule_id": "nwb-aurora-credit.dom-lounge.v1",
+            "available": 1,
+            "period_end": "2026-12-31"
+          }
+        ],
+        "explanation": "1 domestic airport lounge visit available: 1 on Northwind Aurora Credit x4401 this year"
+      }
+    ]
+  }
+}

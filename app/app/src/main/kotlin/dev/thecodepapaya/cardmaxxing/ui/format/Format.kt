@@ -349,7 +349,19 @@ object Format {
     fun benefitType(t: BenefitType): String = when (t) {
         BenefitType.DOMESTIC_AIRPORT_LOUNGE -> "Domestic airport lounge"
         BenefitType.INTERNATIONAL_AIRPORT_LOUNGE -> "International lounge"
+        BenefitType.AIRPORT_LOUNGE -> "Airport lounge"
         BenefitType.RAILWAY_LOUNGE -> "Railway lounge"
+        BenefitType.LOUNGE_GUEST_VISIT -> "Lounge visit for a guest"
+        BenefitType.GOLF_ROUND -> "Golf round"
+        BenefitType.GOLF_LESSON -> "Golf lesson"
+        BenefitType.MEET_AND_GREET -> "Airport assistance"
+        BenefitType.AIRPORT_TRANSFER -> "Airport pick-up or drop"
+        BenefitType.SPA_VISIT -> "Spa visit"
+        BenefitType.MOVIE_OFFER -> "Movie offer"
+        BenefitType.DINING_OFFER -> "Dining offer"
+        BenefitType.CONCIERGE -> "Concierge"
+        BenefitType.MEMBERSHIP -> "Membership"
+        BenefitType.INSURANCE_COVER -> "Insurance"
         BenefitType.MILESTONE_REWARD -> "Milestone reward"
         BenefitType.FEE_WAIVER -> "Fee waiver"
         BenefitType.REWARD_RATE -> "Reward points"
@@ -383,7 +395,7 @@ object Format {
     const val NO_CATEGORY = "Other"
 
     fun isLounge(t: BenefitType): Boolean = t == BenefitType.DOMESTIC_AIRPORT_LOUNGE ||
-        t == BenefitType.INTERNATIONAL_AIRPORT_LOUNGE || t == BenefitType.RAILWAY_LOUNGE
+        t == BenefitType.INTERNATIONAL_AIRPORT_LOUNGE || t == BenefitType.AIRPORT_LOUNGE || t == BenefitType.RAILWAY_LOUNGE
 
     /**
      * Where a benefit stands, in two or three words. Empty for [EntitlementStatus.INFO], which has no standing to report:

@@ -1,8 +1,9 @@
 """Owner review of seeded lounge data (migration 0003, server-interfaces.md 4.4).
 
-Seeded programme_lounges rows have no fact. They reach the snapshot only once the owner
-confirms them on the review page (simulated here with the same SQL the page runs), cited
-from their seed document. A later fact that disagrees with an owner decision opens an
+Seeded programme_lounges rows have no fact. They are in no snapshot: the data pack's part
+`lounges` takes them once the owner confirms them on the review page (simulated here with
+the same SQL the page runs), and such a decision only gets the newest snapshot's stamp.
+Links from a card to a list are in the snapshot. A later fact that disagrees with an owner decision opens an
 ``owner_review_disagrees`` conflict and never overrides the row silently. Every name, URL
 and quote is invented.
 """
@@ -160,67 +161,20 @@ def doc_of(world, version: int) -> dict:
     return json.loads(content)
 
 
-def test_unconfirmed_seeded_rows_stay_out(world) -> None:
-    run = seeded(world)
-    result = build_snapshot(world.conn, run, now=NOW1)
-    assert result is not None
-    doc = doc_of(world, result.version)
-    assert doc["lounges"] == []
-    assert SEED_PROG not in {g["id"] for g in doc["lounge_programmes"]}
-
-
-def test_confirmed_row_publishes_a_new_version_cited_from_its_seed_document(world) -> None:
+def test_a_decision_on_a_lounge_starts_no_snapshot_and_is_stamped(world) -> None:
     run = seeded(world)
     v1 = build_snapshot(world.conn, run, now=NOW1)
     assert v1 is not None
+    assert not {"lounges", "lounge_programmes"} & set(doc_of(world, v1.version))
     confirm_lounge(world, "bom-t2-alpha-lounge")
     confirm_lounge(world, "maa-t1-gamma-lounge", "rejected", "owner_rejected")
 
     run2 = world.run(NIGHT2)
-    v2 = build_snapshot(world.conn, run2, now=NOW2)
-    assert v2 is not None and v2.version == v1.version + 1
-    doc = doc_of(world, v2.version)
-    [lounge] = doc["lounges"]  # beta unreviewed, gamma rejected: both left out
-    assert lounge["id"] == "bom-t2-alpha-lounge" and lounge["programme_ids"] == [SEED_PROG]
-    [cit] = lounge["citations"]
-    assert cit["document_sha256"] == SEED_SHA and cit["quote"] == "ALPHA LOUNGE"
-    assert cit["tier"] == 3 and cit["url"] == "https://example.com/seed-list.pdf"
-    assert cit["retrieved_at"] == "2026-12-22T18:30:00Z" and "page" not in cit
-    [prog] = [g for g in doc["lounge_programmes"] if g["id"] == SEED_PROG]
-    assert prog["citations"] == [cit]
-    assert doc["datasets"]["lounges"]["version"] == 2
-    entries = {(e["entity"], e["id"]): e for e in doc["changelog"]}
-    added = entries[("lounge", "bom-t2-alpha-lounge")]
-    assert added["op"] == "add" and added["reason"] == "review_approved"
-    assert added["summary"].endswith("Confirmed by owner review.") and "citation" not in added
-    assert world.rows("SELECT id FROM change_ledger WHERE snapshot_version IS NULL") == []
-
-    # Undo: the next build removes it again.
-    confirm_lounge(world, "bom-t2-alpha-lounge", None, "owner_cleared")
-    run3 = world.run(NIGHT2 + timedelta(days=1))
-    v3 = build_snapshot(world.conn, run3, now=NOW2)
-    assert v3 is not None
-    doc3 = doc_of(world, v3.version)
-    assert doc3["lounges"] == []
-    [gone] = [e for e in doc3["changelog"] if e["entity"] == "lounge"]
-    assert gone["op"] == "remove" and gone["summary"].endswith("decision withdrawn.")
-
-
-def test_unconfirmed_membership_does_not_leak_into_programme_ids(world) -> None:
-    """A lounge cited through one programme does not list a programme whose row is unconfirmed."""
-    run = seeded(world)
-    world.conn.execute(
-        "INSERT INTO lounge_programmes (id, name, operator) VALUES ('zz-other', 'ZZ Other', 'visa')"
+    assert build_snapshot(world.conn, run2, now=NOW2) is None
+    stamps = world.rows(
+        "SELECT DISTINCT snapshot_version FROM change_ledger WHERE entity_type = 'programme_lounge'"
     )
-    world.conn.execute(
-        "INSERT INTO programme_lounges (programme_id, lounge_id) VALUES ('zz-other', 'blr-t1-beta-lounge')"
-    )
-    world.conn.commit()
-    confirm_lounge(world, "blr-t1-beta-lounge")
-    result = build_snapshot(world.conn, run, now=NOW1)
-    assert result is not None
-    [lounge] = doc_of(world, result.version)["lounges"]
-    assert lounge["programme_ids"] == [SEED_PROG]
+    assert [s["snapshot_version"] for s in stamps] == [v1.version]
 
 
 def test_owner_confirmed_card_programme_carries_its_rule_citations(world) -> None:
@@ -299,8 +253,9 @@ def test_card_programme_fact_with_another_series_raises_a_conflict(world) -> Non
         (world.credit, SEED_PROG, SERIES),
     )
     world.conn.commit()
-    fid = _published(world, run, "card_programme", f"{world.credit}:{SEED_PROG}", "rule_series",
-                     "zzb-orbit-credit.other-lounge")  # fmt: skip
+    other = "zzb-orbit-credit.other-lounge"
+    fid = _published(world, run, "card_programme", f"{world.credit}:{SEED_PROG}:{other}", "link",
+                     {"rule_series": other, "zones": None, "except": []})  # fmt: skip
     merge_lounges(world.conn, run)
     [row] = world.rows("SELECT * FROM card_programmes")
     assert (row["rule_series"], row["fact_id"]) == (SERIES, None)

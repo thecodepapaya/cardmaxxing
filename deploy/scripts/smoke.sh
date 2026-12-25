@@ -318,7 +318,7 @@ manifest = json.loads(signed["manifest"])
 for part in manifest["parts"]:
     body = httpx.get("http://api:8080/v1/pack/parts/" + part["sha256"]).content
     assert (len(body), hashlib.sha256(body).hexdigest()) == (part["size"], part["sha256"]), part
-assert len(manifest["parts"]) == 8, manifest
+assert len(manifest["parts"]) == 9, manifest
 print(f"pack {manifest['version']} signature verified, key {signed['key_id']}, {len(manifest['parts'])} parts match")
 PY
 then pass "the served data pack verifies against SNAPSHOT_PUBLIC_KEY"; else fail "data pack check"; fi

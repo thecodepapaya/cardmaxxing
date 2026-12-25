@@ -61,6 +61,11 @@ class PackConformanceTest {
         assertNull(rate("USD", "2027-01-01"))
         assertEquals(99_000_000L to "2026-12-23", rate("EUR", "2026-12-24"))
 
+        assertEquals(listOf("blr-t1-sky-lounge", "blr-t2-intl-horizon", "del-t3-cedar-lounge", "ndls-railrest"), pack.lounges.lounges.map { it.id })
+        assertEquals(listOf("Bengaluru", "Bengaluru", "New Delhi", "New Delhi"), pack.lounges.lounges.map { pack.lounges.place(it).city })
+        assertEquals(4, pack.lounges.programmes.size)
+        assertTrue(pack.catalog.cardProgrammes.isNotEmpty() && pack.lounges.programmes.map { it.id }.containsAll(pack.catalog.cardProgrammes.map { it.programmeId }))
+
         fun code(code: String) = pack.mcc.lookup(code)?.let { it.category to it.main }
         assertEquals("fuel" to true, code("5541"))
         assertEquals("dining" to false, code("5814"))
@@ -123,7 +128,7 @@ class PackConformanceTest {
     @Test
     fun `what a later pack adds is ignored and what this app needs must be there`() {
         fun parts(m: JsonObject) = m.getValue("parts").jsonArray
-        val later = TestPacks.entry("lounges", ByteArray(3))
+        val later = TestPacks.entry("golf_courses", ByteArray(3))
         val second = TestPacks.entry("mcc", ByteArray(3), format = 2)
         assertEquals(5L, read(manifest { it + ("parts" to JsonArray(parts(it) + later + second)) + ("more" to JsonPrimitive(1)) }).version)
         for (part in PackPart.entries) {
@@ -194,7 +199,7 @@ class PackConformanceTest {
     fun `reading the pack in the app takes no part until it is asked for`() {
         val (pack, made) = measureTimedValue { Pack.bundled() }
         val parts: List<Pair<PackPart, (Pack) -> Any>> = listOf(
-            PackPart.CATALOG to Pack::catalog, PackPart.TEMPLATES to Pack::templates, PackPart.MERCHANT_RULES to Pack::merchantRules, PackPart.MCC to Pack::mcc, PackPart.FX_RATES to Pack::fxRates,
+            PackPart.CATALOG to Pack::catalog, PackPart.TEMPLATES to Pack::templates, PackPart.MERCHANT_RULES to Pack::merchantRules, PackPart.MCC to Pack::mcc, PackPart.FX_RATES to Pack::fxRates, PackPart.LOUNGES to Pack::lounges,
             PackPart.BANK_SENDERS to Pack::bankSenders, PackPart.SENDER_HEADERS to Pack::senderHeaders, PackPart.SCRUB_RULES to Pack::scrubRules,
         )
         val each = parts.associate { (part, read) -> part.id to measureTime { read(pack) } }

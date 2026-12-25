@@ -29,28 +29,13 @@ data class CatalogSnapshot(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("previous_version") val previousVersion: Long? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("rollback_of") val rollbackOf: Long? = null,
     @SerialName("generated_at") val generatedAt: Instant,
-    val datasets: Datasets,
     val issuers: List<Issuer>,
     val products: List<Product>,
     @SerialName("spend_categories") val spendCategories: List<SpendCategory>,
     @SerialName("benefit_rules") val benefitRules: List<BenefitRule>,
-    @SerialName("lounge_programmes") val loungeProgrammes: List<LoungeProgramme>,
-    val lounges: List<Lounge>,
     @SerialName("card_programmes") val cardProgrammes: List<CardProgramme>,
     val senders: List<Sender>,
     val changelog: List<ChangelogEntry>,
-)
-
-@Serializable
-data class Datasets(
-    @SerialName("card_rules") val cardRules: DatasetVersion,
-    val lounges: DatasetVersion,
-)
-
-@Serializable
-data class DatasetVersion(
-    val version: Long,
-    @SerialName("updated_at") val updatedAt: Instant,
 )
 
 @Serializable
@@ -136,13 +121,25 @@ enum class PeriodType {
 enum class GateMeasuredOver {
     @SerialName("previous_period") PREVIOUS_PERIOD,
     @SerialName("current_period") CURRENT_PERIOD,
+    /** The [SpendGate.months] full calendar months before the month of the day asked about. */
+    @SerialName("previous_months") PREVIOUS_MONTHS,
 }
 
 @Serializable
 data class SpendGate(
     @SerialName("threshold_paise") val thresholdPaise: Paise,
     @SerialName("measured_over") val measuredOver: GateMeasuredOver,
+    /** With [GateMeasuredOver.PREVIOUS_MONTHS] and only with it: how many, 1 to 12. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val months: Int? = null,
 )
+
+/** A second limit over a shorter period than the rule's: 8 a year, at most 2 a quarter. */
+@Serializable
+data class QuotaLimit(val quota: Int, val period: PeriodType)
+
+/** Which spending counts toward a gate or an earn rate. */
+@Serializable
+enum class SpendRegion { @SerialName("foreign") FOREIGN, @SerialName("india") INDIA }
 
 @Serializable
 enum class EarnUnit { @SerialName("paise") PAISE, @SerialName("points") POINTS }
@@ -183,6 +180,8 @@ enum class Delivery {
     @SerialName("statement_credit") STATEMENT_CREDIT,
     @SerialName("reward_points") REWARD_POINTS,
     @SerialName("on_request") ON_REQUEST,
+    /** A separate card, such as Priority Pass, that the cardholder asks for. */
+    @SerialName("membership_card") MEMBERSHIP_CARD,
 }
 
 @Serializable
@@ -192,8 +191,12 @@ data class BenefitRule(
     @SerialName("product_id") val productId: String,
     @SerialName("benefit_type") val benefitType: BenefitType,
     val title: String,
-    val period: PeriodType,
+    /** Null only when nothing needs one: no quota, no earn, and no gate or one over the previous months. */
+    val period: PeriodType?,
     val quota: Int?,
+    /** Uses are not counted; [quota] is null. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val unlimited: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("quota_limit") val quotaLimit: QuotaLimit? = null,
     @SerialName("spend_gate") val spendGate: SpendGate?,
     val earn: Earn?,
     val cap: Cap?,
@@ -207,6 +210,10 @@ data class BenefitRule(
     @SerialName("upi_spend_counts") val upiSpendCounts: Boolean,
     val delivery: Delivery,
     @SerialName("reward_description") val rewardDescription: String?,
+    /** Null when spending anywhere counts. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("spend_region") val spendRegion: SpendRegion? = null,
+    /** A condition the engine does not compute. For display. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val note: String? = null,
     @SerialName("effective_from") val effectiveFrom: LocalDate,
     @SerialName("effective_to") val effectiveTo: LocalDate?,
     val citations: List<Citation>,
@@ -215,50 +222,20 @@ data class BenefitRule(
         !date.isBefore(effectiveFrom) && (effectiveTo == null || !date.isAfter(effectiveTo))
 }
 
+/** Where a card's visits work: outside India, or in rooms of one kind in India. In the order the catalog lists them. */
 @Serializable
-enum class ProgrammeOperator {
-    @SerialName("visa") VISA,
-    @SerialName("mastercard") MASTERCARD,
-    @SerialName("rupay") RUPAY,
-    @SerialName("amex") AMEX,
-    @SerialName("diners") DINERS,
-    @SerialName("aggregator") AGGREGATOR,
-    @SerialName("issuer") ISSUER,
-}
+enum class LinkZone { @SerialName("abroad") ABROAD, @SerialName("domestic") DOMESTIC, @SerialName("international") INTERNATIONAL }
 
-@Serializable
-data class LoungeProgramme(
-    val id: String,
-    val name: String,
-    val operator: ProgrammeOperator,
-    val citations: List<Citation>,
-)
-
-@Serializable
-enum class LoungeKind { @SerialName("airport") AIRPORT, @SerialName("railway") RAILWAY }
-
-@Serializable
-enum class LoungeZone { @SerialName("domestic") DOMESTIC, @SerialName("international") INTERNATIONAL }
-
-@Serializable
-data class Lounge(
-    val id: String,
-    val kind: LoungeKind,
-    val name: String,
-    @SerialName("normalised_name") val normalisedName: String,
-    @SerialName("location_code") val locationCode: String,
-    val city: String,
-    val terminal: String?,
-    val zone: LoungeZone?,
-    @SerialName("programme_ids") val programmeIds: List<String>,
-    val citations: List<Citation>,
-)
-
+/** The visits of the rule [ruleSeries] are spent at the lounges of the list [programmeId] of the part `lounges` ([LoungeDirectory]). */
 @Serializable
 data class CardProgramme(
     @SerialName("product_id") val productId: String,
     @SerialName("programme_id") val programmeId: String,
     @SerialName("rule_series") val ruleSeries: String,
+    /** Null: every room of the rule's kind. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val zones: List<LinkZone>? = null,
+    /** Lounges on the list that this card does not open. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val except: List<String> = emptyList(),
     @SerialName("effective_from") val effectiveFrom: LocalDate,
     @SerialName("effective_to") val effectiveTo: LocalDate?,
     val citations: List<Citation>,
@@ -287,8 +264,6 @@ enum class ChangeEntity {
     @SerialName("product") PRODUCT,
     @SerialName("spend_category") SPEND_CATEGORY,
     @SerialName("benefit_rule") BENEFIT_RULE,
-    @SerialName("lounge_programme") LOUNGE_PROGRAMME,
-    @SerialName("lounge") LOUNGE,
     @SerialName("card_programme") CARD_PROGRAMME,
     @SerialName("sender") SENDER,
 }

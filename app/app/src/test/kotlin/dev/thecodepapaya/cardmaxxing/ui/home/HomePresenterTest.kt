@@ -160,7 +160,7 @@ class HomePresenterTest {
         )
         val h = HomePresenter.build(f.catalog, f.instruments, f.events, f.cycles, used, 0, f.TODAY).headline!!
         assertEquals(2 to 4, h.available to h.quota)
-        val benefits = BenefitsPresenter.build(f.catalog, f.instruments, used, "", f.TODAY)
+        val benefits = BenefitsPresenter.build(f.catalog, f.lounges, f.instruments, used, "", f.TODAY)
         assertEquals(benefits.summary.first { it.key == "airport" }.quota, h.quota)
     }
 

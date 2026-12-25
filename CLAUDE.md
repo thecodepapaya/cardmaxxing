@@ -14,12 +14,14 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Data pack (D105 to D107):** one signed set of everything the phone downloads, built on the server and in the app: [docs/specs/data-pack.md](docs/specs/data-pack.md), [data/README.md](data/README.md). The app ships `data/pack/` and replaces it daily with a newer pack from `GET /v1/pack/*`. A release build fails until `make pack-refresh` has written `data/production-pack.json` from the live API.
 
+**Lounges (D108, P70):** every reviewed lounge, its place and the lists (programmes) that name it are the ninth pack part, `lounges`, made by `scraper/scraper/pack/lounges.py` from the lounge tables; only rows the owner confirmed or a published fact backs are in it (D70). The catalog keeps the links from a card's rule to a list, with `zones` and `except`. The catalog's shapes for golf, concierge, insurance and the other premium benefits are there, but nothing extracts them yet, and the app leaves out a rule its engine cannot state exactly. What is still to build: [docs/specs/lounges-and-benefits.md](docs/specs/lounges-and-benefits.md) section 11.
+
 **Merchant category codes (D106, D107, D109):** extract keeps the codes a card's terms print and maps them to spend categories with `data/pack/mcc.json` (`scraper/extract/mcc.py`, no model), and a card can say what it earns nothing on (`not_earned`); the card's screen shows both. Without the table extract fails.
 
 **Last verified, 2026-12-25:**
 
-- App: 3,159 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 813 screenshots.
-- Server side: scraper 2,582 tests, end-to-end 65 of 65, contract checker 779 with a database (751 without), Compose smoke 124, deploy smoke 99.
+- App: 3,204 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 813 screenshots.
+- Server side: scraper 2,742 tests, end-to-end 65 of 65, contract checker 812 with a database (783 without), Compose smoke 125, deploy smoke 99.
 - Generic SMS fixture matrix: 1,037 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
@@ -60,7 +62,7 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 - Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
 - Fetch does not enforce sites' `robots.txt` rules (owner's decision D100; `FETCH_OBEY_ROBOTS=false` is the default, `true` restores obeying). It still reads `robots.txt` for the Crawl-delay, and budgets, host delay and back-off are unchanged.
 - Stepped fetch (D110, D112, P64, P77): a bank's page that refuses us is asked for through ScrapingBee, 1 credit, then 5 with JavaScript, then the premium proxy, 10 and 25 (`SCRAPINGBEE_PREMIUM=false` turns it off) (`fetch/scrapingbee.py`). Credits are spent on one night a week, `SCRAPINGBEE_WEEKDAY` (Compose: `sun`; unset: every night); on the others such a page waits (`waits_paid`), which is no failure. The first night after a missed one takes its place. `--paid` on `fetch` or `run` spends on any day. Only with `SCRAPINGBEE_API_KEY(_FILE)`; `SCRAPINGBEE_MAX_CREDITS` caps a date's credits (Compose: 300; unset: no cap). Premium credits that brought nothing: 28 days' rest, `blocked` after three. `uv run scraper fetch --retry-failed [--issuer ID ...] [--dry-run]` asks once, paid steps included, for every blocked, script-only, failing or waiting page. Tests never call the real service.
-- The bundled data pack: `uv run scraper pack-bundle` rewrites `data/pack/manifest.json` after any change in `data/pack/`, `--check` proves it is current, `make pack-refresh KEYS='keyId=base64'` (`pack-refresh --api URL --keys SPEC`) takes the catalog, exchange rates and templates from the live pack (once there is one) and writes `data/production-pack.json`, without which a release build fails. No database, no key ([data/README.md](data/README.md)).
+- The bundled data pack: `uv run scraper pack-bundle` rewrites `data/pack/manifest.json` after any change in `data/pack/`, `--check` proves it is current, `make pack-refresh KEYS='keyId=base64'` (`pack-refresh --api URL --keys SPEC`) takes the catalog, exchange rates, lounges and templates from the live pack (once there is one) and writes `data/production-pack.json`, without which a release build fails. No database, no key ([data/README.md](data/README.md)). The signed test pack is written by `uv run python tests/pack/make_golden.py`.
 - Exchange rates (pack part `fx_rates`, D113): `scraper run` asks the ECB once (`FX_RATES_URL`) before its pack stage; `uv run scraper fx-rates [--history]` brings `data/pack/fx_rates.json` up to date, then `pack-bundle`. Tests and the local stacks never call the real site.
 - `PACK_DIR` is the directory with the pack's committed parts: `data/pack/` of this repo by default, `/app/data/pack` in the image. `uv run scraper pack` assembles, signs and stores a pack when something changed (needs `DATABASE_URL`, `SNAPSHOT_SIGNING_KEY`, `SNAPSHOT_KEY_ID`); it waits for no running pipeline.
 - Extract chosen documents again: `uv run scraper requeue --source ID [--source ID ...] [--dry-run]` (needs only `DATABASE_URL`; the next run pays for them; scraper/README.md).
@@ -100,7 +102,7 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 - Load into a database: `DATABASE_URL=... db/seeds/load.sh` (add `--migrate` for an empty database).
 - The issuer registry (`db/seeds/issuers/registry.json`, checked against the regulator's table by `build.py --check`) holds banks and their listing pages, never cards; `sitemaps.json` beside it holds what one bank's sitemap files differently (P47): [db/seeds/issuers/README.md](db/seeds/issuers/README.md).
 - Senders from the operators' header list (`db/seeds/senders/`, seed `0313_header_list_senders.sql`, D102): `aliases.json` is hand-edited (issuer to the list's entity name, exact; `not_the_issuers` leaves out a header a bank holds for another company), `issuer_headers.json` is derived; the seed only inserts and never changes a row that exists. [db/seeds/senders/README.md](db/seeds/senders/README.md).
-- Next free numbers: migration `0013`, seed `0316`.
+- Next free numbers: migration `0014`, seed `0316`.
 
 ### Cross-component checks
 

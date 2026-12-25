@@ -201,7 +201,7 @@ def test_a_fact_about_an_unlisted_card_is_dropped(wide, make_pdf, unlisted):
     programme = {
         **fees(f"{unlisted}:visa-domestic-lounges"),
         "entity_type": "card_programme",
-        "field": "rule_series",
+        "field": "link",
         "value_json": json.dumps(f"{unlisted}.dom-lounge"),
     }
     llm = FakeLLMClient(replies=[{"facts": [fees(unlisted), rule, programme, fees(PRODUCT)]}])

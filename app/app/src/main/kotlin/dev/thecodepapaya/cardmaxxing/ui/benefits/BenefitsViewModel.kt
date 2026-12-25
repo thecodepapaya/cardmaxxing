@@ -31,8 +31,8 @@ class BenefitsViewModel(private val env: UiEnv) : ViewModel() {
     private val attempts = MutableStateFlow(0)
 
     private val content = attempts.flatMapLatest {
-        combine(s.catalog, s.instruments, s.entitlements, query, message) { catalog, instruments, ents, q, msg ->
-            BenefitsPresenter.build(catalog, instruments, ents, q, env.today())
+        combine(combine(s.catalog, s.lounges, ::Pair), s.instruments, s.entitlements, query, message) { (catalog, lounges), instruments, ents, q, msg ->
+            BenefitsPresenter.build(catalog, lounges, instruments, ents, q, env.today())
                 .copy(message = msg?.text, messageId = msg?.id ?: 0, messageFailed = msg?.failed == true)
         }.catch { e ->
             if (e is CancellationException) throw e

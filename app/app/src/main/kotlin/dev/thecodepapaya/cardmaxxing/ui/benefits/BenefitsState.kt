@@ -14,9 +14,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CardProgramme
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LinkZone
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Lounge
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeKind
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungePlace
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeZone
 import java.time.LocalDate
 
@@ -179,10 +184,24 @@ data class BenefitsUiState(
 
 object BenefitsPresenter {
 
-    private fun benefitTypeFor(kind: LoungeKind, zone: LoungeZone?): BenefitType = when {
-        kind == LoungeKind.RAILWAY -> BenefitType.RAILWAY_LOUNGE
-        zone == LoungeZone.INTERNATIONAL -> BenefitType.INTERNATIONAL_AIRPORT_LOUNGE
-        else -> BenefitType.DOMESTIC_AIRPORT_LOUNGE
+    /** The benefits whose visits are spent in this kind of lounge. */
+    private fun typesFor(l: Lounge): Set<BenefitType> = when (l.zone) {
+        null -> setOf(BenefitType.RAILWAY_LOUNGE)
+        LoungeZone.DOMESTIC -> setOf(BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE)
+        LoungeZone.INTERNATIONAL -> setOf(BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE)
+        LoungeZone.BOTH -> setOf(BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE)
+    }
+
+    /** The card's terms do not take [l] of the linked list away: it is no exception, and it is where the visits work. */
+    private fun opens(link: CardProgramme, l: Lounge, place: LoungePlace): Boolean {
+        val zones = link.zones
+        return l.id !in link.except && (zones == null || when {
+            place.country != "IN" -> LinkZone.ABROAD in zones
+            l.zone == LoungeZone.BOTH -> LinkZone.DOMESTIC in zones || LinkZone.INTERNATIONAL in zones
+            l.zone == LoungeZone.DOMESTIC -> LinkZone.DOMESTIC in zones
+            l.zone == LoungeZone.INTERNATIONAL -> LinkZone.INTERNATIONAL in zones
+            else -> false
+        })
     }
 
     /** [CardDetailPresenter.range]: a date range whose ends are never ambiguous. */
@@ -208,7 +227,7 @@ object BenefitsPresenter {
         val types = ents.map { it.benefitType }.toSet()
         val mixed = types.size > 1
         val label = when {
-            mixed -> "Airport"
+            mixed || BenefitType.AIRPORT_LOUNGE in types -> "Airport"
             BenefitType.RAILWAY_LOUNGE in types -> "Railway"
             BenefitType.INTERNATIONAL_AIRPORT_LOUNGE in types -> "International airport"
             else -> "Domestic airport"
@@ -241,6 +260,7 @@ object BenefitsPresenter {
 
     fun build(
         catalog: CatalogSnapshot,
+        directory: LoungeDirectory,
         instruments: List<Instrument>,
         entitlements: EntitlementState?,
         query: String,
@@ -269,19 +289,21 @@ object BenefitsPresenter {
         val activeCards = instruments.filter { it.isCard && !it.archived }
         val cards = activeCards.filter { it.productId != null }
         val withBenefits = CardBenefits.productsWithBenefits(catalog.benefitRules)
-        val programmes = catalog.loungeProgrammes.associateBy { it.id }
+        val programmes = directory.programmes.associateBy { it.id }
         val links = catalog.cardProgrammes.filter {
             !today.isBefore(it.effectiveFrom) && (it.effectiveTo == null || !today.isAfter(it.effectiveTo))
         }
         val q = query.trim().lowercase()
         var total = 0
-        val lounges = catalog.lounges.mapNotNull { l ->
-            val type = benefitTypeFor(l.kind, l.zone)
+        val lounges = directory.lounges.mapNotNull { l ->
+            val types = typesFor(l)
+            val at = directory.place(l)
+            val lists = l.access.map { it.programme }
             val access = cards.flatMap { c ->
-                links.filter { it.productId == c.productId && it.programmeId in l.programmeIds }.map { link ->
+                links.filter { it.productId == c.productId && it.programmeId in lists && opens(it, l, at) }.map { link ->
                     // Only the card's own count for this kind of lounge: airport visits say nothing about railway
                     // lounges, even where one programme opens both.
-                    val visits = ents.filter { it.instrumentId == c.id && it.benefitType == type }.maxByOrNull { it.available ?: -1 }
+                    val visits = ents.filter { it.instrumentId == c.id && it.benefitType in types }.maxByOrNull { it.available ?: -1 }
                     val available = visits?.available
                     val text = when {
                         available == null -> null
@@ -296,12 +318,13 @@ object BenefitsPresenter {
                 .sortedWith(compareBy({ -(it.available ?: -1) }, { it.cardName }))
             if (access.isEmpty()) return@mapNotNull null
             total++
-            val place = listOfNotNull(l.city, l.locationCode, l.terminal).joinToString(" · ")
-            if (q.isNotEmpty() && listOf(l.name, l.city, l.locationCode, l.terminal.orEmpty()).none { it.lowercase().contains(q) }) return@mapNotNull null
+            val place = listOfNotNull(at.city, at.code, l.terminal).joinToString(" · ")
+            if (q.isNotEmpty() && listOf(l.name, at.city, at.code, l.terminal.orEmpty()).none { it.lowercase().contains(q) }) return@mapNotNull null
             val zoneLabel = when {
                 l.kind == LoungeKind.RAILWAY -> null
                 l.zone == LoungeZone.INTERNATIONAL -> "International"
                 l.zone == LoungeZone.DOMESTIC -> "Domestic"
+                l.zone == LoungeZone.BOTH -> "Domestic and international"
                 else -> null
             }
             LoungeRow(l.id, l.name, place, l.kind, l.zone, access, zoneLabel)

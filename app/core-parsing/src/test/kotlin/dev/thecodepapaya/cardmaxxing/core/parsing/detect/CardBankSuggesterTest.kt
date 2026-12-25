@@ -6,8 +6,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.DatasetVersion
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Datasets
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
@@ -31,7 +29,7 @@ class CardBankSuggesterTest {
         Product(id, issuer, "$id card", id, kind, network, false, false, null, status = status, aliases = emptyList(), citations = emptyList())
 
     private val catalog = CatalogSnapshot(
-        1, 1, null, null, t0, Datasets(DatasetVersion(1, t0), DatasetVersion(1, t0)),
+        1, 1, null, null, t0,
         issuers = listOf(Issuer("northwind", "Northwind Bank Ltd", "Northwind", null, citations = emptyList()), Issuer("lakeshore", "Lakeshore Bank Ltd", "Lakeshore", null, citations = emptyList())),
         products = listOf(
             product("nw-old", "northwind", ProductKind.CREDIT, Network.VISA, ProductStatus.DISCONTINUED),
@@ -40,7 +38,7 @@ class CardBankSuggesterTest {
             product("nw-daily", "northwind", ProductKind.DEBIT, Network.RUPAY),
             product("ls-harbor", "lakeshore", ProductKind.CREDIT, Network.VISA),
         ),
-        spendCategories = emptyList(), benefitRules = emptyList(), loungeProgrammes = emptyList(), lounges = emptyList(), cardProgrammes = emptyList(),
+        spendCategories = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(),
         senders = listOf(Sender("LKSHOR", "lakeshore", SenderKind.TRANSACTIONAL), Sender("LKSOFR", "lakeshore", SenderKind.PROMOTIONAL)),
         changelog = emptyList(),
     )

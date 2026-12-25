@@ -5,6 +5,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Citation
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,7 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * The parts of catalog.schema.json that a strict decode into the core-model classes does not already enforce
  * (catalog-schema.md section 5). The decode covers required properties, no unknown properties,
- * types and enums; this covers patterns, minimum/maximum, minLength/maxLength, minItems, uniqueItems and the five
+ * types and enums; this covers patterns, minimum/maximum, minLength/maxLength, minItems, uniqueItems and the
  * if/then rules on benefit rules. The cross-reference rules of section 3 are [CatalogCrossCheck].
  *
  * Returns the first problem found, or null when the snapshot conforms.
@@ -26,17 +28,22 @@ object CatalogSchemaCheck {
     private val KEY = Regex("^[a-z][a-z0-9_]{0,63}$")
     private val MERCHANT = Regex("^[a-z0-9][a-z0-9 _.&-]{0,63}$")
     private val SHA256 = Regex("^[0-9a-f]{64}$")
-    private val NORMALISED_NAME = Regex("^[a-z0-9 ]+$")
-    private val LOCATION_CODE = Regex("^[A-Z]{2,5}$")
     private val SENDER_KEY = Regex("^[A-Z0-9]{2,20}$")
     private val DATE = Regex("^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
     private val INSTANT = Regex("^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$")
 
-    private val LOUNGE_TYPES = setOf(
-        BenefitType.DOMESTIC_AIRPORT_LOUNGE,
-        BenefitType.INTERNATIONAL_AIRPORT_LOUNGE,
-        BenefitType.RAILWAY_LOUNGE,
+    /** Visits, rounds and lessons: counted, or unlimited. */
+    private val COUNTED_TYPES = setOf(
+        BenefitType.DOMESTIC_AIRPORT_LOUNGE, BenefitType.INTERNATIONAL_AIRPORT_LOUNGE, BenefitType.AIRPORT_LOUNGE,
+        BenefitType.RAILWAY_LOUNGE, BenefitType.LOUNGE_GUEST_VISIT, BenefitType.GOLF_ROUND, BenefitType.GOLF_LESSON,
+        BenefitType.MEET_AND_GREET, BenefitType.AIRPORT_TRANSFER, BenefitType.SPA_VISIT,
     )
+
+    /** Counted, or saying what they give. */
+    private val OFFER_TYPES = setOf(BenefitType.MOVIE_OFFER, BenefitType.DINING_OFFER)
+
+    /** Never counted: they say what they give. */
+    private val DESCRIBED_TYPES = setOf(BenefitType.CONCIERGE, BenefitType.MEMBERSHIP, BenefitType.INSURANCE_COVER)
     private val EARN_TYPES = setOf(BenefitType.REWARD_RATE, BenefitType.CASHBACK, BenefitType.FUEL_SURCHARGE_WAIVER)
     private val GATE_TYPES = setOf(BenefitType.MILESTONE_REWARD, BenefitType.FEE_WAIVER)
 
@@ -44,16 +51,20 @@ object CatalogSchemaCheck {
 
     /** Optional properties: left out when absent, never null. */
     private val OPTIONAL_KEYS = setOf(
-        "previous_version", "rollback_of", "website", "fees", "not_earned", "mcc_include", "mcc_exclude", "page", "fields", "citation",
+        "previous_version", "rollback_of", "website", "fees", "forex_markup_bp", "not_earned", "mcc_include", "mcc_exclude",
+        "unlimited", "quota_limit", "months", "spend_region", "note", "zones", "except", "page", "fields", "citation",
     )
 
+    /** Optional lists: left out when empty. */
+    private val NON_EMPTY_KEYS = setOf("mcc_include", "mcc_exclude", "zones", "except")
+
     /** Property names whose values are `$defs/instant` or `$defs/date` in the schema. */
-    private val INSTANT_KEYS = setOf("generated_at", "updated_at", "retrieved_at")
+    private val INSTANT_KEYS = setOf("generated_at", "retrieved_at")
     private val DATE_KEYS = setOf("effective_from", "effective_to")
 
     /**
-     * Checks on the raw JSON tree what the typed model no longer shows: date and instant formats, a null or an empty code
-     * list where the property must be left out. The typed model has already parsed them
+     * Checks on the raw JSON tree what the typed model no longer shows: date and instant formats, a null or an empty
+     * list where the property must be left out, and `unlimited` that says false. The typed model has already parsed them
      * into java.time values, which would also accept forms the schema forbids (an offset instead of Z, a five-digit
      * year). Changelog `before`/`after` values are free-form and are not walked.
      */
@@ -64,7 +75,8 @@ object CatalogSchemaCheck {
             when {
                 k == "before" || k == "after" -> null
                 k in OPTIONAL_KEYS && v is JsonNull -> "$k is null"
-                (k == "mcc_include" || k == "mcc_exclude") && v is JsonArray && v.isEmpty() -> "$k is empty"
+                k == "unlimited" && v != JsonPrimitive(true) -> "unlimited is not true"
+                k in NON_EMPTY_KEYS && v is JsonArray && v.isEmpty() -> "$k is empty"
                 else -> walk(v, k)
             }
         }
@@ -82,8 +94,6 @@ object CatalogSchemaCheck {
         if (s.snapshotVersion < 1) return "snapshot_version below 1"
         s.previousVersion?.let { if (it < 1) return "previous_version below 1" }
         s.rollbackOf?.let { if (it < 1) return "rollback_of below 1" }
-        if (s.datasets.cardRules.version < 1) return "datasets.card_rules.version below 1"
-        if (s.datasets.lounges.version < 1) return "datasets.lounges.version below 1"
 
         for (i in s.issuers) {
             id(i.id, "issuer id")?.let { return it }
@@ -100,6 +110,7 @@ object CatalogSchemaCheck {
             p.fees?.let {
                 if (it.joiningPaise.value < 0 || it.annualPaise.value < 0) return "product ${p.id} has a negative fee"
             }
+            p.forexMarkupBp?.let { if (it !in 0..1000) return "product ${p.id} forex_markup_bp out of range" }
             p.notEarned?.let { n ->
                 if (n.categories.isEmpty() && n.mcc.isEmpty()) return "product ${p.id} not_earned is empty"
                 if (n.categories.any { !KEY.matches(it) }) return "product ${p.id} not_earned category breaks the key pattern"
@@ -115,27 +126,14 @@ object CatalogSchemaCheck {
             if (c.name.isEmpty()) return "spend category ${c.id} has an empty name"
         }
         for (r in s.benefitRules) rule(r)?.let { return it }
-        for (lp in s.loungeProgrammes) {
-            id(lp.id, "lounge programme id")?.let { return it }
-            if (lp.name.isEmpty()) return "lounge programme ${lp.id} has an empty name"
-            citations(lp.citations, "lounge programme ${lp.id}")?.let { return it }
-        }
-        for (l in s.lounges) {
-            id(l.id, "lounge id")?.let { return it }
-            if (l.name.isEmpty()) return "lounge ${l.id} has an empty name"
-            if (!NORMALISED_NAME.matches(l.normalisedName)) return "lounge ${l.id} normalised_name breaks its pattern"
-            if (!LOCATION_CODE.matches(l.locationCode)) return "lounge ${l.id} location_code breaks its pattern"
-            if (l.city.isEmpty()) return "lounge ${l.id} has an empty city"
-            if (l.programmeIds.isEmpty()) return "lounge ${l.id} has no programme_ids"
-            if (l.programmeIds.toSet().size != l.programmeIds.size) return "lounge ${l.id} repeats a programme id"
-            l.programmeIds.firstNotNullOfOrNull { id(it, "lounge ${l.id} programme id") }?.let { return it }
-            citations(l.citations, "lounge ${l.id}")?.let { return it }
-        }
         for (cp in s.cardProgrammes) {
             val label = "card programme ${cp.productId}/${cp.programmeId}"
             id(cp.productId, "$label product_id")?.let { return it }
             id(cp.programmeId, "$label programme_id")?.let { return it }
             id(cp.ruleSeries, "$label rule_series")?.let { return it }
+            cp.zones?.let { z -> if (z.zipWithNext().any { (a, b) -> a >= b }) return "$label zones are not ascending and unique" }
+            cp.except.firstNotNullOfOrNull { id(it, "$label except") }?.let { return it }
+            ascending(cp.except, "$label except")?.let { return it }
             date(cp.effectiveFrom, "$label effective_from")?.let { return it }
             cp.effectiveTo?.let { d -> date(d, "$label effective_to")?.let { return it } }
             citations(cp.citations, label)?.let { return it }
@@ -160,7 +158,15 @@ object CatalogSchemaCheck {
         id(r.productId, "$label product_id")?.let { return it }
         if (cp(r.title) !in 1..80) return "$label title length out of range"
         r.quota?.let { if (it < 1) return "$label quota below 1" }
-        r.spendGate?.let { if (it.thresholdPaise.value < 1) return "$label spend_gate threshold below 1 paisa" }
+        r.quotaLimit?.let {
+            if (it.quota < 1) return "$label quota_limit below 1"
+            if (it.period != PeriodType.CALENDAR_MONTH && it.period != PeriodType.CALENDAR_QUARTER) return "$label quota_limit has another period"
+        }
+        r.spendGate?.let {
+            if (it.thresholdPaise.value < 1) return "$label spend_gate threshold below 1 paisa"
+            if ((it.measuredOver == GateMeasuredOver.PREVIOUS_MONTHS) != (it.months != null)) return "$label spend_gate months do not fit"
+            if (it.months != null && it.months !in 1..12) return "$label spend_gate months out of range"
+        }
         when (val e = r.earn) {
             is Earn.Cashback -> if (e.rateBp !in 1..10000) return "$label rate_bp out of range"
             is Earn.Points -> if (e.points < 1 || e.perSpendPaise < 1) return "$label points earn below 1"
@@ -175,27 +181,38 @@ object CatalogSchemaCheck {
         if (r.eligibleMerchants.toSet().size != r.eligibleMerchants.size) return "$label repeats an eligible merchant"
         (codes(r.mccInclude, "$label mcc_include") ?: codes(r.mccExclude, "$label mcc_exclude"))?.let { return it }
         r.rewardDescription?.let { if (cp(it) > 200) return "$label reward_description longer than 200" }
+        r.note?.let { if (it.isBlank() || cp(it) > 200) return "$label note is blank or longer than 200" }
         date(r.effectiveFrom, "$label effective_from")?.let { return it }
         r.effectiveTo?.let { d -> date(d, "$label effective_to")?.let { return it } }
         citations(r.citations, label)?.let { return it }
 
         // The schema's allOf if/then rules, in order.
-        if (r.benefitType in LOUNGE_TYPES) {
-            if (r.quota == null) return "$label is a lounge benefit without a quota"
-            if (r.earn != null) return "$label is a lounge benefit with an earn rate"
-        }
+        val counted = r.quota != null || r.unlimited
+        val described = !r.rewardDescription.isNullOrBlank()
+        if (r.benefitType in COUNTED_TYPES && (!counted || r.earn != null)) return "$label is a visit benefit without a count or with an earn rate"
+        if (r.benefitType in OFFER_TYPES && (!(counted || described) || r.earn != null)) return "$label is an offer that says nothing or has an earn rate"
+        if (r.benefitType in DESCRIBED_TYPES && (counted || !described || r.earn != null)) return "$label is a described benefit with a count or no description"
         if (r.benefitType in EARN_TYPES) {
             if (r.earn == null) return "$label is an earn benefit without an earn rate"
-            if (r.quota != null) return "$label is an earn benefit with a quota"
+            if (counted) return "$label is an earn benefit with a quota"
             if (r.spendGate != null) return "$label is an earn benefit with a spend gate"
         }
         if (r.benefitType in GATE_TYPES) {
             if (r.spendGate == null) return "$label is a ${r.benefitType.name.lowercase()} without a spend gate"
-            if (r.quota != null) return "$label is a spend-threshold benefit with a quota"
+            if (counted) return "$label is a spend-threshold benefit with a quota"
             if (r.earn != null) return "$label is a spend-threshold benefit with an earn rate"
         }
         if (r.earn == null && r.cap != null) return "$label has a cap without an earn rate"
-        if (r.earn != null && (r.quota != null || r.spendGate != null)) return "$label has an earn rate with a quota or gate"
+        if (r.earn != null && (counted || r.spendGate != null)) return "$label has an earn rate with a quota or gate"
+        if (r.unlimited && (r.quota != null || r.quotaLimit != null)) return "$label is unlimited and has a quota"
+        r.quotaLimit?.let {
+            if (r.quota == null) return "$label has a quota_limit without a quota"
+            val longer = r.period == PeriodType.CALENDAR_YEAR || r.period == PeriodType.CARD_ANNIVERSARY_YEAR ||
+                (r.period == PeriodType.CALENDAR_QUARTER && it.period == PeriodType.CALENDAR_MONTH)
+            if (!longer) return "$label has a quota_limit over a period that is not shorter than its own"
+        }
+        val gateNeedsPeriod = r.spendGate?.let { it.measuredOver != GateMeasuredOver.PREVIOUS_MONTHS } == true
+        if (r.period == null && (r.quota != null || r.earn != null || gateNeedsPeriod)) return "$label needs a period"
         return null
     }
 
