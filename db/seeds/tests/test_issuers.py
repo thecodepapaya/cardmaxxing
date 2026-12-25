@@ -156,6 +156,35 @@ class ValidateTest(unittest.TestCase):
         bad["index_sources"] = [source("https://northwind.example/cards", verified="yes")]
         self.assertError("verified must be true or false", self.errors(bad, TIDEWATER))
 
+    def test_a_refused_page_is_verified_only_with_what_confirms_it(self):
+        bad = copy.deepcopy(NORTHWIND)
+        refused = source("https://northwind.example/cards", http_status=403, result="refused (bot challenge)")
+        bad["index_sources"] = [refused]
+        self.assertError("confirmed_by must say", self.errors(bad, TIDEWATER))
+        for result in ("refused (403)", "no answer", "redirect loop"):
+            refused.update(result=result, confirmed_by="web search 2026-12-25, title: Cards")
+            self.assertEqual(self.errors(bad, TIDEWATER), [], result)
+        refused.update(confirmed_by="trust me")
+        self.assertError("on which day", self.errors(bad, TIDEWATER))
+        refused.update(confirmed_by="web search 2026-12-25, title: Cards")
+        for result in ("no such host", "redirected off the issuer's domains (parked.example)", "refused (404)"):
+            refused.update(result=result)
+            self.assertError("or a refusal and confirmed_by", self.errors(bad, TIDEWATER))
+        refused.update(http_status=404, result="refused (bot challenge)")
+        self.assertError("or a refusal and confirmed_by", self.errors(bad, TIDEWATER))
+        refused.update(http_status=404, result="http 404")  # an answer, and not the page
+        self.assertError("or a refusal and confirmed_by", self.errors(bad, TIDEWATER))
+
+    def test_former_urls(self):
+        moved = copy.deepcopy(NORTHWIND)
+        moved["index_sources"][0]["former_urls"] = ["https://northwind.example/old"]
+        self.assertEqual(self.errors(moved, TIDEWATER), [])
+        for bad in (["https://northwind.example/cards"], ["https://northwind.example/o"] * 2):
+            moved["index_sources"][0]["former_urls"] = bad
+            self.assertError("still in use or listed twice", self.errors(moved, TIDEWATER))
+        moved["index_sources"][0]["former_urls"] = "https://northwind.example/old"
+        self.assertError("must be a list", self.errors(moved, TIDEWATER))
+
     def test_a_url_is_used_once(self):
         twin = copy.deepcopy(TIDEWATER)
         twin["domains"] = twin["domains"] + ["northwind.example"]
@@ -223,6 +252,22 @@ class RenderTest(unittest.TestCase):
         self.assertIn("i.issuer_type IS DISTINCT FROM v.issuer_type", self.sql)  # no UPDATE of an equal row
         self.assertIn("website = COALESCE(i.website, v.website)", self.sql)  # a website is only filled in
 
+    def test_the_update_moves_adds_and_turns_on(self):
+        moved = copy.deepcopy(NORTHWIND)
+        moved["index_sources"][0]["former_urls"] = ["https://northwind.example/old"]
+        off = copy.deepcopy(TIDEWATER)
+        off["index_sources"][0].update(verified=False, result="http 404")
+        doc = registry(moved, off)
+        move = "SET url = 'https://northwind.example/cards'\n WHERE url = 'https://northwind.example/old'"
+        sql = reg.render_index_update_sql(doc)
+        self.assertLess(sql.index(move), sql.index("INSERT INTO sources"))  # else the insert makes a second row
+        full = reg.render_registry_sql(doc, TABLE)
+        self.assertLess(full.index(move), full.index("INSERT INTO sources"))
+        turned_on = sql[sql.index("-- Turned on."):]
+        self.assertIn("https://northwind.example/cards", turned_on)
+        self.assertNotIn("tidewater", turned_on)
+        self.assertIn("AND s.description LIKE '[not fetched on %'", turned_on)
+
     def test_no_card_and_no_card_source(self):
         for sql in (self.sql, reg.render_registry_sql(reg.load_registry(), reg.load_rbi())):
             self.assertNotIn("card_products", sql)
@@ -267,13 +312,33 @@ class CheckUrlsTest(unittest.TestCase):
         self.assertFalse(c(200, "https://challenge.example/?to=northwind", "Welcome", domains)[1])
         self.assertFalse(c(200, "https://northwind.example/Page-Not-Found.html", "Page Not Found | Northwind", domains)[1])
 
+    def test_a_dead_or_foreign_address_is_not_a_refusal(self):
+        domains = ["northwind.example"]
+        url = "https://northwind.example/cards"
+        parked = "https://parked.example/"
+        for answer in ((404, url, "Access Denied"), (410, url, ""), (check_urls.NO_SUCH_HOST, url, ""),
+                       (200, parked, "Captcha"), (403, parked, ""), (302, parked, "")):
+            result, ok = check_urls.classify(*answer, domains)
+            self.assertFalse(check_urls.verified_with(result, ok, {"confirmed_by": "web search"}), answer)
+        # A bot-protection vendor's own page is a refusal.
+        self.assertEqual(check_urls.classify(200, "https://validate.perfdrive.com/?x", "Radware Captcha Page", domains),
+                         ("refused (bot challenge)", False))
+
+    def test_a_refusal_keeps_a_confirmed_page_verified_and_a_404_does_not(self):
+        v = check_urls.verified_with
+        self.assertTrue(v("ok", True, {}))
+        self.assertFalse(v("refused (403)", False, {}))
+        self.assertTrue(v("refused (403)", False, {"confirmed_by": "web search"}))
+        self.assertFalse(v("http 404", False, {"confirmed_by": "web search"}))
+
 
 class RepoRegistryTest(unittest.TestCase):
     """The real files, as a whole."""
 
     def test_the_registry_validates_and_the_generated_files_are_current(self):
         outputs = build.registry_outputs()
-        self.assertEqual(sorted(outputs), ["0310_issuer_registry.sql", "0311_blocked_sources_inactive.sql"])
+        self.assertEqual(sorted(outputs), ["0310_issuer_registry.sql", "0311_blocked_sources_inactive.sql",
+                                           "0314_index_sources_update.sql"])
         for name, text in outputs.items():
             self.assertEqual((SEEDS / name).read_text(encoding="utf-8"), text, f"{name} is stale")
 
@@ -297,7 +362,7 @@ class RepoRegistryTest(unittest.TestCase):
         seen = 0
         for i in registry_doc["issuers"]:
             for s in i["index_sources"]:
-                line = next(ln for ln in sql.splitlines() if f"'{s['url']}'" in ln)
+                line = next(ln for ln in sql.splitlines() if f", '{s['url']}', '{i['id']}'" in ln)
                 self.assertTrue(line.rstrip(",").endswith("true)" if s["verified"] else "false)"), line)
                 seen += 1
         self.assertGreater(seen, 0)

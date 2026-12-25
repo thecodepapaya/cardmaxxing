@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The issuer registry: read it, check it, and write the two seed files it feeds.
+"""The issuer registry: read it, check it, and write the three seed files it feeds.
 
     registry.json + rbi_bankwise.csv  ->  ../0310_issuer_registry.sql
+    registry.json                     ->  ../0314_index_sources_update.sql
     ../catalog/catalog_seed.json      ->  ../0311_blocked_sources_inactive.sql
 
 Run through `python3 db/seeds/build.py` (or `--check`); this module has no command line of
@@ -27,11 +28,21 @@ REGISTRY_JSON = HERE / "registry.json"
 RBI_CSV = HERE / "rbi_bankwise.csv"
 REGISTRY_SQL_NAME = "0310_issuer_registry.sql"
 BLOCKED_SQL_NAME = "0311_blocked_sources_inactive.sql"
+INDEX_UPDATE_SQL_NAME = "0314_index_sources_update.sql"
 
 # issuers.issuer_type (db/migrations/0006_discovery.sql).
 ISSUER_TYPES = ("public", "private", "foreign", "small_finance", "payments", "nbfc", "cooperative", "rrb")
 COVERS = ("credit", "debit", "cards")
 MAX_INDEX_SOURCES = 3
+# What a site answers when it refuses the scraper (check_urls.py classify): it says nothing
+# about whether the address is right, so such a page may be verified by `confirmed_by`.
+# A dead host, a 404 or another site's page is an answer about the address, never a refusal.
+REFUSAL_RESULT = re.compile(r"^(refused \((bot challenge|401|403|429|503)\)|no answer|redirect loop)$")
+GONE_STATUS = (404, 410)
+# confirmed_by names its evidence and the day it was seen.
+DATED = re.compile(r"\b20\d\d-\d\d-\d\d\b")
+# The start of an inactive source's description; 0314 turns on only rows that still carry it.
+NOT_FETCHED = "[not fetched on "
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$")
@@ -170,6 +181,7 @@ def validate(registry: dict[str, Any], rbi_rows: list[dict[str, Any]], *,
     seen_ids: set[str] = set()
     seen_names: dict[str, str] = {}
     seen_urls: dict[str, str] = {}
+    former_seen: list[tuple[str, str]] = []
     existing_names = {e["name"].lower(): eid for eid, e in existing_issuers.items()}
 
     for i in registry.get("issuers", []):
@@ -252,8 +264,22 @@ def validate(registry: dict[str, Any], rbi_rows: list[dict[str, Any]], *,
             if not isinstance(verified, bool):
                 errors.append(f"{where}: {url}: verified must be true or false")
             elif verified and (s.get("http_status") != 200 or s.get("result") != "ok"):
-                errors.append(f"{where}: {url}: verified needs http_status 200 and result ok")
+                if not REFUSAL_RESULT.match(s.get("result") or "") or s.get("http_status") in GONE_STATUS:
+                    errors.append(f"{where}: {url}: verified needs http_status 200 and result ok, "
+                                  "or a refusal and confirmed_by")
+                elif not isinstance(s.get("confirmed_by"), str) or not DATED.search(s["confirmed_by"]):
+                    errors.append(f"{where}: {url}: verified but the site refused: confirmed_by must say "
+                                  "what shows this is the right page, and on which day (YYYY-MM-DD)")
+            former = s.get("former_urls", [])
+            if not isinstance(former, list) or any(
+                    not isinstance(u, str) or not u.startswith("https://") for u in former):
+                errors.append(f"{where}: {url}: former_urls must be a list of https URLs")
+                former = []
+            former_seen.extend((u, where) for u in former)
 
+    for n, (u, where) in enumerate(former_seen):
+        if u in seen_urls or u in seeded_urls or u in {x for x, _ in former_seen[:n]}:
+            errors.append(f"{where}: former URL {u} is still in use or listed twice")
     errors.extend(check_rbi(registry, rbi_rows))
     return errors
 
@@ -265,8 +291,69 @@ def source_description(issuer: dict[str, Any], source: dict[str, Any]) -> str:
     what = {"credit": "credit card", "debit": "debit card", "cards": "card"}[source["covers"]]
     text = f"{issuer['short_name']} {what} listing page (index source)"
     if not source["verified"]:
-        text = f"[not fetched on {source['checked_on']}: {source['result']}] {text}"
+        text = f"{NOT_FETCHED}{source['checked_on']}: {source['result']}] {text}"
     return text
+
+
+def render_moves(registry: dict[str, Any]) -> str:
+    """One UPDATE per former address, as 0312 does for the lounge lists: the row keeps its id,
+    and nothing happens when the old row is absent or the new address already has one."""
+    return "".join(
+        f"UPDATE sources\n   SET url = {q(s['url'])}\n WHERE url = {q(old)}\n"
+        f"   AND NOT EXISTS (SELECT 1 FROM sources n WHERE n.url = {q(s['url'])});\n"
+        for i in registry["issuers"] for s in i.get("index_sources", []) for old in s.get("former_urls", []))
+
+
+def index_source_rows(registry: dict[str, Any]) -> list[str]:
+    """The VALUES rows (ord, url, issuer_id, description, active) of every index source."""
+    pairs = [(i, s) for i in registry["issuers"] for s in i.get("index_sources", [])]
+    return [f"    ({n}, {q(s['url'])}, {q(i['id'])}, {q(source_description(i, s))}, "
+            f"{'true' if s['verified'] else 'false'})" for n, (i, s) in enumerate(pairs, 1)]
+
+
+def render_index_insert(src_rows: list[str]) -> str:
+    return ("INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, description, role, active)\n"
+            "SELECT v.url, 2, 'issuer_page', 'html', 'weekly', v.issuer_id, v.description, 'index', v.active\n"
+            "  FROM (VALUES\n" + ",\n".join(src_rows) + "\n"
+            "  ) AS v(ord, url, issuer_id, description, active)\n"
+            "  JOIN issuers i ON i.id = v.issuer_id\n"
+            " WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)\n"
+            " ORDER BY v.ord\n"
+            "ON CONFLICT (url) DO NOTHING;\n")
+
+
+def render_index_update_sql(registry: dict[str, Any]) -> str:
+    """0314: what 0310 gained after databases had applied it."""
+    out: list[str] = []
+    w = out.append
+    w("-- Index sources for databases that applied 0310 before the registry changed: moved\n")
+    w("-- addresses, added pages, and pages seeded inactive whose address is now established.\n")
+    w("-- GENERATED by db/seeds/build.py (issuers/registry.py) from issuers/registry.json.\n")
+    w("-- Do not edit by hand: edit the JSON, then run `python3 db/seeds/build.py`.\n")
+    w("--\n")
+    w("-- Idempotent, and it never overrules a later decision: a source is turned on only while\n")
+    w("-- its description still starts with the mark 0310 gave it when it was seeded inactive, and\n")
+    w("-- turning it on removes the mark; and only if it was never fetched, so one turned on by\n")
+    w("-- hand (which keeps the mark) and then blocked stays off too.\n")
+    w("-- On a fresh database 0310 has done all of this and nothing here changes a row.\n\n")
+    w("SET standard_conforming_strings = on;\n\n")
+    w("-- Moved: the row keeps its id.\n")
+    w(render_moves(registry) or "-- No index source has moved.\n")
+    src_rows = index_source_rows(registry)
+    if not src_rows:
+        return "".join(out)
+    w("\n-- Added: existing URLs are filtered out first, so a re-run draws no sources.id.\n")
+    w(render_index_insert(src_rows))
+    active = [f"    ({q(s['url'])}, {q(source_description(i, s))})"
+              for i in registry["issuers"] for s in i.get("index_sources", []) if s["verified"]]
+    if active:
+        w("\n-- Turned on.\n")
+        w("UPDATE sources s\n   SET active = true,\n       description = v.description\n  FROM (VALUES\n")
+        w(",\n".join(active) + "\n")
+        w("  ) AS v(url, description)\n WHERE s.url = v.url\n   AND s.role = 'index'\n   AND NOT s.active\n")
+        w(f"   AND s.description LIKE {q(NOT_FETCHED + '%')}\n")
+        w("   AND s.fetch_state = 'ok'\n   AND s.consecutive_errors = 0\n   AND s.last_fetched_at IS NULL;\n")
+    return "".join(out)
 
 
 def render_registry_sql(registry: dict[str, Any], rbi_rows: list[dict[str, Any]]) -> str:
@@ -283,7 +370,7 @@ def render_registry_sql(registry: dict[str, Any], rbi_rows: list[dict[str, Any]]
     w("-- A new file, after 0300 (which creates most of the issuer rows), because a seed file a\n")
     w("-- database has applied never runs there again (server-interfaces.md 3.2, 6). Idempotent:\n")
     w("-- a second load changes no row, touches no updated_at and draws no sources.id.\n")
-    w("-- An index source that could not be fetched when it was added is inserted inactive.\n")
+    w("-- An index source whose address is not established is inserted inactive.\n")
     w("-- Public registry data only. No personal data.\n\n")
     w("SET standard_conforming_strings = on;\n\n")
     w("-- Needs migration 0006_discovery.sql (issuers.issuer_type, sources.role).\n")
@@ -330,25 +417,15 @@ def render_registry_sql(registry: dict[str, Any], rbi_rows: list[dict[str, Any]]
 
     w("-- Index sources: the issuers' own card listing pages (issuer_page, tier 2, role index,\n")
     w("-- weekly). Existing URLs are filtered out before the insert, so a re-run draws no\n")
-    w("-- sources.id. active = false: the page did not answer the scraper's user agent when it\n")
-    w("-- was added (registry.json has the result); the owner turns it on after checking it.\n")
-    src_rows = []
-    n = 0
-    for i in issuers:
-        for s in i.get("index_sources", []):
-            n += 1
-            src_rows.append(f"    ({n}, {q(s['url'])}, {q(i['id'])}, {q(source_description(i, s))}, "
-                            f"{'true' if s['verified'] else 'false'})")
+    w("-- sources.id. active = false: the right page is not established (registry.json has what\n")
+    w("-- answered). A database that applied this file earlier gets later changes from 0314.\n")
+    moves = render_moves(registry)
+    if moves:
+        w("-- Pages that moved keep their row (also 0314), so a full reload makes no second one.\n")
+        w(moves + "\n")
+    src_rows = index_source_rows(registry)
     if src_rows:
-        w("INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, description, role, active)\n")
-        w("SELECT v.url, 2, 'issuer_page', 'html', 'weekly', v.issuer_id, v.description, 'index', v.active\n")
-        w("  FROM (VALUES\n")
-        w(",\n".join(src_rows) + "\n")
-        w("  ) AS v(ord, url, issuer_id, description, active)\n")
-        w("  JOIN issuers i ON i.id = v.issuer_id\n")
-        w(" WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)\n")
-        w(" ORDER BY v.ord\n")
-        w("ON CONFLICT (url) DO NOTHING;\n")
+        w(render_index_insert(src_rows))
     return "".join(out)
 
 

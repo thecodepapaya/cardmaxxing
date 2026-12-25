@@ -4,7 +4,7 @@
     "The issuer registry (decisions.md P37): issuers, never cards. Hand-edited; db/seeds/build.py turns it into 0310_issuer_registry.sql. See README.md here.",
     "name and short_name of an issuer an earlier seed file creates are that file's and cannot change here. Names of issuers added here expand the regulator's table name; the exact legal form was not checked against a second source.",
     "issuer_type follows the group the regulator's table lists the bank under. domains are the hosts discover may keep links on: the website's host with and without www, the hosts of the index sources, and any other host the home page links its cards on.",
-    "Each index source records how it was found (found_via) and what answered the scraper's user agent on checked_on (http_status, result). verified false means it did not answer; it is seeded inactive.",
+    "Each index source records how it was found (found_via) and what answered the scraper's user agent on checked_on (http_status, result). verified true: it is the bank's page and is seeded active, either because it answered (result ok) or, when the site refuses automated requests, because of what confirmed_by names. verified false: the right page is not established; seeded inactive. former_urls: addresses the same source had before.",
     "No web address here was typed from memory: each came from a redirect of the bank's older address, a link on its own site, a sibling path that was then fetched, or a web search result on 2026-12-25 (found_via says which)."
   ],
   "rbi_table": {
@@ -72,17 +72,22 @@
           "found_via": "web search",
           "http_status": 403,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Apply for Credit Card Online"
         },
         {
-          "url": "https://bankofindia.bank.in/cards2",
+          "url": "https://bankofindia.bank.in/debit-card",
           "covers": "debit",
           "found_via": "web search",
           "http_status": 403,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "former_urls": [
+            "https://bankofindia.bank.in/cards2"
+          ],
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Apply for a Debit Card Online"
         }
       ],
       "website_result": "refused (bot challenge)"
@@ -105,17 +110,22 @@
           "found_via": "web search",
           "http_status": null,
           "result": "no answer",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit Cards - Bank of Maharashtra"
         },
         {
-          "url": "https://bankofmaharashtra.bank.in/credit-cards",
+          "url": "https://bankofmaharashtra.bank.in/bom-sbi-credit-cards",
           "covers": "credit",
           "found_via": "web search",
           "http_status": null,
           "result": "no answer",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "former_urls": [
+            "https://bankofmaharashtra.bank.in/credit-cards"
+          ],
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: BoM SBI Credit Cards - Bank of Maharashtra"
         }
       ],
       "website_result": "no answer"
@@ -450,9 +460,9 @@
           "url": "https://creditcards.bandhan.bank.in/",
           "covers": "credit",
           "found_via": "home page link",
-          "http_status": null,
-          "result": "no answer",
-          "verified": false,
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
           "checked_on": "2026-12-25"
         },
         {
@@ -518,8 +528,19 @@
           "found_via": "web search",
           "http_status": 200,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Choose from CSB Visa, MasterCard and RuPay Debit Cards"
+        },
+        {
+          "url": "https://www.csb.bank.in/csb-bank-edge-credit-card",
+          "covers": "credit",
+          "found_via": "web search (the page of its own credit cards, Edge and Edge+; no separate listing page found)",
+          "http_status": 200,
+          "result": "refused (bot challenge)",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Edge+ CSB Bank RuPay Credit Card"
         }
       ],
       "website_result": "refused (bot challenge)"
@@ -568,6 +589,15 @@
           "result": "ok",
           "verified": true,
           "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.dhan.bank.in/Rupay-card/",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
         }
       ],
       "website_result": "ok"
@@ -590,8 +620,9 @@
           "found_via": "web search",
           "http_status": 200,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Credit Cards - Apply Online & Get Instant Approval, No Annual Fees"
         },
         {
           "url": "https://www.federal.bank.in/cards",
@@ -599,8 +630,19 @@
           "found_via": "web search",
           "http_status": 200,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Check out various types of cards offered"
+        },
+        {
+          "url": "https://www.federal.bank.in/debit-cards",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 200,
+          "result": "refused (bot challenge)",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit Cards: Compare & Apply for ATM Cards Online in India"
         }
       ],
       "website_result": "refused (bot challenge)"
@@ -852,13 +894,24 @@
           "url": "https://www.kvb.bank.in/personal/cards/kvb-debit-cards/savings-current/",
           "covers": "debit",
           "found_via": "web search",
-          "http_status": 302,
-          "result": "redirect loop",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 403,
+          "result": "refused (403)",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit Card for Savings and Current Account"
+        },
+        {
+          "url": "https://www.kvb.bank.in/personal/cards/kvb-credit-cards/kvb-credit-card/",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (403)",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: KVB Credit Card"
         }
       ],
-      "website_result": "redirect loop"
+      "website_result": "refused (403)"
     },
     {
       "id": "kotak",
@@ -969,17 +1022,19 @@
           "found_via": "web search",
           "http_status": 403,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit Card"
         },
         {
           "url": "https://www.southindianbank.bank.in/personal/cards/credit-card",
           "covers": "credit",
           "found_via": "web search",
-          "http_status": 403,
-          "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Credit Card"
         }
       ],
       "website_result": "refused (bot challenge)"
@@ -1035,8 +1090,19 @@
           "found_via": "web search",
           "http_status": null,
           "result": "no answer",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit Card - Cashback Benefit On Online Spends & Enjoy Exciting Offers Every Month"
+        },
+        {
+          "url": "https://www.yes.bank.in/personal-banking/yes-individual/cards/credit-cards",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": null,
+          "result": "no answer",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Yes bank; the same search returns its card pages under this path (elite-plus-credit-card, pop-club-credit-card)"
         }
       ],
       "website_result": "no answer"
@@ -1082,6 +1148,15 @@
           "url": "https://www.dbs.bank.in/in/credit-cards/default.html",
           "covers": "credit",
           "found_via": "home page link",
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25"
+        },
+        {
+          "url": "https://www.dbs.bank.in/digibank/in/cards/debit-cards/default.page",
+          "covers": "debit",
+          "found_via": "web search",
           "http_status": 200,
           "result": "ok",
           "verified": true,
@@ -1154,22 +1229,24 @@
           "url": "https://www.sbm.bank.in/personal-banking/cards",
           "covers": "cards",
           "found_via": "web search",
-          "http_status": 403,
-          "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Best Cards"
         },
         {
           "url": "https://www.sbm.bank.in/personal-banking/cards/debit-card",
           "covers": "debit",
           "found_via": "web search",
-          "http_status": 403,
-          "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Premium Debit Card"
         }
       ],
-      "website_result": "refused (bot challenge)"
+      "website_result": "ok"
     },
     {
       "id": "standard-chartered",
@@ -1220,13 +1297,14 @@
           "url": "https://www.airtelpayments.bank.in/products/cards",
           "covers": "debit",
           "found_via": "web search",
-          "http_status": 403,
-          "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Apply for RuPay Debit Card Online"
         }
       ],
-      "website_result": "refused (bot challenge)"
+      "website_result": "ok"
     },
     {
       "id": "fino-payments-bank",
@@ -1340,22 +1418,24 @@
           "url": "https://www.au.bank.in/personal-banking/credit-cards",
           "covers": "credit",
           "found_via": "parent path of a product page in the hand-typed source seed; never fetched",
-          "http_status": 403,
-          "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Apply for Credit Card Online & Get Instant Approval - AU Small Finance Bank"
         },
         {
           "url": "https://www.au.bank.in/personal-banking/debit-cards",
           "covers": "debit",
           "found_via": "web search",
-          "http_status": 403,
-          "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "http_status": 200,
+          "result": "ok",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit Cards - Apply for Debit Card Online"
         }
       ],
-      "website_result": "refused (bot challenge)"
+      "website_result": "ok"
     },
     {
       "id": "capital-sfb",
@@ -1399,8 +1479,9 @@
           "found_via": "web search",
           "http_status": 503,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Apply for Equitas Credit Cards Online| Rewards & Travel Benefits"
         },
         {
           "url": "https://equitas.bank.in/personal-banking/pay/debit-cards/",
@@ -1408,8 +1489,9 @@
           "found_via": "web search",
           "http_status": 503,
           "result": "refused (bot challenge)",
-          "verified": false,
-          "checked_on": "2026-12-25"
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Equitas Small Finance Bank; the same search returns its card pages under this path (visa-debit-card)"
         }
       ],
       "website_result": "refused (bot challenge)"
@@ -1425,8 +1507,28 @@
         "www.esaf.bank.in",
         "esaf.bank.in"
       ],
-      "index_sources": [],
-      "no_index_reason": "The site refuses automated requests (403), so no listing page could be read, and a web search on 2026-12-25 found none on its domain.",
+      "index_sources": [
+        {
+          "url": "https://www.esaf.bank.in/account/debit-cards/",
+          "covers": "debit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: Debit cards"
+        },
+        {
+          "url": "https://www.esaf.bank.in/credit-card/",
+          "covers": "credit",
+          "found_via": "web search",
+          "http_status": 403,
+          "result": "refused (bot challenge)",
+          "verified": true,
+          "checked_on": "2026-12-25",
+          "confirmed_by": "web search 2026-12-25, the page's title in the result: ESAF Small Finance Bank - Personal Banking, NRI Banking, Micro-Banking Services; the result's text is about its Inori RuPay Platinum credit card"
+        }
+      ],
       "website_result": "refused (bot challenge)"
     },
     {

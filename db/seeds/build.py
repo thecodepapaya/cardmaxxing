@@ -13,7 +13,8 @@ and every loader applies only the top-level NNNN_*.sql files, in lexical order:
     03xx  templates/, templates-more/banks/, templates-more/cards/
                      -> 0300_sms_senders_templates.sql (this file)
           issuers/   -> 0310_issuer_registry.sql (issuers/registry.py: the issuer registry,
-                        checked against the regulator's bank-wise table)
+                        checked against the regulator's bank-wise table) and
+                        0314_index_sources_update.sql (its later index source changes)
           catalog/   -> 0311_blocked_sources_inactive.sql (the sources catalog_seed.json
                         records as blocked)
           senders/   -> 0313_header_list_senders.sql (senders/seed.py: the headers the
@@ -57,6 +58,7 @@ CATALOG_SEED = HERE / "catalog" / "catalog_seed.json"
 LOUNGE_SOURCES = HERE / "lounges" / "sources.json"
 REGISTRY_SQL = HERE / issuer_registry.REGISTRY_SQL_NAME
 BLOCKED_SQL = HERE / issuer_registry.BLOCKED_SQL_NAME
+INDEX_UPDATE_SQL = HERE / issuer_registry.INDEX_UPDATE_SQL_NAME
 HEADER_SENDERS_SQL = HERE / header_senders.SQL_NAME
 
 # Template libraries in load order: (label, sender registry, template files glob).
@@ -274,7 +276,7 @@ def build_sms(check: bool) -> list[str]:
 def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = issuer_registry.REGISTRY_JSON,
                      rbi_csv: Path = issuer_registry.RBI_CSV, catalog_seed: Path = CATALOG_SEED,
                      lounge_sources: Path = LOUNGE_SOURCES) -> dict[str, str]:
-    """The text of 0310 and 0311, by file name. Raises BuildError when the registry is
+    """The text of 0310, 0311 and 0314, by file name. Raises BuildError when the registry is
     wrong: checked against the issuers and source URLs the earlier seed files create, and
     against the regulator's table. `m` is merge()'s result (computed when not given)."""
     registry = issuer_registry.load_registry(registry_json)
@@ -298,6 +300,7 @@ def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = i
     return {
         REGISTRY_SQL.name: issuer_registry.render_registry_sql(registry, rbi_rows),
         BLOCKED_SQL.name: issuer_registry.render_blocked_sql(issuer_registry.blocked_seed_urls(catalog)),
+        INDEX_UPDATE_SQL.name: issuer_registry.render_index_update_sql(registry),
     }
 
 
@@ -374,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"build.py: wrote {SMS_SQL.name}")
 
-    names = f"{REGISTRY_SQL.name}, {BLOCKED_SQL.name}"
+    names = f"{REGISTRY_SQL.name}, {BLOCKED_SQL.name}, {INDEX_UPDATE_SQL.name}"
     try:
         stale = build_registry(args.check)
     except BuildError as e:

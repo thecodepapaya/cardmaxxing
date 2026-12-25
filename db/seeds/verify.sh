@@ -10,6 +10,8 @@
 #      same load through the psql path (PSQL=...) gives the same rows.
 #   5. a source whose URL moved (0312): a database holding the old URL ends with the same
 #      row under the new URL, from 0312 alone and from a full reload.
+#   6. the registry's later index source changes (0314) reach a database seeded before them,
+#      and a source switched off since stays off.
 # The container is removed on exit. Needs Docker and uv.
 #
 #   db/seeds/verify.sh                       postgres:19-alpine (deploy's image)
@@ -241,5 +243,54 @@ if [[ -n "$moves" ]]; then
     PSQL="docker exec -i $name psql -U postgres -d seeds_psql" SEEDS_SKIP_CHECK=1 "$here/load.sh" --migrate >/dev/null
     same_as_before "a full reload over the old URL made a second row or left the old URL"
     echo "verify.sh: moved source URLs keep their row ($(wc -l <<< "$moves" | tr -d ' ') moved; 0312 alone, twice, and a full reload)"
+fi
+# The registry's later changes (0314): a database seeded before them, as production was, has the
+# moved pages under their old URL and the since confirmed ones inactive with 0310's mark. 0314
+# alone, twice, and a full reload must each end in the same rows as a fresh load.
+index_before="$(cd "$here" && python3 - <<'EOF'
+import json, sys
+sys.path.insert(0, "issuers")
+import registry as reg
+for i in reg.load_registry()["issuers"]:
+    for s in i["index_sources"]:
+        if s.get("confirmed_by"):
+            old = reg.source_description(i, {**s, "verified": False})
+            print(f"UPDATE sources SET active = false, description = {reg.q(old)} WHERE url = {reg.q(s['url'])};")
+        for former in s.get("former_urls", []):
+            print(f"UPDATE sources SET url = {reg.q(former)} WHERE url = {reg.q(s['url'])};")
+EOF
+)"
+if [[ -n "$index_before" ]]; then
+    dump seeds_psql | norm > "$work/index-before"
+    index_same() {
+        dump seeds_psql | norm > "$work/index-after"
+        if ! diff -u "$work/index-before" "$work/index-after" > "$work/diff4"; then
+            head -40 "$work/diff4" >&2
+            echo "verify.sh: FAIL $1" >&2
+            exit 1
+        fi
+    }
+    psql_db seeds_psql -f - <<< "$index_before"
+    dump seeds_psql | norm > "$work/index-old"
+    ! diff -q "$work/index-before" "$work/index-old" >/dev/null || { echo "verify.sh: FAIL the old state is not old" >&2; exit 1; }
+    psql_db seeds_psql -f - < "$here/0314_index_sources_update.sql"
+    index_same "0314 did not bring an older database to the registry"
+    psql_db seeds_psql -f - < "$here/0314_index_sources_update.sql"
+    index_same "0314 applied twice changed the database"
+    psql_db seeds_psql -f - <<< "$index_before"
+    PSQL="docker exec -i $name psql -U postgres -d seeds_psql" SEEDS_SKIP_CHECK=1 "$here/load.sh" --migrate >/dev/null
+    index_same "a full reload over an older registry differs from a fresh load"
+    # An added page is inserted; one switched off after 0314 stays off. Rolled back.
+    got="$({
+        echo "BEGIN; CREATE TEMP TABLE t ON COMMIT DROP AS SELECT url FROM sources WHERE role = 'index' AND active ORDER BY url LIMIT 3;"
+        echo "DELETE FROM sources WHERE url = (SELECT min(url) FROM t);"
+        echo "UPDATE sources SET active = false, fetch_state = 'blocked' WHERE url = (SELECT max(url) FROM t);"
+        # Turned on by hand (the mark stays), then blocked by fetch.
+        echo "UPDATE sources SET active = false, fetch_state = 'blocked', consecutive_errors = 6, description = '[not fetched on 2026-12-25: no answer] x' WHERE url = (SELECT url FROM t ORDER BY url OFFSET 1 LIMIT 1);"
+        cat "$here/0314_index_sources_update.sql"
+        echo "SELECT string_agg(s.active::text, ' ' ORDER BY s.url) FROM sources s JOIN t USING (url); ROLLBACK;"
+    } | psql_db seeds_psql -At -f -)"
+    [[ "$got" == "true false false" ]] || { echo "verify.sh: FAIL 0314 added or switched on the wrong source: $got" >&2; exit 1; }
+    echo "verify.sh: 0314 moves, adds and turns on index sources, and leaves one switched off since as it is"
 fi
 echo "verify.sh: OK"

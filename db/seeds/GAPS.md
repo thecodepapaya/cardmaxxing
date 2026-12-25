@@ -33,28 +33,24 @@ Sections: [All issuers](#all-issuers) · [Issuer registry](#issuer-registry) · 
 
 ## Issuer registry
 
-Added 2026-12-25 (`issuers/registry.json`, `0310_issuer_registry.sql`, `0311_blocked_sources_inactive.sql`; decisions.md P37). Checked on that day from one machine, with the scraper's user agent.
+Added 2026-12-25 (`issuers/registry.json`, `0310_issuer_registry.sql`, `0311_blocked_sources_inactive.sql`, `0314_index_sources_update.sql`; decisions.md P37). Checked on that day from one machine, with the scraper's user agent.
 
-- **19 of 89 index sources did not answer and are seeded inactive.** Nothing is discovered for these issuers until the owner checks the page and turns the source on, or the issuer's documents are reached another way. Most of these addresses came from a web search and were never fetched; `found_via` in `registry.json` says so for each. Two differ: Bandhan's credit card site is linked from the bank's home page, and AU's credit card listing is the parent path of the product page in the hand-typed seed.
+- **18 of 97 index sources refuse the scraper.** They are active, because a web search limited to the bank's domain returned each as its card page (`confirmed_by` in `registry.json`); nobody read the pages themselves. Nothing is discovered for these pages until a fetch gets through. Each failed night counts: 3 nights, then once a week, and at 6 failures (about 3 weeks) they turn `blocked` and inactive (deploy/README.md, "Turn a source on again"). Federal's are `needs_render` instead: asked once a week, never blocked. They cost under 40 requests and about 4 minutes a night, and do not make a run `partial`. Another network, such as the VM, may be answered differently.
 
   | Issuer | What answered | Sources |
   |---|---|---|
   | BOI | refused (bot challenge) | 2 |
-  | Bank of Maharashtra | no answer | 2 |
-  | Bandhan | no answer | 1 |
-  | CSB | refused (bot challenge) | 1 |
-  | Federal Bank | refused (bot challenge) | 2 |
-  | KVB | redirect loop | 1 |
-  | South Indian Bank | refused (bot challenge) | 2 |
-  | YES BANK | no answer | 1 |
-  | SBM Bank India | refused (bot challenge) | 2 |
-  | Airtel PB | refused (bot challenge) | 1 |
-  | AU Bank | refused (bot challenge) | 2 |
-  | Equitas | refused (bot challenge) | 2 |
+  | Bank of Maharashtra | no answer (time-out; perhaps only from this network) | 2 |
+  | CSB | refused (bot challenge) | 2 |
+  | Federal Bank | refused (bot challenge, HTTP 200) | 3 |
+  | KVB | refused (403) | 2 |
+  | South Indian Bank | refused (bot challenge) now and then; the credit card page answered | 1 |
+  | YES BANK | no answer | 2 |
+  | Equitas | refused the scraper's user agent; a browser's user agent gets the page | 2 |
+  | ESAF Bank | refused (403) | 2 |
 
-- **ESAF Small Finance Bank has no index source.** Its site returns 403 and a web search found no listing page on its domain.
-- **A 200 answer is not proof of a usable page.** A source counts as verified when the page answered HTTP 200 on the issuer's domain and was not a challenge or error page. Nobody read each page to confirm it lists every card. Some answer with little text and need a browser to render (seen: DBS credit cards, slice, Jio Payments Bank); fetch marks those `needs_render`.
-- **Coverage per issuer is one to three pages.** Business, corporate, prepaid, forex and NRI card pages are left out. A bank whose listing is split over more pages than that is covered in part. No credit card listing was found for: Central Bank, SBI, CSB, KVB, Nainital Bank, YES BANK, Airtel PB, Fino Payments Bank, IPPB, Jio Payments Bank, NSDL Payments Bank, Capital SFB, Jana Bank, Shivalik Bank (most issue none of their own; the table shows which have credit cards outstanding). No debit card listing was found for: Dhanlaxmi Bank, Amex, DBS Bank India, HSBC India, slice, SBI Card, BOBCARD.
+- **A 200 answer is not proof of a usable page.** A source counts as verified when the page answered HTTP 200 on the issuer's domain and was not a challenge or error page. Nobody read each page to confirm it lists every card. Some answer with little text and need a browser to render (seen: DBS credit cards and SBI Card, whose HTML holds no text; slice and Jio Payments Bank hold little); fetch marks those `needs_render`.
+- **Coverage per issuer is one to three pages.** Business, corporate, prepaid, forex and NRI card pages are left out. A bank whose listing is split over more pages than that is covered in part. No credit card listing was found for: Central Bank (its credit card page names no card), SBI, Nainital Bank, Airtel PB, Fino Payments Bank, IPPB, Jio Payments Bank, NSDL Payments Bank, Capital SFB, Jana Bank, Shivalik Bank (most issue none of their own; the table shows which have credit cards outstanding). No debit card listing was found for: Amex, slice, SBI Card, BOBCARD. HSBC India's debit card page is already a hand-typed document source (`0140`), so it cannot also be an index source, and discover does not read it. CSB's credit card source is the page of its Edge cards, not a listing.
 - **Listing pages that show another issuer's cards.** Bank of Baroda's home page labels its credit cards "BOBCARD Ltd", so its credit card listing probably shows BOBCARD's cards, and some banks list co-branded cards another company issues (seen in page titles: Punjab & Sind Bank "PSB SBI Co-branded Credit Card", Karnataka Bank "Co-Branded Credit Card"). Discover will propose those under the bank; the owner rejects them in review. Not read page by page.
 - **Names of the 26 new issuers** expand the regulator's table name (for example "CITY UNION BANK LTD." to "City Union Bank Limited"). The exact legal form was not checked against a second source. Names of the 32 existing issuers are unchanged, including the short forms the SMS seed chose ("Bandhan Bank", "Federal Bank").
 - **Card companies (NBFCs).** `sbi-card` and `bobcard` are in the registry as `nbfc`. No public regulator list of card-issuing NBFCs was found, so this group is not checked by `check_rbi.py`, and any other card-issuing NBFC is missing. Their size rank uses the parent bank's credit card count, because the regulator's table reports their cards there.

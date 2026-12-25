@@ -14,7 +14,7 @@ The list of card issuers the server knows, and where each one lists its cards. I
 | `check_rbi.py` | Fails when a bank in the table with cards outstanding is neither in the registry nor in `skipped` with a reason. `build.py --check` runs the same check. |
 | `check_urls.py` | Fetches every website and listing page with the scraper's user agent and, with `--write`, records what answered. Needs the network; no test runs it. |
 
-Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive, unless this database has already fetched one). Tests: `db/seeds/tests/test_issuers.py`.
+Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources), `0314_index_sources_update.sql` (moved, added and since confirmed index sources, for databases that applied `0310` earlier) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive, unless this database has already fetched one). Tests: `db/seeds/tests/test_issuers.py`.
 
 ## An entry
 
@@ -39,7 +39,10 @@ Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` 
 - `rbi_name`: the bank's name exactly as the regulator's table prints it, or `null` for an issuer the table has no row for. `counted_under` names the table row that reports a card company's cards (its parent bank).
 - `domains`: the lower-case host names discover may keep links on. A link on any other host is dropped, so list every host the issuer publishes cards on, with and without `www`.
 - `index_sources`: one to three listing pages, each on one of `domains`. `covers` is `credit`, `debit` or `cards` (both). An entry with none needs a `no_index_reason`.
-- `found_via`, `http_status`, `result`, `verified`, `checked_on`: how the address was found and what answered the scraper's user agent on that day. `check_urls.py --write` fills the last four. **A source with `verified: false` is seeded with `active = false`**, and its description says why.
+- `found_via`, `http_status`, `result`, `verified`, `checked_on`: how the address was found and what answered the scraper's user agent on that day. `check_urls.py --write` fills the last four.
+- **`verified: true` means this is the bank's page for its cards**, and the source is seeded active. Either the page answered (`result` `ok`), or the site refused the request (a refusal, no answer, a redirect loop) and `confirmed_by` says what else shows the address is right, such as the page's title in a web search limited to the bank's domains, and on which day (the build wants a date; it cannot judge the evidence). A 404 or 410, a host that does not resolve or a redirect to another site is never verified (decisions.md P46). The fetcher records a refusal itself and backs off (3 failed nights: 7 days; 6: `blocked` and off).
+- **`verified: false`: the right page is not established.** It is seeded with `active = false`, and its description says why.
+- `former_urls`: addresses this source had before. The seeds give the existing row the new address, so its fetches and facts stay.
 - `size_rank` is not typed: it is the decile (0 to 9) of the issuer's cards outstanding among the banks of the table. It only orders work.
 
 `skipped` lists banks of the table that are deliberately left out, each with a `reason`.
@@ -49,15 +52,15 @@ Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` 
 1. A new issuer: add an entry. Take the address from the bank's own redirect or a link on its site, not from memory. Run `python3 db/seeds/issuers/check_urls.py --only <id> --write`.
 2. A new month of the regulator's table: replace `rbi_bankwise.csv` (keep the columns and the source lines), run `python3 db/seeds/issuers/check_rbi.py`, and add or skip each bank it names.
 3. `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
-4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0314`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it.
-5. To turn on an index source that was seeded inactive, check that it answers (`check_urls.py`), then set `active = true` on the row; a seed file is the durable way.
+4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0315`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it. `0314` does that for index sources: it moves `former_urls`, adds missing pages, and turns on a verified one only while its description still carries the mark it got when seeded inactive and it was never fetched, so one switched off or blocked later stays off. Once `0314` has been applied in production, the next change needs its own new file.
+5. To turn on an index source that was seeded inactive, establish the page (it answers, or `confirmed_by`) and rebuild; a seed file is the durable way.
 
 Never add a card or a card's document here. A card's page and documents are found by discover from the listing pages.
 
 ## What is in it, 2026-12-25
 
 - 58 entries: 55 banks of the regulator's table, 2 card companies (`sbi-card`, `bobcard`) and `onecard`, which is not an issuer (a co-brand programme of several banks; the SMS seed created the row, so it stays, with no type, no domains and no index source). 32 of the ids existed before; 26 are new.
-- 89 index sources. 70 answered HTTP 200 on their issuer's domain and are active. 19 did not and are inactive.
+- 97 index sources, all active: 79 answered HTTP 200 on their issuer's domain, 18 (9 issuers) refused the scraper and are confirmed by a web search. None is inactive.
 - No address was typed from memory. Each website is where the bank's older address redirected, or was confirmed by a fetch; each listing page is a link on the bank's own site, a sibling path that was then fetched, or, for the sites that refuse automated requests, an address on the bank's domain returned by a web search (not fetched). `found_via` says which.
 
 What is unverified or missing is in [../GAPS.md](../GAPS.md#issuer-registry).

@@ -6,10 +6,13 @@
     python3 db/seeds/issuers/check_urls.py --only ID ...    just these issuers
 
 One plain GET per URL with the scraper's own user agent (`cardmaxxing-scraper/1.0`), through
-`curl`, following redirects. Nothing is done to look like a browser: a page that refuses
-this request will refuse the scraper too, and that is what the record is for. A source is
-`verified` only when the answer is HTTP 200, is still on one of the issuer's domains and is
-not a bot-challenge page; anything else is seeded inactive (0310_issuer_registry.sql).
+`curl`, following redirects, over HTTP/1.1 and keeping cookies, because that is how the
+scraper asks (some sites refuse curl's HTTP/2 and answer this). Nothing is done to look like a
+browser: a page that refuses this request will refuse the scraper too, and that is what the
+record is for. A source is
+`verified` when the answer is HTTP 200, is still on one of the issuer's domains and is not a
+bot-challenge page, or when the site refused the request and the entry's `confirmed_by` says
+what else shows the page is right. Anything else is seeded inactive (0310_issuer_registry.sql).
 
 With --write, each index source gets `http_status`, `result`, `verified` and `checked_on`,
 and each issuer gets `website_result`. Then run `python3 db/seeds/build.py`.
@@ -38,15 +41,25 @@ USER_AGENT = "cardmaxxing-scraper/1.0"  # scraper/scraper/core/config.py DEFAULT
 CHALLENGE_TITLE = re.compile(r"(?i)just a moment|attention required|radware|access denied|request rejected|captcha")
 # Titles of error pages some sites serve with HTTP 200.
 NOT_FOUND_TITLE = re.compile(r"(?i)page not found|\b404\b")
+# Hosts of bot-protection vendors: a redirect there is a refusal, to any other site it is not.
+CHALLENGE_HOSTS = {"validate.perfdrive.com"}
+# The status fetch() gives when a host name does not resolve (curl exit 6): a dead address.
+NO_SUCH_HOST = 0
 
 
 def classify(http_status: int | None, final_url: str, title: str, domains: list[str]) -> tuple[str, bool]:
     """(result, verified) for one answer. `http_status` None means no answer at all."""
     if http_status is None:
         return "no answer", False
+    if http_status == NO_SUCH_HOST:
+        return "no such host", False
+    if http_status in reg.GONE_STATUS:
+        return f"http {http_status}", False
+    host = urlsplit(final_url).hostname if final_url else None
+    if host not in domains and host not in CHALLENGE_HOSTS:
+        return f"redirected off the issuer's domains ({host})", False
     if CHALLENGE_TITLE.search(title or ""):
         return "refused (bot challenge)", False
-    host = urlsplit(final_url).hostname if final_url else None
     if 300 <= http_status < 400:
         return "redirect loop", False
     if http_status in (401, 403, 429, 503):
@@ -60,15 +73,23 @@ def classify(http_status: int | None, final_url: str, title: str, domains: list[
     return "ok", True
 
 
+def verified_with(result: str, ok: bool, source: dict) -> bool:
+    """A refusal does not unsettle an address `confirmed_by` establishes; a 404 or a
+    redirect to another site does."""
+    return ok or bool(source.get("confirmed_by") and reg.REFUSAL_RESULT.match(result))
+
+
 def fetch(url: str, timeout: int = 40) -> tuple[int | None, str, str]:
     """(status or None, final URL, page title)."""
     with tempfile.NamedTemporaryFile(suffix=".html") as body:
         r = subprocess.run(
-            ["curl", "-sS", "-L", "--max-redirs", "8", "-m", str(timeout), "--compressed", "-A", USER_AGENT,
+            ["curl", "-sS", "--http1.1", "-b", "", "-L", "--max-redirs", "8", "-m", str(timeout), "--compressed", "-A", USER_AGENT,
              "-o", body.name, "-w", "%{http_code} %{url_effective}", url],
             capture_output=True, text=True, check=False)
         parts = r.stdout.strip().split(" ", 1)
         status = int(parts[0]) if parts and parts[0].isdigit() and parts[0] != "000" else None
+        if r.returncode == 6:
+            status = NO_SUCH_HOST
         final = parts[1] if len(parts) > 1 else url
         text = Path(body.name).read_text(encoding="utf-8", errors="replace")
     m = re.search(r"(?is)<title[^>]*>(.*?)</title>", text)
@@ -106,13 +127,13 @@ def main(argv: list[str] | None = None) -> int:
             moved = "" if final.rstrip("/") == s["url"].rstrip("/") else f" -> {final[:100]}"
             print(f"    {'ok ' if ok else 'NO '} {s['url']}{moved}  [{result}] {title[:60]}")
             if args.write:
-                s.update(http_status=status, result=result, verified=ok, checked_on=today)
+                s.update(http_status=status, result=result, verified=verified_with(result, ok, s), checked_on=today)
     if args.write:
         if not args.only:
             registry["checked"] = {"on": today, "user_agent": USER_AGENT}
         args.registry.write_text(json.dumps(registry, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"check_urls.py: wrote {args.registry}; run python3 db/seeds/build.py")
-    print(f"check_urls.py: {failed} index source(s) did not verify")
+    print(f"check_urls.py: {failed} index source(s) did not answer with their page")
     return 0
 
 

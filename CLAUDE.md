@@ -8,7 +8,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Built:** Go API, Python scraper, Postgres migrations and seeds, Android app, Compose deploy, CI/CD and app release workflows, contract checker, end-to-end harness. Since 2026-12-24: "any bank, any card" on the phone and the server (P34 to P41, D100) and the foreground SMS import (D99, P33). The repo is public at github.com/thecodepapaya/cardmaxxing, with linear history on `main`.
 
-**In production:** the VM (`/opt/cardmaxxing`) runs `main` through the auto-deploy timer, healthy, and the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations 0006 and 0007 and seeds 0310 to 0312 are applied; seed 0313 (D102) is not committed or deployed yet. The nightly and deploy timers are on, the real OpenRouter key is installed, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
+**In production:** the VM (`/opt/cardmaxxing`) runs `main` through the auto-deploy timer, healthy, and the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations 0006 and 0007 and seeds 0310 to 0313 are applied; seed 0314 (P46) deploys with its commit. The nightly and deploy timers are on, the real OpenRouter key is installed, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
 
 **App releases:** `v0.1.1` is published as a beta pre-release, built and published by `app-release.yml` (its publish step has now run for a real tag). `v0.1.2` (`versionCode` 3) is in final review.
 
@@ -25,8 +25,8 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 - TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
-- Confirm P34 to P44 (built, not confirmed).
-- The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`).
+- Confirm P34 to P44 and P46 (built, not confirmed).
+- 18 of the 97 issuer-registry listing pages (9 banks) refuse the scraper. All 97 are active since seed `0314` (not deployed yet), but these give no card, and most go `blocked` and inactive after 6 failed nights (about 3 weeks), unless there is another way to fetch them (P46; list: [db/seeds/GAPS.md](db/seeds/GAPS.md#issuer-registry)).
 - Open questions and unconfirmed proposals: decisions.md.
 
 The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the spec first. The launcher icon is Slant Meter (D79): vector layers in `app/app/src/main/res/drawable/ic_launcher_*.xml`, adaptive icons in `res/mipmap-anydpi/`; `ic_brand_mark.xml` is the bars alone as an asset (in the app, `BrandMark` draws the same bars from theme tokens; the slant motif is the UI signature, D84). Sources and the other concepts are in `design/icon-options/`.
@@ -91,7 +91,7 @@ Gradle uses the tools installed on the machine (D89); the versions are an agent'
 - Load into a database: `DATABASE_URL=... db/seeds/load.sh` (add `--migrate` for an empty database).
 - The issuer registry (`db/seeds/issuers/registry.json`, checked against the regulator's table by `build.py --check`) holds banks and their listing pages, never cards: [db/seeds/issuers/README.md](db/seeds/issuers/README.md).
 - Senders from the operators' header list (`db/seeds/senders/`, seed `0313_header_list_senders.sql`, D102): `aliases.json` is hand-edited (issuer to the list's entity name, exact; `not_the_issuers` leaves out a header a bank holds for another company), `issuer_headers.json` is derived; the seed only inserts and never changes a row that exists. [db/seeds/senders/README.md](db/seeds/senders/README.md).
-- Next free numbers: migration `0008`, seed `0314`.
+- Next free numbers: migration `0008`, seed `0315`.
 
 ### Cross-component checks
 

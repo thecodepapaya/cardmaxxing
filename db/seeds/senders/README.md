@@ -37,4 +37,4 @@ Generated: `0313_header_list_senders.sql`. Tests: `db/seeds/tests/test_senders.p
 
 1. Edit `aliases.json`. Take the entity's name from the list, upper case with single spaces.
 2. `python3 tools/sender-headers/gen.py` (needs the list; see its README), then `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
-3. Once `0313` has been applied somewhere, a later change reaches that database only through `db/seeds/load.sh` or a new numbered seed file (next free: `0314`).
+3. Once `0313` has been applied somewhere, a later change reaches that database only through `db/seeds/load.sh` or a new numbered seed file (next free: `0315`).
