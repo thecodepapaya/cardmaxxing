@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -56,7 +57,7 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"a changed fixture part", parts + "templates.json", "nwb-cc-spend-old", "nwb-cc-spend-olx", "sizes or hashes"},
 		{"a tampered golden pack", packFixtureDir + "/pack.json", `1798234805}`, `1798234806}`, "signature does not verify"},
 		{"another example manifest", packExamplePath, `1798234805`, `1798234806`, "differs from the manifest string"},
-		{"a stale manifest", bundle + "manifest.json", `"version":1}`, `"version":2}`, "stale"},
+		{"a stale manifest", bundle + "manifest.json", `"version":`, `"version":9`, "stale"},
 		{"a changed bundle part", bundle + "mcc.json", "Supermarket", "Supermarkets", "stale"},
 		{"codes out of order", bundle + "mcc.json", `"5411"`, `"5999"`, "not ascending"},
 		{"two entries on a line", bundle + "mcc.json", "},\n    {", "}, {", "line of its own"},
@@ -80,8 +81,8 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"a document that is not there", parts + "lounges.json", `"document":"2"`, `"document":"other-list"`, "documents: other-list is named and not there"},
 		{"a place that is not there", parts + "lounges.json", `"place":"BLR"`, `"place":"BOM"`, "places: airport BOM is named and not there"},
 		{"a place no lounge names", parts + "lounges.json", `"place":"NDLS"`, `"place":"BCT"`, "places: nothing names railway NDLS"},
-		{"a list a card names and the part lacks", bundle + "lounges.json", `"id":"axis-domestic-airport"`, `"id":"other"`, "programmes: axis-domestic-airport is named and not there"},
-		{"a list nothing names", bundle + "lounges.json", `"id":"axis-domestic-airport"`, `"id":"other"`, "programmes: nothing names other"},
+		{"a list a card names and the part lacks", parts + "lounges.json", `"id":"mastercard-lounges"`, `"id":"mastercard-loungez"`, "programmes: mastercard-lounges is named and not there"},
+		{"a list nothing names", parts + "lounges.json", `"id":"mastercard-lounges"`, `"id":"mastercard-loungez"`, "programmes: nothing names mastercard-loungez"},
 		{"a day that is none", parts + "lounges.json", `"read_on":"2026-12-23"`, `"read_on":"2026-02-30"`, "is not a day"},
 	}
 	for _, c := range cases {
@@ -153,8 +154,13 @@ func TestProductionPackGivesTheBundleItsVersion(t *testing.T) {
 	if got := packFails(root); !strings.Contains(got, "stale") {
 		t.Fatalf("want a stale manifest, got:\n%s", got)
 	}
-	edit(t, root, packBundleDir+"/manifest.json", `"created_at":"2026-01-01T00:00:00Z"`, `"created_at":"2026-12-25T21:40:05Z"`)
-	edit(t, root, packBundleDir+"/manifest.json", `"version":1}`, `"version":1798234805}`)
+	manifest := filepath.Join(packBundleDir, "manifest.json")
+	if b, err = os.ReadFile(filepath.Join(root, manifest)); err != nil {
+		t.Fatal(err)
+	}
+	b = regexp.MustCompile(`"created_at":"[^"]*"`).ReplaceAll(b, []byte(`"created_at":"2026-12-25T21:40:05Z"`))
+	b = regexp.MustCompile(`"version":\d+`).ReplaceAll(b, []byte(`"version":1798234805`))
+	write(t, root, manifest, string(b))
 	if got := packFails(root); got != "" {
 		t.Fatal(got)
 	}

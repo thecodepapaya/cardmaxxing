@@ -83,7 +83,7 @@ flowchart LR
     HDR["Header list generator<br/>banks' senders, other businesses"]
     SNAP["Catalog snapshot"]
     TPL["Active and withdrawn<br/>templates"]
-    PACK["scraper pack<br/>check, hash, sign"]
+    PACK["scraper pack<br/>check, also with the formats<br/>frozen at app 0.1.3; hash, sign"]
     PG[("Postgres<br/>packs, pack_parts")]
     API["Go API<br/>/v1/pack/manifest<br/>/v1/pack/parts/{sha256}"]
     REPO["data/pack in the repo<br/>unsigned bundle"]
@@ -139,7 +139,7 @@ flowchart TD
     J --> W["Withdraw a published rule that repeats<br/>another, to review, with a ledger row"]
     W --> L["Lounges stage<br/>merge listings into one lounge database"]
     L --> K["Build versioned snapshot, leave out<br/>uncited items and rule-9 failures"]
-    K --> RC{"Would the released app<br/>accept it? (schema 1, P39)"}
+    K --> RC{"Does it follow the catalog schema<br/>and its cross-reference rules?"}
     RC -- "no" --> KF["Not stored, the run fails"]
     RC -- "yes" --> KS["Sign with Ed25519, store"]
 ```

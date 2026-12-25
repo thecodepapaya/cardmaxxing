@@ -1,5 +1,6 @@
 """What each part may hold (data-pack.md section 2), and the rules
-across them. This is the writer's check: it refuses what must not be signed.
+across them. This is the writer's check: it refuses what must not be signed, which since
+app 0.1.3 includes what a released app would refuse (`compat.py`).
 
 The schemas in `schemas/` are copies of the ones in docs/specs (the scraper image has
 no docs tree); a test keeps them identical. The catalog is checked by the scraper's
@@ -10,19 +11,20 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import date, datetime
 from functools import cache
 from importlib import resources
 from typing import Any
 
-from jsonschema import Draft202012Validator, ValidationError, validators
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
 from scraper.pack.canonical import PackError, canonical, load
+from scraper.pack.compat import released_pack_problems, released_problems
 from scraper.pack.fx_rates import read_table
 from scraper.pack.manifest import FORMATS, HEADERS_MAGIC, PARTS, check_sizes, part_format
+from scraper.pack.released.reader import Validator
 from scraper.publish.validate import catalog_schema, crossref_problems
 
 # The parts a generator writes: their bytes are canonical JSON. The other JSON parts
@@ -34,16 +36,6 @@ INT32_KEYS = frozenset({"page", "points", "quota"})
 KEY_LIMIT = 37**12
 
 
-def _pattern(_: Any, pattern: str, value: Any, schema: Any) -> Iterator[ValidationError]:
-    """JSON Schema's `$` is the end of the text; Python's also matches before a last
-    newline, which Go and Kotlin readers would then refuse."""
-    if isinstance(value, str) and not re.search(re.sub(r"(?<!\\)\$\Z", r"\\Z", pattern), value):
-        yield ValidationError(f"{value[:80]!r} does not match {pattern!r}")
-
-
-_Validator = validators.extend(Draft202012Validator, {"pattern": _pattern})
-
-
 def _schema(name: str) -> dict[str, Any]:
     return load(resources.files("scraper.pack").joinpath("schemas", name).read_bytes())
 
@@ -51,19 +43,19 @@ def _schema(name: str) -> dict[str, Any]:
 @cache
 def _validator(part: str) -> Any:
     if part == "catalog":
-        return _Validator(catalog_schema())
+        return Validator(catalog_schema())
     if part == "scrub_rules":
-        return _Validator(_schema("scrub-check.schema.json"))
+        return Validator(_schema("scrub-check.schema.json"))
     if part == "lounges":
-        return _Validator(_schema("lounges.schema.json"))
+        return Validator(_schema("lounges.schema.json"))
     manifest, template = _schema("manifest.schema.json"), _schema("template.schema.json")
     # Without "$schema": with it a "$ref" into the document goes on with the stock validator
-    # of that draft, and `_pattern` would no longer apply.
+    # of that draft, and its reading of `$` would no longer apply.
     registry = Registry().with_resources(
         (s["$id"], DRAFT202012.create_resource({k: v for k, v in s.items() if k != "$schema"}))
         for s in (manifest, template)
     )
-    return _Validator({"$ref": f"{manifest['$id']}#/$defs/{part}"}, registry=registry)
+    return Validator({"$ref": f"{manifest['$id']}#/$defs/{part}"}, registry=registry)
 
 
 def _schema_problems(part: str, doc: Any) -> list[str]:
@@ -280,14 +272,19 @@ def check_part(name: str, content: bytes) -> Any:
     """Check one part alone; returns it parsed (`sender_headers`: the packed keys)."""
     if len(content) > PARTS[name][2]:
         raise PackError("too_large", f"{name}: {len(content)} bytes, limit {PARTS[name][2]}")
-    if part_format(name, content) not in FORMATS[name]:
+    number = part_format(name, content)
+    if number not in FORMATS[name]:
         raise PackError("part", f"{name}: unknown format")
     if name == "sender_headers":
-        return read_header_keys(content)
-    doc = load(content)
-    problems = _schema_problems(name, doc)
+        doc, problems = read_header_keys(content), []
+    else:
+        doc = load(content)
+        problems = _schema_problems(name, doc)
     if not problems and name in _RULES:
         problems = _RULES[name](doc)
+    if not problems:
+        found = released_problems(name, number, content)
+        problems = [f"a released app refuses it: {p}" for p in found]
     if not problems and name in CANONICAL_PARTS and canonical(doc) != content:
         problems = ["not in canonical form"]
     if problems:
@@ -334,5 +331,8 @@ def check_pack(parts: Mapping[str, bytes]) -> None:
     check_sizes(parts)
     docs = {name: check_part(name, parts[name]) for name in sorted(parts)}
     problems = _cross_problems(docs)
+    problems += released_pack_problems(
+        {name: (part_format(name, content), len(content)) for name, content in parts.items()}
+    )
     if problems:
         raise PackError("part", "; ".join(problems))

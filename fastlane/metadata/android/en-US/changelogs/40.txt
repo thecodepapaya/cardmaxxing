@@ -1,0 +1,4 @@
+- Pick a card from every bank the app knows, with one search
+- Payments in other currencies are estimated in rupees until your bank posts the amount
+- Recognises messages from 56 banks from the first launch, and suggests which card they belong to
+- Card details and exchange rates are there from the first launch, and update every day

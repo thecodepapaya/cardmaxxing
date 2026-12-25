@@ -20,7 +20,7 @@ A reader must:
 5. look up rates: `USD` on 2026-12-24 → 94, on 2026-12-31 the same, on 2027-01-01 none; `EUR` on 2026-12-24 → 99, of the day before;
 6. look up codes: `5541` → `fuel`, main; `5814` → `dining`, not main; `8999` → known, no category; `3150` → `travel` by its range; `9999` → unknown.
 
-The scraper's check and the app's readers must both give `reads` for every case of `mutations.json`. A new check in either one gets a case there.
+The scraper's check, the frozen rules of a released format alone (`scraper/scraper/pack/released/`) and the app's readers must all give `reads` for every case of `mutations.json`. A new check in either one gets a case there.
 
 A writer given the parts, `created_at` `2026-12-25T21:40:05Z`, no previous version and the test key must write `pack.json` byte for byte (Ed25519 signatures are deterministic).
 

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Data pack part merchant_rules, format 1",
+  "description": "Part merchant_rules, format 1: the merchant dictionary of core-merchant. `format` replaces the `version` of the file as it is today.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "gateway_prefixes",
+    "gateway_words",
+    "leading_noise",
+    "legal_suffixes",
+    "places",
+    "canonical",
+    "merchants",
+    "keywords"
+  ],
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "gateway_prefixes": {
+      "$ref": "#/$defs/words"
+    },
+    "gateway_words": {
+      "$ref": "#/$defs/words"
+    },
+    "leading_noise": {
+      "$ref": "#/$defs/words"
+    },
+    "legal_suffixes": {
+      "$ref": "#/$defs/words"
+    },
+    "places": {
+      "$ref": "#/$defs/words"
+    },
+    "canonical": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/words"
+      }
+    },
+    "merchants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "names"
+        ],
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/category_key"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "names": {
+            "$ref": "#/$defs/words"
+          }
+        }
+      }
+    },
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "terms"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/$defs/category_key"
+          },
+          "terms": {
+            "$ref": "#/$defs/words"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "words": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "category_key": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    }
+  }
+}

@@ -77,7 +77,7 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 | `scraper/fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `headers` | The stages |
 | `scraper/headers/lists.py`, `entity_rules.json` | Reading the operators' list of SMS headers and what is derived from it; shared with `tools/sender-headers/gen.py`, so standard library only and nothing newer than Python 3.9 |
 | `scraper/headers/parts.py` | Which two sender parts are in force: tonight's, or the committed ones (`parts_in_force`) |
-| `scraper/pack` | The data pack ([docs/specs/data-pack.md](../docs/specs/data-pack.md)): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. `assemble.py` is the last stage: newest snapshot, templates and the files of `PACK_DIR` become one signed pack |
+| `scraper/pack` | The data pack ([docs/specs/data-pack.md](../docs/specs/data-pack.md)): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. `assemble.py` is the last stage: newest snapshot, templates and the files of `PACK_DIR` become one signed pack. `released/` is what released apps read, frozen and never edited; `compat.py` checks every pack against it |
 | `scraper/fx` | Daily exchange rates to the rupee for the pack part `fx_rates` (data-pack.md 15): one request a night to the European Central Bank; no rates that night fails nothing (`fx.fetch_failed` in the log, and on the review page's Runs). `pack/fx_rates.py` has the part's rules |
 | `scraper/extract/stated.py` | Whether a rule's numbers, kind and names are printed where it says |
 | `scraper/extract/reading.py` | Whether a count, period and spend condition are the rule's own, and what the document says that the rule leaves out |

@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from scraper.core.config import KEY_ID_RE
 from scraper.pack.canonical import MAX_INTEGER, PackError, canonical, load
+from scraper.pack.compat import released_manifest_problems
 
 ALGORITHM = "ed25519-sha256"
 FORMAT = 1
@@ -208,7 +209,8 @@ def check_parts(manifest: Mapping[str, Any], parts: Mapping[str, bytes]) -> None
 
 
 def sign(manifest: bytes, key: Ed25519PrivateKey, key_id: str) -> bytes:
-    """The signed file: canonical JSON holding the manifest as a string."""
+    """The signed file: canonical JSON holding the manifest as a string. Refused when a
+    released app could not read it."""
     if canonical(read_manifest(manifest)) != manifest:
         raise PackError("manifest", "not in canonical form")
     if not KEY_ID_RE.match(key_id) or key_id.endswith("\n"):
@@ -225,6 +227,9 @@ def sign(manifest: bytes, key: Ed25519PrivateKey, key_id: str) -> bytes:
     )
     if len(signed) > MAX_SIGNED_BYTES:
         raise PackError("too_large", f"signed manifest: {len(signed)} bytes")
+    problems = released_manifest_problems(signed)
+    if problems:
+        raise PackError("manifest", f"a released app refuses it: {'; '.join(problems)}")
     return signed
 
 

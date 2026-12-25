@@ -209,7 +209,7 @@ def test_reader_refuses_a_manifest_it_cannot_use():
     parts = fixture_parts()
     only_newer = [{**e, "format": 2} if e["name"] == "mcc" else e for e in manifest["parts"]]
     with refused("missing_part"):
-        check_parts(verify(signed_over({**manifest, "parts": only_newer}), KEYS), parts)
+        check_parts({**manifest, "parts": only_newer}, parts)
     with refused("manifest"):
         signed_over({**manifest, "parts": manifest["parts"] * 2})
     for bad in (

@@ -30,7 +30,7 @@ These came from the owner and shape most of the design.
 9. Documentation and notes are updated in the same piece of work as the code.
 10. The server curates issuers, never cards: a card's id comes from code, its name and links from the bank's own page, and nothing discovered reaches phones before the owner confirms it (P37, awaiting confirmation).
 11. On each card only its own bank's senders count, never by message volume (P41, awaiting confirmation).
-12. A released data format never changes (P39). The first protected app is 0.1.3: nothing is frozen until a commit just before its tag, and v0.1.0 to v0.1.2 are not protected (D105).
+12. A released data format never changes (P39). The first protected app is 0.1.3: its formats are frozen in `scraper/scraper/pack/released/` (P87), and v0.1.0 to v0.1.2 are not protected (D105).
 
 ## 3. How the owner wants work done
 
@@ -186,7 +186,7 @@ Not verified:
 
 - Branch `main`, pushed to github.com/thecodepapaya/cardmaxxing, linear.
 - Production: `/opt/cardmaxxing` on the VM runs `main` through the auto-deploy timer, healthy; the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations `0006` and `0007` and seeds `0310` to `0312` are applied, the real OpenRouter key is installed, the nightly and deploy timers are on, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
-- App: `v0.1.1` is a beta pre-release on GitHub; `main` is at 0.1.2 (`versionCode` 3), in final review.
+- App: `v0.1.0` to `v0.1.2` are beta pre-releases on GitHub; `main` is at 0.1.3 (`versionCode` 4), prepared and not tagged.
 - Next free numbers: migration `0008`, seed `0315`.
 - A local dev database made on Postgres 18 needs `dev/dev.sh down` once, then `app-reset`.
 - The Android build uses the tools installed on the machine: Android Studio's JDK 25, SDK platform 37.2, build-tools 36.1.0 (D89). The old project-local `.tools/` was deleted on 2026-12-24 at the owner's request. Gradle's cache is `~/.gradle`.

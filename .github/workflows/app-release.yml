@@ -93,6 +93,17 @@ jobs:
           fi
           git checkout -q --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Check that the pack formats are frozen
+        run: |
+          # From v0.1.3 on, what a released app reads never changes (docs/specs/data-pack.md section 4).
+          first="$(printf '%s\n' v0.1.3 "$TAG" | sort -V | head -n 1)"
+          if [ "$first" != "v0.1.3" ]; then exit 0; fi
+          for f in __init__.py reader.py manifest.py catalog.py parts.py \
+            {bank_senders,catalog,fx_rates,lounges,mcc,merchant_rules,scrub_rules,templates}.1.schema.json; do
+            if [ ! -s "scraper/scraper/pack/released/$f" ]; then
+              echo "::error::scraper/scraper/pack/released/$f is missing: $TAG needs the frozen pack formats (docs/specs/data-pack.md section 4)"; exit 1
+            fi
+          done
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

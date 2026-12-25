@@ -20,6 +20,7 @@ The Play version code is `versionCode` in `app/app/build.gradle.kts` times 10 (t
 |---|---|---|
 | 0.1.1 | 2 | `20.txt` |
 | 0.1.2 | 3 | `30.txt` |
+| 0.1.3 | 4 | `40.txt` |
 
 Write the file by hand, in the same commit that raises `versionCode`. A release without it fails before anything is built.
 

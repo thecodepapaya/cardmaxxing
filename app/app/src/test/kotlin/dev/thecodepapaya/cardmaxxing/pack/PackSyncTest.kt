@@ -17,6 +17,9 @@ import dev.thecodepapaya.cardmaxxing.sms.spendTemplate
 import java.time.Clock
 import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -92,6 +95,29 @@ class PackSyncTest {
         assertEquals(PackSyncResult.UpToDate(11), phone.sync.run())
         assertEquals(1, downloads())
         assertEquals("a restart finds it again", 11L, Phone().also { it.store.load() }.version)
+    }
+
+    /** data-pack.md section 4: the only way the server can ever change a format, so app 0.1.3 must pass over what is newer. */
+    @Test
+    fun `a pack with a part and formats this app does not know is installed without them`() = runBlocking {
+        val phone = Phone()
+        val parts = TestPacks.parts(templates = listOf(b))
+        serve(11, parts)
+        val unknown = listOf(TestPacks.entry("golf_courses", ByteArray(3))) +
+            PackPart.entries.map { TestPacks.entry(it.id, "{\"format\":2}".toByteArray(), format = 2) }
+        val signed = TestPacks.sign(
+            TestPacks.manifest(11, parts) { m ->
+                m + ("parts" to JsonArray(unknown + m.getValue("parts").jsonArray + TestPacks.entry("mcc", ByteArray(9_000_000), format = 3))) + ("more" to JsonPrimitive(1))
+            },
+        )
+        server.on("GET", "/v1/pack/manifest") { MockApiServer.Reply(200, signed) }
+
+        assertEquals(PackSyncResult.Installed(11), phone.sync.run())
+
+        assertEquals("nothing unknown is asked for", listOf("/v1/pack/parts/${Pack.sha256(parts.getValue(PackPart.TEMPLATES))}"), server.requests.map { it.path }.filter { "parts" in it })
+        assertTrue(phone.current.pack.entries.values.all { it.format == 1L })
+        assertEquals(TemplateStatus.ACTIVE, status(b.id))
+        assertEquals("a restart reads it again", 11L, Phone().also { it.store.load() }.version)
     }
 
     @Test

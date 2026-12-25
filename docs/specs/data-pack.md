@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. Nothing is frozen until the commit before app 0.1.3 (section 4), and a release build waits for the first `make pack-refresh` against production (section 7).
+> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. All nine formats are frozen as app 0.1.3 reads them (section 4, P87), and the bundled pack comes from production (section 7).
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names nine **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -28,7 +28,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 | `fx_rates` | `fx_rates.json` | Daily reference rates to the rupee (D113) | `$defs/fx_rates`; section 15 | the ECB's rates, fetched by the nightly run | 256 KiB |
 | `lounges` | `lounges.json` | Every reviewed lounge, its place, and the lounge lists that name it | [data-pack/lounges.schema.json](data-pack/lounges.schema.json); section 14 | the lounge tables | 1 MiB |
 | `mcc` | `mcc.json` | Merchant category codes with our name and spend category (D106) | `$defs/mcc`; section 9 | edited by hand | 128 KiB |
-| `merchant_rules` | `merchant_rules.json` | Merchant dictionary | `$defs/merchant_rules`; the phone also runs `MerchantRules.validate`, and an app test runs it on the committed file | edited by hand | 256 KiB |
+| `merchant_rules` | `merchant_rules.json` | Merchant dictionary | `$defs/merchant_rules`; the phone also runs `MerchantRules.validate`, the writer the same rules (`pack/released/parts.py`), and an app test runs it on the committed file | edited by hand | 256 KiB |
 | `scrub_rules` | `scrub_rules.json` | Scrubbed-text rules (D68) | [scrub-check.md](scrub-check.md), [scrub-check.schema.json](scrub-check.schema.json) | edited by hand | 64 KiB |
 | `sender_headers` | `sender_headers.bin` | Headers of non-financial businesses (D102) | the header-class file of phone-data-model.md 8.5, unchanged | the same | 1 MiB |
 | `templates` | `templates.json` | Active templates, and ids of withdrawn ones | `$defs/templates`. A reader checks the shape only: a pattern its engine cannot use never matches (as today) and does not refuse the pack | `sms_templates` | 1 MiB |
@@ -91,9 +91,18 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 
 **Baseline.** The first release that ships the pack, 0.1.3, is the first protected app; v0.1.0 to v0.1.2 are not (D105).
 
-- **While this is built** nothing is frozen: the formats may change freely. `publish/released.py`, the check against v0.1.0, was deleted with the first change it would refuse (section 9).
-- **The freeze is one commit, made when the app for `v0.1.3` is final and before its tag.** It adds `scraper/scraper/pack/released/`: a copy of each JSON part's schema as `<name>.<format>.schema.json`, and `catalog.py`, the rules of that app's catalog reader that a schema cannot state, transcribed from the app (as the deleted `publish/released.py` was; git has it). The same commit makes the writer's check (`check_pack`) run them; until then there is nothing to run.
-- **From then on** no file there is edited, a new format adds new files, and the writer refuses to sign a pack that fails them. The release workflow refuses a tag from `v0.1.3` on while the directory is missing.
+- **Frozen on 2026-12-25**, in the commit before the tag `v0.1.3`: `scraper/scraper/pack/released/` holds what that app accepts.
+  - `<name>.1.schema.json` for the eight JSON parts, each complete in itself.
+  - `catalog.py`: the rules of 0.1.3's catalog reader that a schema cannot state, transcribed from the app.
+  - `parts.py`: the same for the other JSON parts, the size limits, and the whole reader of the binary `sender_headers`, which has no schema.
+  - `reader.py`: its strict JSON reader and the schema validator, so that a looser `canonical.py` changes nothing for a released app.
+  - `manifest.py`: the signed file and the manifest in it.
+- **Stricter than the app in three places,** because phones differ among themselves: a scrub pattern stays in the dialect of template-format.md 6.1 (without named groups), a merchant name uses only characters of Unicode 3.2 and no capital sigma, and a required text of nothing but U+0085 is blank.
+- **The writer runs them** (`pack/compat.py`, called by `check_part`, `check_pack` and `sign`) after its own rules, and refuses to sign a pack that fails one or lacks a frozen format.
+- **What a later pack may add:** a tenth part, a higher format beside format 1, and more properties in the manifest or its entries. App 0.1.3 ignores them and installs the rest (`PackSyncTest`, "a pack with a part and formats this app does not know is installed without them"). The signed file itself keeps exactly its five properties.
+- **The API is held by tests:** `internal/templating/released_test.go` sends the request 0.1.3 sends and checks the answer against the frozen template shape and the 409; `internal/pack/pack_test.go` serves the golden pack byte for byte. Their expectations are not edited either.
+- **No file there is ever edited.** `tests/pack/test_released.py` holds the SHA-256 of each. A new format adds new files and a line in `compat.py`.
+- **The release workflow** refuses a tag from `v0.1.3` on while one of these files is missing or empty.
 
 ## 5. Server: assembling
 
@@ -101,7 +110,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 
 1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). `lounges`: section 14. The other three: the files in the image (`PACK_DIR`).
 2. **No snapshot yet:** log `pack.no_snapshot`, store nothing, succeed.
-3. **Check** every part: size, schema, the rules of section 2, the catalog's cross-reference rules, and after the freeze the released formats (section 4). Template patterns are not checked again: the API validated them on insert, and spec-check the seeded ones. Any failure: nothing is stored, exit 1, the run is `failed`, and phones keep the pack they have.
+3. **Check** every part: size, schema, the rules of section 2, the catalog's cross-reference rules, and the released formats (section 4). Template patterns are not checked again: the API validated them on insert, and spec-check the seeded ones. Any failure: nothing is stored, exit 1, the run is `failed`, and phones keep the pack they have.
 4. **Unchanged:** the same (name, format, sha256) set under the same key id as the newest pack stores nothing.
 5. **Store** the parts, the manifest and its signature.
 6. **Prune:** packs beyond the newest 30, then parts that no pack names. So `pack_parts` never holds a part that no signed pack names.
@@ -184,7 +193,7 @@ One generator, `scraper/scraper/pack/`, the same code that assembles on the serv
 **Before a release:** deploy, `make pack-refresh`, commit, tag. A release is then built from the tag alone, offline, and always gives the same pack.
 
 - **Gradle `checkReleasePack`** (release builds, beside the `ccCatalogKeys` check) fails unless `manifest.json` matches the files; `production-pack.json` exists and verifies with a key of `ccCatalogKeys` (which already refuses the test key); and `version`, `created_at` and every entry of `manifest.json` are in the production manifest. So all nine bundled parts are ones production signed, the scrub floor included, and one version never means two contents.
-- **The release and Play workflows** also ask the live API and fail when its version is more than 14 days (1,209,600) above the bundled one. This is in the workflow, not in Gradle, because it depends on the day.
+- **How old the bundle is, nothing checks.** A newer pack in production does not fail a release: `checkReleasePack` reads only committed files, and a phone downloads the newer pack on its first sync. A limit of 14 days in the workflows was planned (P51) and is not built.
 - A hand-edited part that production does not serve yet fails the check. That is why the deploy comes first; `pack-refresh` names the parts that differ from the live pack.
 - **What gets committed** is what the public API already serves. The refresh is still read before it is committed, because git keeps it for good: a template's pattern is checked for a name or number the scrubber missed.
 

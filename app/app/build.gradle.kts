@@ -174,8 +174,8 @@ android {
         applicationId = "dev.thecodepapaya.cardmaxxing"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.target.sdk.get().toInt()
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
 
         // Instrumented tests (src/androidTest, see its README): each test in its own process through the orchestrator.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -385,6 +385,8 @@ tasks.withType<Test>().configureEach {
     val devCompose = projectDir.resolve("../../dev/compose.yaml").canonicalFile
     inputs.files(devCompose).withPropertyName("devCompose")
     systemProperty("dev.compose", devCompose.path)
+    // The shared contract fixtures, so a changed one runs the tests again instead of taking a cached result.
+    inputs.dir(projectDir.resolve("../../docs/specs/fixtures")).withPropertyName("specFixtures").withPathSensitivity(PathSensitivity.RELATIVE)
     // The signing template and the ignore rules, so a test can check that no secret is, or could be, committed.
     val signingTemplate = rootProject.file("key.properties.example")
     val gitignore = projectDir.resolve("../../.gitignore").canonicalFile
@@ -438,8 +440,8 @@ abstract class CheckReleasePack : DefaultTask() {
         val entries = (bundled["parts"] as List<*>).map { it as Map<*, *> }
         val files = PARTS.associateBy { it.substringBefore('.') }
         val here = dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet() - "manifest.json"
-        if (here != PARTS.toSet()) fail("data/pack holds other files than the eight parts: ${(here - PARTS.toSet()) + (PARTS.toSet() - here)}")
-        if (entries.map { it["name"] } != files.keys.toList()) fail("data/pack/manifest.json does not name the eight parts")
+        if (here != PARTS.toSet()) fail("data/pack holds other files than the nine parts: ${(here - PARTS.toSet()) + (PARTS.toSet() - here)}")
+        if (entries.map { it["name"] } != files.keys.toList()) fail("data/pack/manifest.json does not name the nine parts")
         val stale = entries.filterNot { entry ->
             val file = dir.resolve(files.getValue(entry["name"] as String))
             file.length() == (entry["size"] as Number).toLong() && sha256(file.readBytes()).toHex() == entry["sha256"]

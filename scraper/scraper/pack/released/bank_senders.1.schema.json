@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Data pack part bank_senders, format 1",
+  "description": "Part bank_senders, format 1: the headers the operators' list registers to card-issuing banks (D104).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "as_on",
+    "format",
+    "issuers"
+  ],
+  "properties": {
+    "as_on": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "The date the operators' list is \"as on\"."
+    },
+    "format": {
+      "const": 1
+    },
+    "issuers": {
+      "type": "array",
+      "description": "Ascending by id. An id, and a header, occurs once in the file.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "headers",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "headers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/sender_key"
+            },
+            "description": "Ascending."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sender_key": {
+      "description": "2 to 12 characters of 0-9A-Z, at least one a letter. Two patterns, because a lookahead does not compile everywhere.",
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$",
+      "allOf": [
+        {
+          "pattern": "[A-Z]"
+        }
+      ]
+    }
+  }
+}

@@ -28,19 +28,19 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 | `pack/mcc.json` | edited by hand: one entry a line, `codes` by `code`, `ranges` by `from`, no overlap | Edit, then `pack-bundle` |
 | `pack/merchant_rules.json` | edited by hand | Edit, then `pack-bundle` |
 | `pack/scrub_rules.json` | edited by hand | Edit, then `pack-bundle`; fixtures and the API's copy change with it ([scrub-check.md](../docs/specs/scrub-check.md)) |
-| `production-pack.json` | `pack-refresh`: the signed manifest as production served it; not packaged | Never by hand. Not there yet |
+| `production-pack.json` | `pack-refresh`: the signed manifest as production served it; not packaged | Never by hand |
 
 The app takes the pack from here at build time (`core-model` packages `data/pack/` as resources); no copy lives under `app/`.
 
 ## Where the bundled catalog, lounges and templates come from
 
-Made by hand on 2026-12-25 (data-pack.md 12), before production served a pack:
+`make pack-refresh` on 2026-12-25 took them from production's pack 1798205715 (made 2026-12-25T13:35:15Z, key `prod-2027-01`), and `production-pack.json` proves it:
 
-- `catalog.json`: `GET /v1/catalog/5` (a route since removed), the latest snapshot (generated 2026-12-25T08:09:18Z), in canonical form. Before the conversion, its size, SHA-256 and signature were checked against the key `prod-2027-01`. Then `lounges`, `lounge_programmes` and `datasets` were taken out, which are no longer in a catalog (D108).
-- `lounges.json`: only the one list that a card link of that catalog names (`axis-domestic-airport`), and no lounges. The 26 lounges of the snapshot are left out: all are on ICICI's list, which no card links to. The first `pack-refresh` brings production's.
-- `templates.json`: `GET /v1/templates?since_version=0` (also removed; dataset version 130): the 115 active templates, none withdrawn, sorted by id, without `description` and `scrubbed_sample`. Every one is a hand-written template of `db/seeds/` with the same pattern; none was written from a user's message.
+- `catalog.json`: snapshot 5, 27 cards of 4 banks.
+- `lounges.json`: 25 lounges at 15 places and 2 lists.
+- `templates.json`: 115 active templates, none withdrawn, every one hand-written in `db/seeds/`.
 
-Until `production-pack.json` exists, nothing proves these three came from production, the manifest is version 1 of 2026-01-01, and a release build fails. Once production serves a pack (`GET /v1/pack/manifest` is no longer 404): `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
+Before the next release: deploy, `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
 
 ## Exchange rates (`pack/fx_rates.json`)
 
