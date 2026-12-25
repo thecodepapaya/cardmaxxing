@@ -13,7 +13,7 @@ Kotlin and Jetpack Compose. Gradle modules:
 
 The `core-*` modules are plain JVM; only `app` needs the Android SDK.
 
-**The data pack** (`docs/specs/data-pack.md`). Card data, templates, sender lists, merchant rules and codes, and scrub rules are the parts of one pack. The app packages the one in [`data/pack/`](../data/README.md) at the repository root (`core-model` adds it as resources; there is no copy under `app/`), and the daily sync replaces it whole with a newer signed one. Debug builds and tests use whatever is committed there.
+**The data pack** (`docs/specs/data-pack.md`). Card data, lounges, templates, sender lists, merchant rules and codes, exchange rates and scrub rules are the parts of one pack. The app packages the one in [`data/pack/`](../data/README.md) at the repository root (`core-model` adds it as resources; there is no copy under `app/`), and the daily sync replaces it whole with a newer signed one. Debug builds and tests use whatever is committed there.
 
 ## Setup
 

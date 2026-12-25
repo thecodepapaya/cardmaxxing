@@ -33,11 +33,13 @@
 
 ## What it does
 
-- **Finds your cards and payments** in bank SMS, across credit cards, debit cards and UPI. You can also add a card by hand.
+- **Finds your cards and payments** in bank SMS, across credit cards, debit cards and UPI. It works with any bank and any card, and you can also add a card by hand.
 - **Shows where your money went,** by category, card and payment method.
 - **Keeps track of bills,** with balances, billing cycles and due dates for each card.
-- **Adds up your benefits** across all your cards, such as the lounge visits you have left and the spend that unlocks more.
-- **Keeps card rules current.** A nightly job reads bank documents and publishes a new card catalog when terms change.
+- **Counts payments in other currencies.** They show an estimate in rupees, marked `≈`, until your bank's own figure arrives.
+- **Adds up your lounge visits** across all your cards: domestic, international and railway, with the spend that unlocks more. A lounge finder shows which lounges take your cards.
+- **Shows what else your cards give,** such as golf, airport help, concierge and insurance, and what each card earns nothing on.
+- **Stays current.** A nightly job reads the banks' own pages and documents, and the app downloads what changed once a day.
 
 ## Privacy
 
@@ -53,32 +55,35 @@
 
 - The scrubbed text goes to an AI model through [OpenRouter](https://openrouter.ai), and is kept with the resulting template.
 - The server is built to store no personal data, and does not log request bodies or client addresses.
-- The card catalog is public and signed. The app installs it only if the signature verifies.
+- What the app downloads is public, signed and the same for everyone. The app installs it only if the signature verifies.
 
-The exact rules for what may be uploaded are in [docs/specs/scrub-check.md](docs/specs/scrub-check.md).
+Read the [privacy policy](https://cardmaxxing.thecodepapaya.dev/privacy-policy.html), or the exact [rules for what may be uploaded](docs/specs/scrub-check.md).
 
 ## Install
 
 Download a signed APK from the [Releases](https://github.com/thecodepapaya/cardmaxxing/releases) page and open it on your phone. Pick the file ending in `arm64-v8a.apk` for almost any current phone, or `universal.apk` if you are not sure.
 
-Card rules are extracted automatically from bank documents, so confirm with your bank before relying on them.
-
 ## How it is built
 
 ```mermaid
 flowchart LR
-    docs[Bank documents] --> scraper[Nightly scraper]
+    docs[Bank pages and documents] --> scraper[Nightly scraper]
     scraper -->|signed data pack| db[(Postgres)]
     db <--> api[API]
     api -->|signed data pack| phone[Android app]
     phone -->|scrubbed text, if approved| api
 ```
 
+- **One signed data pack** holds everything the app downloads: cards, lounges, SMS templates, sender lists, merchant rules and category codes, exchange rates and scrubbing rules. The app ships with one and replaces it as a whole when a newer one is out.
+- **New cards come from the banks' own websites.** Each one is confirmed by a person before it reaches phones.
+- **Benefits are worked out on the phone by fixed rules,** with no AI model. The server uses models through OpenRouter to read bank documents and write SMS templates.
+
 | Part | What it is |
 |---|---|
 | [`app/`](app/) | Android app in Kotlin and Jetpack Compose |
-| [`api/`](api/) | Go service: serves the signed data pack (catalog, SMS templates and rules), writes new templates, and has an internal review page |
-| [`scraper/`](scraper/) | Python pipeline, run nightly: fetches bank documents, extracts cited facts, builds the catalog and signs the data pack |
+| [`api/`](api/) | Go service: serves the data pack, writes new SMS templates, and has an internal review page |
+| [`scraper/`](scraper/) | Python pipeline, run nightly: finds cards on bank websites, extracts cited facts from their documents, and builds and signs the data pack |
+| [`data/`](data/) | The data pack the app ships with |
 | [`db/`](db/) | Postgres migrations and seed data |
 | [`deploy/`](deploy/) | Docker Compose stack and scripts for a single VM |
 
@@ -101,5 +106,6 @@ The dev stack uses a fake model and made-up bank documents, so it needs no API k
 - [Local development](dev/README.md): the dev stack and its commands
 - [Android app](app/README.md): builds, signing and release settings
 - [Architecture](docs/notes/architecture.md): design and reasons
+- [Data pack](docs/specs/data-pack.md): what the app downloads, and how it is signed and checked
 - [Specs](docs/specs/): the contracts between the components
 - [Deployment](deploy/README.md): running your own server
