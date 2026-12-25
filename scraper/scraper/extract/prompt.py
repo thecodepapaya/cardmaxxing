@@ -109,6 +109,12 @@ characters, or null). Lounge benefits have a quota and earn null. Earn benefits 
 (reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
 and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
 null. cap is null unless there is earn.
+- A benefit_rule states something the cardholder gets: an earn rate, a number of uses, or \
+a reward or waiver that "reward_description" names (always fill it in for \
+milestone_reward, welcome_benefit and other). What earns nothing is not a benefit: never \
+make a rule such as "No reward points on rent". Put that category in "excluded_categories" \
+of the card's earning rules, when this document gives their rates, and otherwise leave it \
+out. Do not make a rule that only says the card earns points or cashback without a rate.
 - Rule series ids: "known_rule_series" in the message lists the rules already recorded, \
 with their product, benefit_type and title. When the document describes the same benefit \
 of the same product, use that id exactly as listed, even if the document words it \

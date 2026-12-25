@@ -21,6 +21,9 @@ one is stripped from the value, and kept, with the document terms the model
 reports in "unmapped_categories", on ExtractedFact.unmapped_categories. Such a
 fact is never dropped and never auto-publishes: the stage records the terms in
 status_reason ("unknown_category: ...") and reconcile sends it to review.
+
+A rule that gives the cardholder nothing, such as "No reward points on rent", is
+invalid whatever categories it names (catalog-schema.md 3, "What a rule must give").
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from jsonschema import Draft202012Validator
 from scraper.core.models import Citation, ExtractedFact
 from scraper.lounges.normalise import listing_entity_id, normalise_lounge_name
 from scraper.publish.validate import catalog_schema
+from scraper.reconcile.benefits import not_a_benefit
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -247,6 +251,13 @@ def _rule(v: Any) -> dict:
     # Then the schema itself, so a staged rule can never make the snapshot invalid
     # even if the schema gains a rule this module does not spell out.
     _check_against_schema(rule)
+    # Last, what the schema cannot say: a rule must give something. Its exclusions are not
+    # moved to the card's earning rules, whose citations do not state them; they are in the
+    # message, so the log shows what was dropped.
+    reason = not_a_benefit(rule)
+    if reason is not None:
+        excluded = ", ".join(rule["excluded_categories"]) or "nothing"
+        raise InvalidFact(f"not a benefit ({reason}): {rule['title']!r}, excludes {excluded}")
     return rule
 
 

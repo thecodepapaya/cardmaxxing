@@ -78,7 +78,7 @@ from scraper.core.db import fetch_all, transaction
 from scraper.core.log import get_logger
 from scraper.core.models import IDENTITY_FIELD, ExtractedFactRow, ReconcileResult, Run
 from scraper.lounges.normalise import listing_entity_id
-from scraper.reconcile.benefits import engine_value, quota_clash, same_benefit
+from scraper.reconcile.benefits import engine_value, not_a_benefit, quota_clash, same_benefit
 from scraper.reconcile.periods import contains, facts_overlap
 
 log = get_logger(__name__)
@@ -195,10 +195,12 @@ def decide(
     published: dict[tuple[str, str, str], list[ExtractedFactRow]],
     night: date,
     rules: Sequence[ExtractedFactRow] = (),
+    categories: frozenset[str] = frozenset(),
 ) -> dict[int, Verdict]:
     """Pure decision logic for the staging facts (in id order).
 
-    ``rules``: every published benefit_rule fact, of any series."""
+    ``rules``: every published benefit_rule fact, of any series. ``categories``: every
+    spend category id."""
     verdicts: dict[int, Verdict] = {}
 
     # Identity facts are decided here, completely: they never reach step 4.
@@ -232,7 +234,13 @@ def decide(
         if is_unchanged(f, p):
             verdicts[f.id] = Verdict("rejected", reason=UNCHANGED)
         elif (
-            p is not None and f.tier > 1 and p.tier <= f.tier and _agree(f, p) and _same_dates(f, p)
+            p is not None
+            and f.tier > 1
+            and p.tier <= f.tier
+            and _agree(f, p)
+            and _same_dates(f, p)
+            # One that is in no snapshot does not make a rule that names its reward redundant.
+            and not (p.entity_type == "benefit_rule" and not_a_benefit(p.value))
         ):
             verdicts[f.id] = Verdict("rejected", reason=WORDING_ONLY)
 
@@ -262,7 +270,7 @@ def decide(
                     )
 
     _drop_repeats(live, verdicts, night)
-    _hold_duplicate_benefits(live, rules, verdicts, night)
+    _hold_duplicate_benefits(live, rules, verdicts, night, categories)
 
     # Steps 4 and 5.
     for f in facts:
@@ -365,6 +373,7 @@ def _hold_duplicate_benefits(
     rules: Sequence[ExtractedFactRow],
     verdicts: dict[int, Verdict],
     night: date,
+    categories: frozenset[str],
 ) -> None:
     """Send a new rule series that repeats a known benefit to review.
 
@@ -381,7 +390,7 @@ def _hold_duplicate_benefits(
                 quota_clash(f, other) and (other.effective_to is None or other.effective_to > night)
             ):
                 continue
-            match = same_benefit(f, other)
+            match = same_benefit(f, other, categories)
             if match is not None:
                 prefix = "" if match == "duplicate" else "possible_"
                 verdicts[f.id] = Verdict(
@@ -398,14 +407,22 @@ def _hold_duplicate_benefits(
 
 
 def published_rules(conn: psycopg.Connection) -> list[ExtractedFactRow]:
-    """Every published benefit rule, the most authoritative and oldest first."""
-    return fetch_all(
+    """Every published benefit rule, the most authoritative and oldest first.
+
+    One that is no benefit (``not_a_benefit``) is in no snapshot, so it is left out here
+    too: a real benefit is never held back or withdrawn as its duplicate."""
+    rows = fetch_all(
         conn,
         ExtractedFactRow,
         f"SELECT {FACT_COLUMNS} FROM extracted_facts"
         " WHERE status = 'published' AND entity_type = 'benefit_rule' AND field = 'rule'"
         " ORDER BY tier, id",
     )
+    return [f for f in rows if not_a_benefit(f.value) is None]
+
+
+def spend_category_ids(conn: psycopg.Connection) -> frozenset[str]:
+    return frozenset(r["id"] for r in conn.execute("SELECT id FROM spend_categories"))
 
 
 def _rekey_lounges(conn: psycopg.Connection) -> int:
@@ -527,7 +544,9 @@ def reconcile(conn: psycopg.Connection, run: Run) -> ReconcileResult:
         for key in {_key(f) for f in facts}:
             published[key] = published_for_key(conn, *key)
 
-        verdicts = decide(facts, published, run.run_date, published_rules(conn))
+        verdicts = decide(
+            facts, published, run.run_date, published_rules(conn), spend_category_ids(conn)
+        )
         with conn.cursor() as cur:
             for f in facts:
                 v = verdicts[f.id]

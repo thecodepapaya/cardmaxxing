@@ -91,7 +91,7 @@ from scraper.extract.state import (
     refund_attempt,
 )
 from scraper.extract.text import DocumentTextError, Page, extract_pages
-from scraper.reconcile.benefits import same_benefit
+from scraper.reconcile.benefits import not_a_benefit, same_benefit
 from scraper.reconcile.stage import DUPLICATE_BENEFIT, FACT_COLUMNS
 
 log = get_logger(__name__)
@@ -112,7 +112,8 @@ class ExtractStageResult(ExtractResult):
     """ExtractResult plus the counts review needs to see in the run stats
     (summarise_result writes every field to pipeline_runs.stats.extract).
 
-    invalid            facts the model proposed that do not fit the catalog
+    invalid            facts the model proposed that do not fit the catalog,
+                       or a rule that gives the cardholder nothing
     skipped_documents  documents whose text could not be read (scanned or
                        encrypted PDF, unsupported type), whose tier is not 1-3,
                        or whose source is an index page (discover's)
@@ -398,7 +399,7 @@ def _extract_document(
 ) -> _DocumentResult:
     """Extract one document and commit its facts together with its outcome."""
     with transaction(conn):
-        rules = _known_rules(conn)
+        rules = _known_rules(conn, frozenset(i for i, _ in catalog.categories))
         found = select_rows(conn, SourceRow, "sources", "id = %s", (doc.source_id,))
         if not found:
             raise LookupError(f"source {doc.source_id} does not exist")
@@ -461,9 +462,10 @@ def _extract_document(
     return _DocumentResult(fact_ids, dropped, unverified, invalid, bad_replies, unmapped, closed)
 
 
-def _known_rules(conn: psycopg.Connection) -> list[ExtractedFactRow]:
+def _known_rules(conn: psycopg.Connection, categories: frozenset[str]) -> list[ExtractedFactRow]:
     """One rule fact per benefit the catalog has: published ones first, then those waiting
-    for review whose benefit is not listed already."""
+    for review whose benefit is not listed already. A rule that is no benefit is not
+    offered: the model would be told to state it again."""
     rows = fetch_all(
         conn,
         ExtractedFactRow,
@@ -477,9 +479,11 @@ def _known_rules(conn: psycopg.Connection) -> list[ExtractedFactRow]:
     )
     known: dict[str, ExtractedFactRow] = {}
     for f in rows:
-        if f.entity_id in known:
+        if f.entity_id in known or not_a_benefit(f.value) is not None:
             continue
-        if f.status == "published" or not any(same_benefit(f, k) for k in known.values()):
+        if f.status == "published" or not any(
+            same_benefit(f, k, categories) for k in known.values()
+        ):
             known[f.entity_id] = f
     return list(known.values())
 
@@ -648,6 +652,7 @@ def _ask_model(
                     extra={
                         "sha256": sha256,
                         "entity_type": item.get("entity_type"),
+                        "entity_id": item.get("entity_id"),
                         "field": item.get("field"),
                         "reason": str(exc),
                     },

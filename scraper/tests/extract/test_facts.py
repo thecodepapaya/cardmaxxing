@@ -290,6 +290,47 @@ def test_rules_the_snapshot_schema_rejects_are_invalid(value, message):
         build_rule(value)
 
 
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (
+            {
+                "title": "No reward points on rent",
+                "excluded_categories": ["rent"],
+                "reward_description": "No reward points on Rent transactions.",
+            },
+            "exclusion_only.*excludes rent",
+        ),
+        # The excluded term fits no category: still no benefit, so not sent to review either.
+        (
+            {
+                "title": "No reward points on EMI",
+                "excluded_categories": ["emi"],
+                "reward_description": "No reward points on EMI.",
+            },
+            "exclusion_only",
+        ),
+        (
+            {"title": "CashPoints for UPI", "reward_description": "Earn CashPoints on UPI."},
+            "no_rate_stated",
+        ),
+        (
+            {
+                "benefit_type": "milestone_reward",
+                "title": "Quarterly spend milestone",
+                "spend_gate": {"threshold_paise": 10000000, "measured_over": "current_period"},
+            },
+            "no_reward_stated",
+        ),
+    ],
+)
+def test_a_rule_that_gives_nothing_is_invalid(change, reason):
+    base = {**EARN_RULE, "benefit_type": "other", "earn": None, "cap": None}
+    base = {**base, "excluded_categories": [], "reward_description": None}
+    with pytest.raises(InvalidFact, match=f"not a benefit .{reason}"):
+        build_rule({**base, **change})
+
+
 def test_accepted_rules_validate_against_the_catalog_schema():
     from jsonschema import Draft202012Validator
 

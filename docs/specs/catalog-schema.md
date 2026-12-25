@@ -201,6 +201,29 @@ The engine's behaviour follows from which primitives are present, checked in thi
 
 The schema enforces that lounge types have a quota, earn types have `earn`, and milestones and fee waivers have a gate.
 
+### What a rule must give
+
+A rule is in the catalog only if it says what the cardholder gets (P43). The scraper's code decides (`not_a_benefit` in `scraper/reconcile/benefits.py`), not the model. A rule must have one of:
+
+1. an `earn` rate;
+2. a `quota`;
+3. a `spend_gate` and a `reward_description` or `title` that names the reward (a `fee_waiver` needs neither: its type says what it gives);
+4. neither, but a `reward_description` or `title` that names something the card gives (a welcome gift, insurance cover).
+
+Losing a real benefit is worse than keeping a line of filler, so a rule whose words the code cannot place stays.
+
+These are not benefits, and are refused by extract and left out of every snapshot:
+
+| Reason | Rule |
+|---|---|
+| `exclusion_only` | Its title or description says only what earns nothing ("No reward points on rent"). A rule that also gives something ("1% fuel surcharge waived, no reward points on fuel") stays. |
+| `no_reward_stated` | No `earn` or `quota`, no `reward_description`, and a title that names no reward ("Quarterly spend milestone"); fee waivers excepted. |
+| `no_rate_stated` | An `other` rule with no gate that says only that the card earns points or cashback, with no number. |
+
+An exclusion belongs in `excluded_categories` of the card's earning rules, stated by the document that gives their rates. A refused rule's categories are not copied there: the earning rule's citation does not state them.
+
+This is a check on what the scraper publishes, not a cross-reference rule: the phone still accepts such a rule, and `catalog.schema.json` is unchanged.
+
 ### Cross-reference rules (checked by the scraper before publish and by the phone on load)
 
 The phone rejects a snapshot that breaks any of these, exactly as it rejects one with a bad signature.

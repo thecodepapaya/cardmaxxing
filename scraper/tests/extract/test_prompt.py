@@ -41,6 +41,7 @@ def test_prompt_asks_for_one_line_quotes_and_known_series():
     assert "never put a row back together" in text
     assert "the line with the lounge's name" in text
     assert "Never state one benefit under two ids" in text
+    assert "What earns nothing is not a benefit" in text
 
 
 def test_message_lists_the_known_rule_series():

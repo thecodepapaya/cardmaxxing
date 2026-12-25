@@ -169,6 +169,7 @@ class SnapshotResult:
     version: int
     sha256: str
     key_id: str
+    not_benefits: int = 0  # published rules left out because they give nothing
 
 
 def summarise_result(result: Any) -> Any:

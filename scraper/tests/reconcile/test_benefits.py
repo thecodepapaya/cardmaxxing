@@ -8,7 +8,7 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from scraper.reconcile import reconcile
-from scraper.reconcile.benefits import engine_value, same_benefit, stated_numbers
+from scraper.reconcile.benefits import engine_value, not_a_benefit, same_benefit, stated_numbers
 
 PRODUCT = "zzb-orbit-credit"
 
@@ -147,6 +147,119 @@ def test_numbers_in_text_count_only_without_earn_and_quota():
     assert engine_value("benefit_rule", a) != engine_value("benefit_rule", b)
 
 
+CATEGORIES = frozenset({"dining", "travel", "fuel", "rent"})
+
+
+def points(n=1, per=10000, title="1% CashBack on other spends", **over):
+    return value(
+        earn={"unit": "points", "points": n, "per_spend_paise": per}, title=title, **over
+    )  # fmt: skip
+
+
+def test_one_cashback_stated_in_percent_and_in_points_is_one_benefit():
+    # As two documents of one bank gave it: 1% capped at Rs 1,000 with exclusions, and
+    # 1 point per Rs 100 capped at 1,000 points on every category but the excluded ones.
+    a = earn(cap={"amount": 100000}, excluded_categories=["fuel", "rent"])
+    b = points(
+        cap={"amount": 1000},
+        eligible_categories=["dining", "travel"],
+        excluded_categories=["rent", "fuel"],
+    )
+    pair = rule("other-spend-cashback", a), rule("other-spends-cashback", b, "b")
+    assert same_benefit(*pair, CATEGORIES) == "duplicate"
+    assert same_benefit(*reversed(pair), CATEGORIES) == "duplicate"
+    # Without the category list nothing says that the two scopes are equal.
+    assert same_benefit(*pair) == "possible"
+    short = rule("other-spends-cashback", {**b, "eligible_categories": ["dining"]}, "b")
+    assert same_benefit(pair[0], short, CATEGORIES) == "possible"
+
+
+@pytest.mark.parametrize(
+    "b",
+    [
+        points(title="CashBack on other spends"),  # no percentage: a point's worth is unknown
+        points(4),  # 4 points per Rs 100 is 1%: a point is worth 25 paise
+        points(cap={"amount": 500}),
+    ],
+)
+def test_points_are_rupees_only_when_the_rule_says_so(b):
+    a = rule("other-spend-cashback", earn())
+    assert same_benefit(a, rule("other-spends-cashback", b, "b"), CATEGORIES) == "possible"
+
+
+REWARD_POINTS = {"delivery": "reward_points"}
+
+
+@pytest.mark.parametrize(
+    ("v", "want"),
+    [
+        # As published in the second production snapshot.
+        (value("other", title="No reward points on rent", excluded_categories=["rent"],
+               reward_description="No reward points will be provided for transactions falling"
+               " under the Rent category.", **REWARD_POINTS), "exclusion_only"),
+        (value("other", title="CashPoints for UPI purchases", reward_description="Cardholders can"
+               " earn CashPoints for UPI purchases made using the credit card.", **REWARD_POINTS),
+         "no_rate_stated"),
+        (gate(100000, title="Quarterly net-spend milestone"), "no_reward_stated"),
+        # Exclusions in other words, with a number, or with a category the catalog lacks.
+        (value("other", title="Fuel", reward_description="Reward points are not earned on fuel"
+               " above Rs 5,000.", **REWARD_POINTS), "exclusion_only"),
+        (value("other", title="EMI", reward_description="EMI spends are not eligible for"
+               " cashback"), "exclusion_only"),
+        (value("other", title="Wallet loads excluded from reward points",
+               reward_description="Wallet loads"), "exclusion_only"),
+        (gate(50000, "other", title="No bonus points on utilities"), "exclusion_only"),
+        (value("other", title="Rent", excluded_categories=["rent"]), "exclusion_only"),
+        (value("welcome_benefit", title="Welcome gift"), "no_reward_stated"),
+        # Benefits.
+        (earn(excluded_categories=["rent"]), None),
+        (value("domestic_airport_lounge", quota=2), None),
+        (gate(100000, reward_description="Gift voucher"), None),
+        (gate(100000, reward_description="Gift voucher. Reward points are not earned on rent",
+              excluded_categories=["rent"]), None),
+        (gate(100000, "fee_waiver", title="Renewal fee waiver"), None),
+        (value("welcome_benefit", reward_description="1,000 reward points"), None),
+        (value("other", title="Accident cover", reward_description="Air accident cover of"
+               " Rs 50 lakh"), None),
+        (value("other", title="Concierge", reward_description="Round-the-clock concierge"), None),
+        (value("other", title="Zero forex markup", reward_description="No forex markup on spends"
+               " abroad"), None),
+        (value("other", title="Birthday points", reward_description="500 bonus points in the"
+               " birthday month. No reward points on rent.", **REWARD_POINTS), None),
+        (value("other", title="No fee on reward points redemption",
+               reward_description="Redemption fee waived, normally Rs 99"), None),
+        # The title alone names the reward.
+        (gate(400000, title="10,000 bonus points on spends of Rs 4 lakh"), None),
+        (value("welcome_benefit", title="Rs 500 Amazon voucher on joining"), None),
+        (value("other", title="Concierge"), None),
+        # An exclusion in one clause does not undo what another clause gives.
+        (value("other", title="Fuel surcharge waiver", excluded_categories=["fuel"],
+               reward_description="Fuel surcharge waived at all pumps, and no reward points on"
+               " fuel"), None),
+        (value("other", title="Free Swiggy One membership", reward_description="Membership for 3"
+               " months, points not applicable"), None),
+        (gate(100000, "fee_waiver", title="Fee waiver (no reward points on rent)"), None),
+        # Exclusions beside something given, and rewards given without a number.
+        (value("other", title="Purchase protection", excluded_categories=["jewellery"],
+               reward_description="Protection for purchases against theft and fire"), None),
+        (value("other", title="Birthday benefit", reward_description="Double reward points on"
+               " your birthday", **REWARD_POINTS), None),
+        (value("other", title="Points transfer", reward_description="Transfer reward points to"
+               " airline partners", **REWARD_POINTS), None),
+        (value("other", title="Never expiring rewards", reward_description="Points you earn have"
+               " no expiry", **REWARD_POINTS), None),
+        (value("other", title="Meet and assist", reward_description="Airport meet and assist,"
+               " cashback is not applicable"), None),
+        (value("other", title="Exclusions", reward_description="Rent, fuel, tax payments do not"
+               " earn reward points"), "exclusion_only"),
+        (value("other", title="Rent", excluded_categories=["rent"], reward_description="Rent"
+               " payments don\u2019t earn any rewards"), "exclusion_only"),
+    ],
+)  # fmt: skip
+def test_not_a_benefit(v, want):
+    assert not_a_benefit(v) == want
+
+
 # --- against Postgres --------------------------------------------------------
 
 
@@ -233,6 +346,19 @@ def test_wording_never_makes_a_conflict(world):
     # Both tier 1 facts publish in order, so the newer wording stands.
     assert status(world, one) == status(world, two) == ("staging", None)
     assert status(world, page) == ("rejected", "wording_only")
+
+
+@pg
+def test_a_named_reward_is_not_only_other_words_for_an_unnamed_one(world):
+    run = world.run()
+    unnamed = gate(100000, title="Quarterly spend milestone")
+    known = add_rule(world, run, "milestone", unnamed, status="published")
+    named = {**unnamed, "reward_description": "Gift voucher"}
+    page = add_rule(world, run, "milestone", named, tier=2)
+    reconcile(world.conn, run)
+    assert status(world, page) == ("conflict", "lower_tier_disagrees")
+    [conflict] = world.rows("SELECT * FROM conflicts")
+    assert conflict["existing_fact_id"] == known
 
 
 def reward(text):

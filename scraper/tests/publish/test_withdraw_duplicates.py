@@ -31,6 +31,7 @@ def rule(**over):
 MILESTONE = rule(
     benefit_type="milestone_reward", title="Quarterly milestone", period="calendar_quarter",
     earn=None, spend_gate={"threshold_paise": 10000000, "measured_over": "current_period"},
+    reward_description="A gift voucher",
 )  # fmt: skip
 
 
@@ -108,6 +109,26 @@ def test_next_run_withdraws_the_later_duplicates(world, signing_key, production)
     # Once is enough.
     result, snap = night(world, signing_key, 2)
     assert result.withdrawn == 0 and snap is None
+
+
+def test_one_cashback_in_percent_and_in_points(world, signing_key):
+    run = world.run(NIGHT)
+    categories = [r["id"] for r in world.rows("SELECT id FROM spend_categories")]
+    percent = rule(cap={"amount": 100000}, excluded_categories=["fuel", "rent"])
+    in_points = rule(
+        earn={"unit": "points", "points": 1, "per_spend_paise": 10000}, cap={"amount": 1000},
+        eligible_categories=[c for c in categories if c not in ("fuel", "rent")],
+        excluded_categories=["fuel", "rent"],
+    )  # fmt: skip
+    for slug, value in (("other-spend-cashback", percent), ("other-spends-cashback", in_points)):
+        world.fact(
+            run, value, entity_type="benefit_rule", entity_id=f"{PRODUCT}.{slug}", field="rule",
+            status="published",
+        )  # fmt: skip
+    world.conn.commit()
+    result, _ = night(world, signing_key, 0)
+    assert result.withdrawn == 1
+    assert series(latest(world)) == ["other-spend-cashback"]
 
 
 @pytest.mark.parametrize(

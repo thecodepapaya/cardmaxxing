@@ -26,6 +26,14 @@ Fetch is polite and bounded (server-interfaces.md 4.4):
 - Without a model: a card's own page becomes a source, links on it to terms, fees and benefits become sources (at most `DISCOVER_MAX_SOURCES_PER_PRODUCT` a card, never a URL that is already a source), and a candidate's missing network is read from its own page when the page names exactly one.
 - `DISCOVER_MAX_CALLS`, `LLM_MAX_COST_USD` and its share of the run's time bound it; what is left is read on a later night and the run is `partial`. A page that fails goes behind the others, and after 3 failures in a row waits 7 days. A model failure never fails the run from here.
 
+## What counts as a benefit
+
+A benefit rule must say what the cardholder gets: a rate, a number of uses, or a named reward or waiver. `not_a_benefit` in `scraper/reconcile/benefits.py` decides, without a model (catalog-schema.md 3, "What a rule must give").
+
+- Extract refuses a rule that is only an exclusion ("No reward points on rent"), names no reward, or states no rate: counted in `stats.extract.invalid`, logged as `extract.invalid_fact`.
+- The snapshot leaves out the ones already published: counted in `stats.snapshot.not_benefits`, logged as `snapshot.not_a_benefit`, removed in the changelog as a `correction`. The card itself stays.
+- `same_benefit`, next to it, finds one benefit under two series; publish withdraws the certain ones (server-interfaces.md 4.4).
+
 ## Layout
 
 | Path | What |

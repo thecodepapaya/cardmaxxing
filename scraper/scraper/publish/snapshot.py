@@ -15,6 +15,11 @@ by name only (its one citation is its published ``identity`` fact) is an ordinar
 issuer or product with no rule; and a card that is not ``listed`` or has no network,
 and a sender that is not ``active`` or has no issuer in the snapshot, are left out
 whatever names them.
+
+A published rule that gives the cardholder nothing ("No reward points on rent") is left
+out too (``benefits.not_a_benefit``), whoever approved it. Its fact stays published and
+still cites the card. A latest snapshot that carries such a rule is reason enough to
+build, unless it is a rollback, which holds until facts change.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from __future__ import annotations
 import json
 import os
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -31,6 +36,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from psycopg.rows import dict_row
 
 from scraper.core.db import Jsonb, transaction
+from scraper.core.log import get_logger
 from scraper.core.models import Run, SnapshotResult
 from scraper.publish.changelog import (
     CARD_RULES,
@@ -43,7 +49,10 @@ from scraper.publish.changelog import (
 )
 from scraper.publish.signing import sign_snapshot
 from scraper.publish.validate import SnapshotInvalid, validate_snapshot
+from scraper.reconcile.benefits import not_a_benefit
 from scraper.reconcile.periods import contains
+
+log = get_logger(__name__)
 
 SCHEMA_VERSION = 1
 NO_KNOWN_START = date(2000, 1, 1)
@@ -245,6 +254,8 @@ class Built:
     body: dict[str, list[dict[str, Any]]]
     # fact id -> (changelog entity, entry id), for every fact that shaped the body
     fact_entities: dict[int, tuple[str, str]] = field(default_factory=dict)
+    # rule id -> why it is not in the body although its fact is published
+    not_benefits: dict[str, Explanation] = field(default_factory=dict)
 
 
 def build_document(conn: psycopg.Connection, night: date) -> Built:
@@ -302,6 +313,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
 
     # --- benefit rules: one per published fact, id `<series>.v<fact id>` (stable forever)
     rules_by_product: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    rule_citations: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    not_benefits: dict[str, Explanation] = {}
     for f in by_type["benefit_rule"]:
         if f.field != "rule":
             continue
@@ -312,6 +325,14 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         product_id = f.value.get("product_id") if isinstance(f.value, dict) else None
         if not isinstance(product_id, str) or product_id not in product_ids:
             continue  # refers to no known product: left out like any dangling reference
+        # Also for a rule left out below: the fact is still about this card, and a card
+        # whose only facts are such rules must not vanish from the phones that hold it.
+        rule_citations[product_id].append(f.citation)
+        reason = not_a_benefit(f.value)
+        if reason is not None:
+            not_benefits[rule_id] = Explanation("correction", f.citation, NOT_BENEFIT_NOTES[reason])
+            log.info("snapshot.not_a_benefit", extra={"rule_id": rule_id, "reason": reason})
+            continue
         rule = {"id": rule_id, "series": f.entity_id, "product_id": product_id}
         rule.update({k: f.value.get(k) for k in RULE_BODY_KEYS})
         rule["effective_from"] = render_from(f.effective_from)
@@ -392,7 +413,7 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         product["aliases"] = [a for a in val("aliases", row["aliases"] or []) if a]
         # A card known by name only has one citation, its identity fact, and nothing else.
         citations = [f.citation for f in sf.values()]
-        citations += [c for rule in rules_by_product.get(pid, []) for c in rule["citations"]]
+        citations += rule_citations.get(pid, [])
         citations += cp_citations.get(pid, [])
         product["citations"] = _dedupe(citations)
         products.append(product)
@@ -524,7 +545,7 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         "card_programmes": card_programmes,
         "senders": senders,
     }
-    return Built(body=body, fact_entities=fact_entities)
+    return Built(body=body, fact_entities=fact_entities, not_benefits=not_benefits)
 
 
 # ---------------------------------------------------------------------------
@@ -555,6 +576,12 @@ def _first_document_of_source(conn: psycopg.Connection, source_id: int, sha: str
     )
     return bool(has_doc) and rows[0]["earlier"] == 0
 
+
+NOT_BENEFIT_NOTES = {
+    "exclusion_only": "Not a benefit: it says only what earns nothing.",
+    "no_reward_stated": "Not shown: it does not say what the cardholder gets.",
+    "no_rate_stated": "Not shown: it says the card earns, but not how much.",
+}
 
 OWNER_NOTES = {
     "owner_confirmed": "Confirmed by owner review.",
@@ -747,6 +774,11 @@ def _seed_tables_changed(conn: psycopg.Connection, since: datetime) -> bool:
     return False
 
 
+def _carries_non_benefits(latest: dict[str, Any]) -> bool:
+    doc = json.loads(bytes(latest["content"]))
+    return "rollback_of" not in doc and any(not_a_benefit(r) for r in doc["benefit_rules"])
+
+
 def build_snapshot(
     conn: psycopg.Connection,
     run: Run,
@@ -772,6 +804,7 @@ def build_snapshot(
             latest is not None
             and not ledger
             and not _seed_tables_changed(conn, latest["created_at"])
+            and not _carries_non_benefits(latest)
         ):
             return None
 
@@ -789,7 +822,9 @@ def build_snapshot(
             return None
 
         entries = diff_entries(previous, built.body)
-        changelog = explain(entries, explanations_from_ledger(conn, ledger, built))
+        reasons = explanations_from_ledger(conn, ledger, built)
+        reasons.update({("benefit_rule", i): ex for i, ex in built.not_benefits.items()})
+        changelog = explain(entries, reasons)
         version = (latest["version"] + 1) if latest is not None else 1
         doc = assemble(
             version=version, previous=previous, body=built.body, changelog=changelog, now=now
@@ -800,4 +835,4 @@ def build_snapshot(
                 "UPDATE change_ledger SET snapshot_version = %s WHERE id = ANY(%s)",
                 (version, [r["id"] for r in ledger]),
             )
-    return result
+    return replace(result, not_benefits=len(built.not_benefits))

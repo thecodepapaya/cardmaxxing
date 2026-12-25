@@ -66,6 +66,7 @@ from scraper.reconcile.stage import (
     is_identity,
     published_for_key,
     published_rules,
+    spend_category_ids,
 )
 
 WOULD_SPLIT = "would_split_period"
@@ -315,6 +316,7 @@ def _withdraw_duplicates(conn: psycopg.Connection, cur: psycopg.Cursor, run: Run
     Periods already over are history and stay. Returns the ledger row ids."""
     ledger_ids: list[int] = []
     kept: list[ExtractedFactRow] = []
+    categories = spend_category_ids(conn)
     for fact in published_rules(conn):
         if fact.effective_to is not None and fact.effective_to <= run.run_date:
             continue
@@ -324,7 +326,7 @@ def _withdraw_duplicates(conn: psycopg.Connection, cur: psycopg.Cursor, run: Run
                 for k in kept
                 if "approved" not in (fact.review_decision, k.review_decision)
                 and facts_overlap(fact, k)
-                and same_benefit(fact, k) == "duplicate"
+                and same_benefit(fact, k, categories) == "duplicate"
             ),
             None,
         )
