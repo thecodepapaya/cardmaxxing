@@ -20,7 +20,7 @@ import org.junit.Test
 /** One bill, one due date: Home, Cards and Card detail say the same, and none of them shows a bill of nothing. */
 class BillOnEveryScreenTest {
     /** Bill date 12, "Pay by" 2; a bank that is not on the list. */
-    private val card = FakeUiSource.unlistedCard.copy(issuerId = "user:tidewater", bankName = "Tidewater")
+    private val card = FakeUiSource.unlistedCard.copy(issuerId = "tidewater-bank")
     private val today = LocalDate.of(2027, 2, 20)
     private val now = today.atTime(9, 0).atZone(INDIA).toInstant()
     private val bill = StatementGenerated(

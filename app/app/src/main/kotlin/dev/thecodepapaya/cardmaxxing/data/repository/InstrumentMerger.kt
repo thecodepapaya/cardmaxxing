@@ -68,19 +68,21 @@ class InstrumentMerger(private val db: AppDatabase) {
     val merged: StateFlow<Map<InstrumentId, InstrumentId>> = merges.asStateFlow()
 
     /**
-     * Gives instrument [id] the issuer key [issuerId]. A catalog issuer is never replaced by a local key, except
-     * [byUser]: the user said which bank the card is from (8.7, "The user names another bank"). With [remember] the card
-     * keeps the catalog issuer it leaves ([Instrument.movedFrom]): messages of that bank are about it. Without, no message
-     * of that bank ever was, and none is to land on it. Calling it again with the same arguments changes nothing.
+     * Gives instrument [id] the issuer key [issuerId]. A bank's issuer id is never replaced by a local key. With
+     * [remember] the user named another bank than the one the card's messages are from (8.7, "The user names another
+     * bank"): the card keeps the issuer it leaves ([Instrument.movedFrom]), so that bank's messages still find it.
+     * [cardKind] is given when the user says the card is of the other card kind; what only a credit card has goes then.
+     * Calling it again with the same arguments changes nothing.
      */
-    suspend fun rekey(id: InstrumentId, issuerId: String, byUser: Boolean = false, remember: Boolean = byUser): RekeyResult = db.withWriteTransaction {
-        val moving = instruments.get(id.value)?.toModel() ?: return@withWriteTransaction RekeyResult.NotFound
-        if (moving.issuerId == issuerId) return@withWriteTransaction RekeyResult.Unchanged(moving.id)
-        require(byUser || moving.issuerId == null || IssuerKeys.isLocal(moving.issuerId) || !IssuerKeys.isLocal(issuerId)) {
+    suspend fun rekey(id: InstrumentId, issuerId: String, remember: Boolean = false, cardKind: InstrumentKind? = null): RekeyResult = db.withWriteTransaction {
+        val stored = instruments.get(id.value)?.toModel() ?: return@withWriteTransaction RekeyResult.NotFound
+        val moving = if (cardKind == null) stored else stored.ofKind(cardKind)
+        if (moving.issuerId == issuerId && moving.kind == stored.kind) return@withWriteTransaction RekeyResult.Unchanged(moving.id)
+        require(moving.issuerId == null || IssuerKeys.isLocal(moving.issuerId) || !IssuerKeys.isLocal(issuerId)) {
             "a catalog issuer is never replaced by a local key"
         }
         val known = instruments.withIssuer(issuerId).map { it.toModel() }.filter { it.kind == moving.kind }
-        val left = listOfNotNull(moving.issuerId).filter { byUser && remember && !IssuerKeys.isLocal(it) }
+        val left = listOfNotNull(moving.issuerId).filter { remember && !IssuerKeys.isLocal(it) }
         val result = when (val match = MaskedEndings.match(known, moving.last4)) {
             is MaskedEndings.Match.Same -> merge(moving, match.instrument, issuerId, left)
             is MaskedEndings.Match.Longer -> merge(moving, match.instrument, issuerId, left)
@@ -91,6 +93,11 @@ class InstrumentMerger(private val db: AppDatabase) {
         }
         if (!moving.isCard) separateEndings(issuerId)
         result
+    }
+
+    private fun Instrument.ofKind(cardKind: InstrumentKind): Instrument {
+        require(isCard && cardKind != InstrumentKind.BANK_ACCOUNT) { "only a card has the other card kind" }
+        return if (cardKind == InstrumentKind.CREDIT_CARD) copy(kind = cardKind) else copy(kind = cardKind, creditLimit = null, statementDayOverride = null, dueDayOverride = null)
     }
 
     /** [left] is the issuer the user moved [a] away from, if any. */
@@ -223,7 +230,6 @@ class InstrumentMerger(private val db: AppDatabase) {
             cardSince = survivor.cardSince ?: other.cardSince,
             statementDayOverride = survivor.statementDayOverride ?: other.statementDayOverride,
             archived = survivor.archived && other.archived,
-            bankName = survivor.bankName ?: other.bankName,
             cardName = survivor.cardName ?: other.cardName,
             network = survivor.network ?: other.network,
             unlisted = productId == null && (survivor.unlisted || other.unlisted),

@@ -57,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.cards.CardAnswer
 import dev.thecodepapaya.cardmaxxing.ui.cards.MappingSheet
 import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
@@ -96,7 +97,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.groupedItems
 import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
@@ -132,21 +132,22 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
             vm.messageShown()
         }
     }
+    val askAgain by vm.askAgain.collectAsStateWithLifecycle()
     CardDetailScreen(
         state,
         onLogUse = vm::logUse,
         onMapCard = onMapCard,
         onBack = nav.back,
         onRetry = vm::retry,
-        onChoose = vm::choose,
+        onAnswer = vm::answer,
         onHide = vm::hide,
         onSetBillDay = vm::setBillDay,
         onSetPayBy = vm::setPayBy,
-        onNotListed = vm::notListed,
         onSaveDetails = vm::saveDetails,
-        onNoneOfThese = vm::noneOfThese,
         onCountSender = vm::countSender,
         snackbarHostState = snackbar,
+        askAgain = askAgain,
+        onAskedAgain = vm::askedAgain,
     )
 }
 
@@ -169,54 +170,46 @@ fun CardDetailScreen(
     /** Opens the payment card's "Bill details" at first (screenshots). */
     paymentDetailsOpen: Boolean = false,
     /** The user said which card this is. */
-    onChoose: (productId: String) -> Unit = {},
+    onAnswer: (CardAnswer) -> Unit = {},
     onHide: () -> Unit = {},
     /** The user said which day of the month the bill comes; null goes back to the estimate. */
     onSetBillDay: (Int?) -> Unit = {},
     /** "Pay by" from the bill date sheet: the day of the month the bill is paid by; null clears it. */
     onSetPayBy: (Int?) -> Unit = {},
-    /** "My card isn't listed", with the name on the card and, when it was asked, the bank. */
-    onNotListed: (cardName: String?, bank: BankRef?) -> Unit = { _, _ -> },
     /** "Card details" saved. */
     onSaveDetails: (CardDetails) -> Unit = {},
-    /** A card already said to be not listed was looked for again and is none of the cards now offered for it. */
-    onNoneOfThese: (productIds: List<String>) -> Unit = {},
     /** "Count" or "Stop counting" beside a sender. */
     onCountSender: (senderKey: String, counted: Boolean) -> Unit = { _, _ -> },
+    /** An answer that was not saved because it makes this card one with another nobody had asked about: asked now. */
+    askAgain: CardAnswer? = null,
+    onAskedAgain: () -> Unit = {},
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var again by rememberSaveable(stateSaver = CardAnswer.Saver) { mutableStateOf(null) }
+    val askedAgain by rememberUpdatedState(onAskedAgain)
+    LaunchedEffect(askAgain) {
+        if (askAgain != null) {
+            again = askAgain
+            choosing = true
+            askedAgain()
+        }
+    }
     // Applied once the sheet has slid away, so the screen changes in view.
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by rememberSaveable(stateSaver = CardAnswer.Saver) { mutableStateOf(null) }
     var hide by rememberSaveable { mutableStateOf(false) }
     var settingBillDay by rememberSaveable { mutableStateOf(false) }
     var editingDetails by rememberSaveable { mutableStateOf(false) }
-    // "My card isn't listed", as answered in the sheet, in plain parts so the answer survives rotation; applied with
-    // the other outcomes once the sheet has gone.
-    var notListed by rememberSaveable { mutableStateOf(false) }
-    var notListedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var notListedBankId by rememberSaveable { mutableStateOf<String?>(null) }
-    var notListedBankName by rememberSaveable { mutableStateOf<String?>(null) }
-    // Product ids, one per line: a plain string survives a configuration change.
-    var declined by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
     val settle by rememberUpdatedState {
-        when {
-            chosen != null -> chosen?.let(onChoose)
-            notListed -> onNotListed(notListedName, notListedBankId?.let(BankRef::Listed) ?: notListedBankName?.let(BankRef::Typed))
-            declined != null -> declined?.split('\n')?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(onNoneOfThese)
-            hide -> onHide()
-        }
+        val answer = answered
+        if (answer != null) onAnswer(answer) else if (hide) onHide()
         choosing = false
-        chosen = null
-        notListed = false
-        notListedName = null
-        notListedBankId = null
-        notListedBankName = null
-        declined = null
+        answered = null
         hide = false
+        again = null
     }
     // Leaving the screen with a decision made but the sheet still open or closing: keep the decision.
-    OnLeave { if (chosen != null || notListed || declined != null || hide) settle() }
+    OnLeave { if (answered != null || hide) settle() }
     var expanded by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val pick = if (state.picker != null) ({ choosing = true }) else onMapCard
     val onToggle: (String) -> Unit = remember { { id -> expanded = if (id in expanded) expanded - id else expanded + id } }
@@ -258,16 +251,10 @@ fun CardDetailScreen(
     MappingSheet(
         row = state.picker?.takeIf { choosing },
         onDismiss = { settle() },
-        onConfirm = { chosen = it },
+        onAnswer = { answered = it },
         onHide = { hide = true },
         perks = state.perks,
-        onUnlisted = { answer ->
-            notListedName = answer.cardName
-            notListedBankId = (answer.bank as? BankRef.Listed)?.issuerId
-            notListedBankName = (answer.bank as? BankRef.Typed)?.name
-            notListed = true
-        },
-        onNoneOfThese = { declined = state.picker?.offered.orEmpty().joinToString("\n") },
+        again = again,
     )
     CcBottomSheet(item = state.billDate?.takeIf { settingBillDay }, onDismiss = { settingBillDay = false }) { row ->
         val save: (Int?) -> Unit = { day ->

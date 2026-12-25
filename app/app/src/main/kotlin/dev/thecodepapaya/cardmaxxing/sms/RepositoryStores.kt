@@ -180,7 +180,7 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
 /**
  * 8.7 "Merge", first row: the installed catalog names an issuer for a sender, so every card found under
  * `sender:<KEY>` takes that issuer, merging with the card that already has that identity. So does any other card with
- * a local issuer key (the bank the user typed, or another sender of the same bank) that messages from listed senders of
+ * a local issuer key (another sender of the same bank) that messages from listed senders of
  * exactly one issuer have reached: it is that bank's card, and does not wait for the next message to say so.
  * It also remembers which senders were ever listed, so that a later catalog without one does not take what it reported out
  * of the totals ("Own reports"). True when any card changed, or that set did.
@@ -226,7 +226,7 @@ suspend fun rekeyForCatalog(
  * Cards the phone made under the issuer the bank-sender list gives a header, when the catalog gives that header to
  * another: the catalog wins. Only a card found in messages, all of them from such headers of one catalog issuer, and
  * with no product chosen: what the user said about a card is never overruled. A card the user moved from the list's
- * issuer to another bank, listed or typed, stays there, and answers to the header's right issuer too, so its messages stay with it.
+ * issuer to another bank stays there, and answers to the header's right issuer too, so its messages stay with it.
  */
 private suspend fun correctBanks(data: DataModule, catalog: Map<String, String>, bankList: Map<String, String>): Boolean {
     val corrected = catalog.filter { (key, issuer) -> bankList[key].let { it != null && it != issuer } }

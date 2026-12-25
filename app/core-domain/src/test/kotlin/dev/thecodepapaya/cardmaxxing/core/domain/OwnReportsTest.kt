@@ -39,8 +39,8 @@ class OwnReportsTest {
 
     /** A card found from TDWTRB's messages, whoever else writes about it. */
     private val found = instrument(CARD).copy(issuerId = IssuerKeys.forSender("TDWTRB"))
-    /** A card typed in by hand: its key names no sender. */
-    private val byHand = instrument(CARD).copy(issuerId = IssuerKeys.forTypedBank("Tidewater"))
+    /** A card added by hand: its key is its bank's and names no sender. */
+    private val byHand = instrument(CARD).copy(issuerId = "tidewater")
 
     private fun counted(card: Instrument, vararg events: Event): List<Event> {
         val out = OwnReports.notCounted(events.toList(), listOf(card)) { origins[it] }
@@ -170,7 +170,7 @@ class OwnReportsTest {
     fun `a card the user gave to another bank goes on counting the listed sender it was found from, and no shop`() {
         val bank = spend(CARD, day, rupees(700)).from("NWBANK", listed = true)
         val shop = spend(CARD, day, rupees(700)).from("LKSHOR", 1)
-        for (issuer in listOf("meridian", IssuerKeys.forTypedBank("Corner Bank"))) {
+        for (issuer in listOf("meridian", "corner-bank")) {
             assertEquals(listOf<Event>(bank), counted(instrument(CARD).copy(issuerId = issuer, movedFrom = listOf("northwind")), bank, shop))
         }
     }

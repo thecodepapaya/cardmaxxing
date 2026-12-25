@@ -26,7 +26,6 @@ data class InstrumentEntity(
     @ColumnInfo(name = "card_since") val cardSince: String?,
     @ColumnInfo(name = "statement_day_override") val statementDayOverride: Int?,
     val archived: Boolean,
-    @ColumnInfo(name = "bank_name") val bankName: String? = null,
     @ColumnInfo(name = "card_name") val cardName: String? = null,
     /** Network @SerialName string, or null. */
     val network: String? = null,

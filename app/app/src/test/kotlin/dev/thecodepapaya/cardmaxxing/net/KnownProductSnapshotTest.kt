@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.net
 
+import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import android.app.Application
 import dev.thecodepapaya.cardmaxxing.anycard.ANY_CARD_SEED
 import dev.thecodepapaya.cardmaxxing.anycard.AnyCardPhone
@@ -77,13 +78,15 @@ class KnownProductSnapshotTest {
         // and "Which card is this?" does not ask which bank.
         assertEquals("Tidewater", before.cards.find(tide.value)!!.issuer)
         assertNull(before.cards.find(tide.value)!!.senderCaption)
-        assertTrue(!before.cards.asking(tide.value)!!.askBank)
-        assertTrue(before.cards.asking(tide.value)!!.mappingOptions.none { o -> catalog.products.single { it.id == o.productId }.issuerId == "tdw" })
+        val asking = before.cards.asking(tide.value)!!
+        assertEquals("tdw", asking.bankId)
+        assertTrue(asking.banks.single { it.issuerId == "tdw" }.cards.isEmpty())
 
         assertEquals(aurora, phone.ui.chooseProduct(aurora, "nwb-aurora-credit"))
         assertEquals(zenith, phone.ui.chooseProduct(zenith, "nwb-zenith-credit"))
         assertEquals(compass, phone.ui.chooseProduct(compass, "mrd-compass-debit"))
-        assertEquals(tide, phone.ui.markUnlisted(tide, cardName = "Zephyr"))
+        assertEquals(tide, phone.ui.markUnlisted(tide, "tdw"))
+        phone.ui.setCardDetails(tide, CardDetails(cardName = "Zephyr", network = null, creditLimit = null))
 
         ok(phone.ledgerProblems(world, kept, Filing.BY_LISTED_BANK, expectLearned = emptySet()), "after the answers")
         val screens = phone.screens()

@@ -127,7 +127,7 @@ class HomeScreenshotTest : ScreenshotTest() {
         assertEquals(0, cardsOpened)
     }
 
-    /** Listed cards beside one found in messages from a bank nobody listed and one of a bank the user typed. */
+    /** Listed cards beside one found in messages from a bank nobody listed and one of a bank only the app's own list has. */
     @Test fun unknownBanks() = captureVariants("home_unknown_banks", heightDp = 520) {
         HomeScreen(HomePreviewStates.unknownBanks(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
     }

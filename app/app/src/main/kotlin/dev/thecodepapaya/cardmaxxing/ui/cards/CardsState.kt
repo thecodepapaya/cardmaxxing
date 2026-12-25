@@ -2,6 +2,8 @@ package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRow
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitStage
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
@@ -11,6 +13,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
+import dev.thecodepapaya.cardmaxxing.core.domain.SameCard
 import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -26,37 +29,39 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductStatus
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CardBankSuggester
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CardSuggestion
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KnownBanks
+import dev.thecodepapaya.cardmaxxing.ui.source.CardEvidence
 import dev.thecodepapaya.cardmaxxing.ui.source.MAX_TYPED_NAME
-import dev.thecodepapaya.cardmaxxing.ui.source.bankChoices
 import dev.thecodepapaya.cardmaxxing.ui.source.instrumentKind
 import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
 import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-/**
- * One card the user can pick as theirs. [sameIssuer] options are listed first, under the bank's name: the cards of the
- * card's own bank, and the ones a "Now listed" row offers for it.
- */
+/** One card of the list the user can pick as theirs. [facts] is its network and what sets it apart, "RuPay · works with UPI". */
 @Immutable
 data class ProductOption(
     val productId: String,
     val name: String,
-    val detail: String,
-    val sameIssuer: Boolean = false,
-    /** [detail] without the issuer, for lists already grouped under the issuer's name (`RuPay · works with UPI`). */
-    val shortDetail: String = detail,
-    val kind: InstrumentKind = InstrumentKind.CREDIT_CARD,
-)
+    val kind: InstrumentKind,
+    val bank: String,
+    val facts: String,
+) {
+    /** What a search looks in, made once ([searchable]). */
+    internal val searchText: String by lazy(LazyThreadSafetyMode.PUBLICATION) { searchable("$name $bankAndFacts") }
+
+    /** "Credit card · RuPay", where cards of both kinds are listed. */
+    val kindAndFacts: String get() = Format.instrumentKind(kind) + " · " + facts
+
+    /** "Northwind · RuPay", where cards of several banks are listed. */
+    val bankAndFacts: String get() = "$bank · $facts"
+}
 
 /**
  * A balance as the Cards list shows it (D46, D47): the figure, what kind it is, and where it came from. An estimate
@@ -122,15 +127,39 @@ sealed interface AddOutcome {
 }
 
 /**
- * A bank on the list, for "Which bank is it from?", with the cards the list has for it: none for a bank that is
- * listed by name only. [fullName] is also searched.
+ * A bank the app knows, for "Which bank is it from?", with the cards the list has for it: none for a bank known by name
+ * only. [fullName] is also searched.
  */
 @Immutable
-data class AddCardBank(val issuerId: String, val name: String, val cards: List<ProductOption>, val fullName: String = name)
+data class AddCardBank(val issuerId: String, val name: String, val cards: List<ProductOption>, val fullName: String = name) {
+    internal val searchText: String by lazy(LazyThreadSafetyMode.PUBLICATION) { searchable("$name $fullName") }
+}
 
-/** What the user said about a card the list does not have ("My card isn't listed"); [bank] only when it was asked. */
+/**
+ * The answer to "Which card is this?": card [productId] of the list, or, when that is null, a [kind] card of bank
+ * [issuerId] that the list does not have. [mergeWith] is the card the user agreed to make this one with (D114).
+ */
 @Immutable
-data class UnlistedAnswer(val cardName: String?, val bank: BankRef? = null)
+data class CardAnswer(val issuerId: String, val kind: InstrumentKind, val productId: String?, val mergeWith: InstrumentId? = null) {
+    companion object {
+        /** Survives a configuration change while the sheet slides away. */
+        val Saver: Saver<CardAnswer?, Any> = listSaver(
+            save = { a -> a?.let { listOf(it.issuerId, it.kind.name, it.productId, it.mergeWith?.value) } ?: emptyList() },
+            restore = { (issuer, kind, product, with) -> CardAnswer(issuer!!, InstrumentKind.valueOf(kind!!), product, with?.let(::InstrumentId)) },
+        )
+    }
+}
+
+/**
+ * An answer that was not saved: by then it would have made card [id] one with another that nobody had asked about, one
+ * found while the sheet was closing for example. "Which card is this?" opens again on that question.
+ */
+@Immutable
+data class AskAgain(val id: InstrumentId, val answer: CardAnswer)
+
+/** Another [card] on the phone with the digits of the one asked about, and how its list names it. */
+@Immutable
+data class SameDigitsCard(val card: Instrument, val name: String)
 
 /**
  * "Now listed": the one quiet row at the top of Cards, "We now list Northwind cards." ([found]) "Is yours one of
@@ -153,8 +182,6 @@ data class InstrumentRow(
     val headline: String?,
     val needsMapping: Boolean,
     val archived: Boolean,
-    /** Catalog products this card can be mapped to: same issuer and kind first. Empty for bank accounts. */
-    val mappingOptions: List<ProductOption>,
     /** [name] without the trailing digits, for rows whose leading glyph already shows them. */
     val title: String = name,
     /** Masked digits (4 for cards, 3 to 6 for accounts). */
@@ -176,21 +203,33 @@ data class InstrumentRow(
     val senderCaption: String? = null,
     /** The user has said this card is not listed. */
     val unlisted: Boolean = false,
-    /** The name on the card as the user typed it, to start "Name on the card" with. */
+    /** What the user calls the card; it stays whatever the card turns out to be. */
+    val nickname: String? = null,
+    /** The name on the card as the user typed it. */
     val cardName: String? = null,
-    /** The user named this card themselves; that name stays whatever else they say about it. */
-    val nicknamed: Boolean = false,
-    /** The bank is not known, so "Which bank is it from?" is asked first, with [banks] to pick from. */
-    val askBank: Boolean = false,
-    /** Every bank on the list, also to tell whether a bank name the user types is one of them. */
+    /** The issuer id of [issuer]; null while the bank is not known, and "Which bank is it from?" is asked first. */
+    val bankId: String? = null,
+    /** Every bank the app knows, with its cards; set for a card that asks. */
     val banks: List<AddCardBank> = emptyList(),
     /** The card was found in messages from [issuer]: the bank is suggested, and may be wrong (P76). */
     val fromBankMessages: Boolean = false,
     /** The one card of that bank that fits, picked beforehand; the user still confirms it. */
     val suggestedProduct: String? = null,
-    /** Cards a "Now listed" row offers for this one; "None of these" is remembered for exactly these. */
-    val offered: List<String> = emptyList(),
-)
+    /** The products to list first among their bank's: those a "Now listed" row offers, or on the network the messages state. */
+    val likely: List<String> = emptyList(),
+    /** Credit or debit is only the phone's reading of the messages, so the other kind can be shown too. */
+    val kindGuessed: Boolean = false,
+    /** The cards an answer could make this one with. */
+    val sameDigits: List<SameDigitsCard> = emptyList(),
+) {
+    /** The cards of [bank] this one can be, of [kind], the [likely] ones first. */
+    fun cardsOf(bank: AddCardBank, kind: InstrumentKind = this.kind): List<ProductOption> =
+        bank.cards.filter { it.kind == kind }.sortedBy { it.productId !in likely }
+
+    /** The card [answer] would make this one with, for good; null when it stays a card of its own. */
+    fun becomesOneWith(answer: CardAnswer): SameDigitsCard? =
+        SameCard.of(sameDigits.map { it.card }, answer.issuerId, answer.kind)?.let { same -> sameDigits.first { it.card.id == same.id } }
+}
 
 /**
  * Cards screen state.
@@ -205,7 +244,7 @@ data class CardsUiState(
     val archived: List<InstrumentRow> = emptyList(),
     /** Loading the data failed; the screen offers a retry. Nothing on the phone is lost. */
     val error: Boolean = false,
-    /** Every bank on the list with its cards, for "Add a card". */
+    /** Every bank the app knows with its cards, for "Add a card". */
     val banks: List<AddCardBank> = emptyList(),
     /** What each card in [banks] and in the pickers gives; null while loading. */
     val perks: CardPerks? = null,
@@ -219,6 +258,8 @@ data class CardsUiState(
     val message: String? = null,
     /** The list has gained a card that could be one the user said was not listed; never more than one row. */
     val nowListed: NowListedRow? = null,
+    /** Set until the screen has opened the question again. */
+    val askAgain: AskAgain? = null,
     /** Tells two messages with the same words apart. */
     val messageId: Int = 0,
     /** [message] reports a failure: the screen plays the reject haptic instead of confirm. */
@@ -245,26 +286,6 @@ internal fun typedNameInput(raw: String): String = Format.typedName(raw, MAX_TYP
 
 object CardsPresenter {
 
-    /**
-     * Products for mapping a card: its bank's cards of its kind and the [offered] ones first (active before
-     * discontinued), then the same kind elsewhere. Of its bank's, those that fit [suggestion] come before the rest.
-     */
-    fun mappingOptions(i: Instrument, catalog: CatalogSnapshot, offered: Set<String> = emptySet(), suggestion: CardSuggestion? = null): List<ProductOption> {
-        if (!i.isCard) return emptyList()
-        val wanted = if (i.kind == InstrumentKind.CREDIT_CARD) ProductKind.CREDIT else ProductKind.DEBIT
-        val issuers = catalog.issuers.associateBy { it.id }
-        val bank = suggestion?.issuerId ?: i.issuerId
-        val lessLikely = suggestion?.others.orEmpty().mapTo(HashSet()) { it.id }
-        fun near(p: Product) = (bank != null && p.issuerId == bank) || p.id in offered
-        return catalog.products.filter { it.kind == wanted }
-            .sortedWith(compareBy({ !near(it) }, { it.id in lessLikely }, { it.status != ProductStatus.ACTIVE }, { it.name }, { it.id }))
-            .map { p ->
-                val rest = productFacts(p)
-                val detail = (listOfNotNull(issuers[p.issuerId]?.shortName) + rest).joinToString(" · ")
-                ProductOption(p.id, p.shortName, detail, sameIssuer = near(p), shortDetail = rest.joinToString(" · "), kind = i.kind)
-            }
-    }
-
     private fun names(catalog: CatalogSnapshot, instruments: List<Instrument>, bankSenders: () -> BankSenderList): Names =
         Names(catalog, instruments) { bankSenders().names[it] }
 
@@ -274,27 +295,39 @@ object CardsPresenter {
         "no longer issued".takeIf { p.status == ProductStatus.DISCONTINUED },
     )
 
-    /**
-     * Every bank on the list, A to Z, with or without cards; a bank's credit cards come first, then active before
-     * discontinued, then by name.
-     */
-    fun banks(catalog: CatalogSnapshot): List<AddCardBank> {
-        val byIssuer = catalog.products.groupBy { it.issuerId }
-        return bankChoices(catalog).map { bank ->
-            AddCardBank(
-                bank.issuerId,
-                bank.name,
-                byIssuer[bank.issuerId].orEmpty()
-                    .sortedWith(compareBy({ it.kind != ProductKind.CREDIT }, { it.status != ProductStatus.ACTIVE }, { it.name }, { it.id }))
-                    .map { p ->
-                        val kind = p.instrumentKind()
-                        val facts = (listOf(Format.instrumentKind(kind)) + productFacts(p)).joinToString(" · ")
-                        ProductOption(p.id, p.shortName, facts, sameIssuer = true, shortDetail = facts, kind = kind)
-                    },
-                fullName = bank.fullName,
-            )
-        }
+    /** The last [banks], with what they were made from: neither changes between most updates of a screen. */
+    private class Made(val catalog: CatalogSnapshot, val bankSenders: BankSenderList, val banks: List<AddCardBank>)
+
+    @Volatile private var made: Made? = null
+
+    /** Every bank the app knows ([KnownBanks]) with its cards as rows. Made once for a list of cards, however often a screen asks. */
+    fun banks(catalog: CatalogSnapshot, bankSenders: BankSenderList): List<AddCardBank> {
+        made?.let { if (it.catalog === catalog && it.bankSenders === bankSenders) return it.banks }
+        return makeBanks(catalog, bankSenders).also { made = Made(catalog, bankSenders, it) }
     }
+
+    private fun makeBanks(catalog: CatalogSnapshot, bankSenders: BankSenderList): List<AddCardBank> = KnownBanks.of(catalog, bankSenders).map { bank ->
+        AddCardBank(
+            bank.issuerId,
+            bank.name,
+            bank.cards.map { ProductOption(it.id, it.shortName, it.instrumentKind(), bank.name, productFacts(it).joinToString(" · ")) },
+            fullName = bank.fullName,
+        )
+    }
+
+    /** What "Which card is this?" needs to know of card [i] besides the row it opens from. [offered] are the cards a "Now listed" row asks about. */
+    private fun InstrumentRow.asking(
+        i: Instrument, names: Names, instruments: List<Instrument>, banks: List<AddCardBank>, suggestion: CardSuggestion?, evidence: CardEvidence?,
+        offered: List<String> = emptyList(),
+    ): InstrumentRow = copy(
+        bankId = suggestion?.issuerId,
+        banks = banks,
+        fromBankMessages = suggestion?.fromSender == true && offered.isEmpty(),
+        suggestedProduct = suggestion?.only?.id?.takeIf { needsMapping },
+        likely = offered.ifEmpty { if (suggestion?.others.isNullOrEmpty()) emptyList() else suggestion.fits.map { it.id } },
+        kindGuessed = evidence?.kindGuessed == true,
+        sameDigits = SameCard.candidates(i, instruments).map { SameDigitsCard(it, names.withEnding(it)) },
+    )
 
     /**
      * A card as the "Which card is this?" sheet needs it, whether or not one was chosen before. The sheet always has
@@ -307,13 +340,12 @@ object CardsPresenter {
         instruments: List<Instrument>,
         today: LocalDate,
         offered: List<String> = emptyList(),
-        network: Network? = null,
+        evidence: CardEvidence? = null,
         bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
     ): InstrumentRow? {
         if (!i.isCard) return null
         val names = names(catalog, instruments, bankSenders)
-        val suggestion = CardBankSuggester.of(i, catalog, bankSenders, network)
-        val bank = names.bankName(i) ?: suggestion?.bankName
+        val suggestion = CardBankSuggester.of(i, catalog, bankSenders, evidence?.network)
         val needs = names.needsAnswer(i)
         return InstrumentRow(
             id = i.id,
@@ -323,29 +355,23 @@ object CardsPresenter {
             headline = null,
             needsMapping = needs,
             archived = i.archived,
-            mappingOptions = mappingOptions(i, catalog, offered.toSet(), suggestion),
             title = names.full(i),
             last4 = names.ending(i),
-            issuer = bank,
+            issuer = names.bankName(i) ?: suggestion?.bankName,
             foundCaption = if (needs) foundCaption(i, today) else null,
             productId = i.productId?.takeIf { names.product(it) != null },
             senderCaption = names.senderCaption(i),
             unlisted = i.unlisted,
+            nickname = i.nickname?.takeIf { it.isNotBlank() },
             cardName = i.cardName,
-            nicknamed = !i.nickname.isNullOrBlank(),
-            askBank = bank == null,
-            banks = banks(catalog),
-            fromBankMessages = suggestion?.fromSender == true && offered.isEmpty(),
-            suggestedProduct = suggestion?.only?.id?.takeIf { needs },
-            offered = offered,
-        )
+        ).asking(i, names, instruments, banks(catalog, bankSenders()), suggestion, evidence, offered)
     }
 
     /** The one "Now listed" row: the card found most recently that the list may now have. */
     private fun nowListed(catalog: CatalogSnapshot, instruments: List<Instrument>, today: LocalDate, bankSenders: () -> BankSenderList): NowListedRow? {
         val offer = nowListedOffers(instruments, catalog).firstOrNull() ?: return null
         val picker = pickerRow(offer.card, catalog, instruments, today, offer.products.map { it.id }, bankSenders = bankSenders) ?: return null
-        return NowListedRow(offer.card.id, offer.card.last4, Format.nowListed(offer.bank?.shortName), Format.NOW_LISTED_ASK, picker)
+        return NowListedRow(offer.card.id, offer.card.last4, Format.nowListed(offer.bank.shortName), Format.NOW_LISTED_ASK, picker)
     }
 
     /** What was spent on card [id] in [w]: [rupees], or the one foreign amount when that is all there is ("USD 25.00"), never a "₹0" beside it. */
@@ -444,18 +470,18 @@ object CardsPresenter {
         events: List<Event>? = null,
         cycles: List<BillingCycleEstimate> = emptyList(),
         entitlements: EntitlementState? = null,
-        /** The network a card's messages state (UiSource.statedNetworks). */
-        networks: Map<InstrumentId, Network> = emptyMap(),
-        /** The banks' headers and names the app ships (D104); asked only for a card whose bank the catalog does not have. */
+        /** What the cards' messages say of them (UiSource.cardEvidence). */
+        evidence: Map<InstrumentId, CardEvidence> = emptyMap(),
+        /** The banks' headers and names the app ships (D104). */
         bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
     ): CardsUiState {
         val names = names(catalog, instruments, bankSenders)
-        val allBanks = banks(catalog)
+        val allBanks = banks(catalog, bankSenders())
         val balanceBy = balances.groupBy { it.anchor.instrumentId }
         fun row(i: Instrument): InstrumentRow {
             val b = balanceBy[i.id]?.minByOrNull { it.anchor.kind }
             val needs = names.needsAnswer(i)
-            val suggestion = if (needs) CardBankSuggester.of(i, catalog, bankSenders, networks[i.id]) else null
+            val suggestion = if (needs) CardBankSuggester.of(i, catalog, bankSenders, evidence[i.id]?.network) else null
             val issuer = names.bankName(i) ?: suggestion?.bankName
             val sender = names.senderCaption(i)
             val foundOn = Format.date(i.discoveredAt.atZone(INDIA).toLocalDate(), today)
@@ -473,7 +499,7 @@ object CardsPresenter {
                 else -> listOfNotNull(sender, i.network?.let(Format::network)).joinToString(" · ")
             }
             val name = names.withEnding(i)
-            return InstrumentRow(
+            val row = InstrumentRow(
                 id = i.id,
                 name = name,
                 kind = i.kind,
@@ -481,7 +507,6 @@ object CardsPresenter {
                 headline = b?.let { Format.balanceKind(it.anchor.kind) + " " + Format.money(it.amount) },
                 needsMapping = needs,
                 archived = i.archived,
-                mappingOptions = if (needs) mappingOptions(i, catalog, suggestion = suggestion) else emptyList(),
                 title = names.full(i),
                 last4 = names.ending(i),
                 issuer = issuer,
@@ -495,13 +520,10 @@ object CardsPresenter {
                 productId = i.productId?.takeIf { product != null },
                 senderCaption = sender,
                 unlisted = i.unlisted,
+                nickname = i.nickname?.takeIf { it.isNotBlank() },
                 cardName = i.cardName,
-                nicknamed = !i.nickname.isNullOrBlank(),
-                askBank = i.isCard && issuer == null,
-                banks = if (needs) allBanks else emptyList(),
-                fromBankMessages = suggestion?.fromSender == true,
-                suggestedProduct = suggestion?.only?.id,
             )
+            return if (needs) row.asking(i, names, instruments, allBanks, suggestion, evidence[i.id]) else row
         }
         val sorted = instruments.sortedWith(compareBy({ names.of(it) }, { it.id.value }))
         val live = sorted.filterNot { it.archived }

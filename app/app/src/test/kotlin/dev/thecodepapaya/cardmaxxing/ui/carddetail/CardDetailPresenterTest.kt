@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.ui.cards.CardAnswer
 import dev.thecodepapaya.cardmaxxing.ui.cards.typedNameInput
 import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
@@ -11,11 +12,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import java.time.Clock
@@ -223,9 +224,9 @@ class CardDetailPresenterTest {
         // The same rule as everywhere else.
         assertTrue(any.fromMessages.needsMapping)
         assertFalse(any.unlisted.needsMapping)
-        assertFalse(any.typedBank.needsMapping)
+        assertFalse(any.otherBank.needsMapping)
         // The sheet is there to open for every card, never the Cards tab.
-        for (s in listOf(any.fromMessages, any.unlisted, any.typedBank, CardDetailSamples.unmapped)) assertTrue(s.title, s.picker != null)
+        for (s in listOf(any.fromMessages, any.unlisted, any.otherBank, CardDetailSamples.unmapped)) assertTrue(s.title, s.picker != null)
     }
 
     @Test fun aCardThatIsNotListedHasItsNameItsOneLineAndAWayBackToTheList() {
@@ -253,11 +254,9 @@ class CardDetailPresenterTest {
         assertNull("a bank is never guessed from a sender", s.issuer)
         assertEquals("Found in your messages", s.issuerLine)
         assertEquals("Found in your messages", s.subtitle)
-        val typed = any.typedBank
-        assertEquals("Tidewater Harbour Debit", typed.title)
-        assertEquals("Tidewater", typed.issuer)
-        assertEquals("Debit card · Tidewater", typed.subtitle)
-        for (st in listOf(s, typed, any.unlisted)) {
+        val other = any.otherBank
+        assertEquals("Tidewater Harbour Debit", other.title)
+        for (st in listOf(s, other, any.unlisted)) {
             for (text in listOf(st.title, st.name, st.subtitle)) assertFalse(text, text.contains("unknown", ignoreCase = true))
         }
     }
@@ -265,38 +264,21 @@ class CardDetailPresenterTest {
     @Test fun cardDetailsStartWithWhatTheUserTyped() {
         val listedBank = any.unlisted.details!!
         assertEquals("Northwind Summit ending 7001", listedBank.cardLabel)
-        assertFalse("the bank is on the list: nothing to type", listedBank.asksBank)
         assertEquals("Summit", listedBank.cardName)
         assertEquals(Network.MASTERCARD, listedBank.network)
         assertTrue(listedBank.asksLimit)
         assertEquals("200000", listedBank.creditLimitRupees)
-        val typed = any.typedBank.details!!
-        assertTrue(typed.asksBank)
-        assertEquals("Tidewater", typed.bankName)
-        assertEquals("Harbour Debit", typed.cardName)
-        assertFalse("a debit card has no credit limit", typed.asksLimit)
+        val debit = any.otherBank.details!!
+        assertEquals("Tidewater Harbour Debit", debit.cardName)
+        assertFalse("a debit card has no credit limit", debit.asksLimit)
     }
 
     @Test fun cardDetailsSaveReplacesWhatWasTyped() {
-        val typed = any.typedBank.details!!
-        // Nothing changed: the bank is left as it is.
-        assertEquals(CardDetails(bank = null, cardName = "Harbour Debit", network = null, creditLimit = null), typed.toDetails("Tidewater", "Harbour Debit", null, ""))
-        assertEquals(
-            CardDetails(BankRef.Typed("Tidewater Co-op"), "Harbour", Network.RUPAY, null),
-            typed.toDetails(" Tidewater Co-op ", " Harbour ", Network.RUPAY, "50000"),
-        )
-        assertEquals(
-            "an emptied bank name is taken away",
-            CardDetails(bank = null, cardName = "Harbour", network = null, creditLimit = null, clearBank = true),
-            typed.toDetails("  ", "Harbour", null, ""),
-        )
+        val debit = any.otherBank.details!!
+        assertEquals("a debit card has no credit limit", CardDetails("Harbour", Network.RUPAY, null), debit.toDetails(" Harbour ", Network.RUPAY, "50000"))
         val credit = any.unlisted.details!!
-        assertEquals(CardDetails(null, null, null, Paise(15_000_000)), credit.toDetails("ignored", "", null, "150000"))
-        assertNull("blank or zero clears the limit", credit.toDetails("", "Summit", Network.VISA, "0").creditLimit)
-        // A bank nobody named yet is optional.
-        val found = CardDetailPresenter.detailsForm(FakeUiSource.cardFromMessages, Names(FakeData.catalog, listOf(FakeUiSource.cardFromMessages)), "Credit card ending 4321")
-        assertTrue(found.asksBank)
-        assertEquals(CardDetails(null, "Summit", null, null), found.toDetails("", "Summit", null, ""))
+        assertEquals(CardDetails(null, null, Paise(15_000_000)), credit.toDetails("", null, "150000"))
+        assertNull("blank or zero clears the limit", credit.toDetails("Summit", Network.VISA, "0").creditLimit)
         assertEquals(60, typedNameInput("x".repeat(80)).length)
         assertEquals("one line", typedNameInput("one\nline"))
     }
@@ -316,7 +298,7 @@ class CardDetailPresenterTest {
     }
 
     @Test fun countingASenderIsSavedForTheCardOnScreen() = runTest(dispatcher) {
-        val id = FakeUiSource.TYPED_BANK
+        val id = FakeUiSource.OTHER_BANK
         val source = FakeUiSource.withUnknownBanks().apply {
             cardReporters.value = mapOf(id to listOf(CardReporter("TDWTRB", false, true, 2), CardReporter("TDWALT", false, false, 1)))
         }
@@ -331,7 +313,7 @@ class CardDetailPresenterTest {
         assertEquals("₹2,00,000", any.unlisted.creditLimit)
         assertEquals("Credit limit ₹2,00,000, set by you", Format.creditLimitSetByYou(Paise(20_000_000)))
         assertNull(CardDetailSamples.credit.creditLimit)
-        assertNull(any.typedBank.creditLimit)
+        assertNull(any.otherBank.creditLimit)
         // Nothing is worked out from it: the balances are the bank's own, as for any card.
         assertTrue(any.unlisted.balances.none { it.amount == "₹2,00,000" })
     }
@@ -372,7 +354,7 @@ class CardDetailPresenterTest {
         val vm = vm(source, FakeUiSource.FROM_MESSAGES)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         assertTrue(vm.state.value.needsMapping)
-        vm.choose("nwb-aurora-credit")
+        vm.answer(CardAnswer("nwb", InstrumentKind.CREDIT_CARD, "nwb-aurora-credit", mergeWith = twin.id))
         assertEquals("map ${FakeUiSource.FROM_MESSAGES.value} nwb-aurora-credit", source.actions.last())
         assertEquals("the older card was kept", twin.id, vm.current)
         val s = vm.state.value
@@ -387,39 +369,37 @@ class CardDetailPresenterTest {
         assertEquals("dueday card-twin 27", source.actions.last())
     }
 
-    @Test fun sayingTheCardIsNotListedEndsThePromptAndFollowsAMerge() = runTest(dispatcher) {
+    @Test fun anotherCardOfThatBankEndsThePromptAndFollowsAMerge() = runTest(dispatcher) {
         val twin = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(id = InstrumentId("card-twin"), last4 = "4321")
         val source = FakeUiSource(instruments = FakeData.instruments + twin + FakeUiSource.cardFromMessages)
         val vm = vm(source, FakeUiSource.FROM_MESSAGES)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        vm.notListed("Summit", BankRef.Listed("nwb"))
-        assertEquals("unlisted ${FakeUiSource.FROM_MESSAGES.value}", source.actions.last())
+        vm.answer(CardAnswer("nwb", InstrumentKind.CREDIT_CARD, null, mergeWith = twin.id))
+        assertEquals("other ${FakeUiSource.FROM_MESSAGES.value} nwb", source.actions.last())
         assertEquals(twin.id, vm.current)
         val s = vm.state.value
         assertFalse(s.notFound)
         assertFalse(s.needsMapping)
         assertTrue(s.unlisted)
-        assertEquals("Northwind Summit", s.title)
-        assertEquals("Summit", s.details!!.cardName)
+        assertEquals("Northwind credit card", s.title)
     }
 
-    @Test fun notListedWithAnEmptyListStillAnswers() = runTest(dispatcher) {
+    @Test fun aBankAloneAnswersWithAnEmptyList() = runTest(dispatcher) {
         val source = FakeUiSource.withEmptyCatalog()
         val vm = vm(source, FakeUiSource.FROM_MESSAGES)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         assertTrue(vm.state.value.needsMapping)
-        vm.notListed("Summit", BankRef.Typed("Tidewater"))
+        vm.answer(CardAnswer("tidewater-bank", InstrumentKind.CREDIT_CARD, null))
         assertEquals(FakeUiSource.FROM_MESSAGES, vm.current)
         assertFalse(vm.state.value.needsMapping)
-        assertEquals("Tidewater Summit", vm.state.value.title)
-        assertEquals("Tidewater", vm.state.value.issuerLine)
+        assertTrue(vm.state.value.unlisted)
     }
 
     @Test fun cardDetailsAreSavedToTheCardOnScreen() = runTest(dispatcher) {
         val source = FakeUiSource.withUnlistedCard()
         val vm = vm(source, FakeUiSource.UNLISTED)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        vm.saveDetails(CardDetails(bank = null, cardName = "Summit Gold", network = Network.VISA, creditLimit = Paise(30_000_000)))
+        vm.saveDetails(CardDetails(cardName = "Summit Gold", network = Network.VISA, creditLimit = Paise(30_000_000)))
         assertEquals("details ${FakeUiSource.UNLISTED.value}", source.actions.last())
         assertEquals("Northwind Summit Gold", vm.state.value.title)
         assertEquals("₹3,00,000", vm.state.value.creditLimit)
@@ -433,7 +413,7 @@ class CardDetailPresenterTest {
         val source = FakeUiSource.withUnknownBanks().apply { writeError = IllegalStateException("disk full") }
         val vm = vm(source, FakeUiSource.FROM_MESSAGES)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        vm.notListed()
+        vm.answer(CardAnswer("lsb", InstrumentKind.CREDIT_CARD, null))
         assertEquals("Couldn't save that. Please try again.", vm.state.value.message)
         assertTrue(vm.state.value.messageFailed)
         assertEquals(FakeUiSource.FROM_MESSAGES, vm.current)

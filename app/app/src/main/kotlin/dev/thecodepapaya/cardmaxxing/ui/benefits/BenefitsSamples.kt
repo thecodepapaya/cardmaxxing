@@ -14,14 +14,14 @@ object BenefitsSamples {
 
     /** Every card answered and none on the list: "No benefits to show yet", with nothing to do. */
     val allUnlisted: BenefitsUiState =
-        BenefitsPresenter.build(BenefitsPreviewData.catalog, listOf(FakeUiSource.unlistedCard, FakeUiSource.typedBankCard), null, "", f.TODAY)
+        BenefitsPresenter.build(BenefitsPreviewData.catalog, listOf(FakeUiSource.unlistedCard, FakeUiSource.otherBankCard), null, "", f.TODAY)
 
     /** Listed cards beside two that are not: the same screen as without them, and no "new card" notice. */
     val someUnlisted: BenefitsUiState = BenefitsPresenter.build(
-        BenefitsPreviewData.catalog, settled + FakeUiSource.unlistedCard + FakeUiSource.typedBankCard, BenefitsPreviewData.entitlements, "", f.TODAY,
+        BenefitsPreviewData.catalog, settled + FakeUiSource.unlistedCard + FakeUiSource.otherBankCard, BenefitsPreviewData.entitlements, "", f.TODAY,
     )
 
     /** A card that is not listed and one found in messages that still needs an answer: only the second is asked about. */
     val oneToAnswer: BenefitsUiState =
-        BenefitsPresenter.build(BenefitsPreviewData.catalog, listOf(FakeUiSource.typedBankCard, FakeUiSource.cardFromMessages), null, "", f.TODAY)
+        BenefitsPresenter.build(BenefitsPreviewData.catalog, listOf(FakeUiSource.otherBankCard, FakeUiSource.cardFromMessages), null, "", f.TODAY)
 }

@@ -76,13 +76,13 @@ class EntityMappersTest {
     @Test
     fun instrumentRoundTripWithEverythingTheUserCanType() {
         val i = Instrument(
-            InstrumentId("inst-2"), InstrumentKind.CREDIT_CARD, IssuerKeys.forTypedBank("Meridian Bank"), "0042", null, null,
+            InstrumentId("inst-2"), InstrumentKind.CREDIT_CARD, "meridian", "0042", null, null,
             t0, null, null, null, false,
-            bankName = "Meridian Bank", cardName = "Signature \"Plus\"", network = Network.RUPAY, unlisted = true,
+            cardName = "Signature \"Plus\"", network = Network.RUPAY, unlisted = true,
             creditLimit = Paise(25_000_000), dueDayOverride = 31, declinedProductIds = listOf("meridian-one", "meridian, two", "q\"uote"),
         )
         val e = i.toEntity()
-        assertEquals("user:meridian-bank", e.issuerId)
+        assertEquals("meridian", e.issuerId)
         assertEquals("rupay", e.network)
         assertEquals(true, e.unlisted)
         assertEquals(25_000_000L, e.creditLimit)

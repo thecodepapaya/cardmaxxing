@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,19 +54,18 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SelectChip
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetContent
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
-import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import java.text.Normalizer
+import java.util.Locale
 import kotlinx.coroutines.delay
 
-// The steps "Add a card" and "Which card is this?" share (ui-design.md): which bank, a bank that is not on the list,
-// and a card that is not on the list. Each works with no list of cards at all.
+// The steps "Add a card" and "Which card is this?" share (ui-design.md "All banks"): every bank the app knows, and what
+// to say of a card the list does not have. Each works with no list of cards at all.
 
 /** Show a search field once a list is longer than this; short lists read faster without one. */
 internal const val SEARCH_THRESHOLD = 6
-
-internal const val NOT_MY_BANK = "My bank isn't here"
-internal const val NOT_MY_CARD = "My card isn't listed"
 
 /** A row that moves on to the next step, so it carries a chevron and not a radio mark. */
 @Composable
@@ -94,74 +94,100 @@ internal fun Notice(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** The banks whose short or full name holds what was typed; all of them for an empty search. */
+private val MARKS = Regex("\\p{Mn}+")
+private val SPACES = Regex("\\s+")
+
+/** [text] as a search compares it: small letters, without accents. */
+internal fun searchable(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
+
+/** The words of a search; each may be part of a word, in any order ("harbor lake" finds "Lakeshore Harbor Credit"). */
+private fun wordsOf(query: String): List<String> = searchable(query).split(SPACES).filter { it.isNotEmpty() }
+
+/** The banks whose short and full name hold every word typed; all of them for an empty search. */
 internal fun searchBanks(banks: List<AddCardBank>, query: String): List<AddCardBank> {
-    val q = query.trim()
-    return if (q.isEmpty()) banks else banks.filter { it.name.contains(q, ignoreCase = true) || it.fullName.contains(q, ignoreCase = true) }
+    val words = wordsOf(query)
+    return if (words.isEmpty()) banks else banks.filter { b -> words.all { it in b.searchText } }
 }
 
-/** The cards whose name or facts hold what was typed; all of them for an empty search. */
+/** The cards whose name, bank and facts hold every word typed; all of them for an empty search. */
 internal fun searchCards(cards: List<ProductOption>, query: String): List<ProductOption> {
-    val q = query.trim()
-    return if (q.isEmpty()) cards else cards.filter { it.name.contains(q, ignoreCase = true) || it.detail.contains(q, ignoreCase = true) }
+    val words = wordsOf(query)
+    return if (words.isEmpty()) cards else cards.filter { c -> words.all { it in c.searchText } }
 }
 
 /**
- * "Which bank is it from?": every bank on the list, A to Z, with a search once there are more than [SEARCH_THRESHOLD].
- * "My bank isn't here" is always in view under the list; after a search that found nothing it carries what was typed on
- * to [onNotHere], so the name is not typed twice. [note] is one line that stays under it. [about] is what the question is
- * about, above the search; [onHide] offers "Not my card, hide it".
+ * "Which bank is it from?": every bank the app knows, A to Z. The search looks through the banks and their cards, and a
+ * card found there is picked directly ([onPickCard]). [suggested] comes first: the bank the card's messages are from.
+ * [cardFits] says which cards a search may find. [note] is one line that stays under the list. [about] is what the
+ * question is about, above the search; [onHide] offers "Not my card, hide it".
  */
 @Composable
 internal fun BankPickStep(
     banks: List<AddCardBank>,
     title: String,
-    supporting: String?,
     onPick: (AddCardBank) -> Unit,
-    onNotHere: (typed: String) -> Unit,
+    onPickCard: (AddCardBank, ProductOption) -> Unit,
     modifier: Modifier = Modifier,
+    suggested: AddCardBank? = null,
+    cardFits: (ProductOption) -> Boolean = { true },
     note: String? = null,
     onBack: (() -> Unit)? = null,
     initialQuery: String = "",
+    listState: LazyListState = rememberLazyListState(),
     about: (@Composable () -> Unit)? = null,
     onHide: (() -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var listQuery by rememberSaveable { mutableStateOf(initialQuery) }
     var focused by remember { mutableStateOf(false) }
-    val list = rememberLazyListState()
-    val searchable = banks.size > SEARCH_THRESHOLD
-    val shown = remember(banks, query) { searchBanks(banks, query) }
+    val searchable = banks.size > SEARCH_THRESHOLD || banks.sumOf { it.cards.size } > SEARCH_THRESHOLD
+    val shown = remember(banks, query, suggested) { searchBanks(banks, query).sortedBy { it.issuerId != suggested?.issuerId } }
+    val cards = remember(banks, query) {
+        if (query.isBlank()) emptyList() else banks.flatMap { b -> searchCards(b.cards, query).filter(cardFits).map { b to it } }
+    }
     // A new search starts at the top; the position is otherwise kept, also across rotation.
     LaunchedEffect(query) {
         if (query != listQuery) {
             listQuery = query
-            list.scrollToItem(0)
+            listState.scrollToItem(0)
         }
     }
     PickerSheetContent(
         title = title,
         modifier = modifier,
-        supporting = supporting,
+        supporting = "Which bank is it from?",
         holdHeight = searchable && (focused || query.isNotEmpty()),
-        listState = list,
+        listState = listState,
         about = about,
         header = if (!searchable) null else ({
-            SearchField(query, { query = it }, placeholder = "Search banks", modifier = Modifier.onFocusChanged { focused = it.hasFocus })
+            SearchField(query, { query = it }, placeholder = "Search banks and cards", modifier = Modifier.onFocusChanged { focused = it.hasFocus })
         }),
-        footer = { StepRow(NOT_MY_BANK, onClick = { onNotHere(if (shown.isEmpty()) typedNameInput(query.trim()) else "") }) },
         actions = if (note == null && onBack == null && onHide == null) null else ({
             note?.let { StepNote(it) }
             onHide?.let { HideAction(it) }
             onBack?.let { TextAction("Back", it, Modifier.fillMaxWidth(), tone = Tone.Neutral) }
         }),
     ) {
-        if (shown.isEmpty() && banks.isNotEmpty()) {
-            item(key = "no-match", contentType = "notice") { Notice("We couldn't find “${query.trim()}”. Check the spelling, or add your bank below.", reflowItem()) }
+        if (banks.isEmpty()) {
+            item(key = "no-banks", contentType = "notice") { Notice("We don't have any banks to show yet.", reflowItem()) }
+        } else if (shown.isEmpty() && cards.isEmpty()) {
+            item(key = "no-match", contentType = "notice") { Notice(noMatch(query), reflowItem()) }
         }
-        items(shown, key = { "b-${it.issuerId}" }, contentType = { "choice" }) { b -> StepRow(b.name, onClick = { onPick(b) }, reflowItem()) }
+        if (shown.isNotEmpty() && cards.isNotEmpty()) pickerGroupLabel("banks", "Banks")
+        items(shown, key = { "b-${it.issuerId}" }, contentType = { "choice" }) { b ->
+            StepRow(b.name, onClick = { onPick(b) }, reflowItem(), supporting = "Sends this card's messages".takeIf { b.issuerId == suggested?.issuerId })
+        }
+        if (cards.isNotEmpty()) {
+            pickerGroupLabel("cards", "Cards")
+            items(cards, key = { (_, c) -> "c-${c.productId}" }, contentType = { "choice" }) { (b, c) ->
+                StepRow(c.name, onClick = { onPickCard(b, c) }, reflowItem(), supporting = c.bankAndFacts)
+            }
+        }
     }
 }
+
+/** What a search that found nothing says. */
+internal fun noMatch(query: String): String = "We couldn't find “${query.trim()}”. Try fewer letters."
 
 /** "Not my card, hide it", on the first step of "Which card is this?", whichever that is. */
 @Composable
@@ -174,54 +200,9 @@ internal fun StepNote(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * "My bank isn't here": one field, "Bank name", and "Next". The name is required; a tap without one says so. With no
- * list of cards on the phone this is the whole of "Which bank is it from?". [about] and [onHide] as in [BankPickStep].
- */
-@Composable
-internal fun BankNameStep(
-    title: String,
-    supporting: String?,
-    name: String,
-    onName: (String) -> Unit,
-    onNext: () -> Unit,
-    modifier: Modifier = Modifier,
-    note: String? = null,
-    onBack: (() -> Unit)? = null,
-    about: (@Composable () -> Unit)? = null,
-    onHide: (() -> Unit)? = null,
-) {
-    var missing by rememberSaveable { mutableStateOf(false) }
-    val haptics = rememberHaptics()
-    val next = {
-        if (name.isBlank()) {
-            missing = true
-            haptics.reject()
-        } else onNext()
-    }
-    SheetContent(
-        title = title,
-        modifier = modifier,
-        supporting = supporting,
-        actions = {
-            PrimaryButton("Next", next, Modifier.fillMaxWidth())
-            onHide?.let { HideAction(it) }
-            onBack?.let { TextAction("Back", it, Modifier.fillMaxWidth(), tone = Tone.Neutral) }
-        },
-    ) {
-        about?.invoke()
-        BankNameField(name, {
-            onName(it)
-            missing = false
-        }, missing, Modifier.focusWhenOpen(), onNext = next)
-        note?.let { StepNote(it) }
-    }
-}
-
-/**
- * "My card isn't listed": "Name on the card" (optional) and, when [onKind] is given, "Credit card" or "Debit card"
- * (required, nothing chosen to start with) and the network (optional; a second tap takes the choice back).
- * [kindMissing] says the kind was asked for and not given. [bank] is the card's bank as far as the app knows, to put
- * right: the field is shown when it is not null, and is required.
+ * A card the list does not have: "Name on the card" (optional), "Credit card" or "Debit card" (required, nothing chosen
+ * to start with) and the network (optional; a second tap takes the choice back). [kindMissing] says the kind was asked
+ * for and not given.
  */
 @Composable
 internal fun DescribeCardStep(
@@ -229,83 +210,47 @@ internal fun DescribeCardStep(
     supporting: String?,
     name: String,
     onName: (String) -> Unit,
-    nextLabel: String,
+    kind: InstrumentKind?,
+    onKind: (InstrumentKind) -> Unit,
+    kindMissing: Boolean,
+    network: Network?,
+    onNetwork: (Network?) -> Unit,
     onNext: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    kind: InstrumentKind? = null,
-    onKind: ((InstrumentKind) -> Unit)? = null,
-    kindMissing: Boolean = false,
-    network: Network? = null,
-    onNetwork: ((Network?) -> Unit)? = null,
-    bank: String? = null,
-    onBank: (String) -> Unit = {},
 ) {
-    var bankMissing by rememberSaveable { mutableStateOf(false) }
-    val haptics = rememberHaptics()
-    val next = {
-        if (bank != null && bank.isBlank()) {
-            bankMissing = true
-            haptics.reject()
-        } else onNext()
-    }
     SheetContent(
         title = title,
         modifier = modifier,
         supporting = supporting,
         actions = {
-            PrimaryButton(nextLabel, next, Modifier.fillMaxWidth())
+            PrimaryButton("Next", onNext, Modifier.fillMaxWidth())
             TextAction("Back", onBack, Modifier.fillMaxWidth(), tone = Tone.Neutral)
         },
     ) {
-        if (bank != null) {
-            BankNameField(bank, {
-                onBank(it)
-                bankMissing = false
-            }, bankMissing)
-        }
         // With more to answer below, Done only puts the keyboard away.
-        CardNameField(name, onName, onDone = if (onKind == null) next else null)
-        if (onKind != null) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SegmentedControl(
-                    options = CARD_KINDS.map { it.second },
-                    selectedIndex = CARD_KINDS.indexOfFirst { it.first == kind },
-                    onSelect = { onKind(CARD_KINDS[it].first) },
-                    description = "Kind of card",
+        CardNameField(name, onName)
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            SegmentedControl(
+                options = CARD_KINDS.map { it.second },
+                selectedIndex = CARD_KINDS.indexOfFirst { it.first == kind },
+                onSelect = { onKind(CARD_KINDS[it].first) },
+                description = "Kind of card",
+            )
+            if (kindMissing && kind == null) {
+                Text(
+                    "Choose credit card or debit card",
+                    Modifier.padding(horizontal = Spacing.lg).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
-                if (kindMissing && kind == null) {
-                    Text(
-                        "Choose credit card or debit card",
-                        Modifier.padding(horizontal = Spacing.lg).semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
             }
         }
-        if (onNetwork != null) NetworkChoice(network, onNetwork)
+        NetworkChoice(network, onNetwork)
     }
 }
 
-// The fields "Add a card", "My card isn't listed" and "Card details" share, so each is worded and checked one way.
-
-/** "Bank name": required, one line. [missing] says it was asked for and left empty. [onNext] is the keyboard's Next; null moves to the next field. */
-@Composable
-private fun BankNameField(name: String, onName: (String) -> Unit, missing: Boolean, modifier: Modifier = Modifier, onNext: (() -> Unit)? = null) {
-    OutlinedTextField(
-        value = name,
-        onValueChange = { onName(typedNameInput(it)) },
-        singleLine = true,
-        label = { Text("Bank name") },
-        isError = missing,
-        supportingText = if (missing) ({ Text("Enter your bank's name", Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }) else null,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { if (onNext != null) onNext() else defaultKeyboardAction(ImeAction.Next) }),
-        shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth(),
-    )
-}
+// The fields "Add a card" and "Card details" share, so each is worded and checked one way.
 
 /** "Name on the card": optional, one line. [onDone] is the keyboard's Done; null only puts the keyboard away. */
 @Composable

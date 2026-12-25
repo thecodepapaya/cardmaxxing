@@ -6,10 +6,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +33,7 @@ class AnyCardPresenterTest {
     private val f = FakeData
 
     private fun build(catalog: CatalogSnapshot, instruments: List<Instrument>): CardsUiState =
-        CardsPresenter.build(catalog, instruments, emptyList(), f.NOW, f.TODAY, events = f.events, cycles = f.cycles, entitlements = f.entitlements)
+        CardsPresenter.build(catalog, instruments, emptyList(), f.NOW, f.TODAY, events = f.events, cycles = f.cycles, entitlements = f.entitlements, bankSenders = { FakeUiSource.BANK_SENDERS })
 
     private fun card(n: Int, kind: InstrumentKind, issuer: String?, edit: (Instrument) -> Instrument = { it }): Instrument = edit(
         f.instruments.first().copy(
@@ -45,7 +45,7 @@ class AnyCardPresenterTest {
     @Test fun everyBankOfTheListIsOfferedWhateverItsSize() {
         for (n in listOf(0, 1, 60)) {
             val catalog = CardsPreviewStates.generatedCatalog(n, cardsEach = 9)
-            val banks = CardsPresenter.banks(catalog)
+            val banks = CardsPresenter.banks(catalog, BankSenderList.EMPTY)
             assertEquals("$n banks", n, banks.size)
             assertEquals(catalog.issuers.map { it.id }.toSet(), banks.map { it.issuerId }.toSet())
             assertEquals("A to Z", banks.map { it.name.lowercase() }.sorted(), banks.map { it.name.lowercase() })
@@ -55,9 +55,15 @@ class AnyCardPresenterTest {
                 assertEquals(9, bank.cards.size)
                 val kinds = bank.cards.map { it.kind }
                 assertEquals("credit first", kinds.sortedBy { it != InstrumentKind.CREDIT_CARD }, kinds)
-                assertTrue(bank.cards.all { it.detail.startsWith("Credit card") || it.detail.startsWith("Debit card") })
+                assertTrue(bank.cards.all { it.kindAndFacts.startsWith("Credit card") || it.kindAndFacts.startsWith("Debit card") })
             }
         }
+    }
+
+    @Test fun aBankTheListLacksIsOfferedByNameWithNoCards() {
+        val banks = CardsPreviewStates.populated.banks
+        assertEquals(listOf("Lakeshore", "Meridian", "Northwind", "Tidewater"), banks.map { it.name })
+        assertEquals(AddCardBank("tidewater-bank", "Tidewater", emptyList()), banks.last())
     }
 
     @Test fun searchFindsBanksAndCardsByAnyPartOfTheName() {
@@ -90,12 +96,11 @@ class AnyCardPresenterTest {
         val found = s.newlyDetected.single { it.id == FakeUiSource.FROM_MESSAGES }
         assertEquals("Found in your messages", found.senderCaption)
         assertNull(found.issuer)
-        assertTrue(found.askBank)
+        assertNull("the bank is asked first", found.bankId)
         assertEquals(s.banks, found.banks)
-        val typed = s.debitCards.single { it.id == FakeUiSource.TYPED_BANK }
+        val typed = s.debitCards.single { it.id == FakeUiSource.OTHER_BANK }
         assertEquals("Tidewater", typed.issuer)
         assertNull(typed.senderCaption)
-        assertFalse(typed.askBank)
         assertNotNull(typed.glance)
         s.allRows().forEach { assertFalse(it.name, it.name.contains("Unknown") || it.title.contains("Unknown") || it.detail.contains("Unknown")) }
     }
@@ -106,7 +111,7 @@ class AnyCardPresenterTest {
             card(1, InstrumentKind.CREDIT_CARD, "gen001"),
             card(2, InstrumentKind.CREDIT_CARD, "gen001") { it.copy(unlisted = true) },
             card(3, InstrumentKind.DEBIT_CARD, IssuerKeys.forSender("ZZTEST")),
-            card(4, InstrumentKind.DEBIT_CARD, IssuerKeys.forTypedBank("Tidewater")) { it.copy(unlisted = true, bankName = "Tidewater") },
+            card(4, InstrumentKind.DEBIT_CARD, "tidewater-bank") { it.copy(unlisted = true) },
             card(5, InstrumentKind.CREDIT_CARD, "gen002") { it.copy(productId = "gen002-0") },
             // A product the installed list no longer holds counts as none.
             card(6, InstrumentKind.CREDIT_CARD, "gen002") { it.copy(productId = "gone") },
@@ -141,23 +146,28 @@ class AnyCardPresenterTest {
         // The sheet opens for it with the cards on offer first.
         val picker = s.asking("gen-5")!!
         assertEquals(row.picker, picker)
-        assertEquals(listOf("gen005-0"), picker.offered)
-        assertEquals("gen005-0", picker.mappingOptions.first().productId)
-        assertTrue(picker.mappingOptions.first().sameIssuer)
+        assertEquals(listOf("gen005-0"), picker.likely)
+        assertEquals("gen005", picker.bankId)
+        assertEquals("gen005-0", picker.cardsOf(picker.banks.single { it.issuerId == "gen005" }).first().productId)
         // Said no to those: the row moves on to the next card, and is gone when every card has been answered for.
         val after = build(catalog, cards.map { if (it.id.value == "gen-5") it.copy(declinedProductIds = listOf("gen005-0")) else it })
         assertEquals(InstrumentId("gen-4"), after.nowListed?.id)
         assertNull(build(catalog, cards.map { it.copy(declinedProductIds = catalog.products.map { p -> p.id }) }).nowListed)
     }
 
-    @Test fun aTypedBankTheListNowHasIsOfferedByName() {
-        val catalog = CardsPreviewStates.generatedCatalog(4)
-        val bank = catalog.issuers[2]
-        val typed = card(1, InstrumentKind.DEBIT_CARD, IssuerKeys.forTypedBank(bank.shortName)) { it.copy(unlisted = true, bankName = bank.shortName) }
-        val row = build(catalog, listOf(typed)).nowListed!!
-        assertEquals("We now list ${bank.shortName} cards. Is yours one of them?", row.question)
-        assertEquals(listOf("${bank.id}-1"), row.picker.offered)
-        assertEquals(listOf(true) + List(row.picker.mappingOptions.size - 1) { false }, row.picker.mappingOptions.map { it.sameIssuer })
+    @Test fun onlyAnAnswerThatGivesTwoCardsOneIdentityMakesThemOne() {
+        val harbor = f.instruments.first { it.id == f.HARBOR }
+        val found = card(1, InstrumentKind.CREDIT_CARD, "nwb") { it.copy(last4 = harbor.last4) }
+        val hidden = card(2, InstrumentKind.DEBIT_CARD, "mrb") { it.copy(last4 = harbor.last4, archived = true) }
+        val row = build(f.catalog, f.instruments + found + hidden).newlyDetected.single { it.id == found.id }
+        fun with(issuer: String, kind: InstrumentKind, product: String? = null) = row.becomesOneWith(CardAnswer(issuer, kind, product))
+        val same = with("lsb", InstrumentKind.CREDIT_CARD, "lsb-harbor-credit")!!
+        assertEquals(f.HARBOR, same.card.id)
+        assertEquals("Lakeshore Harbor Credit ending 7720", same.name)
+        assertEquals("whichever card of that bank it is", same, with("lsb", InstrumentKind.CREDIT_CARD))
+        assertEquals("a hidden card counts", hidden.id, with("mrb", InstrumentKind.DEBIT_CARD)?.card?.id)
+        assertNull("another kind", with("lsb", InstrumentKind.DEBIT_CARD))
+        assertNull("its own bank", with("nwb", InstrumentKind.CREDIT_CARD, "nwb-aurora-credit"))
     }
 
     @Test fun aCardThatIsNotListedGoesByWhatWasTyped() {
@@ -185,9 +195,8 @@ class AnyCardViewModelTest {
         val source = FakeUiSource.withEmptyCatalog()
         val vm = CardsViewModel(UiEnv(source, clock))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        assertTrue(vm.state.value.banks.isEmpty())
-        vm.addCard(AddCardSpec.Unlisted(BankRef.Typed("Meridian"), InstrumentKind.CREDIT_CARD, "9090", cardName = "Lantern"))
-        assertEquals("add unlisted user:meridian 9090", source.actions.last())
+        vm.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, "9090", cardName = "Lantern"))
+        assertEquals("add unlisted tidewater-bank 9090", source.actions.last())
         val added = vm.state.value.added as AddOutcome.Added
         val row = vm.state.value.creditCards.single { it.id == added.id }
         assertFalse("it was described, so nothing is asked about it", row.needsMapping)
@@ -199,7 +208,7 @@ class AnyCardViewModelTest {
         val vm = CardsViewModel(UiEnv(source, clock))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         val before = source.instruments.value.size
-        vm.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321"))
+        vm.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, "4321"))
         val outcome = vm.state.value.added as AddOutcome.Already
         assertEquals(FakeUiSource.FROM_MESSAGES, outcome.id)
         assertEquals("4321", outcome.last4)
@@ -207,48 +216,45 @@ class AnyCardViewModelTest {
         assertEquals(before, source.instruments.value.size)
     }
 
-    @Test fun sayingACardIsNotListedEndsTheQuestion() = runTest(dispatcher) {
+    @Test fun sayingItIsAnotherCardOfABankEndsTheQuestion() = runTest(dispatcher) {
         val source = FakeUiSource.withUnknownBanks()
         val vm = CardsViewModel(UiEnv(source, clock))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         assertTrue(vm.state.value.newlyDetected.any { it.id == FakeUiSource.FROM_MESSAGES })
-        vm.markUnlisted(FakeUiSource.FROM_MESSAGES, "Summit", BankRef.Typed("Tidewater"))
-        assertEquals("unlisted ${FakeUiSource.FROM_MESSAGES.value}", source.actions.last())
+        vm.answer(FakeUiSource.FROM_MESSAGES, CardAnswer("lsb", InstrumentKind.CREDIT_CARD, null))
+        assertEquals("other ${FakeUiSource.FROM_MESSAGES.value} lsb", source.actions.last())
         val s = vm.state.value
         assertTrue(s.newlyDetected.none { it.id == FakeUiSource.FROM_MESSAGES })
         val row = s.creditCards.single { it.id == FakeUiSource.FROM_MESSAGES }
-        assertEquals("Tidewater", row.issuer)
+        assertEquals("Lakeshore", row.issuer)
         assertNull(row.senderCaption)
         assertNotNull(row.glance)
     }
 
     @Test fun anAnswerThatMakesTwoCardsOneSaysWhichWasKept() = runTest(dispatcher) {
         val twin = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(id = InstrumentId("card-twin"), last4 = "4321")
-        for (answer in listOf<(CardsViewModel) -> Unit>(
-            { it.map(FakeUiSource.FROM_MESSAGES, "nwb-aurora-credit") },
-            { it.markUnlisted(FakeUiSource.FROM_MESSAGES, "Summit", BankRef.Listed("nwb")) },
-        )) {
+        for (product in listOf("nwb-aurora-credit", null)) {
             val vm = CardsViewModel(UiEnv(FakeUiSource(instruments = FakeData.instruments + twin + FakeUiSource.cardFromMessages), clock))
-            answer(vm)
+            vm.answer(FakeUiSource.FROM_MESSAGES, CardAnswer("nwb", InstrumentKind.CREDIT_CARD, product, mergeWith = twin.id))
             assertEquals(mapOf(FakeUiSource.FROM_MESSAGES to twin.id), vm.moves.value)
             vm.movesTold(vm.moves.value)
             assertTrue(vm.moves.value.isEmpty())
         }
         // An answer that leaves the card itself is no move.
         val vm = CardsViewModel(UiEnv(FakeUiSource.withUnknownBanks(), clock))
-        vm.markUnlisted(FakeUiSource.FROM_MESSAGES, "Summit", BankRef.Typed("Tidewater"))
+        vm.answer(FakeUiSource.FROM_MESSAGES, CardAnswer("tidewater-bank", InstrumentKind.CREDIT_CARD, null))
         assertTrue(vm.moves.value.isEmpty())
     }
 
-    @Test fun noneOfTheseIsRememberedAndTheRowGoes() = runTest(dispatcher) {
+    @Test fun stillAnotherCardIsRememberedAndTheRowGoes() = runTest(dispatcher) {
         val source = FakeUiSource.withUnlistedCard()
         val vm = CardsViewModel(UiEnv(source, clock))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         val row = vm.state.value.nowListed!!
         assertEquals(FakeUiSource.UNLISTED, row.id)
         assertEquals("We now list Northwind cards. Is yours one of them?", row.question)
-        vm.decline(row.id, row.picker.offered)
-        assertEquals("declined card-unlisted ${row.picker.offered.joinToString(",")}", source.actions.last())
+        vm.answer(row.id, CardAnswer("nwb", InstrumentKind.CREDIT_CARD, null))
+        assertEquals("other card-unlisted nwb", source.actions.last())
         assertNull(vm.state.value.nowListed)
         assertTrue(vm.state.value.creditCards.any { it.id == FakeUiSource.UNLISTED })
     }
@@ -257,7 +263,7 @@ class AnyCardViewModelTest {
         val source = FakeUiSource.withUnlistedCard()
         val vm = CardsViewModel(UiEnv(source, clock))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        vm.map(FakeUiSource.UNLISTED, "nwb-aurora-credit")
+        vm.answer(FakeUiSource.UNLISTED, CardAnswer("nwb", InstrumentKind.CREDIT_CARD, "nwb-aurora-credit"))
         assertNull(vm.state.value.nowListed)
         val row = vm.state.value.creditCards.single { it.id == FakeUiSource.UNLISTED }
         assertFalse(row.unlisted)

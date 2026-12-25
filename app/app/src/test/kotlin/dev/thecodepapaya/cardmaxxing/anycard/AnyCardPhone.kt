@@ -18,6 +18,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
@@ -170,9 +171,8 @@ class Screens(
     val benefits: BenefitsUiState,
     val details: Map<InstrumentId, CardDetailUiState>,
     val reporters: Map<InstrumentId, List<CardReporter>>,
-) {
-    val names = Names(catalog, instruments)
-}
+    val names: Names,
+)
 
 /**
  * One phone for the property tests: the real database schema, repositories, sms graph (sender directory, admission
@@ -181,7 +181,11 @@ class Screens(
  * a pack made here, read by the app's own readers and not downloaded), WorkManager, and the phone's model (there is none).
  * The template backend records what it is asked and answers nothing, so every test can show nothing left the phone.
  */
-class AnyCardPhone(app: Application) : AutoCloseable {
+class AnyCardPhone(
+    app: Application,
+    /** Banks the user can pick although the list of cards lacks them: the app knows their names, and none of their headers. */
+    private val pickable: () -> List<GenBank> = { emptyList() },
+) : AutoCloseable {
     val database = TestDatabase.open(app)
     val data = DataModule(database)
     val clock: Clock = Clock.fixed(WORLD_NOW, ZoneOffset.UTC)
@@ -266,11 +270,18 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         override suspend fun extract(canonicalText: String, hint: EventType?): LlmExtraction? = null
     }
 
+    /** A header no message comes from, one for each bank: "ZZAAAB" for the second. */
+    private fun shippedHeader(n: Int) = "ZZ" + (3 downTo 0).map { 'A' + (n / listOf(1, 26, 676, 17_576)[it]) % 26 }.joinToString("")
+
+    private val banks: () -> BankSenderList = {
+        BankSenderList.of(*pickable().map { it.issuerId to (it.shortName to listOf(shippedHeader(it.index))) }.toTypedArray())
+    }
+
     private fun source(scope: CoroutineScope) = RepositoryUiSource(
         store = RepositoryUiStore(data), hooks = hooks, deduplicator = DefaultUpiDeduplicator(), balanceTracker = DefaultBalanceTracker(),
         cycleEstimator = DefaultBillingCycleEstimator(), benefitsEngine = DefaultBenefitsEngine(), templateEngine = DefaultTemplateEngine(),
         scrubber = RuleScrubber(), onDeviceLlm = NoModel, scope = scope, clock = clock, today = flowOf(WORLD_TODAY),
-        crossSenderDeduplicator = DefaultCrossSenderDeduplicator(),
+        crossSenderDeduplicator = DefaultCrossSenderDeduplicator(), bankSenders = banks,
     )
 
     /** What the user does goes through this: the app's own UI source over the real database. */
@@ -301,10 +312,11 @@ class AnyCardPhone(app: Application) : AutoCloseable {
                         catalog, instruments, events, cycles, entitlements, HomePresenter.needingTheUser(review), WORLD_TODAY,
                         readingMessages = false, notCounted = HomePresenter.notCountedThisMonth(review, WORLD_TODAY), offers = offers,
                     ),
-                    cards = CardsPresenter.build(catalog, instruments, balances, now, WORLD_TODAY, events = events, cycles = cycles, entitlements = entitlements),
+                    cards = CardsPresenter.build(catalog, instruments, balances, now, WORLD_TODAY, events = events, cycles = cycles, entitlements = entitlements, bankSenders = banks),
                     benefits = BenefitsPresenter.build(catalog, instruments, entitlements, "", WORLD_TODAY),
-                    details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY, reporters[it.id].orEmpty()) },
+                    details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY, reporters[it.id].orEmpty(), bankSenders = banks) },
                     reporters = reporters,
+                    names = Names(catalog, instruments) { banks().names[it] },
                 )
             }
         } finally {

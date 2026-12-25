@@ -454,7 +454,8 @@ fun SegmentedControl(
     val haptics = rememberHaptics()
     val position = remember { Animatable(selectedIndex.toFloat()) }
     LaunchedEffect(selectedIndex, reduce) {
-        if (reduce) position.snapTo(selectedIndex.toFloat()) else position.animateTo(selectedIndex.toFloat(), Motion.snappy())
+        // Nothing chosen yet (-1): there is no block, and the first one appears where it belongs.
+        if (reduce || position.value < 0f) position.snapTo(selectedIndex.toFloat()) else position.animateTo(selectedIndex.toFloat(), Motion.snappy())
     }
     val pill = if (c.isDark) s.surfaceContainerHighest else c.card
     val edgeTop = c.edgeTop
@@ -466,6 +467,7 @@ fun SegmentedControl(
             .clip(PillShape)
             .background(s.surfaceContainer)
             .drawBehind {
+                if (selectedIndex < 0) return@drawBehind
                 val inset = SegmentInset.toPx()
                 val w = (size.width - inset * 2) / options.size
                 val x = inset + w * position.value

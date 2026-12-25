@@ -25,12 +25,13 @@ import kotlinx.coroutines.sync.withLock
  * 1. the instrument of (K, k) that d names, hidden or not: for a card the one with these digits, for an account also one
  *    known by a shorter or longer ending ([MaskedEndings], P42), which keeps the longest;
  *    Failing that, the card of kind k with these digits that the user moved from K to another bank
- *    ([Instrument.movedFrom], P76): the user's word on whose card it is stands, and the bank's messages stay with it;
+ *    ([Instrument.movedFrom], P76), or that sender K reports on and the user has said the bank of: the user's word on
+ *    whose card it is stands, and the messages stay with it;
  * 2. for a parse with no template and a card kind, the card (K, other card kind, d): a rule-based or model parse can
  *    take credit for debit, a template cannot; a card moved from K counts here too, last;
  * 3. the instrument that d names under another issuer key (kind k; either card kind for a parse with no
- *    template) that it can only be ([joined]): a card found under a sender nobody had listed, or added with a bank the
- *    user typed, is the same card. When K is a catalog issuer the joined card takes it as its issuer key. A hidden card
+ *    template) that it can only be ([joined]): a card found under a sender nobody had listed is
+ *    the same card. When K is a catalog issuer the joined card takes it as its issuer key. A hidden card
  *    is joined too, when no visible one is there, and stays hidden;
  * 4. otherwise a new instrument (K, k, d), unmapped (productId null). A new account can make an ending ambiguous that
  *    another had taken; the messages that print only that move to an account of their own.
@@ -95,7 +96,7 @@ class StoreInstrumentResolver(
         // 1. The same, and 2. the same issuer's card of the other kind.
         val all = store.all()
         val here = all.filter { it.issuerId == issuerId && it.kind == kind }
-        fun moved(k: InstrumentKind) = all.firstOrNull { it.kind == k && it.last4 == digits && issuerId in it.movedFrom }
+        fun moved(k: InstrumentKind) = all.firstOrNull { it.kind == k && it.last4 == digits && it.answersTo(issuerId) }
         val existing = named(here, digits) ?: moved(kind) ?: otherCardKind?.let { store.find(issuerId, it, digits) ?: moved(it) }
         if (existing != null) return sighted(knownBy(existing, digits), seenAt, from)
 

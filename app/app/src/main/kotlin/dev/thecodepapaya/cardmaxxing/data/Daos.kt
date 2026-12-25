@@ -37,7 +37,7 @@ interface InstrumentDao {
     @Query("SELECT COUNT(DISTINCT raw_sms_id) FROM events WHERE instrument_id = :id AND source = 'sms'")
     suspend fun smsMessageCount(id: String): Int
 
-    /** A product ends "my card isn't listed": unlisted is false whenever product_id is set (Instrument KDoc). */
+    /** A product ends "a different card of this bank": unlisted is false whenever product_id is set (Instrument KDoc). */
     @Query(
         "UPDATE instruments SET product_id = :productId, " +
             "unlisted = CASE WHEN :productId IS NULL THEN unlisted ELSE 0 END WHERE id = :id",
@@ -62,7 +62,7 @@ interface InstrumentDao {
     @Query(
         "DELETE FROM instruments WHERE id = :id AND product_id IS NULL AND nickname IS NULL AND card_since IS NULL " +
             "AND statement_day_override IS NULL AND archived = 0 " +
-            "AND bank_name IS NULL AND card_name IS NULL AND network IS NULL AND unlisted = 0 AND credit_limit IS NULL " +
+            "AND card_name IS NULL AND network IS NULL AND unlisted = 0 AND credit_limit IS NULL " +
             "AND due_day_override IS NULL AND declined_product_ids = '[]' " +
             "AND NOT EXISTS (SELECT 1 FROM events WHERE instrument_id = :id)",
     )
@@ -178,11 +178,11 @@ interface EventDao {
     @Query("SELECT * FROM events WHERE source = :source AND type IN (:types) ORDER BY occurred_at, id")
     suspend fun withSourceAndTypes(source: String, types: List<String>): List<EventEntity>
 
-    /** The senders whose messages gave each card with a local issuer key (`sender:` or `user:`) an event. */
+    /** The senders whose messages gave each card with a local issuer key (`sender:`) an event. */
     @Query(
         "SELECT DISTINCT e.instrument_id AS instrument_id, r.sender_key AS sender_key FROM events e " +
             "JOIN raw_sms r ON r.id = e.raw_sms_id JOIN instruments i ON i.id = e.instrument_id " +
-            "WHERE i.issuer_id LIKE 'sender:%' OR i.issuer_id LIKE 'user:%' ORDER BY e.instrument_id, r.sender_key",
+            "WHERE i.issuer_id LIKE 'sender:%' ORDER BY e.instrument_id, r.sender_key",
     )
     suspend fun localCardSenders(): List<CardSender>
 

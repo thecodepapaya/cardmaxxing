@@ -62,12 +62,12 @@ object OnboardingSamples {
     // Cards of banks the list of cards does not have, named as the rest of the app names them: by what the user
     // typed, or by kind alone until they say which bank it is.
     private val fromMessages = FoundCard(InstrumentId("sample-4"), "4321", "Credit card")
-    private val typedBank = FoundCard(InstrumentId("sample-5"), "5566", "Tidewater Harbour Debit")
+    private val otherBank = FoundCard(InstrumentId("sample-5"), "5566", "Tidewater Harbour Debit")
 
     /** The list of cards has none of the user's banks: the page is the same as for anyone else. */
     val doneUnlistedBanks = OnboardingPresenter.build(
         PermissionStatus.GRANTED, SetupProgress(BackfillProgress.Done(3_960, 1_402, 0)),
-        found = Found(FoundSpend("₹42,310", "Spent this month", thisMonth = true), cards = listOf(fromMessages, typedBank), accounts = 1),
+        found = Found(FoundSpend("₹42,310", "Spent this month", thisMonth = true), cards = listOf(fromMessages, otherBank), accounts = 1),
     )
 
     /** Everything finished: the [running] import, completed. */

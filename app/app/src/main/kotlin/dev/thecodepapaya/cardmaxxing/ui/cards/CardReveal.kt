@@ -75,7 +75,7 @@ internal fun CardReveal(
     CompositionLocalProvider(LocalEntrance provides burst) {
         Column(modifier.fillMaxWidth()) {
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl).padding(top = Spacing.xl, bottom = Spacing.md),
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.xl).padding(top = Spacing.xl, bottom = Spacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The card leads (springs up from 70% at once), the check follows it in (popIn waits 120ms). The check

@@ -27,7 +27,7 @@ object CardsPreviewStates {
     private val now = FakeData.NOW
     private val today = FakeData.TODAY
 
-    private fun build(catalog: CatalogSnapshot, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances, bankSenders: BankSenderList = BankSenderList.EMPTY): CardsUiState =
+    private fun build(catalog: CatalogSnapshot, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances, bankSenders: BankSenderList = FakeUiSource.BANK_SENDERS): CardsUiState =
         CardsPresenter.build(
             catalog, instruments, balances, now, today,
             events = FakeData.events, cycles = FakeData.cycles, entitlements = FakeData.entitlements, bankSenders = { bankSenders },
@@ -100,7 +100,7 @@ object CardsPreviewStates {
     /** The new credit card of [busy], with a long list to choose from. */
     val newCard: InstrumentRow get() = busy.newlyDetected.first { it.id == FakeData.NEW_CARD }
 
-    // ----- Any bank, any card (P36) ---------------------------------------------------------------------------------
+    // ----- Any bank, any card (P36, D114) ---------------------------------------------------------------------------------
 
     /**
      * A card the user said is not listed ("Northwind Summit"), and has said no to every card now on offer: a card like
@@ -116,21 +116,26 @@ object CardsPreviewStates {
 
     /**
      * Two cards of banks the list does not have: one found in "TDWTRB" messages that still needs an answer, and
-     * "Tidewater Harbour Debit", which the user typed in.
+     * "Tidewater Harbour Debit", which the user added.
      */
-    val unknownBanks: CardsUiState = build(FakeData.catalog, FakeData.instruments + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard)
+    val unknownBanks: CardsUiState = build(FakeData.catalog, FakeData.instruments + FakeUiSource.cardFromMessages + FakeUiSource.otherBankCard)
 
     /** The card found in "TDWTRB" messages, as "Which card is this?" opens for it. */
     val cardFromMessages: InstrumentRow get() = unknownBanks.newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
 
-    // ----- The suggested bank (P76) ---------------------------------------------------------------------------------
+    /**
+     * That card with the digits of "Lakeshore Harbor Credit", which is in the list: said to be a Lakeshore credit card,
+     * it becomes one with it, so the sheet asks first (D114).
+     */
+    val sameDigits: InstrumentRow
+        get() = build(FakeData.catalog, FakeData.instruments + FakeUiSource.cardFromMessages.copy(last4 = "7720"))
+            .newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
 
-    /** What the app ships about banks' headers, with one invented bank the list of cards does not have. */
-    private val bankSenders = BankSenderList.of("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")))
+    // ----- The suggested bank (P76) ---------------------------------------------------------------------------------
 
     private fun foundIn(issuerId: String): InstrumentRow {
         val card = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(issuerId = issuerId)
-        return build(FakeData.catalog, listOf(card), emptyList(), bankSenders).newlyDetected.single()
+        return build(FakeData.catalog, listOf(card), emptyList()).newlyDetected.single()
     }
 
     /** Found in messages from a bank with several credit cards on the list. */
@@ -167,7 +172,7 @@ object CardsPreviewStates {
     }
 
     /** The banks of [generatedCatalog], as "Add a card" lists them. */
-    fun generatedBanks(banks: Int, cardsEach: Int = 2): List<AddCardBank> = CardsPresenter.banks(generatedCatalog(banks, cardsEach))
+    fun generatedBanks(banks: Int, cardsEach: Int = 2): List<AddCardBank> = CardsPresenter.banks(generatedCatalog(banks, cardsEach), BankSenderList.EMPTY)
 
     private val BANK_STARTS = listOf("Qua", "Zel", "Vor", "Mip", "Tov", "Yex", "Dru", "Fen", "Hob", "Jix")
     private val BANK_ENDS = listOf("dara", "lune", "mith", "rond", "sage", "tine")

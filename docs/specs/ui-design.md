@@ -33,8 +33,10 @@ or can get, it does not belong on a main screen.
 | minimum due met | "Minimum paid" |
 | observed or estimated balance | "Updated 2 hours ago"; "Last bank update yesterday" with `≈` and "Estimated" |
 | unmapped card; map or match to a product | "Which card is this?", "Which Northwind card is this?" |
-| a card the list of cards does not have (`unlisted`) | "not listed yet": "My card isn't listed", "We don't have benefits for this card yet." and "Its spending and bills are tracked." Never "unsupported", "unknown", "unmapped" or "other" |
-| a bank the list does not have | "My bank isn't here", then the name the user typed. Before that, "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown as a bank's or card's name: it is a code. The one place it is shown is Card detail's "Who tells us about this card", where it is what the user has to recognise |
+| a card the list of cards does not have (`unlisted`) | "It's a different Northwind credit card" to say so (`Format.otherCard`); then "We don't have benefits for this card yet." and "Its spending and bills are tracked." Never "unsupported", "unknown", "unmapped", "not listed" or "other" |
+| a card whose bank is not known | "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown as a bank's or card's name: it is a code. The one place it is shown is Card detail's "Who tells us about this card", where it is what the user has to recognise |
+| every bank the app knows | "Show all banks" |
+| two cards that become one | "Make these one card?" |
 | a card or bank the list has since gained | "We now list Northwind cards. Is yours one of them?" |
 | sender admission, learned sender, structural extractor, issuer key | never shown. A card from a bank nobody listed simply appears, like any other |
 | archive, restore | "Not my card, hide it", "Show again" |
@@ -534,10 +536,10 @@ more than three are true they are kept in this order: bill, limit, a benefit rea
 unlock. A trailing slot holds "Show again" for hidden cards.
 
 **Card names** (`Names` in `ui.common`, one rule for every screen). Full name, the first that exists: the nickname; the
-catalog product name ("Northwind Aurora Credit"); the bank and the card name the user typed ("Tidewater Summit"; the bank
+catalog product name ("Northwind Aurora Credit"); the bank with the card name the user typed ("Tidewater Summit"; the bank
 is not repeated when the typed card name already starts with it); the bank and the kind ("Northwind credit card"); the
 kind alone ("Credit card"). The bank is the catalog issuer's short name when the catalog has the card's issuer, else the
-bank name the user typed, else the name the app ships for the bank whose registered sender wrote about the card (D104),
+name the app ships for that bank or for the bank whose registered sender wrote about the card (D104),
 else nothing: a bank is never guessed from a sender. What the user says about the bank comes before all but the first
 (P76): a card they move to another bank has that bank from then on. A product id the installed catalog does
 not hold counts as no product here (the stored id is kept). A card whose bank is not known yet carries one caption where
@@ -708,7 +710,7 @@ Benefits layout, the lounge finder and Card detail as follows; everything not na
 
 **Cards layout** (`ui/cards/CardsScreen.kt`). Sections in this order, each only when it has rows: "New card found",
 "Credit cards", "Debit cards", "Bank accounts", "Hidden · 2" (folded). One rule decides "new" on every screen (P36): a
-card *needs an answer* while it has no card from the list, the user has not said "My card isn't listed", and it is not
+card *needs an answer* while it has no card from the list, the user has not said it is a different card of its bank, and it is not
 hidden (`Instrument.needsAnswer`; a product the installed list no longer holds counts as none). Only those cards sit
 under "New card found" and draw the "Which card is this?" hero; Home's "Finish setting up", Home's and Benefits' "Choose
 your card" and Card detail's prompt all read the same rule, so answering once, either way, ends all four. Every other
@@ -719,27 +721,36 @@ we'll find them.", "Add a card".
 
 **Now listed** (P36). When the list of cards gains something that could be one of the user's unlisted cards, one quiet
 row appears at the top of Cards and as Home's "Finish setting up" row: "We now list Northwind cards. Is yours one of
-them?" (`ListRow`, the card's glyph, a chevron; no banner, no notification, no badge; "We now list cards like yours."
-when the cards on offer are from more than one bank; `Format.nowListed`). It opens "Which card is this?"
+them?" (`ListRow`, the card's glyph, a chevron; no banner, no notification, no badge; `Format.nowListed`). It opens "Which card is this?"
 for that card: from Home the sheet opens over the Cards tab (`LocalCardQuestion` in `UiScreens.kt` carries the card's
-id to `CardsRoute(askAbout)`), because Cards is where every answer to it is saved. At large text the sentence wraps and is never cut. It is offered for a card when the list has a card of its bank and kind, or one whose name or other
-names contain the card name the user typed, that the user has not already said no to. Picking one keeps the card's
-name, digits, history, bill date and everything typed. "None of these" (the sheet's "My card isn't listed" row) is
-remembered for those cards, and the row comes back only when the list gains another. Never more than one such row on
+id to `CardsRoute(askAbout)`), because Cards is where every answer to it is saved. At large text the sentence wraps and is never cut. It is offered for a card when the list has a card of its bank and
+kind that the user has not already said no to. Picking one keeps the card's name, digits, history, bill date and
+everything typed. "It's a different Northwind credit card" says no to every card of that bank and kind the list has now,
+whenever it is said, so the row comes back only when the list gains another. Never more than one such row on
 screen; the card found most recently first. Nothing is ever matched without the user.
 
-**Add a card** (`AddCardSheet`, P14 as revised by P36). From Cards. It works for any bank and any card, also offline: the app
+**All banks** (`BankPickStep`, D114). The one way to a card or bank that is not in front of the user: browse them all.
+There is no "isn't listed" entry and no field to type a bank in.
+
+- *Banks:* every bank the app knows (`KnownBanks`): those on the list of cards and those of the pack's bank-sender list
+  (D104), each once, A to Z, as rows with a chevron. One `SearchField`, "Search banks and cards", past 6 of either.
+  A search shows the banks whose short or full name matches, then the cards that do, under "Banks" and "Cards" when there
+  are both. Every word typed must be found, in any order, as any part of a word, whatever its capitals and accents, and a
+  card is found by its bank too ("northwind aurora"); a card row says its bank ("Northwind · Visa"). Nothing found: "We couldn't find “X”. Try fewer letters."
+- *A bank's cards:* "Pick the name printed on your card.", the cards with search past 6 ("Search Northwind cards"), and as
+  the last row, in the list and like the others, the choice for a card that is not among them: "It's a different Northwind
+  credit card". It stays while a search finds nothing.
+- A bank the app does not know cannot be added by hand. Its cards show up from its messages, as "Found in your messages".
+
+**Add a card** (`AddCardSheet`, P14 as revised by P36 and D114). From Cards. It also works offline: the app
 brings its list of cards. Steps, each a picker with rows and a chevron, and a tap moves on:
 
-1. *"Which bank is it from?"* Every bank on the list, A to Z, with a `SearchField` once there are more than 6 ("Search
-   banks"). "My bank isn't here" is always in view, pinned under the list ("Pinned way out" below): it opens one field, "Bank name" (required, 60 characters at
-   most), and "Next". With no banks on the list this field is the whole step. One line under the list: "Bank accounts show up on
-   their own from your bank's messages."
-2. *"Which card is it?"* That bank's cards on the list, with search past 6, credit first. "My card
-   isn't listed" is pinned under the list; with no cards for that bank it is the only row, under "Not here? Add it anyway. We'll track its
-   spending and bills." It asks: "Name on the card" (optional, "As printed, for example Summit"), "Credit card" or "Debit
-   card" (`SegmentedControl`, required, no default), and "Network" (optional chips: Visa, Mastercard, RuPay, Amex,
-   Diners). A bank the user typed has no cards on the list, so it goes straight to these questions.
+1. *"Which bank is it from?"* All banks, as above; a card found by the search goes straight to step 3. One line stays under
+   the list: "Cards and bank accounts also show up on their own from your bank's messages."
+2. *"Which card is it?"* That bank's cards, credit first, then "It's a different Northwind card", which asks: "Name on the
+   card" (optional, "As printed, for example Summit"), "Credit card" or "Debit card" (`SegmentedControl`, required, no
+   default), and "Network" (optional chips: Visa, Mastercard, RuPay, Amex, Diners). A bank with no cards on the list goes
+   straight to these questions.
 3. *"Last 4 digits"*, as before: required, because they are what a bank message names the card by, so a later message
    lands on the same card. The field is numeric and takes at most 4; "Add card" is always enabled and checks on tap (or
    the keyboard's Done): short of 4, "Enter all 4 digits".
@@ -750,50 +761,59 @@ brings its list of cards. Steps, each a picker with rows and a chevron, and a ta
 
 Then the reveal. Back goes one step (the system Back too). While the card is being saved the sheet cannot be closed
 (`busy`). Closed by a swipe, the scrim or the handle at any other time, it adds nothing and keeps nothing typed: no
-"are you sure" (D80). The same holds for "Card details", the bill date and "My card isn't listed": only their button saves. If the phone already knows a card with those digits that
+"are you sure" (D80). The same holds for "Card details", the bill date and "Which card is this?": only their button saves. If the phone already knows a card with those digits that
 could be this one (found in messages, or added before), the sheet says "You already have this card", shows it, and
 "Open card" opens it instead of adding a second.
 
-**Pinned way out** (`PickerSheetContent(footer = …)`). "My bank isn't here" and "My card isn't listed" are rows of their
-own between the list and the buttons, under a hairline. They do not scroll, so they are in view however long the list is,
-while searching, and when a search finds nothing. Every picker that has one places it there. The card being asked about
+**Pinned row** (`PickerSheetContent(footer = …)`). "Show all banks" is a row of its own between the list and the buttons,
+under a hairline. It does not scroll, so it is in view however long the list is and while searching. The card being asked about
 sits above the search; with font scale 1.5 or more, or a window under 560dp high, it scrolls with the list and steps aside
 during a search, so the list always has room for its rows.
 
-**Which card is this?** (`MappingSheet`). Asks about a card found in messages; opens from Cards, Card detail ("Wrong
-card? Change it") and the "Now listed" row. When the bank is known it opens on the cards: the bank's own first, then the
-other banks', with search, and "My card isn't listed" pinned below. When the bank is not known it asks "Which bank is it
-from?" first (step 1 above, "My bank isn't here" included), then shows only that bank's cards of that kind; a bank with
-none, or one the user typed, goes straight to "Name on the card". With no banks to pick from, the bank's name is the
-first field. So the sheet has an answer with no cards to pick from. "My card isn't listed" asks
-"Name on the card" (optional), then the reveal; when the bank is known it first shows "Bank name", filled in, to
-change if it is wrong. For a card the user has already said is not listed, the row asks nothing
-more and closes the sheet, unless the bank was only now given; cards offered by a "Now listed" row come first, without
-asking the bank. "Not my card, hide it" is on the first step, whichever that is; later steps have "Back". The
-buttons stay "This is my card" and "Not my card, hide it"; hiding is for a card that is not the user's, never
-the way out for one that is not listed. Hiding also stops the phone reading the sender the card came from; "Show
-again" on the hidden card takes that back (phone-data-model.md 8.5, "Refused senders"). The old footnote ("Can't find your card? Close this for now.") is gone.
+**Which card is this?** (`MappingSheet`, D114). Asks about a card found in messages; opens from Cards, Card detail ("Wrong
+card? Change it") and the "Now listed" row. While the bank is not known it opens on all banks ("Which bank is it from?"), and
+its search finds cards of the card's kind only. Otherwise it opens on the cards of the card's bank, those a "Now listed"
+row offers first, with "Show all banks" pinned below. A bank or a card tapped there opens that bank's cards, the tapped
+card picked; "Back" goes one step. A choice is a radio row and is saved by "This is my card"; where the last row is the only
+choice it is picked already, and reads "Northwind credit card" after "We don't list its credit cards yet."
+
+Credit or debit is what the messages say. Where that is only the phone's own reading (no template read any of them,
+`CardEvidence.kindGuessed`), a folded row "Debit cards" (or "Credit cards") after the last choice shows that bank's cards of
+the other kind, with a last choice of its own; a search then looks through both.
+
+"Not my card, hide it" is on the first step, whichever that is; hiding is for a card that is not the user's, never
+the way out for one that is not here. Hiding also stops the phone reading the sender the card came from; "Show
+again" on the hidden card takes that back (phone-data-model.md 8.5, "Refused senders"). A user who does not find the bank
+closes the sheet: the card stays tracked under "New card found".
+
+*Make these one card?* (D114). A card is its bank, kind and last 4 digits, so an answer can make this card one with another
+the phone has, for good. Then, and only then, "This is my card" shows one more step before anything is saved: "They'll
+become one card with the payments of both. You can't undo this.", first so that it is read without scrolling at any text
+size, then both cards (face, name with digits, and "First seen in an SMS on 21 Dec", "Already in your cards" or "Hidden"). "Cancel" is the primary button, "Make them one
+card" the secondary one under it. "Cancel" and Back return to the choice as it was; closing the sheet saves nothing. The save looks
+once more: when a card with those digits turned up after the sheet had looked (a message read meanwhile), nothing is saved
+and the sheet opens again on this question. The end of the sheet shows the card as it now is. This is the
+one "are you sure" in the app (an exception to D80), because it is the one thing that cannot be taken back.
 
 *The suggested bank* (P76, `CardBankSuggester`, `SuggestedBank`). A card found in messages from a sender whose bank the
 phone knows opens with that bank as the first thing in the list: a tinted block led by the slant tick, "From Northwind's
 messages", one TalkBack heading with the line under it. It is a suggestion, never an answer: nothing is saved before
 "This is my card". Under it come that bank's cards of the card's kind; when a message names the card's network, those on
-that network first; then "Cards from other banks". The second line:
+that network first. The second line:
 
 | When | Line |
 |---|---|
 | The bank has several cards that fit | None: its cards follow |
 | Exactly one card fits (kind, and network when stated) | "Is it this one? Check the name on your card." The card is already picked; the user still taps "This is my card" |
-| The list has none of that bank's cards of this kind | "We don't list its credit cards yet. Tap “My card isn't listed” below to add yours." |
+| The list has none of that bank's cards of this kind | "We don't list its credit cards yet." The one choice under it, "Northwind credit card", is already picked |
 
 With large text or a short window the sheet leaves out "Pick the name printed on your card." here, so that the bank's first card
 is in view under the block.
 
-A card the user has already said no to is not picked for them, and nothing is picked on a "Now listed" row. While a
-search shows no card of that bank the block steps aside. Another bank is always one tap away: a card from "Cards from
-other banks", or another name in "Bank name" (a name on the list is that bank). The user's bank then stands for good, on
+A card the user has already said no to is not picked for them, and nothing is picked on a "Now listed" row. During a
+search the block steps aside. "Show all banks" is always in view, with this bank first ("Sends this card's
+messages"). The bank the user picks then stands for good, on
 every screen, and the same messages keep landing on the card (phone-data-model.md 8.7, "The user names another bank").
-For a sender whose bank is not known the sheet asks "Which bank is it from?" as before.
 
 **Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
 name, up to 5 of its benefits rising in one by one (then "And N more in Benefits"; with none, "We don't have benefits
@@ -809,11 +829,10 @@ benefits on the list it is one line, "We don't have benefits for this card yet."
 listed, a text action "Is it listed now? Choose your card" (the "Which card is this?" sheet). The "Which Northwind card
 is this?" prompt shows only while the card needs an answer ("Cards layout"), and always opens the sheet, never the
 Cards tab. For a card that is not on the list (added that way,
-or answered "My card isn't listed"), "Card details" opens a sheet to change what the user typed: bank name (only when
-the bank is not one on the list), name on the card, network, credit limit. A card from the list has no "Card details":
+or answered "It's a different Northwind credit card"), "Card details" opens a sheet to change what the user typed: name on
+the card, network, credit limit. A card from the list has no "Card details":
 the list supplies all of it, and "Wrong card? Change it" is its way to change. Every field is optional, and one left
-empty takes away what was typed before, the bank name included: the card keeps its place, its digits and its history,
-and is named without a bank again ("Found in your messages" if it was). When an answer here makes the
+empty takes away what was typed before. When an answer here makes the
 card one with another the phone already has, the screen follows the card that was kept, and so does every saved
 back stack (`ShellNavigator.cardMoved`, kept by the shell for all tabs): whether the answer was given here or on Cards,
 also after the app was closed in the background, a card page never ends on "This card is no longer here" because of the user's own answer. A typed credit limit shows as "Credit limit ₹2,00,000, set by you" beside
@@ -1004,7 +1023,7 @@ Inside, one of two layouts, both with a semantic-heading title (headlineSmall) a
   type of message), "See the exact text" (the exact text that would be sent, stand-ins highlighted, `CheckedScrubbedText`)
   and the original message. The user is asked to check for their name, because the rules can miss one. The safety check is
   the shared scrub rules (`ScrubRules`, D68). Tapping "Send copy" is the consent: one tap, no switch (D80; no screen
-  adds a confirmation toggle or an "are you sure" step beyond the one action), and it covers one attempt only. "Not now"
+  adds a confirmation toggle or an "are you sure" step beyond the one action, except "Make these one card?"), and it covers one attempt only. "Not now"
   closes it. A copy that fails the check is titled "We can't send this one" and offers only "Close". While sending, the primary button
   shows its spinner; the result then swaps in for the whole sheet with a popping glyph and `confirm()` or `reject()`. Outcomes include the phone
   having read the message itself ("we didn't send the copy"), the message having changed ("Have another look before

@@ -187,7 +187,7 @@ object Format {
 
     /**
      * The name of a card or account without its digits (ui-design.md section 8, "Card names"), the first that exists:
-     * the nickname; the product's name on the list ([productShortName]); the bank and the card name the user typed
+     * the nickname; the product's name on the list ([productShortName]); the bank with the card name the user typed
      * ("Tidewater Summit"; the bank is not said twice when the typed name already starts with it); the bank and the
      * kind ("Northwind credit card"); the kind alone ("Credit card"). [bankName] is the bank as `Names.bankName`
      * gives it: never guessed from a sender. Never blank and never "Unknown".
@@ -218,7 +218,7 @@ object Format {
 
     /**
      * [cardBaseName] followed by the masked digits when they are known: `Northwind Aurora Credit ending 4401`.
-     * [issuerShortName] is the bank's name: the list's short name for it, else the one the user typed.
+     * [issuerShortName] is the bank's name as `Names.bankName` gives it.
      */
     fun instrumentName(i: Instrument, productShortName: String?, issuerShortName: String?): String {
         val base = cardBaseName(i, productShortName, issuerShortName)
@@ -231,15 +231,18 @@ object Format {
     /** "Which card is this?" (ui-design.md, "The suggested bank"): whose messages the card was found in. */
     fun fromBankMessages(bank: String): String = "From $bank's messages"
 
-    /** The line under [fromBankMessages], by how many of that bank's [kind] cards ("credit", "debit") the list has. Null: the cards under it say enough. */
-    fun suggestedBank(kind: String, cards: Int, picked: Boolean): String? = when {
-        cards == 0 -> "We don't list its $kind cards yet. Tap “My card isn't listed” below to add yours."
-        picked -> "Is it this one? Check the name on your card."
-        else -> null
+    /**
+     * The last choice under a bank's cards (ui-design.md "All banks", D114): a card the list does not have. [others]:
+     * the bank has cards above it; alone it is just what the card will be called. [kind] is "credit", "debit", or null
+     * where the user is asked for it next.
+     */
+    fun otherCard(bank: String, kind: String?, others: Boolean): String {
+        val card = listOfNotNull(bank, kind, "card").joinToString(" ")
+        return if (others) "It's a different $card" else card
     }
 
-    /** "Now listed" (ui-design.md): what the list has gained, for a card of [bankShortName] or, with null, of several banks. */
-    fun nowListed(bankShortName: String?): String = bankShortName?.let { "We now list $it cards." } ?: "We now list cards like yours."
+    /** "Now listed" (ui-design.md): what the list has gained, for a card of [bankShortName]. */
+    fun nowListed(bankShortName: String): String = "We now list $bankShortName cards."
 
     /** The question that follows [nowListed]. */
     const val NOW_LISTED_ASK = "Is yours one of them?"
@@ -247,7 +250,7 @@ object Format {
     /** One card with no benefits to show, wherever its benefits would be. */
     const val NO_CARD_BENEFITS = "We don't have benefits for this card yet."
 
-    /** A name the user is typing (a bank, the name on a card): one line, at most [max] characters. */
+    /** A name the user is typing (the name on a card): one line, at most [max] characters. */
     fun typedName(raw: String, max: Int): String {
         val line = raw.replace('\n', ' ')
         return if (line.codePointCount(0, line.length) <= max) line else line.substring(0, line.offsetByCodePoints(0, max))

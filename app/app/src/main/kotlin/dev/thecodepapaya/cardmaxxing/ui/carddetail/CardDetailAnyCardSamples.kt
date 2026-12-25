@@ -25,6 +25,7 @@ object CardDetailAnyCardSamples {
         FakeData.NOW,
         FakeData.TODAY,
         source.cardReporters.value[id].orEmpty(),
+        bankSenders = { FakeUiSource.BANK_SENDERS },
     )
 
     /** One purchase on the unlisted card since its last bill, so there is a bill to expect. */
@@ -44,7 +45,7 @@ object CardDetailAnyCardSamples {
             FakeUiSource.UNLISTED,
             FakeUiSource(
                 instruments = FakeData.instruments + FakeUiSource.unlistedCard.copy(
-                    issuerId = FakeUiSource.typedBankCard.issuerId, bankName = "Tidewater", dueDayOverride = null,
+                    issuerId = FakeUiSource.otherBankCard.issuerId, dueDayOverride = null,
                 ),
                 events = spent,
             ),
@@ -54,7 +55,7 @@ object CardDetailAnyCardSamples {
     val fromMessages: CardDetailUiState get() = build(FakeUiSource.FROM_MESSAGES, FakeUiSource.withUnknownBanks())
 
     private fun reported(vararg by: CardReporter): CardDetailUiState =
-        build(FakeUiSource.TYPED_BANK, FakeUiSource.withUnknownBanks().apply { cardReporters.value = mapOf(FakeUiSource.TYPED_BANK to by.toList()) })
+        build(FakeUiSource.OTHER_BANK, FakeUiSource.withUnknownBanks().apply { cardReporters.value = mapOf(FakeUiSource.OTHER_BANK to by.toList()) })
 
     /** Two more senders name the card; the user can say one of them is the bank too. */
     val otherSenders: CardDetailUiState
@@ -78,6 +79,6 @@ object CardDetailAnyCardSamples {
             CardReporter("PAYQIK", listed = false, counts = false, messages = 1),
         )
 
-    /** "Tidewater Harbour Debit": the user typed the bank and the card. */
-    val typedBank: CardDetailUiState get() = build(FakeUiSource.TYPED_BANK, FakeUiSource.withUnknownBanks())
+    /** "Tidewater Harbour Debit": the user picked the bank and typed the card. */
+    val otherBank: CardDetailUiState get() = build(FakeUiSource.OTHER_BANK, FakeUiSource.withUnknownBanks())
 }

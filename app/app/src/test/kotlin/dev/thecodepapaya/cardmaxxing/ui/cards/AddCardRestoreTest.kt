@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import java.time.Duration
@@ -96,21 +97,21 @@ class AddCardRestoreTest {
 
     /** "Which card is this?" with a card picked beforehand (P76): the user's own pick outlives the process, and nothing is saved by it. */
     @Test fun aPickInsteadOfTheSuggestedCardSurvivesAndSavesNothing() {
-        var confirmed: String? = null
+        var said: CardAnswer? = null
         val tester = StateRestorationTester(compose)
         tester.setContent {
             CardMaxxingTheme(reduceMotion = true) {
-                MappingSheetContent(CardsPreviewStates.suggestedOne, onConfirm = { confirmed = it }, onHide = {})
+                MappingSheetContent(CardsPreviewStates.suggestedOne, onAnswer = { said = it }, onHide = {})
             }
         }
         tester.emulateSavedInstanceStateRestore()
-        assertNull(confirmed)
-        compose.onNodeWithText("Northwind Aurora Credit").performClick()
+        assertNull(said)
+        compose.onNodeWithText("It's a different Lakeshore credit card").performClick()
         compose.waitForIdle()
         tester.emulateSavedInstanceStateRestore()
-        assertNull(confirmed)
+        assertNull(said)
         compose.onNodeWithText("This is my card").performClick()
         compose.waitForIdle()
-        assertEquals("nwb-aurora-credit", confirmed)
+        assertEquals(CardAnswer("lsb", InstrumentKind.CREDIT_CARD, null), said)
     }
 }

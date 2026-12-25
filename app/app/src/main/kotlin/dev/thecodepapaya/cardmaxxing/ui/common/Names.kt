@@ -14,10 +14,10 @@ import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
  *
  * The one naming rule for cards and accounts (ui-design.md section 8, "Card names"), for any card of any bank:
  * - [full], the first that exists: the nickname; the product's name on the list ("Northwind Aurora Credit"); the bank
- *   and the card name the user typed ("Tidewater Summit"); the bank and the kind ("Northwind credit card"); the kind
+ *   with the card name the user typed ("Tidewater Summit"); the bank and the kind ("Northwind credit card"); the kind
  *   alone ("Credit card"). Card detail, the Cards list, sheets, Settings, Benefits.
- * - The bank ([bankName]) is the list's short name for the card's issuer, else the bank name the user typed, else
- *   the name the app ships for a bank whose registered sender wrote about the card (D104), else nothing: it is never
+ * - The bank ([bankName]) is the list's short name for the card's issuer, else the name the app ships for that bank
+ *   (D104), else nothing: it is never
  *   guessed from a sender. A card with no bank yet has one caption where the bank would be,
  *   "Found in your messages" ([senderCaption], [issuerLine]).
  * - A product id the installed list does not hold counts as no product ([product], [needsAnswer]).
@@ -68,28 +68,27 @@ class Names(
         i.isCard && !i.archived && !i.unlisted && product(i) == null
 
     /**
-     * The bank's name: the list's short name for the card's issuer, else the name the user typed, else the name the app
-     * ships for that issuer (a bank known by its sender alone), else null.
+     * The bank's name: the list's short name for the card's issuer, else the name the app ships for that issuer (a
+     * bank the list does not have), else null.
      */
     fun bankName(i: Instrument): String? =
-        issuer(i.issuerId)?.shortName ?: i.bankName?.trim()?.takeIf { it.isNotEmpty() } ?: i.issuerId?.let(bundledBankName)
+        issuer(i.issuerId)?.shortName ?: i.issuerId?.let(bundledBankName)
 
     /** [bankName], under the name the screens have always asked for it by. */
     fun issuerName(i: Instrument): String? = bankName(i)
 
-    /** True when the list has the card's bank; false for a typed bank and a sender. */
+    /** True when the list has the card's bank; false for a sender. */
     fun bankListed(i: Instrument): Boolean = issuer(i.issuerId) != null
 
     /**
-     * True for a card whose bank is not on the list: a bank the user typed, a sender, or an issuer the installed list
-     * does not hold.
+     * True for a card whose bank is not on the list: a sender, or an issuer the installed list does not hold.
      */
     fun bankNotListed(i: Instrument): Boolean =
         !bankListed(i)
 
     /**
      * "Found in your messages" for a card or account whose bank is not known yet (found in messages from a sender the
-     * list has no bank for, and no bank name typed); null for every other.
+     * app has no bank for); null for every other.
      */
     fun senderCaption(i: Instrument): String? =
         if (bankName(i) != null) null else IssuerKeys.senderOf(i.issuerId)?.takeIf { it.isNotBlank() }?.let { Format.FOUND_IN_MESSAGES }

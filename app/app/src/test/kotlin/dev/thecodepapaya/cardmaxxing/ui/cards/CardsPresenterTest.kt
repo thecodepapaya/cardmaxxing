@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import dev.thecodepapaya.cardmaxxing.ui.source.CardEvidence
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -53,15 +54,17 @@ class CardsPresenterTest {
         assertEquals("Northwind · Visa", aurora.detail)
     }
 
-    @Test fun newCardSaysWhenItWasFoundAndGroupsSameIssuerFirst() {
+    @Test fun newCardSaysWhenItWasFoundAndOpensOnItsBanksCards() {
         val row = CardsPreviewStates.populated.newlyDetected.single()
         assertEquals("21 Dec", row.foundOn?.replace('\u00A0', ' '))
         assertEquals("First seen in an SMS on 21 Dec", row.foundCaption?.replace('\u00A0', ' '))
         assertEquals("Northwind credit card", row.title)
         assertEquals("Northwind", row.issuer)
-        assertEquals(listOf(true, true, false), row.mappingOptions.map { it.sameIssuer })
-        assertEquals("Northwind · RuPay · works with UPI", row.mappingOptions[1].detail)
-        assertEquals("RuPay · works with UPI", row.mappingOptions[1].shortDetail)
+        assertEquals("nwb", row.bankId)
+        val cards = row.cardsOf(row.banks.single { it.issuerId == "nwb" })
+        assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit"), cards.map { it.productId })
+        assertEquals("Northwind · RuPay · works with UPI", cards[1].bankAndFacts)
+        assertEquals("RuPay · works with UPI", cards[1].facts)
     }
 
     @Test fun mappedCardMovesToItsSectionWithoutAFoundCaption() {
@@ -116,9 +119,10 @@ class CardsPresenterTest {
 
     @Test fun addACardListsBanksByNameWithTheirCards() {
         val banks = CardsPreviewStates.populated.banks
-        assertEquals(listOf("Lakeshore", "Meridian", "Northwind"), banks.map { it.name })
-        assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit"), banks.last().cards.map { it.productId })
-        assertEquals("Credit card · RuPay · works with UPI", banks.last().cards.last().detail)
+        assertEquals(listOf("Lakeshore", "Meridian", "Northwind", "Tidewater"), banks.map { it.name })
+        val northwind = banks.single { it.issuerId == "nwb" }
+        assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit"), northwind.cards.map { it.productId })
+        assertEquals("Credit card · RuPay · works with UPI", northwind.cards.last().kindAndFacts)
     }
 
     @Test fun findLooksAcrossSections() {
@@ -131,10 +135,10 @@ class CardsPresenterTest {
     }
 
     @Test fun discontinuedProductsAreLabelledAndSortedAfterActiveOnes() {
-        val opts = CardsPreviewStates.newCard.mappingOptions
-        val northwind = opts.filter { it.sameIssuer }.map { it.productId }
-        assertEquals("nwb-classic-credit", northwind.last())
-        assertTrue(opts.first { it.productId == "nwb-classic-credit" }.detail.endsWith("no longer issued"))
+        val row = CardsPreviewStates.newCard
+        val last = row.cardsOf(row.banks.single { it.issuerId == "nwb" }).last()
+        assertEquals("nwb-classic-credit", last.productId)
+        assertTrue(last.facts.endsWith("no longer issued"))
     }
 }
 
@@ -230,7 +234,7 @@ class CardsViewModelErrorTest {
 
     private fun asked(network: Network? = null, change: (Instrument) -> Instrument = { it }): InstrumentRow {
         val card = change(FakeData.instruments.first { it.id == FakeData.NEW_CARD })
-        return CardsPresenter.build(FakeData.catalog, listOf(card), emptyList(), FakeData.NOW, FakeData.TODAY, networks = listOfNotNull(network?.let { card.id to it }).toMap(), bankSenders = { BankSenderList.EMPTY })
+        return CardsPresenter.build(FakeData.catalog, listOf(card), emptyList(), FakeData.NOW, FakeData.TODAY, evidence = listOfNotNull(network?.let { card.id to CardEvidence(network = it) }).toMap(), bankSenders = { BankSenderList.EMPTY })
             .newlyDetected.single()
     }
 
@@ -239,7 +243,7 @@ class CardsViewModelErrorTest {
         val row = asked(Network.RUPAY)
         assertTrue(row.fromBankMessages)
         assertEquals("nwb-pulse-upi-credit", row.suggestedProduct)
-        assertEquals(listOf("nwb-pulse-upi-credit", "nwb-aurora-credit", "lsb-harbor-credit"), row.mappingOptions.map { it.productId })
+        assertEquals(listOf("nwb-pulse-upi-credit", "nwb-aurora-credit"), row.cardsOf(row.banks.single { it.issuerId == "nwb" }).map { it.productId })
         // Declined before: offered, not picked.
         assertNull(asked(Network.RUPAY) { it.copy(declinedProductIds = listOf("nwb-pulse-upi-credit")) }.suggestedProduct)
     }

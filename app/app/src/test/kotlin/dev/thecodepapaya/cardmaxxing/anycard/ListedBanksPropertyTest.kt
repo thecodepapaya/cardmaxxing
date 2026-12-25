@@ -77,9 +77,9 @@ class ListedBanksPropertyTest {
             if (!i.isCard) continue
             // "Which card is this?" offers the bank's own cards of that kind first, and never asks which bank.
             val asking = screens.cards.asking(i.id.value)!!
-            assertTrue(!asking.askBank)
+            assertEquals(bank.issuerId, asking.bankId)
             val own = screens.catalog.products.filter { it.issuerId == bank.issuerId && it.instrumentKind() == i.kind }.map { it.id }
-            assertEquals("${i.id.value}: the bank's cards come first", own.toSet(), asking.mappingOptions.take(own.size).map { it.productId }.toSet())
+            assertEquals("${i.id.value}: the bank's cards", own.toSet(), asking.cardsOf(asking.banks.single { it.issuerId == bank.issuerId }).map { it.productId }.toSet())
         }
     }
 

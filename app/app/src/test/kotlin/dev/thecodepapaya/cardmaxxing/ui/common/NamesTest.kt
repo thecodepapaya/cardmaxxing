@@ -43,23 +43,23 @@ class NamesTest {
 
     private val base = f.instruments.first { it.id == f.NEW_CARD }
     private val sender = IssuerKeys.forSender("TDWTRB")
-    private val typed = IssuerKeys.forTypedBank("Tidewater")
+    /** A bank only the app's own list knows. */
+    private val other = "tidewater"
 
     private fun card(
         issuer: String? = "nwb",
         product: String? = null,
         nickname: String? = null,
-        bankName: String? = null,
         cardName: String? = null,
         kind: InstrumentKind = InstrumentKind.CREDIT_CARD,
         last4: String = "7001",
     ) = base.copy(
         id = InstrumentId("t"), kind = kind, issuerId = issuer, last4 = last4, productId = product, nickname = nickname,
-        bankName = bankName, cardName = if (kind == InstrumentKind.BANK_ACCOUNT) null else cardName,
+        cardName = if (kind == InstrumentKind.BANK_ACCOUNT) null else cardName,
         unlisted = product == null && kind != InstrumentKind.BANK_ACCOUNT && cardName != null,
     )
 
-    private fun names(i: Instrument, catalog: CatalogSnapshot = f.catalog) = Names(catalog, listOf(i))
+    private fun names(i: Instrument, catalog: CatalogSnapshot = f.catalog) = Names(catalog, listOf(i)) { id -> mapOf(other to "Tidewater", "tide" to "Tide")[id] }
     private fun full(i: Instrument, catalog: CatalogSnapshot = f.catalog) = names(i, catalog).full(i)
 
     @Test fun theFullNameIsTheFirstThatExists() {
@@ -67,13 +67,13 @@ class NamesTest {
         assertEquals("Travel card", full(card(product = "nwb-aurora-credit", nickname = "Travel card", cardName = "Summit")))
         // 2. The product's name on the list.
         assertEquals("Northwind Aurora Credit", full(card(product = "nwb-aurora-credit", cardName = "Summit")))
-        // 3. The bank and the card name the user typed: a listed bank, then a bank the user typed.
+        // 3. The bank and the card name the user typed: a listed bank, then one only the app knows.
         assertEquals("Northwind Summit", full(card(cardName = "Summit")))
-        assertEquals("Tidewater Summit", full(card(issuer = typed, bankName = "Tidewater", cardName = "Summit")))
+        assertEquals("Tidewater Summit", full(card(issuer = other, cardName = "Summit")))
         // 4. The bank and the kind.
         assertEquals("Northwind credit card", full(card()))
-        assertEquals("Tidewater debit card", full(card(issuer = typed, bankName = "Tidewater", kind = InstrumentKind.DEBIT_CARD)))
-        assertEquals("Tidewater bank account", full(card(issuer = typed, bankName = "Tidewater", kind = InstrumentKind.BANK_ACCOUNT, last4 = "778")))
+        assertEquals("Tidewater debit card", full(card(issuer = other, kind = InstrumentKind.DEBIT_CARD)))
+        assertEquals("Tidewater bank account", full(card(issuer = other, kind = InstrumentKind.BANK_ACCOUNT, last4 = "778")))
         // 5. The kind alone.
         assertEquals("Credit card", full(card(issuer = sender)))
         assertEquals("Debit card", full(card(issuer = null, kind = InstrumentKind.DEBIT_CARD)))
@@ -81,19 +81,18 @@ class NamesTest {
     }
 
     @Test fun aTypedCardNameThatStartsWithTheBankDoesNotSayItTwice() {
-        assertEquals("Tidewater Summit", full(card(issuer = typed, bankName = "Tidewater", cardName = "Tidewater Summit")))
-        assertEquals("tidewater summit", full(card(issuer = typed, bankName = "Tidewater", cardName = "tidewater summit")))
+        assertEquals("Tidewater Summit", full(card(issuer = other, cardName = "Tidewater Summit")))
+        assertEquals("tidewater summit", full(card(issuer = other, cardName = "tidewater summit")))
         assertEquals("Northwind Summit", full(card(cardName = "Northwind Summit")))
         // Only a whole word counts as the bank's name.
-        assertEquals("Tide Tidewater Summit", full(card(issuer = IssuerKeys.forTypedBank("Tide"), bankName = "Tide", cardName = "Tidewater Summit")))
+        assertEquals("Tide Tidewater Summit", full(card(issuer = "tide", cardName = "Tidewater Summit")))
         // With no bank known the typed card name stands alone.
         assertEquals("Summit", full(card(issuer = sender, cardName = "Summit")))
     }
 
-    @Test fun theBankIsTheListsNameThenTheTypedOneAndNeverTheSender() {
-        // The list's short name wins over what was typed.
-        assertEquals("Northwind", names(card(bankName = "My Northwind")).bankName(card(bankName = "My Northwind")))
-        assertEquals("Tidewater", names(card(issuer = typed, bankName = " Tidewater ")).bankName(card(issuer = typed, bankName = " Tidewater ")))
+    @Test fun theBankIsTheListsNameThenTheAppsAndNeverTheSender() {
+        assertEquals("Northwind", names(card()).bankName(card()))
+        assertEquals("Tidewater", names(card(issuer = other)).bankName(card(issuer = other)))
         val found = card(issuer = sender)
         assertNull(names(found).bankName(found))
         assertNull(names(found).issuerName(found))
@@ -127,10 +126,8 @@ class NamesTest {
         assertEquals("Tidewater credit card", named(found).full(found))
         assertNull(named(found).senderCaption(found))
         assertTrue("the list of cards still does not have the bank", named(found).bankNotListed(found))
-        // The catalog's name and the user's own word come first.
+        // The catalog's name comes first.
         assertEquals("Northwind", named(card()).bankName(card()))
-        val typedOver = found.copy(bankName = "My bank")
-        assertEquals("My bank", named(typedOver).bankName(typedOver))
         assertNull(named(card(issuer = sender)).bankName(card(issuer = sender)))
     }
 
@@ -139,10 +136,10 @@ class NamesTest {
         assertEquals("Found in your messages", names(found).senderCaption(found))
         assertEquals("Found in your messages", names(found).issuerLine(found))
         // Once the user says which bank it is, the caption goes.
-        val named = found.copy(bankName = "Tidewater")
+        val named = found.copy(issuerId = "nwb")
         assertNull(names(named).senderCaption(named))
-        assertEquals("Tidewater", names(named).issuerLine(named))
-        // A listed bank, a typed bank and a card with no issuer at all have none.
+        assertEquals("Northwind", names(named).issuerLine(named))
+        // A listed bank and a card with no issuer at all have none.
         assertNull(names(card()).senderCaption(card()))
         assertEquals("Northwind", names(card()).issuerLine(card()))
         assertNull(names(card(issuer = null)).issuerLine(card(issuer = null)))
@@ -152,26 +149,26 @@ class NamesTest {
     }
 
     @Test fun shortAndTightNamesDropTheBank() {
-        val summit = card(issuer = typed, bankName = "Tidewater", cardName = "Summit")
+        val summit = card(issuer = other, cardName = "Summit")
         assertEquals("Summit", names(summit).short(summit))
         assertEquals("Summit ending 7001", names(summit).shortWithDigits(summit.id))
         assertEquals("Summit ··7001", tight(summit.id, names(summit)))
-        val debit = card(issuer = typed, bankName = "Tidewater", cardName = "Tidewater Harbour Debit", kind = InstrumentKind.DEBIT_CARD)
+        val debit = card(issuer = other, cardName = "Tidewater Harbour Debit", kind = InstrumentKind.DEBIT_CARD)
         assertEquals("Harbour Debit", names(debit).short(debit))
         assertEquals("Harbour ··7001", tight(debit.id, names(debit)))
         // A name that is only the bank and the kind is already as short as it gets; tight it is the bank.
-        val plain = card(issuer = typed, bankName = "Tidewater")
+        val plain = card(issuer = other)
         assertEquals("Tidewater credit card", names(plain).short(plain))
         assertEquals("Tidewater ··7001", tight(plain.id, names(plain)))
         val found = card(issuer = sender)
         assertEquals("Card ··7001", tight(found.id, names(found)))
         // A card name that is nothing but the bank's name stays whole.
-        val same = card(issuer = typed, bankName = "Tidewater", cardName = "Tidewater")
+        val same = card(issuer = other, cardName = "Tidewater")
         assertEquals("Tidewater", names(same).short(same))
     }
 
     @Test fun textWithNoGlyphBesideItSaysTheEnding() {
-        val summit = card(issuer = typed, bankName = "Tidewater", cardName = "Summit")
+        val summit = card(issuer = other, cardName = "Summit")
         assertEquals("Tidewater Summit ending 7001", names(summit).withEnding(summit))
         assertEquals("Tidewater Summit ending 7001", names(summit).withEnding(summit.id))
         assertEquals("Tidewater Summit ending 7001", names(summit).of(summit))
@@ -208,34 +205,32 @@ class NamesTest {
 
     /**
      * Every instrument that can exist, by construction: each kind, under a listed bank, a bank the list has dropped, a
-     * sender, a typed bank and no issuer; with and without a product (also one the list dropped), nickname, typed
-     * bank and typed card name; against the full list, an empty one and none. No name is blank, says "Unknown", shows
+     * sender and no issuer; with and without a product (also one the list dropped), nickname and typed card name; against the full list, an empty one and none. No name is blank, says "Unknown", shows
      * an issuer key, or guesses a bank from the sender.
      */
     @Test fun noGeneratedInstrumentIsEverUnknown() {
         val catalogs = listOf(f.catalog, f.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()))
-        val issuers = listOf("nwb", "zzz-dropped", sender, IssuerKeys.forSender("ZZTEST"), typed, null)
+        val issuers = listOf("nwb", "zzz-dropped", sender, IssuerKeys.forSender("ZZTEST"), null)
         val products = listOf(null, "nwb-aurora-credit", "zzz-dropped-card")
         val nicknames = listOf(null, "", "  ", "Travel card")
-        val bankNames = listOf(null, "", "Tidewater")
         val cardNames = listOf(null, "", "Summit", "Tidewater Summit")
         var seen = 0
-        for (kind in InstrumentKind.entries) for (issuer in issuers) for (product in products) for (nick in nicknames) for (bank in bankNames) for (name in cardNames) {
+        for (kind in InstrumentKind.entries) for (issuer in issuers) for (product in products) for (nick in nicknames) for (name in cardNames) {
             val account = kind == InstrumentKind.BANK_ACCOUNT
             if (account && (product != null || name != null)) continue
             val i = base.copy(
                 id = InstrumentId("g$seen"), kind = kind, issuerId = issuer, last4 = if (account) "778" else "7001",
-                productId = product, nickname = nick, bankName = bank, cardName = name,
+                productId = product, nickname = nick, cardName = name,
             )
             for (catalog in catalogs) {
                 val n = Names(catalog, listOf(i))
                 val texts = listOf(n.full(i), n.of(i), n.withEnding(i), n.short(i), n.shortWithDigits(i.id), n.tightName(i), n.tight(i.id)) +
                     listOfNotNull(n.issuerLine(i), n.bankName(i))
                 for (text in texts) {
-                    val where = "$kind issuer=$issuer product=$product nick=$nick bank=$bank name=$name banks=${catalog.issuers.size}: '$text'"
+                    val where = "$kind issuer=$issuer product=$product nick=$nick name=$name banks=${catalog.issuers.size}: '$text'"
                     assertTrue(where, text.isNotBlank())
                     assertFalse(where, text.contains("unknown", ignoreCase = true))
-                    assertFalse(where, text.contains("sender:") || text.contains("user:"))
+                    assertFalse(where, text.contains("sender:"))
                 }
                 // The sender shows only in its own caption, never as a bank or in a name.
                 (texts - listOfNotNull(n.senderCaption(i)).toSet()).forEach { assertFalse(it, it.contains("TDWTRB") || it.contains("ZZTEST")) }
@@ -243,6 +238,6 @@ class NamesTest {
             }
             seen++
         }
-        assertTrue("generated $seen", seen > 1000)
+        assertTrue("generated $seen", seen >= 500)
     }
 }

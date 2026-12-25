@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import dev.thecodepapaya.cardmaxxing.ui.source.MergeNotAgreed
+import androidx.room3.useReaderConnection
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.data.DataModule
@@ -7,9 +9,10 @@ import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankChoice
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
+import dev.thecodepapaya.cardmaxxing.ui.source.CardEvidence
+import dev.thecodepapaya.cardmaxxing.ui.source.instrumentKind
+import dev.thecodepapaya.cardmaxxing.core.domain.SameCard
 import dev.thecodepapaya.cardmaxxing.ui.source.RepositoryUiStore
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.MerchantCategories
@@ -129,7 +132,7 @@ private class FakeUiStore(
         instruments.update { l -> l.map { if (it.id == id) it.copy(productId = productId, unlisted = it.unlisted && productId == null) else it } }
     }
     /** In place only; merging is tested on the real database ([RepositoryUiSourceCardsTest]). */
-    override suspend fun rekey(id: InstrumentId, issuerKey: String, byUser: Boolean, remember: Boolean): RekeyResult {
+    override suspend fun rekey(id: InstrumentId, issuerKey: String, remember: Boolean, cardKind: InstrumentKind?): RekeyResult {
         updateInstrument(id) { it.copy(issuerId = issuerKey) } ?: return RekeyResult.NotFound
         return RekeyResult.Rekeyed(id)
     }
@@ -648,6 +651,7 @@ class RepositoryUiSourceTest {
  * is this?", "Now listed"), over the real schema so a merge is the real one. Invented banks and senders only.
  */
 class RepositoryUiSourceCardsTest {
+    private val CARDS = listOf(InstrumentKind.CREDIT_CARD, InstrumentKind.DEBIT_CARD)
     private val db = TestDatabase.open()
     private val data = DataModule(db)
     private val hooks = FakeHooks()
@@ -713,7 +717,7 @@ class RepositoryUiSourceCardsTest {
     /** On the real database: each choice reads and writes in one transaction, so none made at the same moment is lost. */
     @Test fun choicesMadeAtTheSameTimeAreAllKept() = run {
         hooks.catalog.value = TestPacks.noCatalog
-        val card = byHand("c1", "user:tidewater-bank", "4321")
+        val card = byHand("c1", "tidewater-bank", "4321")
         val keys = (0 until 12).map { "TDW" + ('A' + it) }
         keys.forEachIndexed { n, key ->
             val id = RawSmsId("%064x".format(n + 1))
@@ -730,12 +734,10 @@ class RepositoryUiSourceCardsTest {
 
         together(
             keys.drop(1).map { key -> suspend { s.setSenderCounted(card.id, key, true) } } +
-                (1..6).map { n -> suspend { s.declineProducts(card.id, listOf("p$n")) } } +
                 listOf(suspend { s.renameInstrument(card.id, "Travel") }, suspend { s.setDueDayOverride(card.id, 9) }, suspend { s.archiveInstrument(card.id, true) }),
         )
         val stored = data.instruments.get(card.id)!!
         assertEquals(keys.toSet(), stored.countedSenders.toSet())
-        assertEquals((1..6).map { "p$it" }.toSet(), stored.declinedProductIds.toSet())
         assertEquals(listOf("Travel", 9, true), listOf(stored.nickname, stored.dueDayOverride, stored.archived))
 
         together(keys.map { key -> suspend { s.setSenderCounted(card.id, key, false) } })
@@ -744,19 +746,16 @@ class RepositoryUiSourceCardsTest {
 
     // ------------------------------------------------------------------ adding with an empty list of cards
 
-    @Test fun aCardIsAddedWithAnEmptyCatalogAndATypedBankGetsAUserKey() = run {
+    @Test fun aCardIsAddedWithAnEmptyCatalogUnderABankTheAppShips() = run {
         hooks.catalog.value = TestPacks.noCatalog
-        assertEquals(emptyList<BankChoice>(), s.banks.first())
         val spec = AddCardSpec.Unlisted(
-            BankRef.Typed("  Tidewater Bank "), InstrumentKind.CREDIT_CARD, "4321", cardName = " Summit ", network = Network.VISA,
+            "tidewater-bank", InstrumentKind.CREDIT_CARD, "4321", cardName = " Summit ", network = Network.VISA,
             statementDay = 12, creditLimit = Paise(20_000_000),
         )
         val added = s.addCard(spec) as AddCardResult.Added
         val card = all().single()
         assertEquals(added.id, card.id)
-        assertEquals("user:tidewater-bank", card.issuerId)
-        assertTrue(IssuerKeys.isLocal(card.issuerId))
-        assertEquals("Tidewater Bank", card.bankName)
+        assertEquals("tidewater-bank", card.issuerId)
         assertEquals("Summit", card.cardName)
         assertEquals(Network.VISA, card.network)
         assertEquals(12, card.statementDayOverride)
@@ -767,8 +766,8 @@ class RepositoryUiSourceCardsTest {
         assertTrue("the user said it is not listed, so nothing asks again", card.unlisted && !card.needsAnswer)
         offersBecome()
 
-        // The same card again, typed a little differently, is the one already there.
-        val again = s.addCard(AddCardSpec.Unlisted(BankRef.Typed("tidewater bank"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.AlreadyAdded
+        // The same card again is the one already there.
+        val again = s.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.AlreadyAdded
         assertEquals(card, again.card)
         assertEquals(1, all().size)
         // The cycle estimate honours what was typed, with an empty list of cards.
@@ -778,9 +777,7 @@ class RepositoryUiSourceCardsTest {
 
     @Test fun whatCannotBeACardIsRefusedAndNothingIsStored() {
         hooks.catalog.value = TestPacks.noCatalog
-        val ok = AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.DEBIT_CARD, "4321")
-        refused { s.addCard(ok.copy(bank = BankRef.Typed("   "))) }
-        refused { s.addCard(ok.copy(bank = BankRef.Typed("x".repeat(61)))) }
+        val ok = AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.DEBIT_CARD, "4321")
         refused { s.addCard(ok.copy(cardName = "y".repeat(61))) }
         refused { s.addCard(ok.copy(kind = InstrumentKind.BANK_ACCOUNT)) }
         refused { s.addCard(ok.copy(creditLimit = Paise(5_000_000))) }
@@ -788,30 +785,25 @@ class RepositoryUiSourceCardsTest {
         refused { s.addCard(ok.copy(statementDay = 0)) }
         refused { s.addCard(ok.copy(statementDay = 32)) }
         refused { s.addCard(ok.copy(last4 = "432")) }
-        // With no list there is no product and no listed bank to name.
+        // With no list there is no product, and only the banks the app ships.
         refused { s.addCard(AddCardSpec.Listed("nwb-aurora-credit", "4321")) }
-        refused { s.addCard(ok.copy(bank = BankRef.Listed("nwb"))) }
+        refused { s.addCard(ok.copy(issuerId = "lsb")) }
         hooks.catalog.value = FakeData.catalog
-        refused { s.addCard(ok.copy(bank = BankRef.Listed("no-such-bank"))) }
+        refused { s.addCard(ok.copy(issuerId = "no-such-bank")) }
+        refused { s.addCard(ok.copy(issuerId = tidewaterSender)) }
         refused { s.addCard(AddCardSpec.Listed("no-such-card", "4321")) }
         assertEquals(emptyList<Instrument>(), runBlocking { all() })
         // Sixty characters, counted in code points, is allowed.
-        run { s.addCard(ok.copy(bank = BankRef.Typed("\uD83C\uDFE6".repeat(60)))) }
+        run { s.addCard(ok.copy(cardName = "\uD83C\uDFE6".repeat(60))) }
         assertEquals(1, runBlocking { all() }.size)
     }
 
     @Test fun aListedBankWithNoCardsOnTheListTakesAnUnlistedCard() = run {
         hooks.catalog.value = FakeData.catalog.copy(issuers = FakeData.catalog.issuers + Issuer("tdw", "Tidewater Bank Ltd", "Tidewater", null, citations = emptyList()))
-        assertEquals(
-            listOf(BankChoice("lsb", "Lakeshore", "Lakeshore Bank Ltd", 1), BankChoice("mrb", "Meridian", "Meridian Bank Ltd", 1),
-                BankChoice("nwb", "Northwind", "Northwind Bank Ltd", 2), BankChoice("tdw", "Tidewater", "Tidewater Bank Ltd", 0)),
-            s.banks.first(),
-        )
-        val added = s.addCard(AddCardSpec.Unlisted(BankRef.Listed("tdw"), InstrumentKind.DEBIT_CARD, "5566")) as AddCardResult.Added
+        val added = s.addCard(AddCardSpec.Unlisted("tdw", InstrumentKind.DEBIT_CARD, "5566")) as AddCardResult.Added
         val card = all().single()
         assertEquals(added.id, card.id)
         assertEquals("tdw", card.issuerId)
-        assertNull(card.bankName)
         assertTrue(card.unlisted)
     }
 
@@ -822,14 +814,13 @@ class RepositoryUiSourceCardsTest {
         val found = fromMessages("cc:$tidewaterSender:4321", tidewaterSender, "4321")
         assertTrue(found.needsAnswer)
         // The user says debit; a parse with no template may have guessed the kind, so it is still this card.
-        val spec = AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.DEBIT_CARD, "4321", cardName = "Summit", statementDay = 9)
+        val spec = AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.DEBIT_CARD, "4321", cardName = "Summit", statementDay = 9)
         val result = s.addCard(spec) as AddCardResult.AlreadyAdded
         val card = all().single()
         assertEquals(card, result.card)
         assertEquals(found.id, card.id)
-        assertEquals("later messages still find it under its sender", tidewaterSender, card.issuerId)
+        assertEquals("its bank is known now, and who reports on it", "tidewater-bank" to listOf("TDWTRB"), card.issuerId to card.countedSenders)
         assertEquals(InstrumentKind.CREDIT_CARD, card.kind)
-        assertEquals("Tidewater", card.bankName)
         assertEquals("Summit", card.cardName)
         assertEquals(9, card.statementDayOverride)
         assertEquals(found.discoveredFrom, card.discoveredFrom)
@@ -859,9 +850,9 @@ class RepositoryUiSourceCardsTest {
         assertEquals(0, hooks.refreshes)
     }
 
-    @Test fun aCardAddedByHandWithNoMessagesYetTakesTheBankNamedLater() = run {
+    @Test fun aCardAddedByHandBeforeTheListTakesItsProductLater() = run {
         hooks.catalog.value = TestPacks.noCatalog
-        val first = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Northwind"), InstrumentKind.CREDIT_CARD, "4321", cardName = "Aurora")) as AddCardResult.Added).id
+        val first = (s.addCard(AddCardSpec.Unlisted("nwb", InstrumentKind.CREDIT_CARD, "4321", cardName = "Aurora")) as AddCardResult.Added).id
         hooks.catalog.value = FakeData.catalog
         assertEquals(AddCardResult.Added(first), s.addCard(AddCardSpec.Listed("nwb-aurora-credit", "4321")))
         val card = all().single()
@@ -889,29 +880,28 @@ class RepositoryUiSourceCardsTest {
 
     @Test fun aNewCardNeverTakesTheIdOfOneThatMoved() = run {
         hooks.catalog.value = TestPacks.noCatalog
-        val first = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
-        // It moved to a listed bank, and another bank has a card with these digits: it could be either (8.7 step 3).
+        val first = (s.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
+        // It moved to another bank, and still has the id its first one gave it.
         hooks.catalog.value = FakeData.catalog
-        assertEquals(first, s.markUnlisted(first, bank = BankRef.Listed("lsb")))
-        fromMessages("cc:mrb:4321", "mrb", "4321")
-        val second = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
+        assertEquals(first, s.markUnlisted(first, "lsb"))
+        val second = (s.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
         assertTrue(first != second)
-        assertEquals(setOf("lsb", "mrb", "user:tidewater"), all().map { it.issuerId }.toSet())
+        assertEquals(setOf("lsb", "tidewater-bank"), all().map { it.issuerId }.toSet())
     }
 
     // ------------------------------------------------------------------ "This is my card"
 
     @Test fun mappingACardUnderALocalKeyAdoptsTheProductsBankAndMerges() = run {
-        // Northwind's own messages found the card; the user had also described it by hand under a typed bank.
+        // Northwind's own messages found the card; another sender's had found it before, and the user had described that one.
         val found = fromMessages("cc:nwb:4401", "nwb", "4401", at = t0.plusSeconds(3600))
         data.instruments.update(found.id) { it.copy(nickname = "Daily") }
-        val typed = byHand("cc:user:north-wind:4401", "user:north-wind", "4401")
+        val typed = byHand("cc:$tidewaterSender:4401", tidewaterSender, "4401")
         data.instruments.update(typed.id) {
-            it.copy(bankName = "North Wind", cardName = "Aurora", unlisted = true, statementDayOverride = 7, dueDayOverride = 25, creditLimit = Paise(30_000_000), declinedProductIds = listOf("nwb-pulse-upi-credit"))
+            it.copy(cardName = "Aurora", unlisted = true, statementDayOverride = 7, dueDayOverride = 25, creditLimit = Paise(30_000_000), declinedProductIds = listOf("nwb-pulse-upi-credit"))
         }
         s.logBenefitUse(typed.id, BenefitType.DOMESTIC_AIRPORT_LOUNGE, t0)
 
-        val now = s.chooseProduct(typed.id, "nwb-aurora-credit")
+        val now = s.chooseProduct(typed.id, "nwb-aurora-credit", mergeWith = found.id)
         val card = all().single()
         assertEquals(now, card.id)
         assertEquals("the older record keeps its id", typed.id, card.id)
@@ -920,7 +910,6 @@ class RepositoryUiSourceCardsTest {
         assertFalse("mapping clears 'not listed'", card.unlisted)
         // Nothing the user entered is lost, whichever record it was on.
         assertEquals("Daily", card.nickname)
-        assertEquals("North Wind", card.bankName)
         assertEquals("Aurora", card.cardName)
         assertEquals(7, card.statementDayOverride)
         assertEquals(25, card.dueDayOverride)
@@ -939,7 +928,8 @@ class RepositoryUiSourceCardsTest {
 
     @Test fun mappingClearsNotListedAndRekeysInPlaceWhenNoOtherCardIsThere() = run {
         val found = fromMessages("cc:$tidewaterSender:4321", tidewaterSender, "4321")
-        assertEquals(found.id, s.markUnlisted(found.id, cardName = "Harbor"))
+        assertEquals(found.id, s.markUnlisted(found.id, "tidewater-bank"))
+        s.setCardDetails(found.id, CardDetails(cardName = "Harbor", network = null, creditLimit = null))
         assertTrue(all().single().unlisted)
         assertEquals(found.id, s.chooseProduct(found.id, "lsb-harbor-credit"))
         val card = all().single()
@@ -949,81 +939,162 @@ class RepositoryUiSourceCardsTest {
         assertEquals("Harbor", card.cardName)
         assertEquals(0, hooks.refreshes)
 
-        // The product says the bank, whatever the card had; the deprecated call does the same.
-        @Suppress("DEPRECATION")
-        s.mapInstrument(found.id, "nwb-aurora-credit")
+        // The product says the bank, whatever the card had.
+        s.chooseProduct(found.id, "nwb-aurora-credit")
         assertEquals("nwb" to "nwb-aurora-credit", all().single().let { it.issuerId to it.productId })
-        @Suppress("DEPRECATION")
-        s.mapInstrument(found.id, null)
-        assertNull(all().single().productId)
 
         refused { s.chooseProduct(found.id, "no-such-card") }
         assertEquals(InstrumentId("gone"), s.chooseProduct(InstrumentId("gone"), "nwb-aurora-credit"))
         val account = fromMessages("acct:mrb:778", "mrb", "778", InstrumentKind.BANK_ACCOUNT)
         refused { s.chooseProduct(account.id, "mrb-compass-debit") }
-        refused { s.markUnlisted(account.id) }
+        refused { s.markUnlisted(account.id, "mrb") }
     }
 
-    // ------------------------------------------------------------------ "My card isn't listed", "Card details"
+    // ------------------------------------------------------------------ "It's a different … card", "Card details"
 
-    @Test fun notListedEndsThePromptAndABankCanBeTypedOrPicked() = run {
+    @Test fun aDifferentCardOfAnyKnownBankEndsThePrompt() = run {
         val found = fromMessages("cc:$tidewaterSender:4321", tidewaterSender, "4321")
-        assertEquals(found.id, s.markUnlisted(found.id, cardName = " Summit ", bank = BankRef.Typed("Tidewater")))
+        assertEquals(found.id, s.markUnlisted(found.id, "tidewater-bank"))
         var card = all().single()
         assertFalse(card.needsAnswer)
-        assertEquals("Summit", card.cardName)
-        assertEquals("Tidewater", card.bankName)
-        assertEquals("a typed bank leaves the key, so later messages still find the card", tidewaterSender, card.issuerId)
+        assertEquals("its sender still counts", "tidewater-bank" to listOf("TDWTRB"), card.issuerId to card.countedSenders)
 
-        // Saying it again with nothing typed keeps what was typed.
-        s.markUnlisted(found.id)
-        assertEquals("Summit", all().single().cardName)
-
-        // The user then says which listed bank it is from: the card takes it.
-        assertEquals(found.id, s.markUnlisted(found.id, bank = BankRef.Listed("mrb")))
+        // The user may think again: the last bank named stands, and a name they gave stays.
+        s.setCardDetails(found.id, CardDetails(cardName = "Summit", network = null, creditLimit = null))
+        assertEquals(found.id, s.markUnlisted(found.id, "mrb"))
         card = all().single()
-        assertEquals("mrb", card.issuerId)
-        assertTrue(card.unlisted)
-        // And may think again: the last bank named stands.
-        s.setCardDetails(found.id, CardDetails(bank = BankRef.Listed("lsb"), cardName = "Summit", network = null, creditLimit = null))
-        assertEquals("no message was ever from the bank named before", "lsb" to emptyList<String>(), all().single().let { it.issuerId to it.movedFrom })
-        refused { s.markUnlisted(found.id, bank = BankRef.Listed("no-such-bank")) }
+        assertEquals(listOf("mrb", "Summit", true), listOf(card.issuerId, card.cardName, card.unlisted))
+        assertEquals("no message was ever from the bank named before", emptyList<String>(), card.movedFrom)
+        refused { s.markUnlisted(found.id, "no-such-bank") }
+        refused { s.markUnlisted(found.id, tidewaterSender) }
 
-        // A mapped card the user now says is not listed loses the product.
+        // A card with a product that the user now says is a different one loses it.
         s.chooseProduct(found.id, "mrb-compass-debit")
-        s.markUnlisted(found.id)
+        s.markUnlisted(found.id, "mrb")
         card = all().single()
         assertNull(card.productId)
         assertTrue(card.unlisted)
+        assertEquals("the kind stays unless another is given", InstrumentKind.DEBIT_CARD, card.kind)
+        s.markUnlisted(found.id, "mrb", InstrumentKind.CREDIT_CARD)
+        assertEquals(InstrumentKind.CREDIT_CARD, all().single().kind)
+        assertEquals(InstrumentId("gone"), s.markUnlisted(InstrumentId("gone"), "mrb"))
+    }
+
+    /** What the sheet asks about before saving is exactly what saving does (D114). */
+    @Test fun theAppKnowsBeforehandWhichAnswersMakeOneCardOfTwo() = run {
+        val products = listOf("nwb-aurora-credit", "lsb-harbor-credit", "mrb-compass-debit")
+        val byId = FakeData.catalog.products.associateBy { it.id }
+        var merges = 0
+        var cases = 0
+        for (from in listOf(tidewaterSender, "nwb", "tidewater-bank")) for (kind in CARDS) for (there in listOf("nwb", "lsb", "mrb")) for (thereKind in CARDS) for (hidden in listOf(false, true)) for (n in 0 until 6) {
+            if (from == there && kind == thereKind) continue
+            // Digits of its own for each case, so the cards of the cases before are bystanders.
+            val digits = (1000 + ++cases).toString()
+            val card = byHand("asked$digits", from, digits, kind)
+            val other = byHand("there$digits", there, digits, thereKind)
+            val before = all().size
+            if (hidden) s.archiveInstrument(other.id, true)
+            val candidates = SameCard.candidates(card, all())
+            val issuer: String
+            val asKind: InstrumentKind
+            if (n < 3) {
+                val p = byId.getValue(products[n])
+                issuer = p.issuerId
+                asKind = p.instrumentKind()
+            } else {
+                issuer = listOf("nwb", "lsb", "mrb")[n - 3]
+                asKind = CARDS[(n + merges) % 2]
+            }
+            val told = SameCard.of(candidates, issuer, asKind)
+            val case = "$from $kind, there $there $thereKind hidden=$hidden, answer $issuer $asKind"
+            suspend fun answer(with: InstrumentId?) = if (n < 3) s.chooseProduct(card.id, products[n], with) else s.markUnlisted(card.id, issuer, asKind, with)
+            if (told != null) assertEquals(case, other.id, notAgreed { answer(null) })
+            answer(told?.id)
+            assertEquals(case, if (told == null) before else before - 1, all().size)
+            if (told != null) {
+                merges++
+                assertEquals(case, other.id, told.id)
+            }
+        }
+        assertTrue("$merges", merges > 20)
+    }
+
+    private suspend fun notAgreed(block: suspend () -> Unit): InstrumentId? = try {
+        block()
+        null
+    } catch (e: MergeNotAgreed) {
+        e.other
+    }
+
+    /** Every row of every table, as stored. */
+    private suspend fun everything(): String = db.useReaderConnection { c ->
+        val tables = c.usePrepared("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name") { q -> buildList { while (q.step()) add(q.getText(0)) } }
+        tables.map { t ->
+            c.usePrepared("SELECT * FROM `$t`") { q ->
+                buildList { while (q.step()) add((0 until q.getColumnCount()).joinToString("|") { if (q.isNull(it)) "null" else q.getText(it) }) }.sorted().joinToString("\n", "$t:\n")
+            }
+        }.joinToString("\n")
+    }
+
+    /**
+     * The card with the same bank, kind and digits can turn up after the sheet looked and before the answer is saved:
+     * the save looks again, and without the user's word for that very card nothing at all changes (D114).
+     */
+    @Test fun withoutTheUsersWordForThatCardNothingIsMergedAndNothingChanges() = run {
+        val found = fromMessages("cc:$tidewaterSender:4321", tidewaterSender, "4321", sender = "TDWTRB")
+        data.instruments.update(found.id) { it.copy(nickname = "Travel") }
+        val late = fromMessages("cc:nwb:4321", "nwb", "4321", at = t0.plusSeconds(7200), sender = "NWBANK")
+        val before = everything()
+        assertTrue(before, "Travel" in before && "ACME STORE" in before)
+        assertEquals(late.id, notAgreed { s.chooseProduct(found.id, "nwb-aurora-credit") })
+        assertEquals(late.id, notAgreed { s.markUnlisted(found.id, "nwb") })
+        assertEquals("agreed to another card", late.id, notAgreed { s.markUnlisted(found.id, "nwb", mergeWith = InstrumentId("cc:nwb:9999")) })
+        assertEquals(before, everything())
+        assertEquals(0, hooks.refreshes)
+        assertEquals(emptyMap<InstrumentId, InstrumentId>(), s.movedCards.first())
+
+        // With it, the payments of both are on the one card, each counted once.
+        val kept = s.chooseProduct(found.id, "nwb-aurora-credit", mergeWith = late.id)
+        assertEquals(listOf(kept to "Travel"), all().map { it.id to it.nickname })
+        assertEquals(listOf("raw-${found.id.value}", "raw-${late.id.value}"), data.events.getAll().filter { it.instrumentId == kept }.map { (it.source as EventSource.Sms).rawSmsId.value })
+        settled(s.events) { list -> list.isNotEmpty() && list.all { it.instrumentId == kept } && list.map { it.id }.distinct().size == list.size }
+        Unit
+    }
+
+    /** Moving back to the bank a card left asks too, when that bank has a card with the digits by then (P76, D114). */
+    @Test fun movingBackOntoACardOfTheFirstBankIsAskedAbout() = run {
+        val found = fromMessages("cc:nwb:9087", "nwb", "9087", sender = "NWBANK")
+        s.chooseProduct(found.id, "lsb-harbor-credit")
+        val second = (s.addCard(AddCardSpec.Listed("nwb-pulse-upi-credit", "9087")) as AddCardResult.Added).id
+        assertEquals("both are there", 2, all().size)
+        assertEquals(second, notAgreed { s.chooseProduct(found.id, "nwb-aurora-credit") })
+        assertEquals(listOf("nwb"), data.instruments.get(found.id)!!.movedFrom)
+        val kept = s.chooseProduct(found.id, "nwb-aurora-credit", mergeWith = second)
+        assertEquals(listOf(kept to emptyList<String>()), all().map { it.id to it.movedFrom })
+        assertEquals("nwb-aurora-credit", all().single().productId)
+    }
+
+    /** The phone took the card for a debit card, the user adds it as credit: what they said no to is of the kind it is. */
+    @Test fun aCardAlreadyThereDeclinesTheCardsOfItsOwnKind() = run {
+        val found = fromMessages("dc:mrb:4321", "mrb", "4321", InstrumentKind.DEBIT_CARD)
+        s.addCard(AddCardSpec.Unlisted("mrb", InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.AlreadyAdded
+        val card = all().single()
+        assertEquals(Triple(found.id, InstrumentKind.DEBIT_CARD, listOf("mrb-compass-debit")), Triple(card.id, card.kind, card.declinedProductIds))
+        settled(s.instruments) { it.single().unlisted }
+        assertEquals(emptyList<List<String>>(), offeredProducts())
     }
 
     @Test fun cardDetailsReplaceWhatWasTypedAndPayByIsStored() = run {
         hooks.catalog.value = TestPacks.noCatalog
-        val id = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321", cardName = "Summit", network = Network.VISA)) as AddCardResult.Added).id
-        assertEquals(id, s.setCardDetails(id, CardDetails(BankRef.Typed("Tidewater Bank"), "Summit Plus", Network.RUPAY, Paise(15_000_000))))
+        val id = (s.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, "4321", cardName = "Summit", network = Network.VISA)) as AddCardResult.Added).id
+        s.setCardDetails(id, CardDetails("Summit Plus", Network.RUPAY, Paise(15_000_000)))
         var card = all().single()
-        assertEquals(listOf("Tidewater Bank", "Summit Plus"), listOf(card.bankName, card.cardName))
-        assertEquals(Network.RUPAY, card.network)
-        assertEquals(Paise(15_000_000), card.creditLimit)
-        assertEquals("the key does not follow the name", "user:tidewater", card.issuerId)
+        assertEquals(listOf<Any?>("Summit Plus", Network.RUPAY, Paise(15_000_000)), listOf(card.cardName, card.network, card.creditLimit))
 
         s.setCardDetails(id, CardDetails(cardName = "  ", network = null, creditLimit = null))
         card = all().single()
-        assertEquals("Tidewater Bank", card.bankName)
-        assertNull(card.cardName)
-        assertNull(card.network)
-        assertNull(card.creditLimit)
+        assertEquals(listOf<Any?>(null, null, null), listOf(card.cardName, card.network, card.creditLimit))
         refused { s.setCardDetails(id, CardDetails(cardName = null, network = null, creditLimit = Paise(-1))) }
-
-        // An emptied bank name is taken away; the card keeps its place and its id.
-        assertEquals(id, s.setCardDetails(id, CardDetails(cardName = "Summit", network = null, creditLimit = null, clearBank = true)))
-        card = all().single()
-        assertNull(card.bankName)
-        assertEquals("user:tidewater", card.issuerId)
-        assertEquals("Summit", card.cardName)
-        // A name typed in the same save wins over the clearing.
-        s.setCardDetails(id, CardDetails(BankRef.Typed("Tidewater Bank"), "Summit", null, null, clearBank = true))
-        assertEquals("Tidewater Bank", all().single().bankName)
 
         s.setDueDayOverride(id, 5)
         s.setStatementDayOverride(id, 20)
@@ -1039,35 +1110,41 @@ class RepositoryUiSourceCardsTest {
         refused { s.setDueDayOverride(id, 0) }
         refused { s.setDueDayOverride(id, 32) }
 
-        val debit = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.DEBIT_CARD, "5566")) as AddCardResult.Added).id
+        val debit = (s.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.DEBIT_CARD, "5566")) as AddCardResult.Added).id
         refused { s.setCardDetails(debit, CardDetails(cardName = null, network = null, creditLimit = Paise(1_000_000))) }
     }
 
     // ------------------------------------------------------------------ "Now listed"
 
     @Test fun offersAreComputedAndDeclinedProductsAreNotOfferedAgain() = run {
-        // Not listed, at a listed bank: the newer card.
+        // A different Northwind card, said while the list had one: the newer card.
+        fun products(vararg ids: String) = FakeData.catalog.copy(products = FakeData.catalog.products.filter { it.issuerId != "nwb" || it.id in ids })
+        hooks.catalog.value = products("nwb-aurora-credit")
         val northwind = byHand("cc:nwb:7001", "nwb", "7001", at = t0.plusSeconds(60))
-        s.markUnlisted(northwind.id)
+        s.markUnlisted(northwind.id, "nwb")
         // Still asking "Which card is this?": never offered. Hidden: never offered.
         fromMessages("cc:nwb:9087", "nwb", "9087")
         val hidden = byHand("cc:lsb:1111", "lsb", "1111")
-        s.markUnlisted(hidden.id)
+        s.markUnlisted(hidden.id, "lsb")
         s.archiveInstrument(hidden.id, true)
 
-        var offers = offersBecome(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit"))
-        assertEquals(listOf(northwind.id), offers.map { it.card.id })
-        assertEquals("Northwind", offers.single().bank?.shortName)
+        offersBecome()
 
-        // "None of these" is remembered; the row comes back only when the list gains another.
-        s.declineProducts(northwind.id, offers.single().products.map { it.id })
+        // The list gains another: only that one is offered.
+        hooks.catalog.value = FakeData.catalog
+        val offers = offersBecome(listOf("nwb-pulse-upi-credit"))
+        assertEquals(listOf(northwind.id), offers.map { it.card.id })
+        assertEquals("Northwind", offers.single().bank.shortName)
+
+        // "It's a different Northwind credit card" is remembered; the row comes back only when the list gains another.
+        s.markUnlisted(northwind.id, "nwb")
         offersBecome()
         val gained = FakeData.catalog.products.first { it.id == "nwb-aurora-credit" }.copy(id = "nwb-zenith-credit", name = "Northwind Zenith Credit Card", shortName = "Northwind Zenith Credit")
         hooks.catalog.value = FakeData.catalog.copy(products = FakeData.catalog.products + gained)
         offersBecome(listOf("nwb-zenith-credit"))
-        // Declining twice stores each id once.
-        s.declineProducts(northwind.id, listOf("nwb-zenith-credit", "nwb-aurora-credit"))
-        assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit", "nwb-zenith-credit"), data.instruments.get(northwind.id)!!.declinedProductIds)
+        // Each id is stored once.
+        s.markUnlisted(northwind.id, "nwb")
+        assertEquals(setOf("nwb-aurora-credit", "nwb-pulse-upi-credit", "nwb-zenith-credit") to 3, data.instruments.get(northwind.id)!!.declinedProductIds.let { it.toSet() to it.size })
         offersBecome()
 
         // Picking one ends the offer and keeps everything else.
@@ -1078,48 +1155,35 @@ class RepositoryUiSourceCardsTest {
         Unit
     }
 
-    @Test fun offersFollowATypedBankOrCardNameAndTheNewestCardComesFirst() = run {
+    @Test fun offersFollowTheBankAndKindAndTheNewestCardComesFirst() = run {
         hooks.catalog.value = TestPacks.noCatalog
-        val older = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("lakeshore"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
-        // A typed card name the list has under another bank's name, of the same kind only.
-        val byName = byHand("dc:user:corner-bank:5566", "user:corner-bank", "5566", InstrumentKind.DEBIT_CARD, at = FakeData.NOW.plusSeconds(60))
-        s.markUnlisted(byName.id, cardName = "compass", bank = BankRef.Typed("Corner Bank"))
-        val creditNamedAlike = byHand("cc:user:corner-bank:5566", "user:corner-bank", "5566", at = t0)
-        s.markUnlisted(creditNamedAlike.id, cardName = "Compass")
-        // Two letters are found in most names: not matched.
-        val short = byHand("dc:user:corner-bank:0778", "user:corner-bank", "0778", InstrumentKind.DEBIT_CARD)
-        s.markUnlisted(short.id, cardName = "De")
-        settled(s.instruments) { it.size == 4 && it.count { c -> c.unlisted } == 4 }
+        // Said with a list that had no cards: there was nothing to say no to.
+        val older = byHand("cc:nwb:4321", "nwb", "4321").also { s.markUnlisted(it.id, "nwb") }
+        val newer = byHand("cc:nwb:5566", "nwb", "5566", at = FakeData.NOW).also { s.markUnlisted(it.id, "nwb") }
+        // The list has no Northwind debit card, and none of Tidewater's.
+        val debit = byHand("dc:nwb:0778", "nwb", "0778", InstrumentKind.DEBIT_CARD).also { s.markUnlisted(it.id, "nwb") }
+        val other = byHand("cc:tidewater-bank:1111", "tidewater-bank", "1111").also { s.markUnlisted(it.id, "tidewater-bank") }
+        settled(s.instruments) { list -> list.count { it.unlisted } == listOf(older, newer, debit, other).size }
         assertEquals("no list, no offers", emptyList<List<String>>(), offeredProducts())
 
         hooks.catalog.value = FakeData.catalog
-        val offers = offersBecome(listOf("mrb-compass-debit"), listOf("lsb-harbor-credit"))
-        assertEquals(listOf(byName.id, older), offers.map { it.card.id })
-        assertEquals("Meridian", offers[0].bank?.shortName)
-
-        // Saying yes gives the typed-bank card the product's bank, in place.
-        assertEquals(older, s.chooseProduct(older, "lsb-harbor-credit"))
-        assertEquals("lsb", data.instruments.get(older)!!.issuerId)
+        val northwinds = listOf("nwb-aurora-credit", "nwb-pulse-upi-credit")
+        assertEquals(listOf(newer.id, older.id), offersBecome(northwinds, northwinds).map { it.card.id })
     }
 
     // ------------------------------------------------------------------ the user names another bank (P76)
 
-    @Test fun aTypedBankReplacesTheSuggestedOneUnlessItOnlySpellsItDifferently() = run {
+    @Test fun theBankTheUserPicksReplacesTheSuggestedOne() = run {
         val found = fromMessages("cc:tidewater-bank:4321", "tidewater-bank", "4321", sender = "TDWTRB")
-        s.markUnlisted(found.id, bank = BankRef.Typed("TIDEWATER Bank Ltd."))
+        s.markUnlisted(found.id, "tidewater-bank")
         assertEquals("tidewater-bank" to emptyList<String>(), all().single().let { it.issuerId to it.movedFrom })
 
-        s.markUnlisted(found.id, bank = BankRef.Typed("Corner Bank"))
-        assertEquals(listOf<Any?>(IssuerKeys.forTypedBank("Corner Bank"), "Corner Bank", listOf("tidewater-bank")), all().single().let { listOf(it.issuerId, it.bankName, it.movedFrom) })
+        s.markUnlisted(found.id, "mrb")
+        assertEquals("mrb" to listOf("tidewater-bank"), all().single().let { it.issuerId to it.movedFrom })
 
-        // Emptying the name in Card details gives the card back to the bank its messages are from.
-        s.setCardDetails(found.id, CardDetails(cardName = null, network = null, creditLimit = null, clearBank = true))
-        assertEquals(listOf<Any?>("tidewater-bank", null, emptyList<String>()), all().single().let { listOf(it.issuerId, it.bankName, it.movedFrom) })
-
-        // So does naming that bank again.
-        s.markUnlisted(found.id, bank = BankRef.Typed("Corner Bank"))
-        s.markUnlisted(found.id, bank = BankRef.Typed("tidewater"))
-        assertEquals("tidewater-bank", all().single().issuerId)
+        // Naming the first bank again gives the card back to it.
+        s.markUnlisted(found.id, "tidewater-bank")
+        assertEquals("tidewater-bank" to emptyList<String>(), all().single().let { it.issuerId to it.movedFrom })
         assertEquals("the card never changed its id", found.id, all().single().id)
     }
 
@@ -1128,8 +1192,8 @@ class RepositoryUiSourceCardsTest {
         val found = fromMessages("cc:nwb:9087", "nwb", "9087", sender = "NWBANK")
         s.chooseProduct(found.id, "lsb-harbor-credit")
         assertEquals("lsb" to listOf("nwb"), bank(found.id))
-        s.markUnlisted(found.id, bank = BankRef.Typed("Corner Bank"))
-        assertEquals("a wrong pick leaves nothing behind", "user:corner-bank" to listOf("nwb"), bank(found.id))
+        s.markUnlisted(found.id, "tidewater-bank")
+        assertEquals("a wrong pick leaves nothing behind", "tidewater-bank" to listOf("nwb"), bank(found.id))
         s.chooseProduct(found.id, "lsb-harbor-credit")
         s.chooseProduct(found.id, "nwb-aurora-credit")
         assertEquals("back where it was", "nwb" to emptyList<String>(), bank(found.id))
@@ -1140,13 +1204,18 @@ class RepositoryUiSourceCardsTest {
         assertEquals("lsb" to emptyList<String>(), bank(hand.id))
     }
 
-    @Test fun theNetworkBesideTheDigitsIsStatedForACardThatNeedsAnAnswer() = run {
-        fun sms(id: String, body: String) = RawSms(RawSmsId(id), "AD-NWBANK-S", "NWBANK", t0, body, ParseStatus.PARSED, ParsedBy.STRUCTURAL, null, pv, t0)
+    @Test fun theMessagesSayTheNetworkAndWhetherTheKindIsAGuess() = run {
+        fun sms(id: String, body: String, template: String? = null) =
+            RawSms(RawSmsId(id), "AD-NWBANK-S", "NWBANK", t0, body, ParseStatus.PARSED, if (template == null) ParsedBy.STRUCTURAL else ParsedBy.TEMPLATE, template, pv, t0)
         data.rawSms.insertIfAbsent(sms("raw-cc:nwb:9087", "Rs 1,200.00 spent on Northwind RuPay Credit Card XX9087 at VISA CAFE."))
         val found = fromMessages("cc:nwb:9087", "nwb", "9087")
-        assertEquals(mapOf(found.id to Network.RUPAY), settled(s.statedNetworks) { it.isNotEmpty() })
+        assertEquals(mapOf(found.id to CardEvidence(Network.RUPAY, kindGuessed = true)), settled(s.cardEvidence) { it.isNotEmpty() })
+        // A template says credit or debit for certain.
+        data.rawSms.insertIfAbsent(sms("raw-cc:nwb:7001", "Rs 75.00 spent on card XX7001.", template = "nwb-spend"))
+        val certain = fromMessages("cc:nwb:7001", "nwb", "7001")
+        assertEquals(CardEvidence(null, kindGuessed = false), settled(s.cardEvidence) { certain.id in it }[certain.id])
         s.chooseProduct(found.id, "nwb-pulse-upi-credit")
-        settled(s.statedNetworks) { it.isEmpty() }
+        settled(s.cardEvidence) { found.id !in it }
         Unit
     }
 }

@@ -66,12 +66,13 @@ class PresentersTest {
         assertEquals(f.NEW_CARD, newCard.id)
         assertEquals("Northwind credit card ending 9087", newCard.name)
         assertTrue(newCard.needsMapping)
-        // Only credit products, Northwind first.
-        assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit", "lsb-harbor-credit"), newCard.mappingOptions.map { it.productId })
+        // Its own bank's credit cards.
+        assertEquals("nwb", newCard.bankId)
+        assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit"), newCard.cardsOf(newCard.banks.single { it.issuerId == "nwb" }).map { it.productId })
         assertEquals(listOf(f.HARBOR, f.AURORA), s.creditCards.map { it.id }) // sorted by display name
         assertEquals(listOf(f.COMPASS), s.debitCards.map { it.id })
         assertEquals(listOf(f.SAVINGS), s.bankAccounts.map { it.id })
-        assertTrue(s.bankAccounts.single().mappingOptions.isEmpty())
+        assertTrue(s.bankAccounts.single().banks.isEmpty())
         assertEquals("Available limit ₹1,85,500", s.creditCards.first { it.id == f.HARBOR }.headline)
     }
 

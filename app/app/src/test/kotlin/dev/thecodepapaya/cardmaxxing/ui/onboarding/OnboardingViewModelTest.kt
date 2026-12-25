@@ -120,7 +120,7 @@ class OnboardingViewModelTest {
         assertTrue(done.canFinish)
         assertEquals("You're all set", done.title)
         assertEquals("nothing on the page needs the connection", null, done.notice)
-        assertEquals(setOf(FakeUiSource.FROM_MESSAGES, FakeUiSource.TYPED_BANK), done.cards.map { it.id }.toSet())
+        assertEquals(setOf(FakeUiSource.FROM_MESSAGES, FakeUiSource.OTHER_BANK), done.cards.map { it.id }.toSet())
         assertTrue(done.cards.none { it.name.contains("Unknown", ignoreCase = true) })
 
         var opened = 0

@@ -3,8 +3,11 @@ package dev.thecodepapaya.cardmaxxing.ui.carddetail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.cards.CardAnswer
+import dev.thecodepapaya.cardmaxxing.ui.cards.save
 import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
+import dev.thecodepapaya.cardmaxxing.ui.source.CardEvidence
+import dev.thecodepapaya.cardmaxxing.ui.source.MergeNotAgreed
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -15,7 +18,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,7 +63,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     private var lastShown: CardDetailUiState? = null
 
     private fun content(id: InstrumentId): Flow<CardDetailUiState> = combine(
-        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters, s.statedNetworks,
+        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters, s.cardEvidence,
     ) { a ->
         @Suppress("UNCHECKED_CAST")
         CardDetailPresenter.build(
@@ -75,7 +77,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
             now = env.now(),
             today = env.today(),
             reporters = (a[6] as Map<InstrumentId, List<CardReporter>>)[id].orEmpty(),
-            network = (a[7] as Map<InstrumentId, Network>)[id],
+            evidence = (a[7] as Map<InstrumentId, CardEvidence>)[id],
         )
     }
 
@@ -127,23 +129,27 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         }
     }
 
-    /** The user said which card this is. The card may become one with another; the screen follows the one kept. */
-    fun choose(productId: String) = save { follow(s.chooseProduct(current, productId)) }
-
     /**
-     * "My card isn't listed", with the name on the card and, when it was asked, the bank. The prompts for this card
-     * end; naming a listed bank can make it one card with another, which the screen then follows.
+     * What the user said this card is. It may become one with another, which the sheet has asked about; the screen follows
+     * the one kept. When the sheet could not know of that other card yet, nothing is saved and it asks now ([askAgain]).
      */
-    fun notListed(cardName: String? = null, bank: BankRef? = null) = save { follow(s.markUnlisted(current, cardName, bank)) }
+    fun answer(said: CardAnswer) = save {
+        try {
+            follow(s.save(current, said))
+        } catch (_: MergeNotAgreed) {
+            again.value = said
+        }
+    }
 
-    /**
-     * The card was already said to be not listed, was looked for again ("Is it listed now?") and is none of
-     * [productIds], the cards now offered for it: they are not offered for it again.
-     */
-    fun noneOfThese(productIds: List<String>) = save { s.declineProducts(current, productIds) }
+    private val again = MutableStateFlow<CardAnswer?>(null)
+
+    /** The answer that was not saved, until the question is open again. */
+    val askAgain: StateFlow<CardAnswer?> = again.asStateFlow()
+
+    fun askedAgain() { again.value = null }
 
     /** "Card details" saved: what the user typed about this card replaces what was there. */
-    fun saveDetails(details: CardDetails) = save { follow(s.setCardDetails(current, details)) }
+    fun saveDetails(details: CardDetails) = save { s.setCardDetails(current, details) }
 
     /** The day of the month this card's bill comes; null goes back to the estimate. */
     fun setBillDay(day: Int?) = save { s.setStatementDayOverride(current, day) }

@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.ui.source
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
 import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
+import dev.thecodepapaya.cardmaxxing.core.domain.SameCard
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
@@ -14,10 +15,12 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
@@ -49,7 +52,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
-import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -148,27 +150,29 @@ class RepositoryUiSource(
         combine(store.observeMerges(), instruments) { merges, cards -> movedCards(merges, cards) }.distinctUntilChanged()
     override val catalog: Flow<CatalogSnapshot> = hooks.catalog.shared(scope)
 
-    override val banks: Flow<List<BankChoice>> = catalog.map { bankChoices(it) }.distinctUntilChanged()
-
     override val nowListedOffers: Flow<List<NowListedOffer>> =
         combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }.distinctUntilChanged()
 
-    /** The network each stored message prints beside a card's digits; a message never changes, so each is read once. */
-    private val printedNetworks = ConcurrentHashMap<Pair<RawSmsId, String>, Optional<Network>>()
+    /** What one stored message says of a card: the network beside its digits, and whether a template read it. */
+    private class Said(val network: Network?, val byTemplate: Boolean)
 
-    override val statedNetworks: Flow<Map<InstrumentId, Network>> = combine(instruments, store.observeEvents()) { cards, events ->
-        val asking = cards.filter { it.needsAnswer }
+    /** A message never changes and is read again only by a later parser, so each reading of one is looked at once. */
+    private val said = ConcurrentHashMap<Triple<RawSmsId, String, ParserVersion?>, Said>()
+
+    override val cardEvidence: Flow<Map<InstrumentId, CardEvidence>> = combine(instruments, store.observeEvents()) { cards, events ->
+        val asking = cards.filter { it.isCard && it.productId == null }
         if (asking.isEmpty()) return@combine emptyMap()
         val byCard = events.groupBy { it.instrumentId }
         asking.mapNotNull { card ->
-            val ids = (listOfNotNull(card.discoveredFrom) +
-                byCard[card.id].orEmpty().sortedByDescending { it.occurredAt }.mapNotNull { (it.source as? EventSource.Sms)?.rawSmsId })
-                .distinct().take(NETWORK_MESSAGES)
-            val unread = ids.filterNot { printedNetworks.containsKey(it to card.last4) }
+            val readBy = byCard[card.id].orEmpty().sortedByDescending { it.occurredAt }
+                .mapNotNull { it.source as? EventSource.Sms }.associateTo(LinkedHashMap()) { it.rawSmsId to it.parserVersion }
+            val keys = (listOfNotNull(card.discoveredFrom) + readBy.keys).distinct().take(EVIDENCE_MESSAGES).map { Triple(it, card.last4, readBy[it]) }
+            val unread = keys.filterNot(said::containsKey).associateBy { it.first }
             if (unread.isNotEmpty()) {
-                store.rawSms(unread).forEach { printedNetworks[it.id to card.last4] = Optional.ofNullable(PrintedNetwork.of(it.body, card.last4)) }
+                store.rawSms(unread.keys.toList()).forEach { said[unread.getValue(it.id)] = Said(PrintedNetwork.of(it.body, card.last4), it.templateId != null) }
             }
-            ids.mapNotNullTo(HashSet()) { printedNetworks[it to card.last4]?.orElse(null) }.singleOrNull()?.let { card.id to it }
+            val messages = keys.mapNotNull(said::get).ifEmpty { return@mapNotNull null }
+            card.id to CardEvidence(messages.mapNotNullTo(HashSet()) { it.network }.singleOrNull(), kindGuessed = messages.none { it.byTemplate })
         }.toMap()
     }.distinctUntilChanged().shared(scope)
 
@@ -280,7 +284,7 @@ class RepositoryUiSource(
     override suspend fun llmAvailability(): LlmAvailability = onDeviceLlm.availability()
 
     override suspend fun addCard(spec: AddCardSpec): AddCardResult {
-        val checked = checkCard(spec, hooks.catalog.first())
+        val checked = checkCard(spec, hooks.catalog.first(), bankSenders)
         var merged = false
         val result = store.transaction {
             val existing = findExistingCard(store.instruments(), checked.issuerKey, checked.kind, checked.last4)?.card
@@ -337,13 +341,15 @@ class RepositoryUiSource(
     }
 
     /**
-     * Inside a transaction: card [card] takes the bank the user named, issuer key [issuerKey], whatever bank its
+     * Inside a transaction: card [card] becomes a [kind] card of the bank the user named, [issuerId], whatever its
      * messages suggested (8.7, "The user names another bank"). Returns the id that holds the card now and whether two
-     * cards became one.
+     * cards became one. That is looked at here, where no other writer comes in between: the card it becomes one with
+     * must be the one the user agreed to, [mergeWith] (D114).
      */
-    private suspend fun takeBank(card: Instrument, issuerKey: String, list: CatalogSnapshot): Pair<InstrumentId, Boolean> {
-        if (card.issuerId == issuerKey) return card.id to false
-        val result = store.rekey(card.id, issuerKey, byUser = true, remember = card.issuerId in messageBanks(card, list))
+    private suspend fun takeBank(card: Instrument, issuerId: String, kind: InstrumentKind, list: CatalogSnapshot, mergeWith: InstrumentId?): Pair<InstrumentId, Boolean> {
+        if (card.issuerId == issuerId && card.kind == kind) return card.id to false
+        SameCard.of(SameCard.candidates(card, store.instruments()), issuerId, kind)?.let { if (it.id != mergeWith) throw MergeNotAgreed(it.id) }
+        val result = store.rekey(card.id, issuerId, remember = card.issuerId in messageBanks(card, list), cardKind = kind)
         return (result.id ?: card.id) to (result is RekeyResult.Merged)
     }
 
@@ -359,14 +365,14 @@ class RepositoryUiSource(
         return store.arrivals(messages.toList()).values.mapNotNullTo(HashSet()) { (sender, _) -> issuers[sender] }
     }
 
-    override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId {
+    override suspend fun chooseProduct(id: InstrumentId, productId: String, mergeWith: InstrumentId?): InstrumentId {
         val list = hooks.catalog.first()
         val product = requireNotNull(list.products.firstOrNull { it.id == productId }) { "unknown product" }
         var merged = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
             require(card.isCard) { "bank accounts map to no product" }
-            val (at, one) = takeBank(card, product.issuerId, list)
+            val (at, one) = takeBank(card, product.issuerId, product.instrumentKind(), list, mergeWith)
             merged = one
             store.setProduct(at, productId)
             at
@@ -375,63 +381,31 @@ class RepositoryUiSource(
         return now
     }
 
-    @Deprecated("Use chooseProduct(id, productId), which returns the card's id after a merge; markUnlisted for a card that is not listed.")
-    override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
-        // A product the installed list does not hold is stored as given, as before: only the list can say whose it is.
-        if (productId != null && hooks.catalog.first().products.any { it.id == productId }) {
-            chooseProduct(id, productId)
-        } else {
-            store.setProduct(id, productId)
-        }
-    }
-
-    /** The issuer key a card gets from the bank name [typed], or null when it keeps the one it has. */
-    private fun keyForTyped(card: Instrument, typed: String, list: CatalogSnapshot): String? {
-        fun isNamed(issuerId: String): Boolean {
-            val listed = list.issuers.firstOrNull { it.id == issuerId }
-            return namesBank(typed, listOfNotNull(listed?.shortName, listed?.name, bankSenders().names[issuerId]))
-        }
-        val now = card.issuerId ?: return null
-        // A bank nobody listed keeps its key, unless this is the bank its messages had suggested after all.
-        if (IssuerKeys.isLocal(now)) return card.movedFrom.lastOrNull(::isNamed)
-        return if (isNamed(now)) null else IssuerKeys.forTypedBank(typed)
-    }
-
-    /** The parts of [markUnlisted] and [setCardDetails] that say which bank a card is from. [noBank]: the typed name is taken away. */
-    private suspend fun describe(id: InstrumentId, bank: BankRef?, noBank: Boolean = false, change: (Instrument, merged: Boolean) -> Instrument): InstrumentId {
-        val typedBank = (bank as? BankRef.Typed)?.let(::typedBankName)
+    override suspend fun markUnlisted(id: InstrumentId, issuerId: String, kind: InstrumentKind?, mergeWith: InstrumentId?): InstrumentId {
         val list = hooks.catalog.first()
-        val listedBank = (bank as? BankRef.Listed)?.let { requireListedBank(it, list) }
+        requireKnownBank(issuerId, list, bankSenders)
         var merged = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
-            val key = listedBank ?: typedBank?.let { keyForTyped(card, it, list) }
-                ?: card.movedFrom.lastOrNull()?.takeIf { noBank && IssuerKeys.isLocal(card.issuerId) }
-            val at = if (key == null) id else takeBank(card, key, list).also { merged = it.second }.first
-            store.updateInstrument(at) { change(it.copy(bankName = typedBank ?: it.bankName), merged) }
+            require(card.isCard) { "only a card can be not listed" }
+            val (at, one) = takeBank(card, issuerId, kind ?: card.kind, list, mergeWith)
+            merged = one
+            store.updateInstrument(at) {
+                // The card it has just become one with may have a product the user chose earlier: that answer stands.
+                if (one && it.productId != null) it
+                else it.copy(productId = null, unlisted = true, declinedProductIds = (it.declinedProductIds + passedOver(list, issuerId, it.kind)).distinct())
+            }
             at
         }
         if (merged) refreshStoredViews()
         return now
     }
 
-    override suspend fun markUnlisted(id: InstrumentId, cardName: String?, bank: BankRef?): InstrumentId {
-        val name = typedName(cardName)
-        return describe(id, bank) { card, merged ->
-            require(card.isCard) { "only a card can be not listed" }
-            // The card it has just become one with may have a product the user chose earlier: that answer stands.
-            val keepsProduct = merged && card.productId != null
-            card.copy(productId = if (keepsProduct) card.productId else null, unlisted = !keepsProduct, cardName = name ?: card.cardName)
-        }
-    }
-
-    override suspend fun setCardDetails(id: InstrumentId, details: CardDetails): InstrumentId {
+    override suspend fun setCardDetails(id: InstrumentId, details: CardDetails) {
         val name = typedName(details.cardName)
-        val noBank = details.clearBank && details.bank == null
-        return describe(id, details.bank, noBank) { card, _ ->
-            requireCreditLimit(details.creditLimit, card.kind)
-            val bankName = if (noBank) null else card.bankName
-            card.copy(cardName = name, network = details.network, creditLimit = details.creditLimit, bankName = bankName)
+        store.updateInstrument(id) {
+            requireCreditLimit(details.creditLimit, it.kind)
+            it.copy(cardName = name, network = details.network, creditLimit = details.creditLimit)
         }
     }
 
@@ -446,11 +420,6 @@ class RepositoryUiSource(
     override suspend fun setDueDayOverride(id: InstrumentId, day: Int?) {
         require(day == null || day in 1..31) { "the pay-by day is a day from 1 to 31" }
         store.updateInstrument(id) { it.copy(dueDayOverride = day) }
-    }
-
-    override suspend fun declineProducts(id: InstrumentId, productIds: Collection<String>) {
-        if (productIds.isEmpty()) return
-        store.updateInstrument(id) { it.copy(declinedProductIds = (it.declinedProductIds + productIds).distinct()) }
     }
 
     override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) = store.setArchived(id, archived)
@@ -487,8 +456,8 @@ class RepositoryUiSource(
     override suspend fun completeOnboarding() = hooks.completeOnboarding()
 
     companion object {
-        /** How many of a card's messages are read for its network: the one it was found in and the latest. */
-        private const val NETWORK_MESSAGES = 20
+        /** How many of a card's messages [cardEvidence] looks at: the one it was found in and the latest. */
+        private const val EVIDENCE_MESSAGES = 20
 
         /** Each card of [merges] that is gone, with the card it is now: followed to the end when that one merged too. */
         fun movedCards(merges: Map<InstrumentId, InstrumentId>, cards: List<Instrument>): Map<InstrumentId, InstrumentId> {

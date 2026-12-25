@@ -90,11 +90,11 @@ object HomePreviewStates {
         .map { it.copy(id = EventId("unlisted-" + it.id.value), instrumentId = FakeUiSource.UNLISTED) }
 
     /**
-     * Every card answered, none on the list of cards (one of a listed bank, one of a bank the user typed): spending
+     * Every card answered, none on the list of cards (one of a listed bank, one of a bank only the app knows): spending
      * shows, and there is no benefits section and nothing to finish.
      */
     fun unlistedOnly(): HomeUiState {
-        val cards = listOf(FakeUiSource.unlistedCard, FakeUiSource.typedBankCard)
+        val cards = listOf(FakeUiSource.unlistedCard, FakeUiSource.otherBankCard)
         return HomePresenter.build(f.catalog, cards, unlistedSpends, emptyList(), null, 0, f.TODAY)
     }
 
@@ -106,7 +106,7 @@ object HomePreviewStates {
 
     /** Listed cards beside two of banks the list does not have: one found in messages (it needs an answer), one typed. */
     fun unknownBanks(): HomeUiState {
-        val cards = settledCards + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard
+        val cards = settledCards + FakeUiSource.cardFromMessages + FakeUiSource.otherBankCard
         return HomePresenter.build(f.catalog, cards, f.events, f.cycles, f.entitlements, 0, f.TODAY)
     }
 

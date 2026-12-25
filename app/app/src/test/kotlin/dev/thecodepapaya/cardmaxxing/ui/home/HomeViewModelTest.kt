@@ -127,7 +127,7 @@ class HomeViewModelTest {
         assertFalse(vm.state.value.loading)
     }
 
-    @Test fun nowListedRowFollowsTheSourceAndGoesWithNoneOfThese() = runTest(dispatcher) {
+    @Test fun nowListedRowFollowsTheSourceAndGoesWithTheAnswer() = runTest(dispatcher) {
         // Every card answered but one the user said is not listed, whose bank the list has cards of.
         val source = FakeUiSource(instruments = FakeData.instruments.filterNot { it.id == FakeData.NEW_CARD } + FakeUiSource.unlistedCard)
         val vm = HomeViewModel(UiEnv(source, clock))
@@ -138,7 +138,7 @@ class HomeViewModelTest {
         assertEquals(0, vm.state.value.unmappedCards)
 
         val offer = source.nowListedOffers.first().single()
-        source.declineProducts(offer.card.id, offer.products.map { it.id })
+        source.markUnlisted(offer.card.id, offer.bank.id)
         assertTrue(vm.state.value.attention.isEmpty())
     }
 

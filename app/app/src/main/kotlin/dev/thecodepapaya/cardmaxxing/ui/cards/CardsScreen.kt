@@ -85,7 +85,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.gutter
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 
@@ -124,9 +123,7 @@ fun CardsRoute(
     CardsScreen(
         state,
         onOpenCard,
-        onMap = vm::map,
-        onUnlisted = vm::markUnlisted,
-        onDecline = vm::decline,
+        onAnswer = vm::answer,
         onArchive = { vm.setArchived(it, true) },
         onRestore = { vm.setArchived(it, false) },
         onRetry = vm::retry,
@@ -135,6 +132,7 @@ fun CardsRoute(
         snackbarHostState = snackbar,
         askAbout = askAbout,
         onAsked = onAsked,
+        onAskedAgain = vm::askedAgain,
     )
 }
 
@@ -154,7 +152,8 @@ fun CardsRoute(
 fun CardsScreen(
     state: CardsUiState,
     onOpenCard: (InstrumentId) -> Unit = {},
-    onMap: (InstrumentId, String) -> Unit = { _, _ -> },
+    /** What the user said a found card is. */
+    onAnswer: (InstrumentId, CardAnswer) -> Unit = { _, _ -> },
     onArchive: (InstrumentId) -> Unit = {},
     onRestore: (InstrumentId) -> Unit = {},
     onRetry: () -> Unit = {},
@@ -164,26 +163,19 @@ fun CardsScreen(
     /** The "Add a card" sheet has gone, whether or not a card was added. */
     onAddClosed: () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
-    /** "My card isn't listed" for a found card: the name on it and its bank, when they were given. */
-    onUnlisted: (InstrumentId, cardName: String?, bank: BankRef?) -> Unit = { _, _, _ -> },
-    /** "None of these" for the cards a "Now listed" row offered. */
-    onDecline: (InstrumentId, productIds: List<String>) -> Unit = { _, _ -> },
     /** A card to open "Which card is this?" for as soon as the cards are read, asked for from another screen. */
     askAbout: String? = null,
     onAsked: () -> Unit = {},
+    /** The question of [CardsUiState.askAgain] is open again. */
+    onAskedAgain: () -> Unit = {},
 ) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var mappingId by rememberSaveable { mutableStateOf(initialMappingId) }
     // What the sheet decided, applied once it has slid away, so the card's move into its section happens in view.
-    var chosenProduct by rememberSaveable { mutableStateOf<String?>(null) }
+    var answered by rememberSaveable(stateSaver = CardAnswer.Saver) { mutableStateOf(null) }
     var hideChosen by rememberSaveable { mutableStateOf(false) }
-    // "My card isn't listed", and what was said with it, in plain parts so the answer survives rotation.
-    var unlistedChosen by rememberSaveable { mutableStateOf(false) }
-    var unlistedName by rememberSaveable { mutableStateOf<String?>(null) }
-    var unlistedBankId by rememberSaveable { mutableStateOf<String?>(null) }
-    var unlistedBankName by rememberSaveable { mutableStateOf<String?>(null) }
-    // "None of these": the ids of the cards that were on offer, one a line.
-    var declined by rememberSaveable { mutableStateOf<String?>(null) }
+    // The answer the sheet is open to ask about again; see [AskAgain].
+    var again by rememberSaveable(stateSaver = CardAnswer.Saver) { mutableStateOf(null) }
     var hiddenExpanded by rememberSaveable { mutableStateOf(initialHiddenExpanded) }
     // A card the phone already had, to open once "Add a card" has slid away.
     var openAfterAdd by rememberSaveable { mutableStateOf<String?>(null) }
@@ -191,24 +183,14 @@ fun CardsScreen(
 
     val settle by rememberUpdatedState {
         val id = mappingId?.let(::InstrumentId)
-        val product = chosenProduct
-        val none = declined
+        val answer = answered
         if (id != null) {
-            when {
-                product != null -> onMap(id, product)
-                unlistedChosen -> onUnlisted(id, unlistedName, bankRef(unlistedBankId, unlistedBankName))
-                none != null -> onDecline(id, none.lines().filter { it.isNotEmpty() })
-                hideChosen -> onArchive(id)
-            }
+            if (answer != null) onAnswer(id, answer) else if (hideChosen) onArchive(id)
         }
         mappingId = null
-        chosenProduct = null
-        unlistedChosen = false
-        unlistedName = null
-        unlistedBankId = null
-        unlistedBankName = null
-        declined = null
+        answered = null
         hideChosen = false
+        again = null
     }
     // Asked for from another screen: open the question for that card once, if there is still something to ask.
     val asked by rememberUpdatedState(onAsked)
@@ -218,10 +200,20 @@ fun CardsScreen(
             asked()
         }
     }
+    val askedAgain by rememberUpdatedState(onAskedAgain)
+    LaunchedEffect(state.askAgain) {
+        state.askAgain?.let {
+            if (mappingId == null && state.asking(it.id.value) != null) {
+                again = it.answer
+                mappingId = it.id.value
+            }
+            askedAgain()
+        }
+    }
     // The card was answered for or hidden elsewhere: the sheet has nothing left to ask.
     LaunchedEffect(mapping, state.loading) { if (mappingId != null && mapping == null && !state.loading) settle() }
     // Leaving the screen with a decision made but the sheet still closing: keep the decision.
-    OnLeave { if (chosenProduct != null || unlistedChosen || declined != null || hideChosen) settle() }
+    OnLeave { if (answered != null || hideChosen) settle() }
 
     val latestOpen by rememberUpdatedState(onOpenCard)
     val latestRestore by rememberUpdatedState(onRestore)
@@ -268,17 +260,10 @@ fun CardsScreen(
     MappingSheet(
         row = mapping,
         onDismiss = { settle() },
-        onConfirm = { productId -> chosenProduct = productId },
+        onAnswer = { answered = it },
         onHide = { hideChosen = true },
         perks = state.perks,
-        onUnlisted = { answer ->
-            val bank = answer.bank
-            unlistedName = answer.cardName
-            unlistedBankId = (bank as? BankRef.Listed)?.issuerId
-            unlistedBankName = (bank as? BankRef.Typed)?.name
-            unlistedChosen = true
-        },
-        onNoneOfThese = { declined = mapping?.offered.orEmpty().joinToString("\n") },
+        again = again,
     )
     AddCardSheet(
         visible = adding,
@@ -297,9 +282,6 @@ fun CardsScreen(
         perks = state.perks,
     )
 }
-
-/** The bank of a "My card isn't listed" answer, from its saved parts. */
-private fun bankRef(issuerId: String?, typed: String?): BankRef? = issuerId?.let(BankRef::Listed) ?: typed?.let(BankRef::Typed)
 
 // ----- Sections -----------------------------------------------------------------------------------------------------
 
@@ -435,7 +417,7 @@ private fun HiddenHeader(count: Int, expanded: Boolean, onToggle: () -> Unit, mo
 /**
  * A newly found card, the hero of the screen: a large face that shines once as it arrives, the question, where and when
  * it was found, and the way to answer. The whole card is one target that sinks when pressed. It can always be
- * answered: with no list of cards the sheet still has "My card isn't listed".
+ * answered: with no list of cards the sheet still has every bank.
  */
 @Composable
 private fun NewCardHero(row: InstrumentRow, onClick: () -> Unit) {

@@ -45,7 +45,6 @@ class AnyCardModelTest {
     @Test
     fun newFieldsDefaultAndAreAbsentFromJson() {
         val c = card()
-        assertNull(c.bankName)
         assertNull(c.cardName)
         assertNull(c.network)
         assertFalse(c.unlisted)
@@ -64,8 +63,7 @@ class AnyCardModelTest {
 
     @Test
     fun setFieldsAreWrittenAndReadBack() {
-        val c = card(issuerId = IssuerKeys.forTypedBank("Northwind Bank")).copy(
-            bankName = "Northwind Bank",
+        val c = card(issuerId = "northwind").copy(
             cardName = "Meridian Gold",
             network = Network.entries.first(),
             unlisted = true,
@@ -76,10 +74,10 @@ class AnyCardModelTest {
         val text = CoreJson.encodeToString(Instrument.serializer(), c)
         val keys = CoreJson.parseToJsonElement(text).jsonObject.keys.toList()
         assertEquals(
-            listOf("bank_name", "card_name", "network", "unlisted", "credit_limit", "due_day_override", "declined_product_ids"),
+            listOf("card_name", "network", "unlisted", "credit_limit", "due_day_override", "declined_product_ids"),
             keys.dropWhile { it != "archived" }.drop(1),
         )
-        assertTrue(text.contains("\"issuer_id\":\"user:northwind-bank\""), text)
+        assertTrue(text.contains("\"issuer_id\":\"northwind\""), text)
         assertTrue(text.contains("\"credit_limit\":15000000"), text)
         assertTrue(text.contains("\"declined_product_ids\":[\"northwind-gold\",\"northwind-silver\"]"), text)
         assertEquals(c, CoreJson.decodeFromString(Instrument.serializer(), text))
@@ -89,7 +87,6 @@ class AnyCardModelTest {
     fun eachNewFieldAloneIsTheOnlyAddedKey() {
         val base = CoreJson.parseToJsonElement(oldJson).jsonObject.keys
         val cases = mapOf(
-            "bank_name" to card().copy(bankName = "Tidewater"),
             "card_name" to card().copy(cardName = "Lakeshore One"),
             "network" to card().copy(network = Network.entries.last()),
             "unlisted" to card().copy(unlisted = true),
@@ -184,8 +181,8 @@ class AnyCardModelTest {
         card(InstrumentKind.DEBIT_CARD).copy(cardName = "Meridian Debit", network = Network.entries.first())
         assertThrows<IllegalArgumentException> { card(InstrumentKind.BANK_ACCOUNT).copy(cardName = "Meridian") }
         assertThrows<IllegalArgumentException> { card(InstrumentKind.BANK_ACCOUNT).copy(network = Network.entries.first()) }
-        // A bank account may still carry the bank the user typed, and a local issuer key.
-        card(InstrumentKind.BANK_ACCOUNT, issuerId = IssuerKeys.forSender("NWBANK")).copy(bankName = "Northwind")
+        // A bank account may still have a local issuer key.
+        card(InstrumentKind.BANK_ACCOUNT, issuerId = IssuerKeys.forSender("NWBANK"))
     }
 
     @Test
@@ -195,7 +192,7 @@ class AnyCardModelTest {
         assertThrows<IllegalArgumentException> { card(InstrumentKind.BANK_ACCOUNT, last4 = "12") }
         assertThrows<IllegalArgumentException> { card(InstrumentKind.BANK_ACCOUNT, last4 = "1234567") }
         assertThrows<IllegalArgumentException> { card(InstrumentKind.BANK_ACCOUNT, productId = "p") }
-        for (issuer in listOf(null, "northwind", "sender:NWBANK", "user:tidewater-bank")) card(issuerId = issuer)
+        for (issuer in listOf(null, "northwind", "sender:NWBANK", "sender:TDWTRB")) card(issuerId = issuer)
     }
 
     // ------------------------------------------------------------ needsAnswer
@@ -232,56 +229,12 @@ class AnyCardModelTest {
         assertEquals("", IssuerKeys.senderOf("sender:"))
         assertNull(IssuerKeys.senderOf(null))
         assertNull(IssuerKeys.senderOf("northwind"))
-        assertNull(IssuerKeys.senderOf("user:northwind"))
-        assertNull(IssuerKeys.senderOf("user:sender:NWBANK"))
-    }
-
-    @Test
-    fun typedBankSlugs() {
-        val cases = mapOf(
-            "Northwind" to "user:northwind",
-            "northwind" to "user:northwind",
-            "NORTHWIND BANK" to "user:northwind-bank",
-            "  Northwind   Bank  " to "user:northwind-bank",
-            "Tide & Water Co-op. Bank (Ltd)" to "user:tide-water-co-op-bank-ltd",
-            "Meridian 24x7" to "user:meridian-24x7",
-            "--Lakeshore--" to "user:lakeshore",
-            "Lake_shore/Bank" to "user:lake-shore-bank",
-            "sender:NWBANK" to "user:sender-nwbank",
-            // Letters outside a-z are separators, not transliterated.
-            "Mériðian Bank" to "user:m-ri-ian-bank",
-            "" to "user:bank",
-            "   " to "user:bank",
-            "!!! ---" to "user:bank",
-            "बैंक" to "user:bank",
-        )
-        for ((name, key) in cases) assertEquals(key, IssuerKeys.forTypedBank(name), "[$name]")
-    }
-
-    @Test
-    fun typedBankSlugIsCutToFortyAndStable() {
-        val long = "a".repeat(60)
-        assertEquals("user:" + "a".repeat(40), IssuerKeys.forTypedBank(long))
-        // A cut that lands on a separator does not leave a trailing "-".
-        val onSeparator = "a".repeat(39) + " " + "b".repeat(10)
-        assertEquals("user:" + "a".repeat(39), IssuerKeys.forTypedBank(onSeparator))
-        val exact = "a".repeat(20) + " " + "b".repeat(19)
-        assertEquals("user:" + "a".repeat(20) + "-" + "b".repeat(19), IssuerKeys.forTypedBank(exact))
-        for (name in listOf(long, onSeparator, exact, "Northwind Bank", "")) {
-            val key = IssuerKeys.forTypedBank(name)
-            assertEquals(key, IssuerKeys.forTypedBank(name))
-            assertTrue(key.removePrefix("user:").length in 1..40, key)
-            assertTrue(Regex("user:[a-z0-9]+(-[a-z0-9]+)*").matches(key), key)
-            assertTrue(IssuerKeys.isLocal(key))
-        }
     }
 
     @Test
     fun localKeysAreToldApartFromCatalogIds() {
         assertTrue(IssuerKeys.isLocal("sender:NWBANK"))
-        assertTrue(IssuerKeys.isLocal("user:northwind"))
         assertTrue(IssuerKeys.isLocal(IssuerKeys.forSender("ZZTEST")))
-        assertTrue(IssuerKeys.isLocal(IssuerKeys.forTypedBank("")))
         assertFalse(IssuerKeys.isLocal(null))
         assertFalse(IssuerKeys.isLocal(""))
         assertFalse(IssuerKeys.isLocal("northwind"))

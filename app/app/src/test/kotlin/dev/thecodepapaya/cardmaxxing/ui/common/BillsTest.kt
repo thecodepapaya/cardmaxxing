@@ -31,7 +31,7 @@ class BillsTest {
     /** A credit card of a bank the list does not have, with no bill seen yet. */
     private fun card(billDay: Int? = 12, payBy: Int? = null): Instrument =
         FakeData.instruments.first { it.id == FakeData.NEW_CARD }
-            .copy(issuerId = IssuerKeys.forTypedBank("Tidewater"), bankName = "Tidewater", unlisted = true, statementDayOverride = billDay, dueDayOverride = payBy)
+            .copy(issuerId = "tidewater-bank", unlisted = true, statementDayOverride = billDay, dueDayOverride = payBy)
 
     private fun stored(card: Instrument, day: Int?, grace: Int?, observations: Int = 0) = BillingCycleEstimate(
         instrumentId = card.id, statementDay = day, method = if (day == null) BillingCycleMethod.NONE else BillingCycleMethod.STATEMENT_HISTORY,

@@ -198,9 +198,25 @@ class AnyBankWiringTest {
         assertEquals(1, cards().size)
     }
 
+    /** A sender no list names, whose card the user has said the bank of (D114): it goes on finding the card. */
+    @Test
+    fun `the messages of an unknown sender stay with its card once the user says the bank`() = runBlocking {
+        arriveBoth()
+        val card = cards().single()
+        data.instrumentMerger.rekey(card.id, "corner")
+        // Another bank's card with the same digits, so the digits alone do not say which.
+        data.instruments.insert(byHand("lakeshore"))
+        assertTrue(arrive(spend.replace("ACME STORE", "BLUE KETTLE CAFE"), at = at(200)) is ParseOutcome.Parsed)
+        val bill = arrive("Reminder: total due Rs 5,000.00 on your credit card is due on 28-12-2026.", at = at(300))
+        assertTrue("$bill", bill is ParseOutcome.Parsed)
+        assertEquals(listOf("corner", "lakeshore"), cards().map { it.issuerId!! }.sorted())
+        assertEquals(setOf(card.id), data.events.getAll().map { it.instrumentId }.toSet())
+        assertEquals(3, counted().count { it is Spend })
+    }
+
     @Test
     fun `a card added by hand first and its messages end as one card`() = runBlocking {
-        val mine = byHand("user:tidewater")
+        val mine = byHand("corner")
         data.instruments.insert(mine)
 
         arrive(spend)
@@ -208,7 +224,7 @@ class AnyBankWiringTest {
 
         val card = cards().single()
         assertEquals(mine.id, card.id)
-        assertEquals("user:tidewater", card.issuerId)
+        assertEquals("corner", card.issuerId)
         assertEquals("Travel card", card.nickname)
         assertEquals(setOf(mine.id), data.events.getAll().map { it.instrumentId }.toSet())
         assertEquals(2, data.events.getAll().size)
@@ -264,14 +280,14 @@ class AnyBankWiringTest {
 
     @Test
     fun `a rebuild from the stored messages gives the same cards and events`() = runBlocking {
-        data.instruments.insert(byHand("user:tidewater"))
+        data.instruments.insert(byHand("tidewater"))
         arrive(spend)
         arrive(secondSpend, at = at(60))
         arrive("Rs 300.00 debited from A/c XX8842 towards LAKESHORE POWER on 21-12-26. Avl bal Rs 12,000.00", "JD-LKSHOR-S", at(90))
         arrive("Rs 450.00 debited from A/c XX8842 towards LAKESHORE WATER on 22-12-26. Avl bal Rs 11,550.00", "JD-LKSHOR-S", at(95))
         lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
-        // The card added under a typed bank, whose messages the listed bank sends, is that bank's at once (8.7).
+        // The card added by hand is the listed bank's, and its messages found it (8.7).
         assertEquals("tidewater", cards().single { it.last4 == "4321" }.issuerId)
         arrive("Rs 99.00 spent on Tidewater Bank Credit Card XX4321 at BLUE KETTLE CAFE on 22-12-26.", at = at(120))
         val cardsBefore = cards().toSet()
@@ -632,7 +648,7 @@ class AnyBankWiringTest {
         arrive(shopCopy, shop, at(1))
         arrive(shopCopy.replace("640.50", "75.00"), shop, at(90))
         val card = cards().single()
-        data.instruments.update(card.id) { it.copy(nickname = "Travel card", cardName = "Summit", bankName = "Tidewater", unlisted = true, countedSenders = listOf("TDWTRB")) }
+        data.instruments.update(card.id) { it.copy(nickname = "Travel card", cardName = "Summit", unlisted = true, countedSenders = listOf("TDWTRB")) }
         val said = data.instruments.get(card.id)!!
         val before = counted().toSet()
         ships("TDWTRB" to "tidewater")
@@ -772,7 +788,7 @@ class AnyBankWiringTest {
     fun `a listed bank the user picks wins over the shipped list from then on`() = theUsersBankStands("lakeshore")
 
     @Test
-    fun `a bank the user types wins over the shipped list from then on`() = theUsersBankStands("user:corner")
+    fun `a bank only the shipped list has wins over it too`() = theUsersBankStands("corner")
 
     /** The next message and every later catalog leave the card under [chosen], and the sender's messages count there. */
     private fun theUsersBankStands(chosen: String) = runBlocking {
@@ -780,7 +796,7 @@ class AnyBankWiringTest {
         arrive(spend)
         val made = cards().single()
         assertEquals("tidewater", made.issuerId)
-        data.instrumentMerger.rekey(made.id, chosen, byUser = true)
+        data.instrumentMerger.rekey(made.id, chosen, remember = true)
         suspend fun stands(step: String) {
             assertEquals(step, listOf(made.id to chosen), cards().map { it.id to it.issuerId })
             assertEquals(step, 2, counted().size)
@@ -801,7 +817,7 @@ class AnyBankWiringTest {
         ships("TDWTRB" to "wrong-bank")
         arrive(spend)
         val made = cards().single()
-        data.instrumentMerger.rekey(made.id, "lakeshore", byUser = true)
+        data.instrumentMerger.rekey(made.id, "lakeshore", remember = true)
         lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)), mapOf("wrong-bank" to listOf("TDWTRB")))
         sms.directoryChanged()
         arrive(secondSpend, at = at(60))
@@ -815,13 +831,13 @@ class AnyBankWiringTest {
         arrive(spend)
         arrive(spend.replace("4321", "8765"), at = at(30))
         val (moved, stays) = listOf("4321", "8765").map { d -> cards().single { it.last4 == d } }
-        data.instrumentMerger.rekey(moved.id, "lakeshore", byUser = true)
+        data.instrumentMerger.rekey(moved.id, "lakeshore", remember = true)
         arrive(secondSpend, at = at(60))
         arrive(secondSpend.replace("4321", "8765"), at = at(90))
         assertEquals(mapOf(moved.id to "lakeshore", stays.id to "tidewater"), cards().associate { it.id to it.issuerId })
         assertEquals(mapOf(moved.id to 2, stays.id to 2), counted().groupingBy { it.instrumentId }.eachCount())
         // And back: one bank again, with every payment still counted once.
-        data.instrumentMerger.rekey(moved.id, "tidewater", byUser = true, remember = false)
+        data.instrumentMerger.rekey(moved.id, "tidewater", remember = false)
         arrive(secondSpend.replace("ACME STORE", "BLUE KETTLE CAFE"), at = at(200))
         assertEquals(mapOf(moved.id to 3, stays.id to 2), counted().groupingBy { it.instrumentId }.eachCount())
         assertTrue(cards().all { it.issuerId == "tidewater" && it.movedFrom.isEmpty() })
@@ -832,7 +848,7 @@ class AnyBankWiringTest {
         ships("TDWTRB" to "tidewater", "LKSHOR" to "lakeshore")
         arrive(spend)
         val card = cards().single()
-        data.instrumentMerger.rekey(card.id, "lakeshore", byUser = true)
+        data.instrumentMerger.rekey(card.id, "lakeshore", remember = true)
         arrive(spend.replace("Tidewater", "Lakeshore"), "AD-LKSHOR-S", at(1))
         arrive(secondSpend.replace("Tidewater", "Lakeshore"), "AD-LKSHOR-S", at(60))
         assertEquals(listOf(card.id), cards().map { it.id })

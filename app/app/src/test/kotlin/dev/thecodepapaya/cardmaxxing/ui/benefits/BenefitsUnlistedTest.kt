@@ -20,7 +20,7 @@ class BenefitsUnlistedTest {
     private val catalog = BenefitsPreviewData.catalog
     private val settled = f.instruments.filterNot { it.id == f.NEW_CARD }
     private val unlisted = FakeUiSource.unlistedCard
-    private val typed = FakeUiSource.typedBankCard
+    private val typed = FakeUiSource.otherBankCard
     private val fromMessages = FakeUiSource.cardFromMessages
 
     private fun build(cards: List<Instrument>, entitlements: EntitlementState? = null, catalog: CatalogSnapshot = this.catalog) =

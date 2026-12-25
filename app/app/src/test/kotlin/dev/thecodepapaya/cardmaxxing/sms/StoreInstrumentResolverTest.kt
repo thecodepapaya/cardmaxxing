@@ -158,7 +158,7 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `a message from an unlisted sender joins the card added by hand, which keeps its bank`() = runTest {
-        val mine = byHand("user:tidewater")
+        val mine = byHand("sender:TDWBNK")
         assertEquals(mine, resolver.resolve(local, extraction(), T0, RawSmsId("a")))
         val listed = byHand(ISSUER, last4 = "9087")
         val joined = resolver.resolve(local, extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "9087")), T0, RawSmsId("b"))!!
@@ -170,14 +170,14 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `a message from a listed bank joins a card whose bank is not known, which takes that bank and keeps its id`() = runTest {
-        val typed = byHand("user:tidewater")
+        val typed = byHand("sender:TDWBNK")
         val joined = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
         assertEquals(typed.id, joined.id)
         assertEquals(ISSUER, joined.issuerId)
         assertEquals("mine", joined.nickname)
         assertEquals(1, store.items.size)
 
-        // Found again by identity, though its id still says "user:tidewater".
+        // Found again by identity, though its id still says "sender:TDWBNK".
         assertEquals(joined, resolver.resolve(ISSUER, templated, T0, RawSmsId("b")))
         assertEquals(1, store.items.size)
     }
@@ -209,7 +209,7 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `a join needs exactly one candidate, of the same kind for a template and either card kind without one`() = runTest {
-        byHand("user:tidewater", InstrumentKind.DEBIT_CARD)
+        byHand("sender:TDWBNK", InstrumentKind.DEBIT_CARD)
         val made = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
         assertEquals("a template's credit card is not the debit card", InstrumentKind.CREDIT_CARD, made.kind)
         assertEquals(2, store.items.size)
@@ -220,7 +220,7 @@ class StoreInstrumentResolverTest {
         assertEquals(1, store.items.size)
 
         // Two cards it could be: neither is taken.
-        byHand("user:meridian", InstrumentKind.CREDIT_CARD)
+        byHand("sender:MRDBNK", InstrumentKind.CREDIT_CARD)
         val third = resolver.resolve("sender:LKSHOR", extraction(), T0, RawSmsId("c"))!!
         assertEquals("sender:LKSHOR", third.issuerId)
         assertEquals(3, store.items.size)
@@ -228,7 +228,7 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `a bank account is never joined by a card's message`() = runTest {
-        card("4821", InstrumentKind.BANK_ACCOUNT, "user:tidewater").copy(discoveredFrom = null).also { store.items[it.id.value] = it }
+        card("4821", InstrumentKind.BANK_ACCOUNT, "sender:TDWBNK").copy(discoveredFrom = null).also { store.items[it.id.value] = it }
         val made = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
         assertEquals(local, made.issuerId)
         assertEquals(2, store.items.size)
@@ -249,7 +249,7 @@ class StoreInstrumentResolverTest {
         assertEquals(1, store.items.size)
 
         // One that is not hidden comes first.
-        val visible = byHand("user:tidewater")
+        val visible = byHand("sender:TDWBNK")
         assertEquals(visible.id, resolver.resolve("sender:LKSHOR", extraction(), T0, RawSmsId("c"))!!.id)
     }
 
@@ -356,18 +356,18 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `messages of the bank a card was moved from stay with the card`() = runTest {
-        val moved = card(issuer = "user:corner").copy(movedFrom = listOf(ISSUER)).also { store.items[it.id.value] = it }
+        val moved = card(issuer = "corner").copy(movedFrom = listOf(ISSUER)).also { store.items[it.id.value] = it }
         assertEquals(moved.id, resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!.id)
         assertEquals("a parse with no template can take credit for debit", moved.id, resolver.resolve(ISSUER, debit, T0, RawSmsId("b"))!!.id)
         assertEquals("a message with no digits", moved.id, resolver.resolve(ISSUER, extraction(fields = ParsedFields(totalDue = Paise(5000))), T0, RawSmsId("c"))!!.id)
-        assertEquals("user:corner", store.items.values.single().issuerId)
+        assertEquals("corner", store.items.values.single().issuerId)
         // Another card of that bank is that bank's.
         assertEquals(ISSUER, resolver.resolve(ISSUER, extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "9087")), T0, RawSmsId("d"))!!.issuerId)
     }
 
     @Test
     fun `the bank's own card with the digits comes before one moved from it`() = runTest {
-        card(issuer = "user:corner").copy(movedFrom = listOf(ISSUER)).also { store.items[it.id.value] = it }
+        card(issuer = "corner").copy(movedFrom = listOf(ISSUER)).also { store.items[it.id.value] = it }
         val own = card().also { store.items[it.id.value] = it }
         assertEquals(own.id, resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!.id)
     }

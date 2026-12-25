@@ -30,7 +30,7 @@ data class CardSuggestion(
  */
 object CardBankSuggester {
     /**
-     * Null when the bank is not known: a card of an unknown sender, or one whose bank the user typed. [network] is what
+     * Null when the bank is not known: a card of an unknown sender. [network] is what
      * the card's messages state ([PrintedNetwork]). [banks] is asked only when the catalog does not name the bank.
      */
     fun of(card: Instrument, catalog: CatalogSnapshot, banks: () -> BankSenderList, network: Network? = null): CardSuggestion? {

@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.balanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardPerks
+import dev.thecodepapaya.cardmaxxing.ui.source.CardEvidence
 import dev.thecodepapaya.cardmaxxing.ui.cards.InstrumentRow
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.settings.CycleRow
@@ -20,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.domain.notInRupees
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
@@ -268,17 +270,13 @@ data class CardDetailUiState(
 }
 
 /**
- * What the user typed about a card, as the "Card details" sheet starts with it (ui-design.md "Card detail"): bank
- * name, name on the card, network and credit limit. The bank is asked only when it is not one on the list
- * ([asksBank]); a name typed before can be changed or emptied, and the card keeps its place either way. The credit
- * limit is for credit cards ([asksLimit]), in whole rupees.
+ * What the user typed about a card, as the "Card details" sheet starts with it (ui-design.md "Card detail"): name
+ * on the card, network and credit limit. The credit limit is for credit cards ([asksLimit]), in whole rupees.
  */
 @Immutable
 data class CardDetailsForm(
     /** The card these are for, "Tidewater Summit ending 7001". */
     val cardLabel: String,
-    val bankName: String = "",
-    val asksBank: Boolean = false,
     val cardName: String = "",
     val network: Network? = null,
     val asksLimit: Boolean = false,
@@ -519,8 +517,6 @@ object CardDetailPresenter {
     /** What "Card details" starts with for card [i], named [label] in the sheet. */
     internal fun detailsForm(i: Instrument, names: Names, label: String): CardDetailsForm = CardDetailsForm(
         cardLabel = label,
-        bankName = i.bankName.orEmpty(),
-        asksBank = names.bankNotListed(i),
         cardName = i.cardName.orEmpty(),
         network = i.network,
         asksLimit = i.kind == InstrumentKind.CREDIT_CARD,
@@ -579,11 +575,13 @@ object CardDetailPresenter {
         now: Instant,
         today: LocalDate,
         reporters: List<CardReporter> = emptyList(),
-        /** The network the card's messages state (UiSource.statedNetworks). */
-        network: Network? = null,
+        /** What the card's messages say of it (UiSource.cardEvidence). */
+        evidence: CardEvidence? = null,
         mcc: MccTable = CurrentPack.shared.pack.mcc,
+        /** The banks' headers and names the pack has (D104). */
+        bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
     ): CardDetailUiState {
-        val names = Names(catalog, instruments)
+        val names = Names(catalog, instruments) { bankSenders().names[it] }
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
         val product = names.product(i.productId)
         val rules = catalog.benefitRules.associateBy { it.id }
@@ -688,7 +686,8 @@ object CardDetailPresenter {
             picker = CardsPresenter.pickerRow(
                 i, catalog, instruments, today,
                 offered = nowListedOffers(instruments, catalog).firstOrNull { it.card.id == id }?.products.orEmpty().map { it.id },
-                network = network,
+                evidence = evidence,
+                bankSenders = bankSenders,
             ),
             issuerLine = issuerLine,
             unlisted = i.isCard && i.unlisted && !listed,

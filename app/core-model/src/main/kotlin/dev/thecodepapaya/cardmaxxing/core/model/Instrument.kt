@@ -13,21 +13,12 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 
-/** Issuer keys (P34, P36): a catalog issuer id, or a local key for a bank the catalog does not know. */
+/** Issuer keys (P34): a bank's issuer id (the catalog's, or the bank-sender list's), or a local key while the bank is not known. */
 object IssuerKeys {
     /** Issuer of a card found in messages from a sender that has no catalog issuer. */
     fun forSender(senderKey: String): String = "sender:$senderKey"
 
-    /**
-     * Issuer for a bank name the user typed: lower case, every run of characters other than a-z and 0-9 becomes "-",
-     * trimmed of "-", cut to 40; "bank" when nothing is left. The same name always gives the same key.
-     */
-    fun forTypedBank(name: String): String {
-        val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).trim('-')
-        return "user:" + slug.ifEmpty { "bank" }
-    }
-
-    /** True for "sender:..." and "user:..." keys. A catalog id never contains ':'. */
+    /** True for "sender:..." keys. An issuer id never contains ':'. */
     fun isLocal(issuerId: String?): Boolean = issuerId != null && ':' in issuerId
 
     /** The sender key of a "sender:<KEY>" issuer, else null. */
@@ -70,13 +61,11 @@ data class Instrument(
     /** User override of the statement day, 1..31. Wins over the estimate (architecture: manual override). */
     @SerialName("statement_day_override") val statementDayOverride: Int?,
     val archived: Boolean,
-    /** Bank name the user typed, 1 to 60 code points, trimmed. Shown when the catalog has no issuer for [issuerId]. */
-    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("bank_name") val bankName: String? = null,
     /** Name printed on the card, as the user typed it, 1 to 60 code points, trimmed. Cards only. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("card_name") val cardName: String? = null,
     /** Network the user chose. Display only; a mapped product's network wins. Cards only. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val network: Network? = null,
-    /** The user said "my card isn't listed". Ends the "Which card is this?" prompts. False whenever productId is set. */
+    /** The user said it is another card of its bank than the ones listed. Ends the "Which card is this?" prompts. False whenever productId is set. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val unlisted: Boolean = false,
     /** Total credit limit the user typed. Credit cards only. Display only: no rule or estimate computes with it. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("credit_limit") val creditLimit: Paise? = null,
@@ -111,6 +100,10 @@ data class Instrument(
 
     val isCard: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
 
-    /** Messages filed under [issuerId] can be about this one: it is its issuer, or was until the user named another bank. */
-    fun answersTo(issuerId: String): Boolean = this.issuerId == issuerId || issuerId in movedFrom
+    /**
+     * Messages filed under [issuerId] can be about this one: it is its issuer, or was until the user named another bank,
+     * or it is the key of a sender that reports on it, whose bank the user has said.
+     */
+    fun answersTo(issuerId: String): Boolean =
+        this.issuerId == issuerId || issuerId in movedFrom || IssuerKeys.senderOf(issuerId)?.let { it in countedSenders } == true
 }

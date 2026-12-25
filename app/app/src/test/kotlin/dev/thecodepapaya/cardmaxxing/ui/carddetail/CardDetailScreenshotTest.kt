@@ -69,8 +69,8 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     /** Found in messages from a sender with no bank on the list: "Found in your messages" and the prompt. */
     @Test fun unknownBank() = shot("unknown_bank", 1000, any.fromMessages)
 
-    /** A bank and a card the user typed. */
-    @Test fun typedBank() = shot("typed_bank", 1100, any.typedBank)
+    /** A card the user added, of a bank only the app knows. */
+    @Test fun otherBank() = shot("other_bank", 1100, any.otherBank)
 
     /** Two more senders name the card: one row each, and the user can count one. */
     @Test fun otherSenders() {
@@ -88,7 +88,7 @@ class CardDetailScreenshotTest : ScreenshotTest() {
 
     @Test fun tightOtherSenders() = captureTight("carddetail_other_senders", heightDp = 2000) { CardDetailScreen(any.otherSenders, onBack = {}) }
 
-    /** "Card details" for a credit card of a bank the user typed: every field. */
+    /** "Card details" for a credit card of such a bank: every field. */
     @Test fun cardDetailsSheet() = captureVariants("carddetail_details_sheet", heightDp = 760) {
         SheetPreview { CardDetailsSheet(any.unlistedNoPayBy.details!!, onSave = {}) }
     }

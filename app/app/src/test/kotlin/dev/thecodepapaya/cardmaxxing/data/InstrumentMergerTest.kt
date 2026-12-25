@@ -114,7 +114,7 @@ class InstrumentMergerTest {
         data.instruments.insert(listed)
         data.instruments.insert(old)
         assertTrue(runCatching { merger.rekey(listed.id, senderKey) }.exceptionOrNull() is IllegalArgumentException)
-        assertTrue(runCatching { merger.rekey(listed.id, IssuerKeys.forTypedBank("Meridian")) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { merger.rekey(listed.id, senderKey, remember = true) }.exceptionOrNull() is IllegalArgumentException)
         assertEquals(listed, data.instruments.get(listed.id))
         // Catalog to catalog (the bank that sends a card's messages is its issuer), and a row from before issuer keys.
         assertEquals(RekeyResult.Rekeyed(listed.id), merger.rekey(listed.id, "meridian"))
@@ -131,7 +131,7 @@ class InstrumentMergerTest {
         )
         val found = card("found", senderKey, at = t0).copy(
             nickname = "From messages", cardSince = LocalDate.of(2024, 2, 29), statementDayOverride = 20, dueDayOverride = 5,
-            bankName = "Northwind Bank", cardName = "Signature", network = Network.VISA, unlisted = true,
+            cardName = "Signature", network = Network.VISA, unlisted = true,
             creditLimit = Paise(25_000_000), declinedProductIds = listOf("p-2", "p-1"),
         )
         val bystander = card("other", senderKey, last4 = "0042")
@@ -157,7 +157,7 @@ class InstrumentMergerTest {
 
         val expected = mapped.copy(
             discoveredAt = t0, discoveredFrom = found.discoveredFrom, cardSince = LocalDate.of(2024, 2, 29), dueDayOverride = 5,
-            bankName = "Northwind Bank", cardName = "Signature", network = Network.VISA, creditLimit = Paise(25_000_000),
+            cardName = "Signature", network = Network.VISA, creditLimit = Paise(25_000_000),
             declinedProductIds = listOf("p-1", "p-2"), countedSenders = listOf("ZZTEST"),
         )
         // Survivor's own values win (nickname, bill day); the other fills the gaps; a product ends "not listed".
@@ -204,8 +204,8 @@ class InstrumentMergerTest {
         for (olderMoves in listOf(true, false)) {
             val suffix = if (olderMoves) "1" else "2"
             val last4 = "482$suffix"
-            val older = card("older-$suffix", senderKey, last4, at = t0).copy(unlisted = true, bankName = "Meridian")
-            val younger = card("younger-$suffix", "user:meridian", last4, at = t0.plusSeconds(60), from = null).copy(nickname = "Mine", cardName = "One")
+            val older = card("older-$suffix", senderKey, last4, at = t0).copy(unlisted = true)
+            val younger = card("younger-$suffix", "sender:ZZALT", last4, at = t0.plusSeconds(60), from = null).copy(nickname = "Mine", cardName = "One")
             data.instruments.insert(older)
             data.instruments.insert(younger)
             saveSms(spend("raw-o-$suffix", older), spend("raw-y-$suffix", younger))
@@ -217,12 +217,12 @@ class InstrumentMergerTest {
                 t0,
             )
 
-            val result = if (olderMoves) merger.rekey(older.id, "user:meridian") else merger.rekey(younger.id, senderKey)
+            val result = if (olderMoves) merger.rekey(older.id, "sender:ZZALT") else merger.rekey(younger.id, senderKey)
 
             assertEquals(RekeyResult.Merged(older.id, removed = younger.id), result)
-            val target = if (olderMoves) "user:meridian" else senderKey
+            val target = if (olderMoves) "sender:ZZALT" else senderKey
             // "Not listed" is an answer the user gave: it is kept while there is no product.
-            assertEquals(older.copy(issuerId = target, nickname = "Mine", cardName = "One", countedSenders = listOf("ZZTEST")), data.instruments.get(older.id))
+            assertEquals(older.copy(issuerId = target, nickname = "Mine", cardName = "One", countedSenders = listOf("ZZTEST", "ZZALT")), data.instruments.get(older.id))
             assertNull(data.instruments.get(younger.id))
             assertEquals(setOf(older.id), listOf("raw-o-$suffix", "raw-y-$suffix").flatMap { data.events.forRawSms(RawSmsId(it)) }.map { it.instrumentId }.toSet())
             assertEquals(3, data.derivedCaches.billingCycle(older.id)?.statementDay)
@@ -306,7 +306,7 @@ class InstrumentMergerTest {
 
     @Test
     fun theUniqueIndexHoldsWithLocalKeys() = run {
-        val typed = IssuerKeys.forTypedBank("Meridian Bank")
+        val typed = "sender:ZZALT"
         data.instruments.insert(card("a", senderKey))
         data.instruments.insert(card("b", typed))
         // Same kind and digits under different keys are different identities; so are two kinds under one key.
@@ -337,7 +337,7 @@ class InstrumentMergerTest {
     @Test
     fun accountsStoredOncePerEndingBecomeOneWithEverythingOnThem() = run {
         val short = account("short", "1301", at = t0).copy(nickname = "Salary", countedSenders = listOf("ZZTEST"))
-        val long = account("long", "991301", at = t0.plusSeconds(60)).copy(archived = true, bankName = "Northwind Bank", countedSenders = listOf("ZZALT"))
+        val long = account("long", "991301", at = t0.plusSeconds(60)).copy(archived = true, countedSenders = listOf("ZZALT"))
         val card = card("card", northwind, last4 = "1301")
         val debit = card("debit", northwind, last4 = "1301", kind = InstrumentKind.DEBIT_CARD)
         val otherBank = account("other", "1301", issuer = "meridian")
@@ -352,7 +352,7 @@ class InstrumentMergerTest {
         assertTrue(merger.settleEndings())
 
         val one = data.instruments.get(short.id)!!
-        assertEquals(short.copy(last4 = "991301", bankName = "Northwind Bank", countedSenders = listOf("ZZTEST", "ZZALT")), one)
+        assertEquals(short.copy(last4 = "991301", countedSenders = listOf("ZZTEST", "ZZALT")), one)
         assertFalse("one of them was shown", one.archived)
         assertNull(data.instruments.get(long.id))
         assertEquals(mapOf(long.id to short.id), merger.merged.value)
@@ -389,7 +389,7 @@ class InstrumentMergerTest {
 
     @Test
     fun messagesASecondAccountMakesAmbiguousGetAnAccountOfTheirOwn() = run {
-        val one = account("one", "991301").copy(archived = true, bankName = "Northwind Bank", nickname = "Salary")
+        val one = account("one", "991301").copy(archived = true, nickname = "Salary")
         val two = account("two", "881301", at = t0.plusSeconds(60))
         listOf(one, two).forEach { data.instruments.insert(it) }
         told("raw-short", "XX1301", one, t0.plusSeconds(5))
@@ -402,7 +402,7 @@ class InstrumentMergerTest {
         val apart = data.instruments.getAll().single { it.last4 == "1301" }
         assertEquals(InstrumentId("acct:northwind:1301"), apart.id)
         assertEquals(RawSmsId("raw-short"), apart.discoveredFrom)
-        assertEquals("the user named and hid the other one; it stays hidden", Triple(null, "Northwind Bank", true), Triple(apart.nickname, apart.bankName, apart.archived))
+        assertEquals("the user named and hid the other one; it stays hidden", null to true, apart.nickname to apart.archived)
         assertEquals(listOf(apart.id, one.id, two.id), listOf("raw-short", "raw-long", "raw-two").map { accountOf(it) })
         assertEquals("what the user entered stays", one.id, data.events.getAll().single { it.source == EventSource.Manual }.instrumentId)
         assertFalse(merger.separateEndings(northwind))
@@ -449,8 +449,8 @@ class InstrumentMergerTest {
         data.instruments.insert(found)
         saveSms(spend("raw-1", found))
 
-        val named = data.instruments.update(found.id) { it.copy(bankName = "Meridian", unlisted = true, declinedProductIds = listOf("p-1")) }
-        assertEquals(found.copy(bankName = "Meridian", unlisted = true, declinedProductIds = listOf("p-1")), named)
+        val named = data.instruments.update(found.id) { it.copy(unlisted = true, declinedProductIds = listOf("p-1")) }
+        assertEquals(found.copy(unlisted = true, declinedProductIds = listOf("p-1")), named)
         assertEquals(named, data.instruments.get(found.id))
         assertEquals(1, data.events.getAll().size)
 
@@ -477,7 +477,6 @@ class InstrumentMergerTest {
     @Test
     fun anInstrumentTheUserTouchedIsNeverDeletedAsUnused() = run {
         val edits: List<(Instrument) -> Instrument> = listOf(
-            { it.copy(bankName = "Meridian") },
             { it.copy(cardName = "Signature") },
             { it.copy(network = Network.VISA) },
             { it.copy(unlisted = true) },
@@ -500,17 +499,16 @@ class InstrumentMergerTest {
 
     @Test
     fun theUsersBankReplacesAListedOneAndTheCardRemembersIt() = run {
-        val typed = IssuerKeys.forTypedBank("Corner Bank")
         val found = card("a", northwind)
         data.instruments.insert(found)
-        assertEquals(RekeyResult.Rekeyed(found.id), merger.rekey(found.id, typed, byUser = true))
-        assertEquals(found.copy(issuerId = typed, movedFrom = listOf(northwind)), data.instruments.get(found.id))
-        merger.rekey(found.id, "meridian", byUser = true)
-        merger.rekey(found.id, "lakeshore", byUser = true)
-        assertEquals(listOf(northwind, "meridian"), data.instruments.get(found.id)!!.movedFrom)
+        assertEquals(RekeyResult.Rekeyed(found.id), merger.rekey(found.id, "corner", remember = true))
+        assertEquals(found.copy(issuerId = "corner", movedFrom = listOf(northwind)), data.instruments.get(found.id))
+        merger.rekey(found.id, "meridian", remember = true)
+        merger.rekey(found.id, "lakeshore", remember = true)
+        assertEquals(listOf(northwind, "corner", "meridian"), data.instruments.get(found.id)!!.movedFrom)
         // Back to the first bank: it is the card's own again.
-        merger.rekey(found.id, northwind, byUser = true)
-        assertEquals(northwind to listOf("meridian", "lakeshore"), data.instruments.get(found.id)!!.let { it.issuerId to it.movedFrom })
+        merger.rekey(found.id, northwind, remember = true)
+        assertEquals(northwind to listOf("corner", "meridian", "lakeshore"), data.instruments.get(found.id)!!.let { it.issuerId to it.movedFrom })
     }
 
     @Test
@@ -520,9 +518,22 @@ class InstrumentMergerTest {
         data.instruments.insert(hand)
         data.instruments.insert(found)
         saveSms(spend("raw-1", found))
-        assertEquals(RekeyResult.Merged(hand.id, removed = found.id), merger.rekey(found.id, "meridian", byUser = true))
+        assertEquals(RekeyResult.Merged(hand.id, removed = found.id), merger.rekey(found.id, "meridian", remember = true))
         val one = data.instruments.getAll().single()
         assertEquals("meridian" to listOf(northwind), one.issuerId to one.movedFrom)
         assertEquals(hand.id, data.events.getAll().single().instrumentId)
+    }
+
+    @Test
+    fun aCardTheUserCallsTheOtherKindLosesWhatOnlyACreditCardHasAndMergesWithTheCardOfThatKind() = run {
+        val credit = card("credit", northwind).copy(creditLimit = Paise(100_000), statementDayOverride = 4, dueDayOverride = 20)
+        data.instruments.insert(credit)
+        assertEquals(RekeyResult.Rekeyed(credit.id), merger.rekey(credit.id, northwind, cardKind = InstrumentKind.DEBIT_CARD))
+        val debit = credit.copy(kind = InstrumentKind.DEBIT_CARD, creditLimit = null, statementDayOverride = null, dueDayOverride = null)
+        assertEquals(debit, data.instruments.get(credit.id))
+        assertEquals(RekeyResult.Unchanged(credit.id), merger.rekey(credit.id, northwind, cardKind = InstrumentKind.DEBIT_CARD))
+        // The same digits as a credit card are another card, until the user says that it is this one.
+        data.instruments.insert(card("other", northwind, at = t0.plusSeconds(60)))
+        assertEquals(RekeyResult.Merged(credit.id, removed = InstrumentId("other")), merger.rekey(InstrumentId("other"), northwind, cardKind = InstrumentKind.DEBIT_CARD))
     }
 }

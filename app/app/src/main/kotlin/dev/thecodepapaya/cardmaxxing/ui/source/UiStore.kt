@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -48,11 +49,11 @@ interface UiStore {
 
     /**
      * Gives instrument [id] the issuer key [issuerKey]; when another instrument already has that identity the two
-     * become one (8.7, "Merge"). The result's id is the instrument that has the identity afterwards. [byUser]: the user
-     * named the bank, so it may replace any other. [remember]: the card's messages are from the listed bank it leaves, so
-     * that bank's next ones are to find it too.
+     * become one (8.7, "Merge"). The result's id is the instrument that has the identity afterwards. [remember]: the user
+     * named another bank and the card's messages are from the one it leaves, so that bank's next ones are to find it too.
+     * [cardKind]: the user says it is the other kind of card.
      */
-    suspend fun rekey(id: InstrumentId, issuerKey: String, byUser: Boolean = false, remember: Boolean = byUser): RekeyResult
+    suspend fun rekey(id: InstrumentId, issuerKey: String, remember: Boolean = false, cardKind: InstrumentKind? = null): RekeyResult
 
     /** The merges since the app started: the id that is gone to the id that was kept (InstrumentMerger.merged). */
     fun observeMerges(): Flow<Map<InstrumentId, InstrumentId>> = flowOf(emptyMap())
@@ -120,8 +121,8 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun saveInstrument(instrument: Instrument) = data().instruments.save(instrument)
     override suspend fun updateInstrument(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? =
         data().instruments.update(id, change)
-    override suspend fun rekey(id: InstrumentId, issuerKey: String, byUser: Boolean, remember: Boolean): RekeyResult =
-        data().instrumentMerger.rekey(id, issuerKey, byUser, remember)
+    override suspend fun rekey(id: InstrumentId, issuerKey: String, remember: Boolean, cardKind: InstrumentKind?): RekeyResult =
+        data().instrumentMerger.rekey(id, issuerKey, remember, cardKind)
     override fun observeListedSenders(): Flow<Set<String>> = observe { it.syncState.observeListedSenders() }
     override suspend fun listedSenders(): Set<String> = data().syncState.listedSenders()
     override fun observeMerges(): Flow<Map<InstrumentId, InstrumentId>> = observe { it.instrumentMerger.merged }

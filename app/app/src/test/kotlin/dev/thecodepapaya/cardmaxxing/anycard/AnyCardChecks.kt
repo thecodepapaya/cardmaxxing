@@ -24,7 +24,7 @@ import java.time.LocalDate
 
 /** How a generated bank's cards must be filed. */
 enum class Filing {
-    /** Under `sender:<KEY>`, one of the bank's own keys: nobody has listed the bank. */
+    /** Under `sender:<KEY>`, one of the bank's own keys: nobody has listed the bank. Or under the bank, once the user has said it. */
     BY_SENDER,
 
     /** Under the bank's catalog issuer id. */
@@ -118,7 +118,7 @@ suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>,
         val i = found.single()
         if (i.kind != card.kind) problems += "$card is filed as ${i.kind}"
         val filed = when (filing) {
-            Filing.BY_SENDER -> IssuerKeys.senderOf(i.issuerId) in card.bank.keys
+            Filing.BY_SENDER -> IssuerKeys.senderOf(i.issuerId) in card.bank.keys || (i.unlisted && i.issuerId == card.bank.issuerId)
             Filing.BY_LISTED_BANK -> i.issuerId == card.bank.issuerId
         }
         if (!filed) problems += "$card is filed under ${i.issuerId} ($filing, bank ${card.bank})"
@@ -169,7 +169,7 @@ fun texts(root: Any?, path: String = "state"): List<Pair<String, String>> {
                         if (Modifier.isStatic(f.modifiers) || f.isSynthetic) continue
                         val name = f.name.lowercase()
                         // Ids and list keys are not shown.
-                        if (name == "id" || name == "key" || name.endsWith("id") || name.endsWith("ids") || name == "offered") continue
+                        if (name == "id" || name == "key" || name.endsWith("id") || name.endsWith("ids") || name == "likely") continue
                         f.isAccessible = true
                         walk(f.get(v), "$at.${f.name}")
                     }
@@ -186,7 +186,7 @@ private val UNKNOWN = Regex("\\bunknown\\b", RegexOption.IGNORE_CASE)
 private val NULL_WORD = Regex("\\bnull\\b")
 
 /**
- * What no screen may show, whatever the bank: "Unknown", a stored issuer key (`sender:…`, `user:…`), the word "null",
+ * What no screen may show, whatever the bank: "Unknown", a stored issuer key (`sender:…`), the word "null",
  * or a sender key: a code, never shown.
  */
 fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
@@ -197,7 +197,7 @@ fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
         // A statement day nobody knows yet is a value, not a name: Card detail says so in those two fields only.
         val dayValue = at.endsWith(".statementDay") || at.endsWith(".statementDayShort")
         if (UNKNOWN.containsMatchIn(text) && !dayValue) problems += "$at says \"$text\""
-        if ("sender:" in text || "user:" in text) problems += "$at shows a stored key: \"$text\""
+        if ("sender:" in text) problems += "$at shows a stored key: \"$text\""
         if (NULL_WORD.containsMatchIn(text)) problems += "$at says \"$text\""
         for (key in senderKeys) {
             if (Regex("(?<![A-Za-z0-9])${Regex.escape(key)}(?![A-Za-z0-9])").containsMatchIn(text)) {

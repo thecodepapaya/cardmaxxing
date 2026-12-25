@@ -269,13 +269,13 @@ class OnboardingPresenterTest {
     }
 
     @Test fun foundNamesCardsWithNoListAndNoKnownBankWithoutSayingUnknown() {
-        val cards = listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard, FakeUiSource.unlistedCard)
+        val cards = listOf(FakeUiSource.cardFromMessages, FakeUiSource.otherBankCard, FakeUiSource.unlistedCard)
         for (catalog in listOf(FakeData.catalog, FakeData.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()))) {
             val found = Found.of(cards, FakeData.events, catalog, FakeData.TODAY)
             assertEquals(3, found.cards.size)
             for (c in found.cards) {
                 assertTrue(c.name, c.name.isNotBlank())
-                assertFalse(c.name, Regex("unknown|unlisted|sender:|user:", RegexOption.IGNORE_CASE).containsMatchIn(c.name))
+                assertFalse(c.name, Regex("unknown|unlisted|sender:", RegexOption.IGNORE_CASE).containsMatchIn(c.name))
                 // The glyph beside the name shows the digits.
                 assertFalse(c.name, c.name.contains(c.last4))
             }

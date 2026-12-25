@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.ui.cards.AskAgain
+import dev.thecodepapaya.cardmaxxing.ui.cards.CardAnswer
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsViewModel
@@ -76,7 +79,7 @@ class ViewModelsTest {
         val vm = CardsViewModel(env)
         collect(vm.state)
         assertEquals(1, vm.state.value.newlyDetected.size)
-        vm.map(FakeData.NEW_CARD, "nwb-pulse-upi-credit")
+        vm.answer(FakeData.NEW_CARD, CardAnswer("nwb", InstrumentKind.CREDIT_CARD, "nwb-pulse-upi-credit"))
         assertTrue(source.actions.contains("map card-new nwb-pulse-upi-credit"))
         assertTrue(vm.state.value.newlyDetected.isEmpty())
         assertTrue(vm.state.value.creditCards.any { it.id == FakeData.NEW_CARD && it.name == "Northwind Pulse UPI ending 9087" })
@@ -86,11 +89,39 @@ class ViewModelsTest {
         assertTrue(vm.state.value.archived.any { it.id == FakeData.NEW_CARD })
     }
 
+    /** A card with the same bank, kind and digits turns up between the user's choice and its save (D114). */
+    @Test fun aMergeNobodyWasAskedAboutIsAskedAboutAndNotDone() = runTest(dispatcher) {
+        val answer = CardAnswer("lsb", InstrumentKind.CREDIT_CARD, "lsb-harbor-credit")
+        val vm = CardsViewModel(env)
+        collect(vm.state)
+        val late = source.instruments.value.single { it.id == FakeData.NEW_CARD }.copy(id = InstrumentId("late"), issuerId = "lsb", unlisted = true)
+        source.instruments.value += late
+        val before = source.instruments.value
+        vm.answer(FakeData.NEW_CARD, answer)
+        assertEquals(before, source.instruments.value)
+        assertEquals(AskAgain(FakeData.NEW_CARD, answer), vm.state.value.askAgain)
+        assertNull("it is a question, not a failure", vm.state.value.message)
+        vm.askedAgain()
+        assertNull(vm.state.value.askAgain)
+        assertTrue(vm.moves.value.isEmpty())
+
+        // Card detail asks in the same way, and follows the card that is kept once the user has agreed.
+        val detail = CardDetailViewModel(env, FakeData.NEW_CARD)
+        collect(detail.state)
+        detail.answer(answer)
+        assertEquals(before, source.instruments.value)
+        assertEquals(answer, detail.askAgain.value)
+        detail.askedAgain()
+        detail.answer(answer.copy(mergeWith = late.id))
+        assertNull(detail.askAgain.value)
+        assertEquals(before.size - 1, source.instruments.value.size)
+        assertEquals("lsb-harbor-credit", source.instruments.value.single { it.id == detail.current }.productId)
+    }
+
     /** Holds every card write until [gate] opens, as a database busy with something else would. */
     private class SlowSource(val fake: FakeUiSource) : UiSource by fake {
         val gate = CompletableDeferred<Unit>()
-        override suspend fun mapInstrument(id: InstrumentId, productId: String?) { gate.await(); fake.mapInstrument(id, productId) }
-        override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId { gate.await(); return fake.chooseProduct(id, productId) }
+        override suspend fun chooseProduct(id: InstrumentId, productId: String, mergeWith: InstrumentId?): InstrumentId { gate.await(); return fake.chooseProduct(id, productId, mergeWith) }
         override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) { gate.await(); fake.archiveInstrument(id, archived) }
     }
 
@@ -101,7 +132,7 @@ class ViewModelsTest {
         val store = ViewModelStore()
         val cards = CardsViewModel(slowEnv).also { store.put("cards", it) }
         val detail = CardDetailViewModel(slowEnv, FakeData.NEW_CARD).also { store.put("detail", it) }
-        cards.map(FakeData.NEW_CARD, "nwb-pulse-upi-credit")
+        cards.answer(FakeData.NEW_CARD, CardAnswer("nwb", InstrumentKind.CREDIT_CARD, "nwb-pulse-upi-credit"))
         store.clear()
         detail.hide()
         assertTrue(source.actions.isEmpty())

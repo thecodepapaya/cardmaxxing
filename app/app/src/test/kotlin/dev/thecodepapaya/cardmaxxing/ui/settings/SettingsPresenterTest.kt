@@ -120,7 +120,7 @@ class SettingsPresenterTest {
 
     private fun anyCardRows(catalog: CatalogSnapshot = f.catalog) = SettingsPresenter.cycleRows(
         catalog,
-        f.instruments + FakeUiSource.unlistedCard + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard,
+        f.instruments + FakeUiSource.unlistedCard + FakeUiSource.cardFromMessages + FakeUiSource.otherBankCard,
         f.cycles,
         f.TODAY,
     )
@@ -135,7 +135,7 @@ class SettingsPresenterTest {
         assertEquals("Credit card", found.glyphName)
         assertEquals("Credit card ending 4321", found.cardName)
         assertEquals("Tap to add your bill date", found.summary)
-        assertTrue("a debit card has no bill", rows.none { it.instrumentId == FakeUiSource.TYPED_BANK })
+        assertTrue("a debit card has no bill", rows.none { it.instrumentId == FakeUiSource.OTHER_BANK })
         for (row in rows) {
             for (text in listOf(row.glyphName, row.cardName, row.summary)) assertFalse(text, text.contains("unknown", ignoreCase = true))
         }

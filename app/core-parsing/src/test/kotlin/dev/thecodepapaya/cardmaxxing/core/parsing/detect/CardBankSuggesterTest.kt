@@ -93,8 +93,8 @@ class CardBankSuggesterTest {
     }
 
     @Test
-    fun `an unknown sender, a typed bank, no bank and an account suggest nothing`() {
-        for (c in listOf(card(IssuerKeys.forSender("ZZTEST")), card(IssuerKeys.forTypedBank("Tidewater")), card(null), card("gone-bank"), card("northwind", InstrumentKind.BANK_ACCOUNT))) assertNull(of(c), "$c")
+    fun `an unknown sender, no bank and an account suggest nothing`() {
+        for (c in listOf(card(IssuerKeys.forSender("ZZTEST")), card(null), card("gone-bank"), card("northwind", InstrumentKind.BANK_ACCOUNT))) assertNull(of(c), "$c")
     }
 
     @Test

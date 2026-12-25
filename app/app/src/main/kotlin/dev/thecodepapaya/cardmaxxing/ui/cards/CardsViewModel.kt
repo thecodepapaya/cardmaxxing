@@ -9,13 +9,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.CardEvidence
+import dev.thecodepapaya.cardmaxxing.ui.source.MergeNotAgreed
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
+import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,12 +41,13 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
     private val message = MutableStateFlow<Message?>(null)
     private var messageCount = 0
     private val added = MutableStateFlow(Add())
+    private val again = MutableStateFlow<AskAgain?>(null)
     /** Counts "Add a card" sheets, so a late answer to one that was closed does not land in the next. */
     private var addSheet = 0
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<CardsUiState> = combine(attempts.flatMapLatest { n ->
-        combine(s.catalog, s.instruments, s.balances, s.events, s.billingCycles, s.entitlements, s.statedNetworks) { a ->
+        combine(s.catalog, s.instruments, s.balances, s.events, s.billingCycles, s.entitlements, s.cardEvidence) { a ->
             @Suppress("UNCHECKED_CAST")
             CardsPresenter.build(
                 catalog = a[0] as CatalogSnapshot,
@@ -56,7 +58,7 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
                 events = a[3] as List<Event>,
                 cycles = a[4] as List<BillingCycleEstimate>,
                 entitlements = a[5] as EntitlementState?,
-                networks = a[6] as Map<InstrumentId, Network>,
+                evidence = a[6] as Map<InstrumentId, CardEvidence>,
             )
         }
             // A retry shows the skeleton again rather than the stale error.
@@ -65,7 +67,7 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
                 if (e is CancellationException) throw e
                 emit(CardsUiState(loading = false, error = true))
             }
-    }, message, added) { st, m, a -> st.copy(added = a.outcome, adding = a.saving, addAttempt = a.attempt, message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardsUiState())
+    }, message, added, again) { st, m, a, ask -> st.copy(askAgain = ask, added = a.outcome, adding = a.saving, addAttempt = a.attempt, message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardsUiState())
 
     /** Adds a card picked from the list. */
     fun addCard(productId: String, last4: String) = addCard(AddCardSpec.Listed(productId, last4))
@@ -120,20 +122,23 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
         if (kept != id) mergedInto.update { it + (id to kept) }
     }
 
-    /** "This is my card": records which card of the list this is. */
-    fun map(id: InstrumentId, productId: String) {
-        save { movedTo(id, s.chooseProduct(id, productId)) }
+    /**
+     * What the user said a card is: a card of the list, or another card of a bank. Where that makes it one with a card
+     * already there, the sheet has asked first; when it could not know of that card yet, nothing is saved and it asks now
+     * ([CardsUiState.askAgain]).
+     */
+    fun answer(id: InstrumentId, said: CardAnswer) {
+        save {
+            try {
+                movedTo(id, s.save(id, said))
+            } catch (_: MergeNotAgreed) {
+                again.value = AskAgain(id, said)
+            }
+        }
     }
 
-    /** "My card isn't listed": ends the question for this card, with the name on it and its bank when they were given. */
-    fun markUnlisted(id: InstrumentId, cardName: String?, bank: BankRef?) {
-        save { movedTo(id, s.markUnlisted(id, cardName, bank)) }
-    }
-
-    /** "None of these" on a "Now listed" row: these cards are not offered for this one again. */
-    fun decline(id: InstrumentId, productIds: List<String>) {
-        if (productIds.isNotEmpty()) save { s.declineProducts(id, productIds) }
-    }
+    /** The question of [CardsUiState.askAgain] is open again. */
+    fun askedAgain() { again.value = null }
 
     fun rename(id: InstrumentId, nickname: String?) {
         save { s.renameInstrument(id, nickname?.trim()?.takeIf { it.isNotEmpty() }) }
@@ -165,3 +170,7 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
         attempts.value += 1
     }
 }
+
+/** Stores [said] for card [id] and returns the id the card has afterwards; throws [MergeNotAgreed] as the two calls do. */
+internal suspend fun UiSource.save(id: InstrumentId, said: CardAnswer): InstrumentId =
+    if (said.productId != null) chooseProduct(id, said.productId, said.mergeWith) else markUnlisted(id, said.issuerId, said.kind, said.mergeWith)

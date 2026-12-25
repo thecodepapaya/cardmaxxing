@@ -65,8 +65,8 @@ import dev.thecodepapaya.cardmaxxing.theme.ccPressIndication
  * are off screen and never nests a scrolling container in a scrolling one. [header] sits above the list and does not
  * scroll (a [SearchField], a notice). [about] is what is being asked about (a card's face and name), above [header]; with
  * large text or a short window it scrolls with the list instead, and steps aside during a search ([holdHeight]), so the
- * list always has room for its rows. [footer] sits under the list and does not scroll either: the way out for something
- * that is not in the list ("My bank isn't here"), in view however long the list is, set off by a hairline. A row cut off at the bottom fades out. Put [ChoiceRow]s and [pickerGroupLabel]s in [content] with stable keys.
+ * list always has room for its rows. [footer] sits under the list and does not scroll either: the way on from
+ * this list to another ("Show all banks"), in view however long the list is, set off by a hairline. A row cut off at the bottom fades out. Put [ChoiceRow]s and [pickerGroupLabel]s in [content] with stable keys.
  *
  * [listState] lets the caller keep or reset the scroll position. [holdHeight] keeps the sheet at its full height, the list taking the space left: set it while a search is active
  * so the sheet does not shrink and grow under the user's fingers as results narrow.
@@ -108,7 +108,7 @@ fun PickerSheetContent(
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f, fill = holdHeight).fillMaxWidth().entrance().fadeBottom(listState).selectableGroup(),
-            contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
+            contentPadding = PaddingValues(start = Spacing.lg, top = Spacing.xs, end = Spacing.lg, bottom = if (footer != null) Spacing.sm else Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             if (about != null && tight && !holdHeight) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
-import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.sms.StoreInstrumentResolver
@@ -67,12 +67,12 @@ import dev.thecodepapaya.cardmaxxing.ui.settings.BILL_DAY_TITLE
 import dev.thecodepapaya.cardmaxxing.ui.settings.BillDayField
 import dev.thecodepapaya.cardmaxxing.ui.settings.parseOverride
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import kotlinx.coroutines.delay
 
 /**
  * Add a card by hand, any card of any bank: say the bank, say the card, type its last four digits, then see what it
- * gives. It needs no list of cards on the phone: a bank or a card the list does not have is typed in. [onAdd] saves the
+ * gives. It needs no list of cards on the phone: the banks the app ships are enough, and a card its bank's list does not
+ * have is described. [onAdd] saves the
  * card and [outcome] says how that went; [adding] is true while it is being saved, and [attempt] goes up with every try,
  * so the same refusal twice is still two answers. [onOpen] is for a card the phone already had. Compose it always;
  * [visible] opens it.
@@ -97,16 +97,13 @@ fun AddCardSheet(
 
 /** The steps of "Add a card", in the order they can come. */
 enum class AddStep {
-    /** "Which bank is it from?" With no banks to list it is drawn as [BankName]. */
+    /** "Which bank is it from?": every bank, and by search every card. */
     Bank,
 
-    /** "My bank isn't here": the bank's name, typed. */
-    BankName,
-
-    /** "Which card is it?": the bank's cards, then "My card isn't listed". */
+    /** "Which card is it?": the bank's cards, then "It's a different Northwind card". */
     Card,
 
-    /** "My card isn't listed": the name on the card, credit or debit, the network. */
+    /** A card the list does not have: the name on it, credit or debit, the network. */
     Describe,
     Digits,
 
@@ -117,9 +114,9 @@ enum class AddStep {
     BillDay,
 }
 
-private enum class Shown { Bank, BankName, Card, Describe, Digits, Details, BillDay, Done, Already }
+private enum class Shown { Bank, Card, Describe, Digits, Details, BillDay, Done, Already }
 
-private const val BANK_NOTE = "Bank accounts show up on their own from your bank's messages."
+private const val BANK_NOTE = "Cards and bank accounts also show up on their own from your bank's messages."
 
 /**
  * The inside of [AddCardSheet]. A tap on a bank or a card moves on by itself; "Back", the button or the system gesture,
@@ -143,7 +140,6 @@ fun AddCardSheetContent(
     perks: CardPerks? = null,
     onOpen: (InstrumentId) -> Unit = {},
     initialStep: AddStep? = null,
-    initialBankName: String = "",
     initialCardName: String = "",
     initialKind: InstrumentKind? = null,
     initialNetwork: Network? = null,
@@ -153,7 +149,6 @@ fun AddCardSheetContent(
         mutableStateOf(initialStep ?: if (initialProduct != null) AddStep.Digits else if (initialBank != null) AddStep.Card else AddStep.Bank)
     }
     var bankId by rememberSaveable { mutableStateOf(initialBank) }
-    var bankName by rememberSaveable { mutableStateOf(initialBankName) }
     var productId by rememberSaveable { mutableStateOf(initialProduct) }
     var cardName by rememberSaveable { mutableStateOf(initialCardName) }
     var kind by rememberSaveable { mutableStateOf(initialKind) }
@@ -178,22 +173,19 @@ fun AddCardSheetContent(
 
     val bank = banks.firstOrNull { it.issuerId == bankId }
     val card = bank?.cards?.firstOrNull { it.productId == productId }
-    // The bank was typed, not picked. Its card can only be described.
-    val typedBank = bankId == null
     val step = when {
         already != null -> Shown.Already
         addedId != null -> Shown.Done
         // The list of cards changed under an open sheet and no longer has what was picked: start again.
-        (!typedBank && bank == null) || (productId != null && card == null) -> if (banks.isEmpty()) Shown.BankName else Shown.Bank
-        rawStep == AddStep.Bank && banks.isEmpty() -> Shown.BankName
+        bank == null || (productId != null && card == null) -> Shown.Bank
         else -> Shown.valueOf(rawStep.name)
     }
-    val issuerKey = bank?.issuerId ?: IssuerKeys.forTypedBank(bankName)
+    val issuerKey = bank?.issuerId.orEmpty()
     val cardKind = card?.kind ?: kind
-    val name = card?.name ?: Format.describedCardName(bank?.name ?: bankName, cardName, cardKind ?: InstrumentKind.CREDIT_CARD)
+    val name = card?.name ?: Format.describedCardName(bank?.name, cardName, cardKind ?: InstrumentKind.CREDIT_CARD)
     // What the last steps showed, so a step that is fading out keeps its words.
     val held = remember { arrayOfNulls<String>(1) }
-    if (step != Shown.Bank && step != Shown.BankName) held[0] = name
+    if (step != Shown.Bank) held[0] = name
     val bankList = rememberLazyListState()
     val cardList = key(bankId) { rememberLazyListState() }
     val wantsDetails = card == null && kind == InstrumentKind.CREDIT_CARD
@@ -201,12 +193,8 @@ fun AddCardSheetContent(
     val back: () -> Unit = {
         refused = null
         when (step) {
-            Shown.BankName -> rawStep = AddStep.Bank
-            Shown.Card -> {
-                bankId = null
-                rawStep = AddStep.Bank
-            }
-            Shown.Describe -> rawStep = if (typedBank) AddStep.BankName else AddStep.Card
+            Shown.Card -> rawStep = AddStep.Bank
+            Shown.Describe -> rawStep = if (bank?.cards.isNullOrEmpty()) AddStep.Bank else AddStep.Card
             Shown.Digits -> {
                 incomplete = false
                 rawStep = if (productId != null) AddStep.Card else AddStep.Describe
@@ -219,7 +207,6 @@ fun AddCardSheetContent(
     }
     val canGoBack = when (step) {
         Shown.Bank, Shown.Done, Shown.Already -> false
-        Shown.BankName -> banks.isNotEmpty()
         else -> true
     }
     LaunchedEffect(outcome, adding, attempt) {
@@ -249,8 +236,8 @@ fun AddCardSheetContent(
     val save: (withDetails: Boolean) -> Unit = { withDetails ->
         val spec = when {
             card != null -> AddCardSpec.Listed(card.productId, digits)
-            kind != null -> AddCardSpec.Unlisted(
-                bank = bank?.let { BankRef.Listed(it.issuerId) } ?: BankRef.Typed(bankName.trim()),
+            bank != null && kind != null -> AddCardSpec.Unlisted(
+                issuerId = bank.issuerId,
                 kind = kind!!,
                 last4 = digits,
                 cardName = cardName.trim().takeIf { it.isNotEmpty() },
@@ -287,43 +274,29 @@ fun AddCardSheetContent(
             Shown.Bank -> BankPickStep(
                 banks,
                 title = "Add a card",
-                supporting = "Which bank is it from?",
                 onPick = {
                     bankId = it.issuerId
                     productId = null
-                    rawStep = AddStep.Card
+                    // With no cards to pick from there is only a card to describe.
+                    rawStep = if (it.cards.isEmpty()) AddStep.Describe else AddStep.Card
                 },
-                onNotHere = { typed ->
-                    if (typed.isNotEmpty()) bankName = typed
-                    bankId = null
-                    productId = null
-                    rawStep = AddStep.BankName
+                onPickCard = { b, c ->
+                    bankId = b.issuerId
+                    productId = c.productId
+                    rawStep = AddStep.Digits
                 },
                 note = BANK_NOTE,
                 initialQuery = initialQuery,
-            )
-            Shown.BankName -> BankNameStep(
-                // With no list to pick from this is where "Add a card" starts.
-                title = if (banks.isEmpty()) "Add a card" else "Which bank is it from?",
-                supporting = if (banks.isEmpty()) "Which bank is it from?" else null,
-                name = bankName,
-                onName = { bankName = it },
-                onNext = {
-                    bankId = null
-                    productId = null
-                    rawStep = AddStep.Describe
-                },
-                note = BANK_NOTE.takeIf { banks.isEmpty() },
-                onBack = back.takeIf { banks.isNotEmpty() },
+                listState = bankList,
             )
             Shown.Card -> CardPickStep(
-                cards = bank?.cards.orEmpty(),
+                bank = bank,
                 listState = cardList,
                 onPick = {
                     productId = it.productId
                     rawStep = AddStep.Digits
                 },
-                onNotListed = { rawStep = AddStep.Describe },
+                onOther = { rawStep = AddStep.Describe },
                 onBack = back,
                 initialQuery = initialQuery,
             )
@@ -332,7 +305,6 @@ fun AddCardSheetContent(
                 supporting = "We'll track its spending and bills.",
                 name = cardName,
                 onName = { cardName = it },
-                nextLabel = "Next",
                 onNext = {
                     if (kind == null) {
                         kindMissing = true
@@ -471,18 +443,21 @@ fun AddCardSheetContent(
 }
 
 /**
- * "Which card is it?": the bank's cards on the list, with a search once there are more than [SEARCH_THRESHOLD].
- * "My card isn't listed" is always in view under them; for a bank with no cards on the list it is the only row.
+ * "Which card is it?": the bank's cards, with a search once there are more than [SEARCH_THRESHOLD], and last the choice
+ * for one that is not among them ([onOther]), which stays through a search.
  */
 @Composable
 private fun CardPickStep(
-    cards: List<ProductOption>,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    bank: AddCardBank?,
+    listState: LazyListState,
     onPick: (ProductOption) -> Unit,
-    onNotListed: () -> Unit,
+    onOther: () -> Unit,
     onBack: () -> Unit,
     initialQuery: String,
 ) {
+    // The bank as this step opened with it, so its words stay while the step fades out.
+    val shownBank = remember { bank }
+    val cards = (bank ?: shownBank)?.cards.orEmpty()
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var listQuery by rememberSaveable { mutableStateOf(initialQuery) }
     var focused by remember { mutableStateOf(false) }
@@ -496,18 +471,20 @@ private fun CardPickStep(
     }
     PickerSheetContent(
         title = "Which card is it?",
-        supporting = if (cards.isEmpty()) "Not here? Add it anyway. We'll track its spending and bills." else "Pick the name printed on your card.",
+        supporting = "Pick the name printed on your card.",
         holdHeight = searchable && (focused || query.isNotEmpty()),
         listState = listState,
-        header = if (searchable) ({ SearchField(query, { query = it }, placeholder = "Search cards", modifier = Modifier.onFocusChanged { focused = it.hasFocus }) }) else null,
-        footer = { StepRow(NOT_MY_CARD, onClick = onNotListed) },
+        header = if (searchable) ({ SearchField(query, { query = it }, placeholder = "Search ${(bank ?: shownBank)?.name.orEmpty()} cards", modifier = Modifier.onFocusChanged { focused = it.hasFocus }) }) else null,
         actions = { TextAction("Back", onBack, Modifier.fillMaxWidth(), tone = Tone.Neutral) },
     ) {
         if (shown.isEmpty() && cards.isNotEmpty()) {
-            item(key = "no-match", contentType = "notice") { Notice("We couldn't find “${query.trim()}”. Try fewer letters, or add your card below.", reflowItem()) }
+            item(key = "no-match", contentType = "notice") { Notice(noMatch(query), reflowItem()) }
         }
         items(shown, key = { "c-${it.productId}" }, contentType = { "choice" }) { c ->
-            StepRow(c.name, onClick = { onPick(c) }, reflowItem(), supporting = c.detail)
+            StepRow(c.name, onClick = { onPick(c) }, reflowItem(), supporting = c.kindAndFacts)
+        }
+        (bank ?: shownBank)?.let { b ->
+            item(key = "other", contentType = "choice") { StepRow(Format.otherCard(b.name, null, others = true), onOther, reflowItem()) }
         }
     }
 }

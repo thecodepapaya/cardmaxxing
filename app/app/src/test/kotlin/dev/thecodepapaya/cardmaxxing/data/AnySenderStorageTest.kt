@@ -131,31 +131,31 @@ class AnySenderStorageTest {
     private fun listed(key: String, issuer: String, kind: SenderKind = SenderKind.TRANSACTIONAL) = Sender(key, issuer, kind)
 
     @Test
-    fun aCardUnderATypedBankMovesToTheListedBankWhoseMessagesReachedIt() = runBlocking {
-        val typed = card("typed", "user:tidewater")
-        val untouched = card("untouched", "user:tidewater", last4 = "0042")
-        spend("m1", "TDWTRB", typed)
-        spend("m2", "TDWALT", typed)
-        spend("m3", "ACMEST", typed)
+    fun aCardOfAnUnlistedSenderMovesToTheListedBankWhoseMessagesReachedIt() = runBlocking {
+        val found = card("found", "sender:ZZTEST")
+        val untouched = card("untouched", "sender:ZZTEST", last4 = "0042")
+        spend("m1", "TDWTRB", found)
+        spend("m2", "TDWALT", found)
+        spend("m3", "ACMEST", found)
 
         assertTrue(rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater"), listed("TDWALT", "tidewater"))))
 
-        assertEquals("tidewater", data.instruments.get(typed.id)!!.issuerId)
-        assertEquals("no message says which bank this is", "user:tidewater", data.instruments.get(untouched.id)!!.issuerId)
+        assertEquals("tidewater", data.instruments.get(found.id)!!.issuerId)
+        assertEquals("no message says which bank this is", "sender:ZZTEST", data.instruments.get(untouched.id)!!.issuerId)
         assertFalse(rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater"))))
     }
 
     @Test
     fun aCardThatTwoListedBanksWriteAboutStaysWhereItIs() = runBlocking {
-        val typed = card("typed", "user:tidewater")
-        spend("m1", "TDWTRB", typed)
-        spend("m2", "MRDNBK", typed)
+        val found = card("found", "sender:ZZTEST")
+        spend("m1", "TDWTRB", found)
+        spend("m2", "MRDNBK", found)
         val list = listOf(listed("TDWTRB", "tidewater"), listed("MRDNBK", "meridian"))
         assertTrue("which senders are listed is news", rekeyForCatalog(data, list))
         assertFalse(rekeyForCatalog(data, list))
-        assertEquals("user:tidewater", data.instruments.get(typed.id)!!.issuerId)
+        assertEquals("sender:ZZTEST", data.instruments.get(found.id)!!.issuerId)
         assertTrue(rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater", SenderKind.PROMOTIONAL))))
-        assertEquals("a promotional sender is nobody's bank", "user:tidewater", data.instruments.get(typed.id)!!.issuerId)
+        assertEquals("a promotional sender is nobody's bank", "sender:ZZTEST", data.instruments.get(found.id)!!.issuerId)
         assertEquals("what an earlier list named still counts, unless this one calls it promotional", setOf("MRDNBK"), data.syncState.listedSenders())
     }
 

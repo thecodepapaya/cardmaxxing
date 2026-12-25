@@ -27,9 +27,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
@@ -41,7 +41,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -55,8 +54,8 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
 /**
- * "Add a card" and "Which card is this?" for any bank and any card: with lists of 0, 1 and 60 banks and with none, the
- * "isn't here" rows are always in view, and every path ends in a card.
+ * "Add a card" and "Which card is this?" for any bank and any card: with long and short lists and with none, every
+ * bank can be reached, and nothing is saved before the user says so (D114).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
@@ -74,11 +73,16 @@ class AddCardFlowTest {
         CardMaxxingTheme(reduceMotion = true) { AddCardSheetContent(banks, onAdd = { added += it }, outcome = outcome, onOpen = onOpen, initialBank = initialBank) }
     }
 
-    /** [text] is in view with nothing scrolled, on a row of its own under the list. */
-    private fun pinnedIs(text: String) {
+    /** [text] is a row of the list, scrolled to when it is further down. */
+    private fun rowIs(text: String) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
         compose.onNodeWithText(text).assertIsDisplayed()
-        val list = compose.onNode(hasScrollToNodeAction()).fetchSemanticsNode()
-        assertTrue("under the list", compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top >= list.boundsInRoot.bottom)
+    }
+
+    /** The step's last row, [text], tapped. */
+    private fun tapRow(text: String) {
+        rowIs(text)
+        tap(text)
     }
 
     /** A tap, past the buttons' double-tap guard. */
@@ -93,46 +97,44 @@ class AddCardFlowTest {
 
     private fun type(label: String, text: String) = compose.onNode(hasSetTextAction() and hasText(label)).performTextInput(text)
 
-    @Test fun myBankIsntHereIsInViewForAnyNumberOfBanks() {
-        for (n in listOf(1, 6, 7, 60)) {
+    @Test fun everyBankCanBeReachedForAnyNumberOfBanks() {
+        for (n in listOf(1, 4, 60)) {
             val banks = CardsPreviewStates.generatedBanks(n)
             compose.setContentOnce { AddCardSheetContent(banks, onAdd = {}) }
-            pinnedIs(NOT_MY_BANK)
-            // A search only once the list is long enough to need one.
-            searchFields(if (n > 6) 1 else 0)
-            compose.onNodeWithText("Bank accounts show up on their own from your bank's messages.").assertIsDisplayed()
+            // A search only once there is enough to need one.
+            searchFields(if (n > 4) 1 else 0)
+            banks.forEach { rowIs(it.name) }
+            compose.onNodeWithText("Cards and bank accounts also show up on their own from your bank's messages.").assertIsDisplayed()
         }
     }
 
-    @Test fun withNoListTheBankNameIsTheWholeStep() {
-        for (banks in listOf(emptyList(), CardsPreviewStates.generatedBanks(0))) {
-            added.clear()
-            compose.setContentOnce { AddCardSheetContent(banks, onAdd = { added += it }) }
-            compose.onNodeWithText("Add a card").assertIsDisplayed()
-            compose.onAllNodesWithText("Back").assertCountEquals(0)
-            // The name is required.
-            tap("Next")
-            compose.onNodeWithText("Enter your bank's name").assertIsDisplayed()
-            type("Bank name", "  Tidewater ")
-            tap("Next")
-            // Credit or debit is required too, and nothing is chosen to start with.
-            type("Name on the card", "Harbour")
-            tap("Next")
-            compose.onNodeWithText("Choose credit card or debit card").assertIsDisplayed()
-            tap("Debit card")
-            tap("RuPay")
-            tap("Next")
-            compose.onNodeWithText("Tidewater Harbour").assertIsDisplayed()
-            tap("Add card")
-            compose.onNodeWithText("Enter all 4 digits").assertIsDisplayed()
-            compose.onNode(hasSetTextAction()).performTextInput("5566")
-            tap("Add card")
-            // A debit card is not asked for a bill date or a limit.
-            assertEquals(
-                listOf<AddCardSpec>(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.DEBIT_CARD, "5566", cardName = "Harbour", network = Network.RUPAY)),
-                added,
-            )
-        }
+    @Test fun aBankTheListLacksIsEnough() {
+        add(CardsPreviewStates.populated.banks.filter { it.cards.isEmpty() })
+        compose.onNodeWithText("Add a card").assertIsDisplayed()
+        tap("Tidewater")
+        // Credit or debit is required, and nothing is chosen to start with.
+        type("Name on the card", "Harbour")
+        tap("Next")
+        compose.onNodeWithText("Choose credit card or debit card").assertIsDisplayed()
+        tap("Debit card")
+        tap("RuPay")
+        tap("Next")
+        compose.onNodeWithText("Tidewater Harbour").assertIsDisplayed()
+        tap("Add card")
+        compose.onNodeWithText("Enter all 4 digits").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("5566")
+        tap("Add card")
+        // A debit card is not asked for a bill date or a limit.
+        assertEquals(
+            listOf<AddCardSpec>(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.DEBIT_CARD, "5566", cardName = "Harbour", network = Network.RUPAY)),
+            added,
+        )
+    }
+
+    @Test fun withNoBanksAtAllTheStepSaysSo() {
+        add(emptyList())
+        compose.onNodeWithText("We don't have any banks to show yet.").assertIsDisplayed()
+        searchFields(0)
     }
 
     @Test fun aBankWithNoCardsStillTakesACard() {
@@ -140,10 +142,10 @@ class AddCardFlowTest {
         val bare = banks.single { it.cards.isEmpty() }
         add(banks)
         tap(bare.name)
-        compose.onNodeWithText("Not here? Add it anyway. We'll track its spending and bills.").assertIsDisplayed()
-        compose.onNode(hasScrollToNodeAction()).onChildren().assertCountEquals(0)
-        pinnedIs(NOT_MY_CARD)
-        tap(NOT_MY_CARD)
+        // Nothing to pick from, so the card is described at once.
+        compose.onNodeWithText("We'll track its spending and bills.").assertIsDisplayed()
+        tap("Back")
+        tap(bare.name)
         tap("Credit card")
         tap("Next")
         compose.onNode(hasSetTextAction()).performTextInput("7001")
@@ -161,16 +163,16 @@ class AddCardFlowTest {
         compose.onNodeWithText("₹2,00,000").assertIsDisplayed()
         tap("Done")
         assertEquals(
-            listOf<AddCardSpec>(AddCardSpec.Unlisted(BankRef.Listed(bare.issuerId), InstrumentKind.CREDIT_CARD, "7001", statementDay = 12, creditLimit = Paise(20_000_000))),
+            listOf<AddCardSpec>(AddCardSpec.Unlisted(bare.issuerId, InstrumentKind.CREDIT_CARD, "7001", statementDay = 12, creditLimit = Paise(20_000_000))),
             added,
         )
     }
 
     @Test fun skipAddsTheCardWithoutTheDetails() {
         val banks = CardsPreviewStates.generatedBanks(3)
-        add(banks, initialBank = banks.first { it.cards.isNotEmpty() }.issuerId)
-        pinnedIs(NOT_MY_CARD)
-        tap(NOT_MY_CARD)
+        val bank = banks.first { it.cards.isNotEmpty() }
+        add(banks, initialBank = bank.issuerId)
+        tapRow("It's a different ${bank.name} card")
         tap("Credit card")
         tap("Next")
         compose.onNode(hasSetTextAction()).performTextInput("7002")
@@ -194,32 +196,43 @@ class AddCardFlowTest {
         assertEquals(listOf<AddCardSpec>(AddCardSpec.Listed(bank.cards.first().productId, "1234")), added)
     }
 
-    @Test fun cardsAreSearchedPastSixAndMyCardIsntListedStaysInView() {
+    @Test fun cardsAreSearchedPastSixAndAnotherCardIsAlwaysTheLastChoice() {
         val banks = CardsPreviewStates.generatedBanks(2, cardsEach = 30)
         val bank = banks.single { it.cards.isNotEmpty() }
+        val other = "It's a different ${bank.name} card"
         compose.setContentOnce { AddCardSheetContent(banks, onAdd = {}, initialBank = bank.issuerId) }
         searchFields(1)
-        pinnedIs(NOT_MY_CARD)
+        rowIs(other)
         compose.onNode(hasSetTextAction()).performTextInput("no such card")
-        compose.onNodeWithText("We couldn't find “no such card”. Try fewer letters, or add your card below.").assertIsDisplayed()
-        pinnedIs(NOT_MY_CARD)
+        compose.onNodeWithText("We couldn't find “no such card”. Try fewer letters.").assertIsDisplayed()
+        compose.onNodeWithText(other).assertIsDisplayed()
         // Six cards or fewer: no search.
         val few = CardsPreviewStates.generatedBanks(2, cardsEach = 6)
         compose.setContentOnce { AddCardSheetContent(few, onAdd = {}, initialBank = few.single { it.cards.isNotEmpty() }.issuerId) }
         searchFields(0)
-        pinnedIs(NOT_MY_CARD)
+        rowIs(other)
     }
 
-    @Test fun aBankSearchThatFindsNothingCarriesTheNameOn() {
+    @Test fun aSearchFindsBanksAndCardsAndACardGoesStraightToItsDigits() {
+        add(CardsPreviewStates.busy.banks)
+        compose.onAllNodesWithText("Northwind Aurora Credit").assertCountEquals(0)
+        compose.onNode(hasSetTextAction()).performTextInput("north")
+        compose.onNodeWithText("Banks").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("Cards").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("Northwind").assertIsDisplayed()
+        compose.onAllNodesWithText("Lakeshore").assertCountEquals(0)
+        tapRow("Northwind Aurora Credit")
+        compose.onNode(hasSetTextAction()).performTextInput("1234")
+        tap("Add card")
+        assertEquals(listOf<AddCardSpec>(AddCardSpec.Listed("nwb-aurora-credit", "1234")), added)
+    }
+
+    @Test fun aBankSearchThatFindsNothingOffersNothingElse() {
         add(CardsPreviewStates.generatedBanks(60))
         compose.onNode(hasSetTextAction()).performTextInput("Tidewater")
-        compose.onNodeWithText("We couldn't find “Tidewater”. Check the spelling, or add your bank below.").assertIsDisplayed()
-        pinnedIs(NOT_MY_BANK)
-        tap(NOT_MY_BANK)
-        compose.onNode(hasSetTextAction() and hasText("Tidewater")).assertIsDisplayed()
-        // Back returns to the banks.
-        tap("Back")
-        compose.onNodeWithText("Add a card").assertIsDisplayed()
+        compose.onNodeWithText("We couldn't find “Tidewater”. Try fewer letters.").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNodeWithText(CardsPreviewStates.generatedBanks(60).first().name).assertIsDisplayed()
     }
 
     @Test fun aCardThePhoneAlreadyHasIsOpenedNotAddedAgain() {
@@ -234,104 +247,225 @@ class AddCardFlowTest {
     // ----- "Which card is this?" ------------------------------------------------------------------------------------
 
     private class Answers {
-        val unlisted = mutableListOf<UnlistedAnswer>()
-        var none = 0
-        var confirmed: String? = null
+        val said = mutableListOf<CardAnswer>()
+        var hidden = 0
+        var closed = 0
     }
 
     private fun ask(row: InstrumentRow): Answers {
         val a = Answers()
         compose.setContent {
             CardMaxxingTheme(reduceMotion = true) {
-                MappingSheetContent(row, onConfirm = { a.confirmed = it }, onHide = {}, onUnlisted = { a.unlisted += it }, onNoneOfThese = { a.none++ })
+                MappingSheetContent(row, onAnswer = { a.said += it }, onHide = { a.hidden++ }, onDone = { a.closed++ })
             }
         }
         return a
     }
 
-    @Test fun aFoundCardCanBeAnsweredForWithNoBankToPickFrom() {
-        val a = ask(CardsPreviewStates.cardFromMessages.copy(mappingOptions = emptyList(), banks = emptyList()))
+    private fun credit(bank: String, product: String? = null) = CardAnswer(bank, InstrumentKind.CREDIT_CARD, product)
+
+    @Test fun aFoundCardCanBeAnsweredForWithNoCardsToPickFrom() {
+        val a = ask(CardsPreviewStates.cardFromMessages.copy(banks = CardsPreviewStates.cardFromMessages.banks.map { it.copy(cards = emptyList()) }))
         compose.onNodeWithText("First seen in an SMS on", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("TDWTRB", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("This is my card").assertCountEquals(0)
         compose.onNodeWithText("Not my card, hide it").assertIsDisplayed()
-        // The bank is not known, so it is asked first; with no banks listed that is one field.
+        // The bank is not known, so it is asked first; the bank alone is then the answer.
         compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
-        tap("Next")
-        compose.onNodeWithText("Enter your bank's name").assertIsDisplayed()
-        type("Bank name", "Tidewater")
-        tap("Next")
-        type("Name on the card", "Summit")
-        tap("Save")
-        assertEquals(listOf(UnlistedAnswer("Summit", BankRef.Typed("Tidewater"))), a.unlisted)
-        compose.onNodeWithText("Tidewater Summit").assertIsDisplayed()
+        tap("Tidewater")
+        compose.onNodeWithText("Tidewater credit card").assertIsDisplayed()
+        tap("This is my card")
+        assertEquals(listOf(credit("tidewater-bank")), a.said)
         compose.onNodeWithText("Its spending and bills are tracked.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Done").assertIsDisplayed()
+        tap("Done")
+        assertEquals(1, a.closed)
     }
 
     @Test fun aFoundCardOfAnUnknownBankIsAskedItsBankThenShownOnlyThatBanksCards() {
         val row = CardsPreviewStates.cardFromMessages
         val a = ask(row)
         compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
-        compose.onNodeWithText("Not my card, hide it").assertIsDisplayed()
-        row.mappingOptions.forEach { compose.onAllNodesWithText(it.name).assertCountEquals(0) }
-        pinnedIs(NOT_MY_BANK)
+        row.banks.flatMap { it.cards }.forEach { compose.onAllNodesWithText(it.name).assertCountEquals(0) }
         tap("Northwind")
-        val own = row.banks.single { it.name == "Northwind" }.cards.map { it.productId }.toSet()
-        val (theirs, others) = row.mappingOptions.partition { it.productId in own }
-        assertTrue(theirs.isNotEmpty() && others.isNotEmpty())
+        val (own, others) = row.banks.partition { it.issuerId == "nwb" }
+        val theirs = own.single().cards
         theirs.forEach { compose.onNodeWithText(it.name).assertExists() }
-        others.forEach { compose.onAllNodesWithText(it.name).assertCountEquals(0) }
+        others.flatMap { it.cards }.forEach { compose.onAllNodesWithText(it.name).assertCountEquals(0) }
         // Back changes the bank.
         tap("Back")
         tap("Northwind")
         tap(theirs.first().name)
         tap("This is my card")
-        assertEquals(theirs.first().productId, a.confirmed)
+        assertEquals(listOf(credit("nwb", theirs.first().productId)), a.said)
     }
 
     @Test fun aFoundCardThatItsBankDoesNotListKeepsThatBank() {
         val a = ask(CardsPreviewStates.cardFromMessages)
         tap("Northwind")
-        pinnedIs(NOT_MY_CARD)
-        tap(NOT_MY_CARD)
-        tap("Save")
-        assertEquals(listOf(UnlistedAnswer(null, BankRef.Listed("nwb"))), a.unlisted)
+        compose.onNodeWithText("This is my card").assertIsNotEnabled()
+        tapRow("It's a different Northwind credit card")
+        tap("This is my card")
+        assertEquals(listOf(credit("nwb")), a.said)
         compose.onNodeWithText("Northwind credit card").assertIsDisplayed()
     }
 
-    @Test fun aBankWithNoCardsOfThatKindGoesStraightToTheName() {
-        val base = CardsPreviewStates.cardFromMessages
-        val row = base.copy(banks = base.banks.map { if (it.issuerId == "nwb") it.copy(cards = emptyList()) else it })
-        val a = ask(row)
-        tap("Northwind")
-        type("Name on the card", "Summit")
-        tap("Back")
-        compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
-        // The bank is not here after all: typed, it is the one that counts.
-        tap(NOT_MY_BANK)
-        type("Bank name", "Tidewater")
-        tap("Next")
-        tap("Save")
-        assertEquals(listOf(UnlistedAnswer("Summit", BankRef.Typed("Tidewater"))), a.unlisted)
-    }
-
-    @Test fun aCardOfAKnownBankIsNotAskedItsBank() {
+    @Test fun showAllBanksReachesAnyOtherBankAndCard() {
         val a = ask(CardsPreviewStates.newCard)
-        pinnedIs(NOT_MY_CARD)
-        tap(NOT_MY_CARD)
-        tap("Save")
-        assertEquals(listOf(UnlistedAnswer(null, null)), a.unlisted)
-        compose.onNodeWithText("Its spending and bills are tracked.", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Lakeshore Harbor Credit").assertCountEquals(0)
+        tap("Show all banks")
+        // The bank its messages come from stays first.
+        compose.onNodeWithText("Sends this card's messages").assertIsDisplayed()
+        val top = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top }
+        assertTrue(top("Northwind") < top("Lakeshore"))
+        compose.onAllNodesWithText("Not my card, hide it").assertCountEquals(0)
+        // Back leaves things as they were.
+        tap("Back")
+        compose.onNodeWithText("Show all banks").assertIsDisplayed()
+        tap("Show all banks")
+        tap("Lakeshore")
+        tap("Lakeshore Harbor Credit")
+        assertTrue(a.said.isEmpty())
+        tap("This is my card")
+        assertEquals(listOf(credit("lsb", "lsb-harbor-credit")), a.said)
     }
 
-    @Test fun noneOfTheseAsksNothingMore() {
+    @Test fun aCardFoundBySearchIsPickedAndStillNeedsTheTap() {
+        val a = ask(CardsPreviewStates.cardFromMessages.copy(banks = CardsPreviewStates.busy.banks))
+        compose.onNode(hasSetTextAction()).performTextInput("harbor")
+        tap("Lakeshore Harbor Credit")
+        assertTrue(a.said.isEmpty())
+        tap("This is my card")
+        assertEquals(listOf(credit("lsb", "lsb-harbor-credit")), a.said)
+    }
+
+    @Test fun theSheetCanBeLeftWithoutAnAnswer() {
+        val a = ask(CardsPreviewStates.cardFromMessages)
+        tap("Not my card, hide it")
+        assertEquals(1, a.hidden)
+        assertEquals(1, a.closed)
+        assertTrue(a.said.isEmpty())
+    }
+
+    @Test fun theOtherKindIsThereOnlyWhenTheKindWasAGuess() {
+        val base = CardsPreviewStates.newCard
+        var row by mutableStateOf(base)
+        val said = mutableListOf<CardAnswer>()
+        compose.setContentOnce { MappingSheetContent(row, onAnswer = { said += it }, onHide = {}, initialBank = "lsb") }
+        compose.onAllNodesWithText("Debit cards").assertCountEquals(0)
+        row = base.copy(kindGuessed = true)
+        compose.setContentOnce { MappingSheetContent(row, onAnswer = { said += it }, onHide = {}, initialBank = "lsb") }
+        compose.onAllNodesWithText("Lakeshore Anchor Debit").assertCountEquals(0)
+        tapRow("Debit cards")
+        tapRow("Lakeshore Anchor Debit")
+        tapRow("It's a different Lakeshore debit card")
+        tap("This is my card")
+        assertEquals(listOf(CardAnswer("lsb", InstrumentKind.DEBIT_CARD, null)), said)
+    }
+
+    @Test fun aNowListedCardThatIsStillAnotherIsOneTapMore() {
         val a = ask(CardsPreviewStates.nowListed.nowListed!!.picker)
         compose.onNodeWithText("From Northwind").assertIsDisplayed()
-        pinnedIs(NOT_MY_CARD)
-        tap(NOT_MY_CARD)
-        assertEquals(1, a.none)
-        assertTrue(a.unlisted.isEmpty())
+        tapRow("It's a different Northwind credit card")
+        tap("This is my card")
+        assertEquals(listOf(credit("nwb")), a.said)
+    }
+
+    // ----- Two cards that become one (D114) ---------------------------------------------------------------------------
+
+    private fun askToMerge(): Answers {
+        val a = ask(CardsPreviewStates.sameDigits)
+        tap("Lakeshore")
+        tap("Lakeshore Harbor Credit")
+        tap("This is my card")
+        return a
+    }
+
+    @Test fun makingTwoCardsOneIsAskedFirst() {
+        val a = askToMerge()
+        compose.onNodeWithText("Make these one card?").assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("Credit card ending\u00A07720").assertIsDisplayed()
+        compose.onNodeWithText("Lakeshore Harbor Credit ending\u00A07720").assertIsDisplayed()
+        compose.onNodeWithText("Already in your cards").assertIsDisplayed()
+        compose.onNodeWithText("They'll become one card with the payments of both. You can't undo this.").assertIsDisplayed()
+        assertTrue(a.said.isEmpty())
+        tap("Make them one card")
+        // The answer says which card the user agreed to.
+        assertEquals(listOf(credit("lsb", "lsb-harbor-credit").copy(mergeWith = CardsPreviewStates.sameDigits.sameDigits.single().card.id)), a.said)
+    }
+
+    /** Another card of a bank, made one with a card whose product is known: the end of the sheet shows what it now is. */
+    @Test fun aDifferentCardMadeOneWithAKnownOneEndsOnThatCard() {
+        val a = ask(CardsPreviewStates.sameDigits)
+        tap("Lakeshore")
+        tapRow("It's a different Lakeshore credit card")
+        tap("This is my card")
+        tap("Make them one card")
+        assertEquals("lsb" to null, a.said.single().let { it.issuerId to it.productId })
+        compose.onNodeWithText("Lakeshore Harbor Credit").assertIsDisplayed()
+    }
+
+    /** An answer that could not be saved without asking opens the sheet on the question, as soon as the other card is known. */
+    @Test fun theQuestionOpensAgainWhenTheOtherCardTurnedUpLate() {
+        val full = CardsPreviewStates.sameDigits
+        var row by mutableStateOf(full.copy(sameDigits = emptyList()))
+        val said = mutableListOf<CardAnswer>()
+        compose.setContentOnce {
+            MappingSheetContent(row, onAnswer = { said += it }, onHide = {}, initialStage = MappingStage.Merge, initialBank = "lsb", initialAnswer = credit("lsb", "lsb-harbor-credit"))
+        }
+        compose.onNodeWithText("This is my card").assertIsEnabled()
+        row = full
+        compose.waitForIdle()
+        compose.onNodeWithText("Make these one card?").assertIsDisplayed()
+        // The other card went meanwhile: there is nothing to ask, and the choice is there again.
+        row = full.copy(sameDigits = emptyList())
+        compose.waitForIdle()
+        compose.onNodeWithText("This is my card").assertIsEnabled()
+        tap("This is my card")
+        assertEquals(listOf(credit("lsb", "lsb-harbor-credit")), said)
+    }
+
+    @Test fun theScreenTakesUpAQuestionOnce() {
+        val state = CardsPreviewStates.populated
+        val ask = AskAgain(state.newlyDetected.first().id, credit("lsb", "lsb-harbor-credit"))
+        var taken = 0
+        compose.setContent { CardMaxxingTheme(reduceMotion = true) { CardsScreen(state.copy(askAgain = ask), onAskedAgain = { taken++ }) } }
+        compose.waitForIdle()
+        assertEquals(1, taken)
+    }
+
+    /** Words in any order, parts of words, capitals and accents; a bank's name before a card's is one search. */
+    @Test fun aSearchIsForgiving() {
+        val banks = listOf(
+            AddCardBank("nwb", "Northwind", listOf(ProductOption("a", "Northwind Aurora Crédit", InstrumentKind.CREDIT_CARD, "Northwind", "Visa"))),
+            AddCardBank("aur", "Aurora", listOf(ProductOption("h", "Harbor", InstrumentKind.DEBIT_CARD, "Aurora", "RuPay")), fullName = "Aurora Co-operative Bank"),
+        )
+        fun found(q: String) = searchBanks(banks, q).map { it.issuerId } to banks.flatMap { searchCards(it.cards, q) }.map { it.productId }
+        assertEquals("a bank and a card with the same word", listOf("aur") to listOf("a", "h"), found("AURORA"))
+        assertEquals(emptyList<String>() to listOf("a"), found("credit  north"))
+        assertEquals(emptyList<String>() to listOf("h"), found("aurora harb"))
+        assertEquals(listOf("aur") to emptyList<String>(), found("operative"))
+        assertEquals(emptyList<String>() to listOf("a"), found("visa"))
+        assertEquals(emptyList<String>() to emptyList<String>(), found("aurora zzz"))
+        assertEquals(listOf("nwb", "aur") to listOf("a", "h"), found("  "))
+    }
+
+    @Test fun cancelLeavesBothCardsAndGoesBackToTheChoice() {
+        val a = askToMerge()
+        tap("Cancel")
+        assertTrue(a.said.isEmpty())
+        // The choice is as it was, and is asked about again.
+        compose.onNodeWithText("This is my card").assertIsEnabled()
+        tap("This is my card")
+        compose.onNodeWithText("Make these one card?").assertIsDisplayed()
+        assertTrue(a.said.isEmpty())
+    }
+
+    @Test fun anotherBanksCardWithThoseDigitsIsNotAskedAbout() {
+        val a = ask(CardsPreviewStates.sameDigits)
+        tap("Northwind")
+        tap("Northwind Aurora Credit")
+        tap("This is my card")
+        assertEquals(listOf(credit("nwb", "nwb-aurora-credit")), a.said)
     }
 
     /** The card being asked about scrolls with the list at large text, so there is room to pick from it. */
@@ -340,26 +474,32 @@ class AddCardFlowTest {
         compose.setContent {
             CardMaxxingTheme(reduceMotion = true) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    Box(Modifier.requiredSize(320.dp, 730.dp)) { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}) }
+                    Box(Modifier.requiredSize(320.dp, 730.dp)) { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}) }
                 }
             }
         }
-        val first = CardsPreviewStates.newCard.mappingOptions.first { it.sameIssuer }
+        val first = CardsPreviewStates.newCard.let { row -> row.cardsOf(row.banks.single { it.issuerId == row.bankId }).first() }
         // Enough of its row to read and tap, not only its edge.
         val seen = compose.onNodeWithText(first.name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("$seen", seen.height >= with(compose.density) { 48.dp.toPx() })
         // Two rows' worth of list to scroll in.
         compose.onNode(hasScrollToNodeAction()).assertHeightIsAtLeast(200.dp)
-        compose.onNodeWithText("My card isn't listed").assertIsDisplayed()
+        compose.onNodeWithText("Show all banks").assertIsDisplayed()
     }
 
-    @Test fun aSearchThatFindsNothingStillEndsInMyCardIsntListed() {
+    @Test fun aSearchThatFindsNothingStillEndsInAnotherCardOfTheBank() {
         compose.setContent {
-            CardMaxxingTheme(reduceMotion = true) { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialQuery = "zzzz") }
+            CardMaxxingTheme(reduceMotion = true) { MappingSheetContent(CardsPreviewStates.newCard.manyCards(), onAnswer = {}, onHide = {}, initialQuery = "zzzz") }
         }
-        compose.onNodeWithText("We couldn't find “zzzz”. Try fewer letters, or add your card below.").assertIsDisplayed()
-        pinnedIs(NOT_MY_CARD)
+        compose.onNodeWithText("We couldn't find “zzzz”. Try fewer letters.").assertIsDisplayed()
+        compose.onNodeWithText("It's a different Northwind credit card").assertIsDisplayed()
+        compose.onNodeWithText("Show all banks").assertIsDisplayed()
     }
+
+    /** The row with enough cards of its bank to search. */
+    private fun InstrumentRow.manyCards(): InstrumentRow = copy(
+        banks = banks.map { b -> if (b.issuerId != bankId) b else b.copy(cards = b.cards + (1..6).map { n -> b.cards.first().copy(productId = "more-$n", name = "Northwind Meadow $n") }) },
+    )
 
     /** Several contents in one test, each from a clean slate. */
     private var slot by mutableStateOf<(@Composable () -> Unit)?>(null)
@@ -407,58 +547,42 @@ class AddCardFlowTest {
         val a = ask(CardsPreviewStates.suggestedSeveral)
         compose.onNodeWithText("From Northwind's messages").assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         compose.onNodeWithText("This is my card").assertIsNotEnabled()
-        // Another bank's card is as pickable as ever.
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lakeshore Harbor Credit"))
-        tap("Lakeshore Harbor Credit")
+        tap("Northwind Pulse UPI")
         tap("This is my card")
-        assertEquals("lsb-harbor-credit", a.confirmed)
+        assertEquals(listOf(credit("nwb", "nwb-pulse-upi-credit")), a.said)
     }
 
     @Test fun theOnlyCardThatFitsIsPickedAndStillNeedsTheTap() {
         val a = ask(CardsPreviewStates.suggestedOne)
         compose.onNodeWithText("Is it this one? Check the name on your card.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("This is my card").assertIsEnabled()
-        assertNull("nothing is answered for the user", a.confirmed)
+        assertTrue("nothing is answered for the user", a.said.isEmpty())
         tap("This is my card")
-        assertEquals("lsb-harbor-credit", a.confirmed)
+        assertEquals(listOf(credit("lsb", "lsb-harbor-credit")), a.said)
     }
 
     /** A message read while the sheet is open changes the row, not what is picked in front of the user. */
     @Test fun aSuggestionThatArrivesLateIsNotPicked() {
         val first = CardsPreviewStates.suggestedSeveral
         var row by mutableStateOf(first)
-        var confirmed: String? = null
-        compose.setContentOnce { MappingSheetContent(row, onConfirm = { confirmed = it }, onHide = {}) }
-        row = first.copy(suggestedProduct = first.mappingOptions.first().productId)
+        var said: CardAnswer? = null
+        compose.setContentOnce { MappingSheetContent(row, onAnswer = { said = it }, onHide = {}) }
+        row = first.copy(suggestedProduct = "nwb-aurora-credit")
         compose.waitForIdle()
         compose.onNodeWithText("This is my card").assertIsNotEnabled()
         compose.onAllNodesWithText("Is it this one? Check the name on your card.", substring = true).assertCountEquals(0)
-        assertNull(confirmed)
+        assertNull(said)
     }
 
-    @Test fun aBankWithNoCardsSaysSoAndItsNameIsFilledIn() {
+    @Test fun aSuggestedBankWithNoCardsIsAnAnswerByItself() {
         val a = ask(CardsPreviewStates.suggestedNoCards)
-        compose.onNodeWithText("We don't list its credit cards yet. Tap “My card isn't listed” below to add yours.").assertIsDisplayed()
-        tap(NOT_MY_CARD)
-        compose.onNode(hasSetTextAction() and hasText("Bank name")).assert(hasText("Tidewater"))
-        type("Name on the card", "Summit")
-        tap("Save")
-        assertEquals(listOf(UnlistedAnswer("Summit", null)), a.unlisted)
-        compose.onNodeWithText("Tidewater Summit").assertIsDisplayed()
-    }
-
-    @Test fun theUserCanNameAnotherBank() {
-        for ((typed, said) in listOf("Corner Bank" to BankRef.Typed("Corner Bank"), "northwind bank" to BankRef.Listed("nwb"), "TIDEWATER" to null)) {
-            val answers = mutableListOf<UnlistedAnswer>()
-            compose.setContentOnce { MappingSheetContent(CardsPreviewStates.suggestedNoCards, onConfirm = {}, onHide = {}, onUnlisted = { answers += it }) }
-            tap(NOT_MY_CARD)
-            compose.onNode(hasSetTextAction() and hasText("Bank name")).performTextReplacement("  ")
-            tap("Save")
-            compose.onNodeWithText("Enter your bank's name").assertIsDisplayed()
-            assertTrue(answers.isEmpty())
-            compose.onNode(hasSetTextAction() and hasText("Bank name")).performTextReplacement(typed)
-            tap("Save")
-            assertEquals(typed, listOf(UnlistedAnswer(null, said)), answers)
-        }
+        compose.onNodeWithText("From Tidewater's messages").assertIsDisplayed()
+        compose.onNodeWithText("We don't list its credit cards yet.", substring = true).assertIsDisplayed()
+        // The card's name above, and the choice.
+        compose.onAllNodesWithText("Tidewater credit card").assertCountEquals(2)
+        // The one thing there is to pick is picked, and still needs the tap.
+        assertTrue(a.said.isEmpty())
+        tap("This is my card")
+        assertEquals(listOf(credit("tidewater-bank")), a.said)
     }
 }

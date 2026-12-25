@@ -452,12 +452,11 @@ object HomePresenter {
             else AttentionRow(AttentionKind.NEW_CARD, "Which cards are these?", "${newCards.size} new cards found"),
         )
         if (offer != null) add(
-            // The same row as at the top of Cards: the card, then the question. Cards of several banks can match a
-            // name the user typed: then no one bank is named.
+            // The same row as at the top of Cards: the card, then the question.
             AttentionRow(
                 AttentionKind.NOW_LISTED,
                 names.full(offer.card),
-                noWidow(Format.nowListed(offer.bank?.shortName) + " " + Format.NOW_LISTED_ASK),
+                noWidow(Format.nowListed(offer.bank.shortName) + " " + Format.NOW_LISTED_ASK),
                 card = GlyphFace(offer.card.last4, offer.card.id),
             ),
         )

@@ -23,7 +23,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.home.AttentionKind
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
-import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -54,7 +54,7 @@ class AnyBankAnyCardPropertyTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val phones = mutableListOf<AnyCardPhone>()
 
-    private fun phone() = AnyCardPhone(app).also { phones += it }
+    private fun phone(pickable: () -> List<GenBank> = { emptyList() }) = AnyCardPhone(app, pickable).also { phones += it }
 
     @After
     fun close() = phones.forEach { it.close() }
@@ -89,7 +89,7 @@ class AnyBankAnyCardPropertyTest {
             assertEquals(Format.FOUND_IN_MESSAGES, row.senderCaption)
             assertNull(row.issuer)
             assertEquals(Format.FOUND_IN_MESSAGES, screens.details.getValue(i.id).issuerLine)
-            if (i.isCard) assertTrue(row.needsMapping && row.askBank && row.mappingOptions.isEmpty())
+            if (i.isCard) assertTrue(row.needsMapping && row.bankId == null)
         }
         assertTrue(screens.benefits.loungeEntitlements.isEmpty() && screens.benefits.otherBenefits.isEmpty() && screens.offers.isEmpty())
     }
@@ -127,7 +127,7 @@ class AnyBankAnyCardPropertyTest {
         val others = generator(3)
         val listed = (0 until 6).map { others.bank(100 + it, cardCount = 2) }
         val world = generator(4, reserved = listed.flatMap { it.keys }.toSet()).world(bankCount = 14)
-        val phone = phone()
+        val phone = phone { world.banks }
         phone.install(200, listed)
 
         phone.import(world.messages)
@@ -140,16 +140,17 @@ class AnyBankAnyCardPropertyTest {
         assertTrue(cards.size > 10)
         assertEquals(cards.size, screens.benefits.unmappedCards)
         assertTrue("no benefit is listed for a card nobody matched", screens.benefits.loungeEntitlements.isEmpty() && screens.benefits.otherBenefits.isEmpty())
-        // The question can be answered: with a card of the list (any bank's), or "not listed".
+        // The question can be answered: with any bank's card, of the list or not.
         for (i in cards) {
             val row = screens.cards.asking(i.id.value)
-            assertTrue("${i.id.value} can be answered for", row != null && row.askBank && row.banks.isNotEmpty() && row.mappingOptions.isNotEmpty())
+            assertTrue("${i.id.value} can be answered for", row != null && row.bankId == null && row.banks.map { it.issuerId }.containsAll((listed + world.banks).map { it.issuerId }))
         }
 
-        // "My card isn't listed", with the bank and the name on the card, for every one of them.
+        // "It's a different Vormith credit card" and the name on it, for every one of them.
         for (card in world.cards.filter { it.kind != InstrumentKind.BANK_ACCOUNT }) {
             val i = screens.instruments.of(card).single()
-            assertEquals(i.id, phone.ui.markUnlisted(i.id, cardName = "Zephyr", bank = BankRef.Typed(card.bank.name)))
+            assertEquals(i.id, phone.ui.markUnlisted(i.id, card.bank.issuerId))
+            phone.ui.setCardDetails(i.id, CardDetails(cardName = "Zephyr", network = null, creditLimit = null))
         }
         val after = phone.screens()
         ok(phone.ledgerProblems(world, kept, Filing.BY_SENDER), "after answering")
@@ -161,8 +162,8 @@ class AnyBankAnyCardPropertyTest {
         assertTrue("nothing on the list is theirs", after.offers.isEmpty() && after.cards.nowListed == null)
         for (card in world.cards.filter { it.kind != InstrumentKind.BANK_ACCOUNT }) {
             val i = after.instruments.of(card).single()
-            assertEquals("${card.bank.name} Zephyr", after.names.full(i))
-            assertEquals(card.bank.name, after.cards.find(i.id.value)!!.issuer)
+            assertEquals("${card.bank.shortName} Zephyr", after.names.full(i))
+            assertEquals(card.bank.shortName, after.cards.find(i.id.value)!!.issuer)
             assertNull(after.cards.find(i.id.value)!!.senderCaption)
             assertTrue(after.details.getValue(i.id).unlisted)
         }
@@ -178,14 +179,14 @@ class AnyBankAnyCardPropertyTest {
     }
 
     private fun byHand(card: GenCard, kind: InstrumentKind = card.kind, name: String? = null) =
-        dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec.Unlisted(BankRef.Typed(card.bank.name), kind, card.digits, cardName = name)
+        dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec.Unlisted(card.bank.issuerId, kind, card.digits, cardName = name)
 
     private fun otherKind(kind: InstrumentKind) = if (kind == InstrumentKind.CREDIT_CARD) InstrumentKind.DEBIT_CARD else InstrumentKind.CREDIT_CARD
 
     @Test
     fun `a card added by hand before its messages is the one card they join`() = runBlocking {
         val world = cardsWorld(5)
-        val phone = phone()
+        val phone = phone { world.banks }
         val mine = world.cards.associateWith { (phone.ui.addCard(byHand(it, name = "Zephyr")) as dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult.Added).id }
 
         phone.import(world.messages)
@@ -199,7 +200,7 @@ class AnyBankAnyCardPropertyTest {
             when {
                 found.size != 1 -> "$card: ${found.size} cards ${found.map { it.id.value }}"
                 found.single().id != mine.getValue(card) -> "$card: the hand-added card was replaced by ${found.single().id.value}"
-                found.single().bankName != card.bank.name || found.single().cardName != "Zephyr" -> "$card lost what the user typed: ${found.single()}"
+                found.single().issuerId != card.bank.issuerId || found.single().cardName != "Zephyr" -> "$card lost what the user typed: ${found.single()}"
                 events.count { it.instrumentId == found.single().id } != want -> "$card has ${events.count { it.instrumentId == found.single().id }} events, want $want"
                 else -> null
             }
@@ -214,7 +215,7 @@ class AnyBankAnyCardPropertyTest {
     @Test
     fun `a card added by hand after its messages is offered back, not made twice`() = runBlocking {
         val world = cardsWorld(6)
-        val phone = phone()
+        val phone = phone { world.banks }
         phone.import(world.messages)
         val kept = world.keptOnImport()
         val before = phone.data.instruments.getAll()
@@ -228,7 +229,7 @@ class AnyBankAnyCardPropertyTest {
                 result !is dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult.AlreadyAdded -> "$card: $result"
                 result.card.id != had.id -> "$card: offered ${result.card.id.value}, the phone had ${had.id.value}"
                 now.size != 1 -> "$card: ${now.size} cards"
-                now.single().bankName != card.bank.name || now.single().cardName != "Zephyr" || !now.single().unlisted -> "$card did not take what the user said: ${now.single()}"
+                now.single().issuerId != card.bank.issuerId || now.single().cardName != "Zephyr" || !now.single().unlisted -> "$card did not take what the user said: ${now.single()}"
                 else -> null
             }
         }
@@ -248,7 +249,7 @@ class AnyBankAnyCardPropertyTest {
     fun `a card added by hand as the other kind of card is still one card, in either order`() = runBlocking {
         val world = cardsWorld(7)
         val (first, later) = world.cards.withIndex().partition { it.index % 2 == 0 }.let { (a, b) -> a.map { it.value } to b.map { it.value } }
-        val phone = phone()
+        val phone = phone { world.banks }
         for (card in first) phone.ui.addCard(byHand(card, kind = otherKind(card.kind)))
 
         phone.import(world.messages)
@@ -275,7 +276,7 @@ class AnyBankAnyCardPropertyTest {
     @Test
     fun `when a list that holds the bank arrives later, every card moves to it and nothing is lost`() = runBlocking {
         val world = generator(8).world(bankCount = 14)
-        val phone = phone()
+        val phone = phone { world.banks }
         phone.import(world.messages)
         val kept = world.keptOnImport()
         ok(phone.ledgerProblems(world, kept, Filing.BY_SENDER), "before the list")
@@ -287,7 +288,7 @@ class AnyBankAnyCardPropertyTest {
         for ((n, card) in cards.withIndex()) {
             val id = phone.data.instruments.getAll().of(card).single().id
             when (n % 3) {
-                0 -> phone.ui.markUnlisted(id, cardName = "Zephyr")
+                0 -> { phone.ui.markUnlisted(id, card.bank.issuerId); phone.ui.setCardDetails(id, CardDetails(cardName = "Zephyr", network = null, creditLimit = null)) }
                 1 -> { phone.ui.renameInstrument(id, "My card $n"); if (card.kind == InstrumentKind.CREDIT_CARD) phone.ui.setStatementDayOverride(id, 1 + n % 28) }
                 else -> phone.ui.setDueDayOverride(id, 1 + n % 28)
             }
@@ -303,8 +304,9 @@ class AnyBankAnyCardPropertyTest {
         val instrumentsAfter = phone.data.instruments.getAll().associateBy { it.id }
         assertEquals(instrumentsBefore.keys, instrumentsAfter.keys)
         val moved = instrumentsBefore.values.mapNotNull { was ->
-            val bank = world.banks.single { b -> IssuerKeys.senderOf(was.issuerId) in b.keys }
             val now = instrumentsAfter.getValue(was.id)
+            // Already where the user put it.
+            val bank = world.banks.singleOrNull { b -> IssuerKeys.senderOf(was.issuerId) in b.keys } ?: return@mapNotNull if (now == was) null else "${was.id.value}: was $was, is $now"
             if (now == was.copy(issuerId = bank.issuerId, countedSenders = listOf(IssuerKeys.senderOf(was.issuerId)!!))) null else "${was.id.value}: was $was, is $now"
         }
         ok(moved, "every card moved and kept what it had")
@@ -334,7 +336,7 @@ class AnyBankAnyCardPropertyTest {
         val wantOffers = saidNotListed.associate { card -> screens.instruments.of(card).single().id to GenCatalog.products(card.bank).single { it.kind == card.kind }.id }
         assertEquals(wantOffers, screens.offers.associate { it.card.id to it.products.single().id })
         for (offer in screens.offers) {
-            assertEquals(offer.card.issuerId, offer.bank?.id)
+            assertEquals(offer.card.issuerId, offer.bank.id)
             assertTrue(screens.details.getValue(offer.card.id).canLookAgain)
         }
         assertTrue(screens.home.attention.any { it.kind == AttentionKind.NOW_LISTED })
@@ -344,8 +346,8 @@ class AnyBankAnyCardPropertyTest {
             val i = screens.instruments.of(card).single()
             val product = GenCatalog.products(card.bank).single { it.kind == card.kind }
             val row = screens.cards.asking(i.id.value)!!
-            assertEquals(product.id, row.mappingOptions.first().productId)
-            assertTrue(row.mappingOptions.first().sameIssuer && !row.askBank)
+            assertEquals(card.bank.issuerId, row.bankId)
+            assertEquals(product.id, row.cardsOf(row.banks.single { it.issuerId == card.bank.issuerId }).first().productId)
         }
 
         // "This is my card" ends the offer, and later messages find the same card.
@@ -366,9 +368,9 @@ class AnyBankAnyCardPropertyTest {
     }
 
     @Test
-    fun `a card added by hand under a typed bank moves to the listed bank with its next message`() = runBlocking {
+    fun `a card added by hand under a bank the app ships is the listed bank's, and stays with its next message`() = runBlocking {
         val world = cardsWorld(9, banks = 8)
-        val phone = phone()
+        val phone = phone { world.banks }
         val mine = world.cards.associateWith { (phone.ui.addCard(byHand(it, name = "Zephyr")) as dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult.Added).id }
         phone.import(world.messages)
         val eventsBefore = phone.data.events.getAll().size
@@ -394,9 +396,9 @@ class AnyBankAnyCardPropertyTest {
     }
 
     @Test
-    fun `a card added by hand under a typed bank moves to the listed bank as soon as the list arrives`() = runBlocking {
+    fun `a card added by hand under a bank the app ships is offered the listed bank's cards as soon as the list arrives`() = runBlocking {
         val world = cardsWorld(10, banks = 8)
-        val phone = phone()
+        val phone = phone { world.banks }
         for (card in world.cards) phone.ui.addCard(byHand(card, name = "Zephyr"))
         phone.import(world.messages)
 
@@ -500,13 +502,14 @@ class AnyBankAnyCardPropertyTest {
 
     @Test
     fun `a card added by hand while its message is read is one card`() = runBlocking {
-        val phone = phone()
+        val bank = generator(9).bank(0, cardCount = 1)
+        val phone = phone { listOf(bank) }
         val endings = (1000..1039).map { it.toString() }
         for (digits in endings) {
             val seen = FieldExtraction(null, null, EventType.SPEND, Rail.CARD, FundingSource.CREDIT_CARD, ParsedFields(amount = Paise(100), cardLast4 = digits))
             coroutineScope {
                 launch(Dispatchers.Default) { phone.sms.resolver.resolve("sender:TDWTRB", seen, WORLD_NOW, RawSmsId("raw-$digits")) }
-                launch(Dispatchers.Default) { phone.ui.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, digits)) }
+                launch(Dispatchers.Default) { phone.ui.addCard(AddCardSpec.Unlisted(bank.issuerId, InstrumentKind.CREDIT_CARD, digits)) }
             }
         }
         assertEquals("one card per ending", endings, phone.data.instruments.getAll().map { it.last4 }.sorted())

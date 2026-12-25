@@ -53,15 +53,15 @@ class CardsScreenshotTest : ScreenshotTest() {
     @Test fun onlyNewCard() = captureVariants("cards_only_new") { CardsScreen(CardsPreviewStates.onlyNew) }
 
     @Test fun mappingSheet() = captureVariants("cards_sheet") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialAnswer = PULSE) }
     }
 
     @Test fun mappingSheetSearch() = captureVariants("cards_sheet_search") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialQuery = "meridian") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialStage = MappingStage.Banks, initialQuery = "meridian") }
     }
 
     @Test fun mappingSheetDone() = captureVariants("cards_sheet_done") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialDone = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialStage = MappingStage.Reveal, initialAnswer = PULSE) }
     }
 
     /** The end of both flows for a card with known benefits: the card, then what it gives. */
@@ -124,7 +124,7 @@ class CardsScreenshotTest : ScreenshotTest() {
         frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L),
         action = { composeRule.onNodeWithText("This is my card").performClick() },
     ) {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialAnswer = PULSE) }
     }
 
     /** Opening the hidden list: the chevron turns, the note fades, the hidden rows fade in under it. */
@@ -142,7 +142,7 @@ class CardsScreenshotTest : ScreenshotTest() {
         frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
         action = { composeRule.onNode(hasSetTextAction()).performTextInput("meridian") },
     ) {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialStage = MappingStage.Banks) }
     }
 
     // ----- Any bank, any card (P36) ---------------------------------------------------------------------------------
@@ -153,7 +153,7 @@ class CardsScreenshotTest : ScreenshotTest() {
     /** The list has gained cards of that card's bank: one quiet row at the top. */
     @Test fun nowListed() = captureVariants("cards_now_listed") { CardsScreen(CardsPreviewStates.nowListed) }
 
-    /** A card found in messages from a bank nobody listed, and one whose bank the user typed. */
+    /** A card found in messages from a bank nobody listed, and one of a bank the list of cards lacks. */
     @Test fun unknownBank() = captureVariants("cards_unknown_bank") { CardsScreen(CardsPreviewStates.unknownBanks) }
 
     @Test fun addCardManyBanks() = captureVariants("cards_add_bank_many") {
@@ -164,18 +164,9 @@ class CardsScreenshotTest : ScreenshotTest() {
         SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}, initialQuery = "Tidewater") }
     }
 
-    /** With no list of cards, "Which bank is it from?" is one field. */
-    @Test fun addCardNoList() = captureVariants("cards_add_no_list") {
-        SheetPreview { AddCardSheetContent(emptyList(), onAdd = {}) }
-    }
-
-    @Test fun addCardBankName() = captureVariants("cards_add_bank_name") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialStep = AddStep.BankName, initialBankName = "Tidewater") }
-    }
-
-    /** A bank that is on the list with no cards: "My card isn't listed" is the only row. */
-    @Test fun addCardBankWithoutCards() = captureVariants("cards_add_card_none") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(3), onAdd = {}, initialBank = "gen000") }
+    /** One search over the banks and their cards. */
+    @Test fun addCardBankSearch() = captureVariants("cards_add_bank_search") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.busy.banks, onAdd = {}, initialQuery = "north") }
     }
 
     @Test fun addCardSearchEmpty() = captureVariants("cards_add_card_search_empty") {
@@ -183,33 +174,33 @@ class CardsScreenshotTest : ScreenshotTest() {
     }
 
     @Test fun addCardDescribeEmpty() = captureVariants("cards_add_describe") {
-        SheetPreview { AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Describe, initialBankName = "Tidewater") }
+        SheetPreview { AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Describe) }
     }
 
     @Test fun addCardDescribeFilled() = captureVariants("cards_add_describe_filled") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Describe, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Describe, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialNetwork = Network.MASTERCARD)
         }
     }
 
     @Test fun addCardDigitsUnlisted() = captureVariants("cards_add_digits_unlisted") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Digits, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
         }
     }
 
     @Test fun addCardDetails() = captureVariants("cards_add_details") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Details, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Details, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
         }
     }
 
     @Test fun addCardBillDay() = captureVariants("cards_add_bill_day") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.BillDay, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.BillDay, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
         }
     }
@@ -217,7 +208,7 @@ class CardsScreenshotTest : ScreenshotTest() {
     /** A card the list does not have ends the same way: the card, and what still works. */
     @Test fun cardRevealUnlisted() = captureVariants("cards_reveal_unlisted") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Digits, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001", outcome = AddOutcome.Added(FakeUiSource.UNLISTED))
         }
     }
@@ -230,32 +221,56 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     /** "Which card is this?" for a card whose bank nobody has named. */
     @Test fun mappingSheetUnknownBank() = captureVariants("cards_sheet_unknown_bank") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onAnswer = {}, onHide = {}) }
     }
 
     @Test fun mappingSheetSearchEmpty() = captureVariants("cards_sheet_search_empty") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialQuery = "Summit Gold") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialStage = MappingStage.Banks, initialQuery = "Summit Gold") }
     }
 
-    @Test fun mappingSheetNotListed() = captureVariants("cards_sheet_not_listed") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
+    /** "Show all banks": every bank, the suggested one first. */
+    @Test fun mappingSheetAllBanks() = captureVariants("cards_sheet_all_banks") { AllBanks() }
+
+    @Composable private fun AllBanks() = SheetPreview {
+        val banks = CardsPreviewStates.newCard.banks + CardsPreviewStates.generatedBanks(30)
+        MappingSheetContent(CardsPreviewStates.newCard.copy(banks = banks.sortedBy { it.name }), onAnswer = {}, onHide = {}, initialStage = MappingStage.Banks)
     }
 
-    @Test fun mappingSheetWhichBank() = captureVariants("cards_sheet_which_bank") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Bank) }
-    }
-
-    /** The bank is said: only its cards. */
+    /** The bank is said: only its cards, and "It's a different Northwind credit card" last. */
     @Test fun mappingSheetThatBanksCards() = captureVariants("cards_sheet_that_banks_cards") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onAnswer = {}, onHide = {}, initialStage = MappingStage.Cards, initialBank = "nwb") }
+    }
+
+    /** That last choice, picked. */
+    @Test fun mappingSheetAnotherCard() = captureVariants("cards_sheet_another_card") { AnotherCard() }
+
+    @Composable private fun AnotherCard() = SheetPreview {
+        MappingSheetContent(CardsPreviewStates.suggestedSeveral, onAnswer = {}, onHide = {}, initialAnswer = CardAnswer("nwb", InstrumentKind.CREDIT_CARD, null))
+    }
+
+    /** Credit or debit was the phone's guess: the other kind, opened. */
+    @Test fun mappingSheetBothKinds() = captureVariants("cards_sheet_both_kinds") {
+        SheetPreview {
+            MappingSheetContent(CardsPreviewStates.busy.newlyDetected.first { it.bankId == "lsb" }.copy(kindGuessed = true), onAnswer = {}, onHide = {}, initialBothKinds = true)
+        }
+    }
+
+    /** "Make these one card?" */
+    @Test fun mappingSheetMerge() = captureVariants("cards_sheet_merge") { Merge() }
+
+    @Composable private fun Merge() = SheetPreview {
+        MappingSheetContent(
+            CardsPreviewStates.sameDigits, onAnswer = {}, onHide = {}, initialStage = MappingStage.Merge, initialBank = "lsb",
+            initialAnswer = CardAnswer("lsb", InstrumentKind.CREDIT_CARD, "lsb-harbor-credit"),
+        )
     }
 
     @Test fun mappingSheetNotListedDone() = captureVariants("cards_sheet_not_listed_done") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialStage = MappingStage.Reveal) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialStage = MappingStage.Reveal, initialAnswer = CardAnswer("nwb", InstrumentKind.CREDIT_CARD, null)) }
     }
 
     @Test fun mappingSheetNowListed() = captureVariants("cards_sheet_now_listed") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.nowListed.nowListed!!.picker, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.nowListed.nowListed!!.picker, onAnswer = {}, onHide = {}) }
     }
 
     // ----- The new sheets at 320dp and font scale 2: nothing clips, the sheet scrolls (ui-design.md section 9) --------
@@ -264,45 +279,45 @@ class CardsScreenshotTest : ScreenshotTest() {
         SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}) }
     }
 
-    @Test fun tightAddCardBankName() = captureTight("cards_add_bank_name") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialStep = AddStep.BankName, initialBankName = "Tidewater") }
+    @Test fun tightAddCardBankSearch() = captureTight("cards_add_bank_search") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.busy.banks, onAdd = {}, initialQuery = "north") }
     }
 
-    @Test fun tightAddCardNone() = captureTight("cards_add_card_none") {
-        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(3), onAdd = {}, initialBank = "gen000") }
+    @Test fun tightAddCardCard() = captureTight("cards_add_card") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.populated.banks, onAdd = {}, initialBank = "nwb") }
     }
 
     @Test fun tightAddCardDescribe() = captureTight("cards_add_describe_filled") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Describe, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Describe, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialNetwork = Network.MASTERCARD)
         }
     }
 
     @Test fun tightAddCardDigits() = captureTight("cards_add_digits_unlisted") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Digits, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
         }
     }
 
     @Test fun tightAddCardDetails() = captureTight("cards_add_details") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Details, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Details, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
         }
     }
 
     @Test fun tightAddCardBillDay() = captureTight("cards_add_bill_day") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.BillDay, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.BillDay, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001")
         }
     }
 
     @Test fun tightCardRevealUnlisted() = captureTight("cards_reveal_unlisted") {
         SheetPreview {
-            AddCardSheetContent(emptyList(), onAdd = {}, initialStep = AddStep.Digits, initialBankName = "Tidewater", initialCardName = "Summit",
+            AddCardSheetContent(TIDEWATER, onAdd = {}, initialBank = "tidewater-bank", initialStep = AddStep.Digits, initialCardName = "Summit",
                 initialKind = InstrumentKind.CREDIT_CARD, initialDigits = "7001", outcome = AddOutcome.Added(FakeUiSource.UNLISTED))
         }
     }
@@ -314,24 +329,30 @@ class CardsScreenshotTest : ScreenshotTest() {
     }
 
     @Test fun tightMappingSheetUnknownBank() = captureTight("cards_sheet_unknown_bank") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onAnswer = {}, onHide = {}) }
     }
 
     @Test fun tightMappingSheetThatBanksCards() = captureTight("cards_sheet_that_banks_cards") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onAnswer = {}, onHide = {}, initialStage = MappingStage.Cards, initialBank = "nwb") }
     }
 
     @Test fun tightMappingSheet() = captureTight("cards_sheet") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialAnswer = PULSE) }
     }
 
     @Test fun tightAddCardManyBanks() = captureTight("cards_add_bank_many") {
         SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}) }
     }
 
-    @Test fun tightMappingSheetNotListed() = captureTight("cards_sheet_not_listed") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
+    @Test fun tightMappingSheetAllBanks() = captureTight("cards_sheet_all_banks") { AllBanks() }
+
+    @Test fun tightMappingSheetAnotherCard() = captureTight("cards_sheet_another_card") { AnotherCard() }
+
+    @Test fun tightMappingSheetSearch() = captureTight("cards_sheet_search") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onAnswer = {}, onHide = {}, initialStage = MappingStage.Banks, initialQuery = "meridian") }
     }
+
+    @Test fun tightMappingSheetMerge() = captureTight("cards_sheet_merge") { Merge() }
 
     @Test fun tightNowListed() = captureTight("cards_now_listed") { CardsScreen(CardsPreviewStates.nowListed) }
 
@@ -345,20 +366,19 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     @Test fun suggestedBankWithNoCards() = captureVariants("cards_sheet_suggested_no_cards") { SuggestedSheet(CardsPreviewStates.suggestedNoCards) }
 
-    @Test fun suggestedBankNotListed() = captureVariants("cards_sheet_suggested_not_listed") {
-        SuggestedSheet(CardsPreviewStates.suggestedNoCards, MappingStage.Describe)
-    }
-
     @Test fun tightSuggestedBankWithSeveralCards() = captureTight("cards_sheet_suggested_several") { SuggestedSheet(CardsPreviewStates.suggestedSeveral) }
 
     @Test fun tightSuggestedBankWithOneCard() = captureTight("cards_sheet_suggested_one") { SuggestedSheet(CardsPreviewStates.suggestedOne) }
 
     @Test fun tightSuggestedBankWithNoCards() = captureTight("cards_sheet_suggested_no_cards") { SuggestedSheet(CardsPreviewStates.suggestedNoCards) }
 
-    @Test fun tightSuggestedBankNotListed() = captureTight("cards_sheet_suggested_not_listed") {
-        SuggestedSheet(CardsPreviewStates.suggestedNoCards, MappingStage.Describe)
-    }
+    @Composable private fun SuggestedSheet(row: InstrumentRow) =
+        SheetPreview { MappingSheetContent(row, onAnswer = {}, onHide = {}) }
 
-    @Composable private fun SuggestedSheet(row: InstrumentRow, stage: MappingStage? = null) =
-        SheetPreview { MappingSheetContent(row, onConfirm = {}, onHide = {}, initialStage = stage) }
+    private companion object {
+        val PULSE = CardAnswer("nwb", InstrumentKind.CREDIT_CARD, "nwb-pulse-upi-credit")
+
+        /** A bank the list of cards does not have. */
+        val TIDEWATER = CardsPreviewStates.populated.banks.filter { it.issuerId == "tidewater-bank" }
+    }
 }
