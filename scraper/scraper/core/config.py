@@ -21,6 +21,11 @@ DEFAULT_DATABASE_MAX_MB = 800
 DEFAULT_RUN_TIME_LIMIT_S = 3 * 60 * 60
 DEFAULT_DISCOVER_MAX_CALLS = 30
 DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT = 6
+# Banks' sitemaps (decisions.md P47): requests a night for the sitemap files (0: none are
+# read), and how many of the pages found there fetch asks for a night, of one bank and in all.
+DEFAULT_SITEMAP_MAX_REQUESTS = 80
+DEFAULT_SITEMAP_MAX_PAGES_PER_ISSUER = 8
+DEFAULT_SITEMAP_MAX_PAGES = 80
 DEFAULT_EXTRACT_MAX_CALLS = 150
 DEFAULT_LLM_MAX_COST_USD = 2.00
 LOG_LEVELS = ("debug", "info", "warn", "error")
@@ -56,6 +61,9 @@ class Settings:
     run_time_limit_s: int = DEFAULT_RUN_TIME_LIMIT_S
     discover_max_calls: int = DEFAULT_DISCOVER_MAX_CALLS
     discover_max_sources_per_product: int = DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT
+    sitemap_max_requests: int = DEFAULT_SITEMAP_MAX_REQUESTS
+    sitemap_max_pages_per_issuer: int = DEFAULT_SITEMAP_MAX_PAGES_PER_ISSUER
+    sitemap_max_pages: int = DEFAULT_SITEMAP_MAX_PAGES
     extract_max_calls: int = DEFAULT_EXTRACT_MAX_CALLS
     llm_max_cost_usd: float = DEFAULT_LLM_MAX_COST_USD
 
@@ -77,6 +85,9 @@ class Settings:
             f"run_time_limit_s={self.run_time_limit_s}, "
             f"discover_max_calls={self.discover_max_calls}, "
             f"discover_max_sources_per_product={self.discover_max_sources_per_product}, "
+            f"sitemap_max_requests={self.sitemap_max_requests}, "
+            f"sitemap_max_pages_per_issuer={self.sitemap_max_pages_per_issuer}, "
+            f"sitemap_max_pages={self.sitemap_max_pages}, "
             f"extract_max_calls={self.extract_max_calls}, "
             f"llm_max_cost_usd={self.llm_max_cost_usd})"
         )
@@ -214,6 +225,11 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         discover_max_sources_per_product=_int(
             env, "DISCOVER_MAX_SOURCES_PER_PRODUCT", DEFAULT_DISCOVER_MAX_SOURCES_PER_PRODUCT
         ),
+        sitemap_max_requests=_int(env, "SITEMAP_MAX_REQUESTS", DEFAULT_SITEMAP_MAX_REQUESTS),
+        sitemap_max_pages_per_issuer=_int(
+            env, "SITEMAP_MAX_PAGES_PER_ISSUER", DEFAULT_SITEMAP_MAX_PAGES_PER_ISSUER
+        ),
+        sitemap_max_pages=_int(env, "SITEMAP_MAX_PAGES", DEFAULT_SITEMAP_MAX_PAGES),
         extract_max_calls=_int(env, "EXTRACT_MAX_CALLS", DEFAULT_EXTRACT_MAX_CALLS),
         llm_max_cost_usd=_float(env, "LLM_MAX_COST_USD", DEFAULT_LLM_MAX_COST_USD),
     )

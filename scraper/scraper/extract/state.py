@@ -5,7 +5,8 @@ source (``sources.last_sha256``) and has not been extracted: it has no row, or a
 ``failed`` row with fewer than MAX_ATTEMPTS counted attempts. Which run fetched
 it does not matter, so a failed or interrupted extract resumes on the next run.
 Index sources (``role = 'index'``, an issuer's listing page) are the discover
-stage's and are never extracted.
+stage's and are never extracted; neither is a page known only from a sitemap
+(``role = 'sitemap'``), which no card is tied to yet.
 
 A card's own page (``role = 'product'``) waits while its card is not ``listed``:
 discover adds the page of a candidate to read its network from, but extract
@@ -96,7 +97,7 @@ def pending_documents(
           LEFT JOIN document_extractions e
                  ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
           LEFT JOIN card_products p ON p.id = s.card_product_id
-         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role <> 'index'
+         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role NOT IN ('index', 'sitemap')
            AND NOT (s.role = 'product' AND p.id IS NOT NULL AND p.lifecycle <> 'listed')
            AND (e.source_id IS NULL OR (e.status = 'failed' AND e.attempts < %s))
          ORDER BY s.priority DESC, s.tier, s.id
@@ -118,7 +119,7 @@ def given_up_count(conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS
           FROM sources s
           JOIN document_extractions e
             ON e.source_id = s.id AND e.document_sha256 = s.last_sha256
-         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role <> 'index'
+         WHERE s.active AND s.tier BETWEEN 1 AND 3 AND s.role NOT IN ('index', 'sitemap')
            AND e.status = 'failed' AND e.attempts >= %s
         """,
         (max_attempts,),
@@ -128,9 +129,10 @@ def given_up_count(conn: psycopg.Connection, *, max_attempts: int = MAX_ATTEMPTS
 
 
 def index_sources(conn: psycopg.Connection, source_ids: Sequence[int]) -> frozenset[int]:
-    """Which of these sources are index pages (discover's, never extracted)."""
+    """Which of these sources are index or sitemap pages (discover's, never extracted)."""
     rows = conn.execute(
-        "SELECT id FROM sources WHERE role = 'index' AND id = ANY(%s)", (list(source_ids),)
+        "SELECT id FROM sources WHERE role IN ('index', 'sitemap') AND id = ANY(%s)",
+        (list(source_ids),),
     ).fetchall()
     end_read(conn)
     return frozenset(r["id"] for r in rows)
@@ -220,9 +222,10 @@ def requeue(
                 problems.append(
                     f"source {r['source_id']} is tier {r['tier']}, which gives no facts"
                 )
-            elif r["role"] == "index":
+            elif r["role"] in ("index", "sitemap"):
                 problems.append(
-                    f"source {r['source_id']} is an index page, which discover reads, not extract"
+                    f"source {r['source_id']} is an index page or one from a sitemap,"
+                    " which discover reads, not extract"
                 )
             elif r["last_sha256"] is None:
                 problems.append(f"source {r['source_id']} has no document yet")

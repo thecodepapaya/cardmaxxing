@@ -11,10 +11,11 @@ The list of card issuers the server knows, and where each one lists its cards. I
 | `registry.json` | The hand-edited input: 58 entries and 7 skipped banks. |
 | `rbi_bankwise.csv` | The regulator's table the registry is checked against: Reserve Bank of India, "Bank-wise ATM/POS/Card Statistics", August 2026 (revised), from https://rbi.org.in/ScriptS/ATMView.aspx?atmid=186, retrieved 2026-12-25. 63 banks; 62 have cards outstanding (40 credit, 60 debit). The source and month are also in the file's first lines. |
 | `registry.py` | Reads and validates the registry, computes `size_rank`, writes the SQL. Run through `python3 db/seeds/build.py`. |
+| `sitemaps.json` | Hand-edited: what a bank's sitemap files differently ("Sitemap rules" below). |
 | `check_rbi.py` | Fails when a bank in the table with cards outstanding is neither in the registry nor in `skipped` with a reason. `build.py --check` runs the same check. |
 | `check_urls.py` | Fetches every website and listing page with the scraper's user agent and, with `--write`, records what answered. Needs the network; no test runs it. |
 
-Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources), `0314_index_sources_update.sql` (moved, added and since confirmed index sources, for databases that applied `0310` earlier) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive, unless this database has already fetched one). Tests: `db/seeds/tests/test_issuers.py`.
+Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` (issuers, their type, domains and size rank, the index sources), `0314_index_sources_update.sql` (moved, added and since confirmed index sources, for databases that applied `0310` earlier), `0315_issuer_sitemap_rules.sql` (from `sitemaps.json`) and `0311_blocked_sources_inactive.sql` (the sources `catalog/catalog_seed.json` records as `blocked` become inactive, unless this database has already fetched one). Tests: `db/seeds/tests/test_issuers.py`.
 
 ## An entry
 
@@ -52,10 +53,22 @@ Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` 
 1. A new issuer: add an entry. Take the address from the bank's own redirect or a link on its site, not from memory. Run `python3 db/seeds/issuers/check_urls.py --only <id> --write`.
 2. A new month of the regulator's table: replace `rbi_bankwise.csv` (keep the columns and the source lines), run `python3 db/seeds/issuers/check_rbi.py`, and add or skip each bank it names.
 3. `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
-4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0315`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it. `0314` does that for index sources: it moves `former_urls`, adds missing pages, and turns on a verified one only while its description still carries the mark it got when seeded inactive and it was never fetched, so one switched off or blocked later stays off. Once `0314` has been applied in production, the next change needs its own new file.
+4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0316`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it. `0314` does that for index sources: it moves `former_urls`, adds missing pages, and turns on a verified one only while its description still carries the mark it got when seeded inactive and it was never fetched, so one switched off or blocked later stays off. Once `0314` has been applied in production, the next change needs its own new file.
 5. To turn on an index source that was seeded inactive, establish the page (it answers, or `confirmed_by`) and rebuild; a seed file is the durable way.
 
 Never add a card or a card's document here. A card's page and documents are found by discover from the listing pages.
+
+## Sitemap rules
+
+The scraper also reads each bank's sitemap for cards' own pages (decisions.md P47; server-interfaces.md 4.4, "Sitemaps"). Its path rules are generic (`scraper/scraper/core/cardpaths.py`). `sitemaps.json` holds only what one bank's site does differently, by issuer id:
+
+- `why` (required): what the site does.
+- `sitemaps`: sitemap files to read instead of those robots.txt names (which it may leave out, or name a worldwide index for); https and on the issuer's `domains`.
+- `include`: `{"path", "kind"}`: paths that are cards' pages although the generic rules say no. `kind` is `credit` or `debit`.
+- `exclude`: paths that are not.
+- `off`: a reason not to read this bank's sitemap at all; stands alone.
+
+A pattern is matched in lower case without the page suffix; `*` is any text within one segment, a last `**` any number of segments. Never name a card: a rule says how pages are filed. `build.py` checks the file and writes `0315`, which updates only rules that differ. Once production has applied it, a changed rule needs a new numbered file.
 
 ## What is in it, 2026-12-25
 

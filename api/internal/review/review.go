@@ -374,6 +374,7 @@ var messages = map[string]string{
 	"disc_rejected":       "Card rejected. Its row is kept so it is not found again.",
 	"disc_edited":         "Card updated.",
 	"disc_same":           "Recorded as the same card: the candidate is rejected and its name is now an alias.",
+	"disc_name_ok":        "The name is settled. It can be confirmed now.",
 	"disc_distinct":       "Recorded as a different card. It can be confirmed now.",
 	"disc_discontinued":   "Card marked discontinued. The next nightly snapshot follows.",
 	"disc_kept":           "Card kept as it is.",

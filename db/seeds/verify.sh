@@ -47,6 +47,7 @@ SELECT 'issuers', to_jsonb(t) FROM issuers t ORDER BY id;
 SELECT 'card_products', to_jsonb(t) FROM card_products t ORDER BY id;
 SELECT 'lounge_programmes', to_jsonb(t) FROM lounge_programmes t ORDER BY id;
 SELECT 'sources', to_jsonb(t) FROM sources t ORDER BY url;
+SELECT 'issuer_sitemaps', to_jsonb(t) FROM issuer_sitemaps t ORDER BY issuer_id;
 SELECT 'lounges', to_jsonb(t) FROM lounges t ORDER BY id;
 SELECT 'lounge_aliases', to_jsonb(t) FROM lounge_aliases t ORDER BY id;
 SELECT 'programme_lounges', to_jsonb(t) FROM programme_lounges t ORDER BY id;

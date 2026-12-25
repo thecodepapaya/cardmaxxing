@@ -236,7 +236,7 @@ def test_discover_is_a_stage_after_fetch_and_needs_the_model_key(env):
     assert cli.PIPELINE.index("discover") < cli.PIPELINE.index("extract")
     no_llm = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
     assert run_cli(["discover"], no_llm)[0] == 2
-    assert cli.REQUIRED_MIGRATION == "0007_unverified_senders"
+    assert cli.REQUIRED_MIGRATION == "0008_sitemaps"
 
 
 def test_snapshot_passes_signing_key(env, monkeypatch, test_signing_key):

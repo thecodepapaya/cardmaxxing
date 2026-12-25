@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -326,6 +327,77 @@ func TestDiscoveredConfirmAllSkipsAndSaysWhy(t *testing.T) {
 	}
 	if r := e.post("/discovered/issuers/nope/confirm-all", form); r.Code != 404 {
 		t.Errorf("missing issuer: %d", r.Code)
+	}
+}
+
+// TestDiscoveredFromTheSitemap: a card only the bank's sitemap shows says so, with
+// both addresses, and an unsettled name keeps it from being confirmed.
+func TestDiscoveredFromTheSitemap(t *testing.T) {
+	e := newEnv(t)
+	e.seedDiscovered()
+	e.exec(`INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network, lifecycle) VALUES
+	  ('nw-aurora', 'northwind', 'Northwind Aurora', 'Aurora', 'credit', 'visa', 'candidate'),
+	  ('nw-both', 'northwind', 'Northwind Both', 'Both', 'credit', 'visa', 'candidate'),
+	  ('nw-travel', 'northwind', 'Travel Credit Card', 'Travel', 'credit', 'visa', 'candidate'),
+	  ('nw-odd', 'northwind', 'Get yours', 'Get yours', 'credit', 'visa', 'candidate')`)
+	fact := func(card, extra string) int64 {
+		return e.addFact(2, "card_product", card, "identity",
+			`{"issuer_id":"northwind","name":"x","kind":"credit","network":"visa","product_url":null,`+extra+`}`, "staging", "Quote of "+card)
+	}
+	const sm = `"sitemap_url":"https://northwind.example/cards.xml?a=1&b=<i>x</i>"`
+	aurora := fact("nw-aurora", sm)
+	fact("nw-both", sm+`,"listing_url":"https://northwind.example/cards"`)
+	fact("nw-travel", `"sitemap_url":"javascript:alert(1)","name_check":"category"`)
+	fact("nw-odd", sm+`,"name_check":"name"`)
+
+	r := e.get("/discovered?open=northwind")
+	contains(t, r, "found in the bank's sitemap", ">northwind.example/cards.xml?a=1&amp;b=&lt;i&gt;x&lt;/i&gt;<",
+		"This may be a kind of card", "do not say the same name", "confirm it here if the bank still sells it",
+		"Confirm the bank and 2 cards") // gold and both: never one only the sitemap shows
+	if strings.Contains(r.Body, "/discovered/products/nw-odd/confirm") || !strings.Contains(r.Body, "/discovered/products/nw-aurora/confirm") {
+		t.Error("Confirm must be offered on a sitemap card, and not while its name is unsettled")
+	}
+	r = e.get("/discovered?show=check")
+	contains(t, r, `id="c-nw-aurora"`, `id="c-nw-odd"`, `id="c-nw-travel"`, "/discovered/products/nw-odd/edit?show=check")
+	if strings.Contains(r.Body, "<b>Northwind Both</b>") {
+		t.Error("a card a listing page shows too needs no closer look")
+	}
+	r = e.get("/discovered?open=northwind")
+	if n := strings.Count(r.Body, "found in the bank's sitemap"); n != 3 {
+		t.Errorf("%d cards marked as found in the sitemap, want 3 (not the one a listing page shows too)", n)
+	}
+	if strings.Contains(r.Body, "<i>x</i>") || strings.Contains(r.Body, `href="javascript:`) {
+		t.Error("a sitemap address was not escaped")
+	}
+
+	if r := e.post("/discovered/products/nw-odd/confirm", nil); r.Code != 409 || e.identity("nw-odd") != "none" {
+		t.Errorf("confirm with an unsettled name: %d %s", r.Code, e.identity("nw-odd"))
+	}
+	// Not even a form that names the sitemap card's fact confirms it in bulk.
+	form := e.confirmAllForm("northwind")
+	form.Add("fact", strconv.FormatInt(aurora, 10))
+	if r := e.post("/discovered/issuers/northwind/confirm-all", form); !strings.Contains(r.Loc, "confirmed=2") {
+		t.Errorf("confirm-all: %d %s", r.Code, r.Loc)
+	}
+	if e.identity("nw-odd") != "none" || e.identity("nw-travel") != "none" || e.identity("nw-aurora") != "none" || e.identity("nw-both") != "approved" {
+		t.Error("confirm-all confirmed a card only the sitemap shows, or not one a listing page shows")
+	}
+	if r := e.post("/discovered/products/nw-aurora/confirm", nil); r.Code != 303 || e.identity("nw-aurora") != "approved" {
+		t.Errorf("confirm nw-aurora: %d %s", r.Code, e.identity("nw-aurora"))
+	}
+	// Two ways out: correct the name, or say that it is right.
+	if r := e.post("/discovered/products/nw-odd/edit", url.Values{"name": {"Northwind Odd"}}); r.Code != 303 {
+		t.Errorf("rename: %d", r.Code)
+	}
+	for range 2 {
+		if r := e.post("/discovered/products/nw-travel/edit", url.Values{"name_ok": {"1"}}); r.Code != 303 {
+			t.Errorf("name_ok: %d", r.Code)
+		}
+	}
+	for _, id := range []string{"nw-odd", "nw-travel"} {
+		if r := e.post("/discovered/products/"+id+"/confirm", nil); r.Code != 303 || e.identity(id) != "approved" {
+			t.Errorf("confirm %s: %d %s", id, r.Code, e.identity(id))
+		}
 	}
 }
 

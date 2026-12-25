@@ -1,6 +1,6 @@
 """Writes the synthetic issuer documents the e2e harness serves.
 
-Everything here is invented: "E2E Test Bank", "Northwind Bank" and their cards
+Everything here is invented: "E2E Test Bank", "Northwind Bank", "Meadowlark Bank" and their cards
 do not exist, and no text comes from a real document. The PDFs are minimal,
 hand-assembled PDF 1.4 files (Helvetica, one text line per Tj) so that the
 output is byte-for-byte deterministic and pypdf extracts the lines verbatim.
@@ -11,6 +11,7 @@ The e2e harness also calls build_all() to check the committed files are current.
 
 from __future__ import annotations
 
+import gzip
 import sys
 from pathlib import Path
 
@@ -130,6 +131,63 @@ NORTHWIND_BREEZE_HTML = f"""<!DOCTYPE html>
 </html>
 """
 
+# "Meadowlark Bank": a bank with no listing page, found through its sitemap alone (P47).
+# tests/e2e serves the sitemap files itself (MEADOWLARK_SITEMAPS): they name absolute
+# addresses, and the port of the document server is only known then.
+MEADOWLARK_NAME = "Meadowlark Bank"
+LANTERN_NAME = "Meadowlark Lantern Credit Card"
+THISTLE_NAME = "Meadowlark Thistle Debit Card"
+
+
+def _meadowlark_page(heading: str, *lines: str) -> bytes:
+    body = "".join(f"<p>{line}</p>\n" for line in lines)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{heading} | {MEADOWLARK_NAME}</title></head>
+<body>
+<main>
+<h1>{heading}</h1>
+<p>Synthetic card page for end-to-end tests. All names on this page are fictional.</p>
+{body}<p>The bank and the card do not exist, and no other page of these fixtures links here:
+only the bank's sitemap names this address.</p>
+</main>
+</body>
+</html>
+""".encode()
+
+
+MEADOWLARK_PAGES = {
+    "credit-cards/lantern-credit-card.html": _meadowlark_page(
+        LANTERN_NAME, "The card is issued on the RuPay network."
+    ),
+    "debit-cards/thistle-debit-card.html": _meadowlark_page(
+        THISTLE_NAME, "The card is issued on the Visa network."
+    ),
+    # Filed like a card, but its heading names several: no card.
+    "credit-cards/travel-credit-card.html": _meadowlark_page("Travel Credit Cards"),
+}
+
+
+def _sitemap(root: str, entry: str, urls: list[str]) -> str:
+    body = "".join(f"<{entry}><loc>{u}</loc></{entry}>" for u in urls)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        f'<{root} xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</{root}>'
+    )
+
+
+def meadowlark_sitemaps(base: str) -> dict[str, bytes]:
+    """The bank's sitemap index and its files, by path, for a document server at `base`."""
+    cards = [f"{base}/{name}" for name in MEADOWLARK_PAGES]
+    junk = [f"{base}/credit-cards", f"{base}/credit-cards/fees-and-charges",
+            f"{base}/blog/lantern-credit-card", "https://elsewhere.example/credit-cards/foreign-credit-card"]
+    index = [f"{base}/maps/blog.xml", f"{base}/maps/cards.xml.gz", "https://elsewhere.example/cards.xml"]
+    return {
+        "/sitemap.xml": _sitemap("sitemapindex", "sitemap", index).encode(),
+        "/maps/cards.xml.gz": gzip.compress(_sitemap("urlset", "url", cards + junk).encode(), mtime=0),
+    }
+
+
 # Served at /robots.txt: it disallows everything under /private/. The scraper
 # enforces that only with FETCH_OBEY_ROBOTS=true (decisions.md D100).
 ROBOTS_TXT = """User-agent: *
@@ -207,6 +265,7 @@ def build_all() -> dict[str, bytes]:
         "northwind-breeze.html": NORTHWIND_BREEZE_HTML.encode("utf-8"),
         "private/northwind-offers.html": NORTHWIND_PRIVATE_HTML.encode("utf-8"),
         "robots.txt": ROBOTS_TXT.encode("utf-8"),
+        **MEADOWLARK_PAGES,
     }
 
 

@@ -1,4 +1,4 @@
-"""0006_discovery and 0007_unverified_senders (server-interfaces.md section 6).
+"""0006_discovery, 0007_unverified_senders and 0008_sitemaps (server-interfaces.md section 6).
 
 Two kinds of test: the migrations applied to a database that already holds the
 seeds of the previous release (what production looks like when they run), and
@@ -34,7 +34,7 @@ from scraper.core.models import (
 from tests.conftest import MIGRATIONS_DIR, REPO_ROOT
 
 SEEDS_DIR = REPO_ROOT / "db" / "seeds"
-NEW_MIGRATIONS = ("0006_discovery", "0007_unverified_senders")
+NEW_MIGRATIONS = ("0006_discovery", "0007_unverified_senders", "0008_sitemaps")
 # Seed files of the release before these migrations; 0310 and later need them.
 FIRST_NEW_SEED = "0310"
 
@@ -214,7 +214,7 @@ CARD = (
 
 
 def test_required_migration_is_the_newest(pg_conn):
-    assert REQUIRED_MIGRATION == "0007_unverified_senders"
+    assert REQUIRED_MIGRATION == "0008_sitemaps"
     assert sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))[-1] == REQUIRED_MIGRATION
     require_schema(pg_conn, REQUIRED_MIGRATION)
 
@@ -396,6 +396,39 @@ def test_source_roles_and_origin(pg_conn, issuer):
     _rejected(pg_conn, SOURCE, (url, 2, "issuer_page", "html", issuer, "document", "discovered", 999999))  # fmt: skip
 
 
+SITEMAP_PAGE = (
+    "INSERT INTO sources (url, tier, source_type, format, issuer_id, role, origin, sitemap_url)"
+    " VALUES (%s, 2, 'issuer_page', 'html', %s, 'sitemap', %s, %s)"
+)
+
+
+def test_a_sitemap_page_names_its_sitemap_and_no_card(pg_conn, issuer):
+    page, sitemap = (
+        "https://northwind.example/cards/aurora",
+        "https://northwind.example/sitemap.xml",
+    )
+    pg_conn.execute(SITEMAP_PAGE, (page, issuer, "discovered", sitemap))
+    pg_conn.commit()
+    for params in (
+        (f"{page}-2", None, "discovered", sitemap),  # no issuer
+        (f"{page}-2", issuer, "seed", sitemap),  # seeds never name one
+        (f"{page}-2", issuer, "discovered", None),  # not from a sitemap
+    ):
+        _rejected(pg_conn, SITEMAP_PAGE, params, constraint="sources_sitemap_page")
+    _rejected(
+        pg_conn,
+        SITEMAP_PAGE,
+        (f"{page}-2", issuer, "discovered", "javascript:alert(1)"),
+        constraint="sources_sitemap_url_check",
+    )
+    _rejected(
+        pg_conn,
+        "INSERT INTO issuer_sitemaps (issuer_id, rules) VALUES (%s, '[]')",
+        (issuer,),
+        constraint="issuer_sitemaps_rules_check",
+    )
+
+
 def test_source_fetch_state_columns(pg_conn, issuer):
     pg_conn.execute(
         SOURCE,
@@ -542,12 +575,16 @@ def test_fetch_stage_result_adds_the_politeness_counts():
     assert [f.name for f in fields(FetchStageResult)][5:] == [
         "disallowed", "backed_off", "blocked", "needs_render", "requests", "budget_reached",
         "stored_bytes", "robots_unreadable", "partial_reason", "robots_ignored",
+        "sitemaps_walked", "sitemaps_failed", "sitemaps_left", "sitemap_pages_added",
+        "sitemap_pages_left",
     ]  # fmt: skip
     assert summarise_result(result) == {
         "changed": 0, "unchanged": 1, "errors": 0, "skipped": 2, "signals": 0,
         "disallowed": 1, "backed_off": 2, "blocked": 1, "needs_render": 3, "requests": 40,
         "budget_reached": "FETCH_MAX_PER_HOST", "stored_bytes": 0, "robots_unreadable": None,
         "partial_reason": None, "robots_ignored": 0,
+        "sitemaps_walked": 0, "sitemaps_failed": 0, "sitemaps_left": 0, "sitemap_pages_added": 0,
+        "sitemap_pages_left": 0,
     }  # fmt: skip
     plain = FetchStageResult(changed=[], unchanged=0, errors=0, skipped=0, signals=0)
     assert plain.budget_reached is None and plain.requests == 0

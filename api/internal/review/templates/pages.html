@@ -43,7 +43,7 @@
 <thead><tr><th style="width:26%">Bank</th><th>Listing pages</th><th class="n">Listed</th><th class="n">Waiting</th><th class="n">Rejected</th><th class="n">Network known</th><th class="n">Senders</th><th class="n">Templates</th><th class="n">Rules</th><th>On phones</th></tr></thead><tbody>
 {{range .Banks}}
 <tr id="b-{{.ID}}"><td><b>{{.Name}}</b><span class="row muted">{{.Kind}}{{if and .Kind .Website}}, {{end}}{{with .Website}}{{template "link" .}}{{end}}</span></td>
-<td data-l="Listing pages">{{range .PageCounts}}<span class="tag{{if eq .State "read"}} ok{{else if or (eq .State "refused") (eq .State "failing")}} bad{{else if eq .State "render"}} warn{{end}}">{{.N}} {{.Label}}</span>{{else}}<span class="muted">none known</span>{{end}}</td>
+<td data-l="Listing pages">{{range .PageCounts}}<span class="tag{{if eq .State "read"}} ok{{else if or (eq .State "refused") (eq .State "failing")}} bad{{else if eq .State "render"}} warn{{end}}">{{.N}} {{.Label}}</span>{{else}}<span class="muted">none known</span>{{end}}{{with .Sitemap.Label}}<span class="row muted">{{.}}</span>{{end}}</td>
 <td class="n" data-l="Listed">{{.Listed}}</td>
 <td class="n" data-l="Waiting">{{if or .Waiting .BankWaits}}<a href="{{base}}/discovered?open={{.ID}}#i-{{.ID}}">{{if .Waiting}}{{.Waiting}}{{else}}the bank{{end}}</a>{{else}}0{{end}}{{with .ListedWaiting}}<span class="row muted">{{.}} already listed</span>{{end}}{{with .Confirmed}}<span class="row muted">{{.}} confirmed</span>{{end}}</td>
 <td class="n" data-l="Rejected">{{.Rejected}}</td>
@@ -267,7 +267,7 @@
 {{define "discovered"}}{{template "head" .}}
 <h1>Found on banks' sites</h1>
 <p class="lead">Cards the nightly run read on the banks' own pages. Confirm the real ones; nothing here reaches phones until you do. <b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
-<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A rejected card keeps its row, so it is not proposed again.</p></details>
+<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A card found only in a bank's sitemap may be an old one the bank no longer sells, so each is confirmed on its own row, never with the bank's button. A rejected card keeps its row, so it is not proposed again.</p></details>
 {{if .Bulk}}<p class="flash" role="status">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped.{{if .BulkSkipped}} Each skipped card is still listed, with the reason or as found after the page was loaded.{{end}}</p>{{end}}
 <div class="tabs">
 <a href="{{base}}/discovered"{{if not .Show}} class="on" aria-current="true"{{end}}>All banks</a>
@@ -300,23 +300,27 @@
 {{else if eq .NetworkFrom "name"}}<span class="row muted">in the card's name</span>
 {{else if eq .NetworkFrom "owner"}}<span class="row muted">set by you</span>
 {{else if eq .NetworkFrom "unrecorded"}}<span class="row muted">stating line not recorded: check the bank's page</span>{{end}}</td>
-<td data-l="The bank's page says">{{if .Quote}}{{template "quote" .Quote}}<span class="row">{{template "link" .SourceURL}}</span>{{else}}<span class="bad">no staged fact</span>{{end}}</td>
+<td data-l="The bank's page says">{{if .Quote}}{{template "quote" .Quote}}<span class="row">{{template "link" .SourceURL}}</span>{{else}}<span class="bad">no staged fact</span>{{end}}
+{{if .SitemapURL}}<span class="tag warn">found in the bank's sitemap</span><span class="row muted">No listing page read so far shows it, so the bank may no longer sell it. Sitemap: {{template "link" .SitemapURL}}</span>{{end}}</td>
 <td data-l="Status">{{if eq .Lifecycle "listed"}}<span class="tag ok">in the catalog</span>{{end}}{{template "identity-state" .State}}
 {{if .Flags.DupConflicts}}<span class="tag bad">possible duplicate</span><span class="row">Resembles {{with .DupName}}{{.}} {{end}}<code>{{.Flags.DupOf}}</code>. Say whether it is the same card first.</span>{{end}}
 {{if .Flags.NotListedConflicts}}<span class="tag bad">gone from the page</span><span class="row">The listing page no longer shows this card. Keep it, or mark it discontinued.</span>{{end}}
-{{if and .Blocked (eq .State "waiting") (not (or .Flags.DupConflicts .Flags.NotListedConflicts))}}<span class="row muted">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
+{{if .Flags.NameCheck}}<span class="tag bad">check the name</span><span class="row">{{if eq .Flags.NameCheck "category"}}This may be a kind of card and not one card. Reject it if so.{{else}}The page's heading and its address do not say the same name. Correct it under Edit, or say it is right.{{end}}</span>
+{{else if .Flags.SitemapOnly}}<span class="row muted">Not part of the bank's confirm button: confirm it here if the bank still sells it.</span>{{end}}
+{{if and .Blocked (eq .State "waiting") (not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck))}}<span class="row muted">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
 {{if .PrintedName}}<span class="row">The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.</span>{{end}}</td>
 <td><div class="do">
 {{if .Flags.DupConflicts}}
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="same_as" value="{{.Flags.DupOf}}"><button type="submit">The same card</button></form>
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="not_duplicate" value="1"><button type="submit">A different card</button></form>
 {{end}}
+{{if .Flags.NameCheck}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="name_ok" value="1"><button type="submit">One card, the name is right</button></form>{{end}}
 {{if .Flags.NotListedConflicts}}
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/keep{{with $.Show}}?show={{.}}{{end}}"><button type="submit">Keep</button></form>
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/discontinue{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Discontinued</button></form>
 {{end}}
 {{if eq .State "waiting"}}
-{{if not (or .Flags.DupConflicts .Flags.NotListedConflicts)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{with $.Show}}?show={{.}}{{end}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
+{{if not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{with $.Show}}?show={{.}}{{end}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
 {{if .PrintedName}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{with $.Show}}?show={{.}}{{end}}"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
 {{end}}
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/reject{{with $.Show}}?show={{.}}{{end}}"><button class="reject" type="submit">Reject</button></form>

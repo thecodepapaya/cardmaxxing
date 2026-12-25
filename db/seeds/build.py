@@ -15,6 +15,7 @@ and every loader applies only the top-level NNNN_*.sql files, in lexical order:
           issuers/   -> 0310_issuer_registry.sql (issuers/registry.py: the issuer registry,
                         checked against the regulator's bank-wise table) and
                         0314_index_sources_update.sql (its later index source changes)
+  issuers/sitemaps.json -> 0315_issuer_sitemap_rules.sql (how a bank's sitemap files its cards)
           catalog/   -> 0311_blocked_sources_inactive.sql (the sources catalog_seed.json
                         records as blocked)
           senders/   -> 0313_header_list_senders.sql (senders/seed.py: the headers the
@@ -59,6 +60,7 @@ LOUNGE_SOURCES = HERE / "lounges" / "sources.json"
 REGISTRY_SQL = HERE / issuer_registry.REGISTRY_SQL_NAME
 BLOCKED_SQL = HERE / issuer_registry.BLOCKED_SQL_NAME
 INDEX_UPDATE_SQL = HERE / issuer_registry.INDEX_UPDATE_SQL_NAME
+SITEMAP_RULES_SQL = HERE / issuer_registry.SITEMAP_RULES_SQL_NAME
 HEADER_SENDERS_SQL = HERE / header_senders.SQL_NAME
 
 # Template libraries in load order: (label, sender registry, template files glob).
@@ -275,8 +277,9 @@ def build_sms(check: bool) -> list[str]:
 
 def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = issuer_registry.REGISTRY_JSON,
                      rbi_csv: Path = issuer_registry.RBI_CSV, catalog_seed: Path = CATALOG_SEED,
-                     lounge_sources: Path = LOUNGE_SOURCES) -> dict[str, str]:
-    """The text of 0310, 0311 and 0314, by file name. Raises BuildError when the registry is
+                     lounge_sources: Path = LOUNGE_SOURCES,
+                     sitemaps_json: Path = issuer_registry.SITEMAPS_JSON) -> dict[str, str]:
+    """The text of 0310, 0311, 0314 and 0315, by file name. Raises BuildError when the registry is
     wrong: checked against the issuers and source URLs the earlier seed files create, and
     against the regulator's table. `m` is merge()'s result (computed when not given)."""
     registry = issuer_registry.load_registry(registry_json)
@@ -291,6 +294,8 @@ def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = i
         seeded_urls |= {x["url"] for x in json.loads(lounge_sources.read_text(encoding="utf-8")).get("lists", [])
                         if x.get("url")}
     errors = issuer_registry.validate(registry, rbi_rows, existing_issuers=existing, seeded_urls=seeded_urls)
+    sitemap_rules = issuer_registry.load_sitemap_rules(sitemaps_json)
+    errors += issuer_registry.validate_sitemap_rules(sitemap_rules, registry)
     # Every issuer an earlier file creates must be in the registry, or discover never reaches it.
     listed = {i.get("id") for i in registry.get("issuers", [])}
     errors += [f"issuer {iid} is created by an earlier seed file but is not in the registry"
@@ -301,6 +306,7 @@ def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = i
         REGISTRY_SQL.name: issuer_registry.render_registry_sql(registry, rbi_rows),
         BLOCKED_SQL.name: issuer_registry.render_blocked_sql(issuer_registry.blocked_seed_urls(catalog)),
         INDEX_UPDATE_SQL.name: issuer_registry.render_index_update_sql(registry),
+        SITEMAP_RULES_SQL.name: issuer_registry.render_sitemap_rules_sql(sitemap_rules),
     }
 
 
@@ -377,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"build.py: wrote {SMS_SQL.name}")
 
-    names = f"{REGISTRY_SQL.name}, {BLOCKED_SQL.name}, {INDEX_UPDATE_SQL.name}"
+    names = f"{REGISTRY_SQL.name}, {BLOCKED_SQL.name}, {INDEX_UPDATE_SQL.name}, {SITEMAP_RULES_SQL.name}"
     try:
         stale = build_registry(args.check)
     except BuildError as e:

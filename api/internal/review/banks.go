@@ -57,6 +57,37 @@ func listingState(active bool, fetchState string, fetched *time.Time, failures i
 	return pageRead
 }
 
+// sitemapState is what is known of the bank's sitemap (decisions.md P47), kept apart
+// from its listing pages: one of its pages is one card's, and most are tied to a card.
+type sitemapState struct {
+	Result *string // of the last walk; nil when there was none
+	Off    bool    // switched off for this bank (db/seeds/issuers/sitemaps.json)
+	Pages  int     // card pages the last walk found
+	ToRead int     // pages of it that are no card's yet and wait to be read
+}
+
+// Label says it in a few words, "" before the first walk.
+func (s sitemapState) Label() string {
+	switch {
+	case s.Off:
+		return "sitemap not used"
+	case s.Result == nil:
+		return ""
+	case *s.Result == "none":
+		return "no sitemap"
+	case strings.HasPrefix(*s.Result, "failed"):
+		return "sitemap could not be read"
+	}
+	label := fmt.Sprintf("sitemap: %d card pages", s.Pages)
+	if s.Pages == 1 {
+		label = "sitemap: 1 card page"
+	}
+	if s.ToRead > 0 {
+		label += fmt.Sprintf(", %d to read", s.ToRead)
+	}
+	return label
+}
+
 type bankCard struct {
 	ID, Name, Kind string
 	Network, URL   *string
@@ -69,6 +100,7 @@ type bankRow struct {
 	ID, Name                                     string
 	Website, Type                                *string
 	Pages                                        []listingPage
+	Sitemap                                      sitemapState
 	Cards                                        []bankCard
 	Listed, Waiting, Confirmed, Rejected         int
 	WithNetwork, NoNetwork                       int // of the cards not rejected
@@ -117,6 +149,9 @@ type pageCount struct {
 func (b *bankRow) WhyNoCards() string {
 	if len(b.Cards) > 0 {
 		return ""
+	}
+	if b.Sitemap.ToRead > 0 {
+		return "Card pages from its sitemap were not read yet."
 	}
 	if len(b.Pages) == 0 {
 		return "No listing page is known for this bank."
@@ -249,8 +284,11 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
 func (s *server) bankRows(ctx context.Context) ([]*bankRow, map[string]*bankRow, error) {
 	rows, err := s.db.Query(ctx, `
 SELECT i.id, i.name, i.website, i.issuer_type, coalesce(sn.n, 0), coalesce(tp.active, 0), coalesce(tp.candidate, 0),
-       coalesce(br.n, 0), w.id IS NOT NULL
+       coalesce(br.n, 0), w.id IS NOT NULL,
+       sm.result, coalesce(sm.rules ? 'off', false), coalesce(sm.card_pages, 0), coalesce(sp.n, 0)
 FROM issuers i
+LEFT JOIN issuer_sitemaps sm ON sm.issuer_id = i.id
+LEFT JOIN (SELECT issuer_id, count(*) n FROM sources WHERE role = 'sitemap' AND active GROUP BY 1) sp ON sp.issuer_id = i.id
 LEFT JOIN (SELECT issuer_id, count(*) n FROM senders WHERE status = 'active' GROUP BY 1) sn ON sn.issuer_id = i.id
 LEFT JOIN (SELECT s.issuer_id, count(DISTINCT t.id) FILTER (WHERE t.status = 'active') active,
                   count(DISTINCT t.id) FILTER (WHERE t.status = 'candidate') candidate
@@ -269,7 +307,7 @@ ORDER BY i.name, i.id`)
 	for rows.Next() {
 		var b bankRow
 		if err := rows.Scan(&b.ID, &b.Name, &b.Website, &b.Type, &b.Senders, &b.ActiveTemplates, &b.CandidateTemplates,
-			&b.Rules, &b.BankWaits); err != nil {
+			&b.Rules, &b.BankWaits, &b.Sitemap.Result, &b.Sitemap.Off, &b.Sitemap.Pages, &b.Sitemap.ToRead); err != nil {
 			return nil, nil, err
 		}
 		out = append(out, &b)

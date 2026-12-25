@@ -12,7 +12,9 @@ package review
 // `possible_duplicate_product: <existing id>` and `network_unknown` on a card's
 // identity fact, `not_listed` on a fact of a listed card the listing page no
 // longer shows. A card with no network is flagged whether or not a conflict
-// says so. Changes to a card row (rename, network, same card as another,
+// says so. A card known only from the bank's sitemap (decisions.md P47) says so, and
+// one whose page did not settle its name (`name_check` in the fact) waits until the
+// owner renames it or says the name is right. Changes to a card row (rename, network, same card as another,
 // discontinued) write `owner_review` ledger rows, entity type `card_product`,
 // field `identity`.
 
@@ -56,6 +58,12 @@ type cardFlags struct {
 	DupConflicts       []int64
 	NotListedConflicts []int64
 	NetworkUnknown     bool
+	// NameCheck is why the name needs the owner: "name" (the page's heading and its
+	// address disagree), "category" (it may name a kind of card), or "".
+	NameCheck string
+	// SitemapOnly: the card waits and is known only from the bank's sitemap, which
+	// also lists cards no longer sold.
+	SitemapOnly bool
 }
 
 func (f *cardFlags) add(conflictID int64, detail string) {
@@ -79,7 +87,7 @@ func (f *cardFlags) add(conflictID int64, detail string) {
 const (
 	showReady   = "ready"   // nothing is missing: can be confirmed as it is
 	showNetwork = "network" // needs its network first
-	showCheck   = "check"   // a possible duplicate, off its listing page, or with no reading
+	showCheck   = "check"   // a possible duplicate, off its listing page, with an unsettled name, only in the sitemap, or with no reading
 )
 
 // Needs is the filter a card that waits for a decision belongs to, "" for any other.
@@ -87,7 +95,8 @@ func (c *discCard) Needs() string {
 	switch {
 	case !c.NeedsOwner():
 		return ""
-	case len(c.Flags.DupConflicts) > 0 || len(c.Flags.NotListedConflicts) > 0:
+	case len(c.Flags.DupConflicts) > 0 || len(c.Flags.NotListedConflicts) > 0 ||
+		c.Flags.NameCheck != "" || c.Flags.SitemapOnly:
 		return showCheck
 	case c.Network == nil:
 		return showNetwork
@@ -97,17 +106,25 @@ func (c *discCard) Needs() string {
 	return showCheck
 }
 
-// blockReason says why a card cannot be confirmed in bulk, or "" when it can.
+// blockReason says why a card cannot be confirmed, or "" when it can.
 func blockReason(network *string, f cardFlags) string {
 	switch {
 	case len(f.DupConflicts) > 0:
 		return "possible duplicate of " + f.DupOf + ": decide that first"
 	case len(f.NotListedConflicts) > 0:
 		return "no longer on the listing page: decide that first"
+	case f.NameCheck != "":
+		return "name not settled: correct it, or say it is right"
 	case network == nil:
 		return "network unknown: set it first"
 	}
 	return ""
+}
+
+// inBulk reports whether the bulk button confirms the card. One known only from the
+// bank's sitemap may no longer be sold, so the owner confirms each on its own row.
+func inBulk(network *string, f cardFlags) bool {
+	return blockReason(network, f) == "" && !f.SitemapOnly
 }
 
 // identityState summarises the identity facts of one issuer or card.
@@ -120,7 +137,10 @@ type identityState struct {
 	// The network the shown fact was staged with, and the literal line and page
 	// that state it ("" when no page does, or for a fact older than the rule).
 	FactNetwork, NetworkQuote, NetworkURL string
-	shown                                 int // rank of the fact whose quote is shown
+	// SitemapURL is the sitemap file that lists the card's page, for a card no
+	// listing page has shown; NameCheck as in cardFlags. Both of the shown fact.
+	SitemapURL, NameCheck string
+	shown                 int // rank of the fact whose quote is shown
 }
 
 var stateRank = map[string]int{"rejected": 1, "published": 2, "approved": 3, "waiting": 4}
@@ -149,12 +169,13 @@ func (s *identityState) see(id int64, state string, f identityFact) {
 	if stateRank[state] >= s.shown {
 		s.shown, s.Quote, s.SourceURL = stateRank[state], f.Quote, f.SourceURL
 		s.FactNetwork, s.NetworkQuote, s.NetworkURL = f.Network, f.NetworkQuote, f.NetworkURL
+		s.SitemapURL, s.NameCheck = f.SitemapURL, f.NameCheck
 	}
 }
 
 // identityFact is what the page shows of one identity fact.
 type identityFact struct {
-	Name, Quote, SourceURL, Network, NetworkQuote, NetworkURL string
+	Name, Quote, SourceURL, Network, NetworkQuote, NetworkURL, SitemapURL, NameCheck string
 }
 
 type discCard struct {
@@ -274,7 +295,8 @@ ORDER BY p.name, p.id`)
 	issuerState := map[string]*identityState{}
 	rows, err = s.db.Query(ctx, `
 SELECT f.id, f.entity_type, f.entity_id, f.status, f.review_decision, coalesce(f.value->>'name', ''), f.citation_quote, s.url,
-       coalesce(f.value->>'network', ''), coalesce(f.value->>'network_quote', ''), coalesce(f.value->>'network_url', '')
+       coalesce(f.value->>'network', ''), coalesce(f.value->>'network_quote', ''), coalesce(f.value->>'network_url', ''),
+       CASE WHEN f.value ? 'listing_url' THEN '' ELSE coalesce(f.value->>'sitemap_url', '') END, coalesce(f.value->>'name_check', '')
 FROM extracted_facts f JOIN sources s ON s.id = f.source_id
 WHERE f.field = 'identity' AND f.entity_type IN ('issuer', 'card_product') AND f.status <> 'superseded'
 ORDER BY f.id`)
@@ -287,7 +309,7 @@ ORDER BY f.id`)
 		var f identityFact
 		var decision *string
 		if err := rows.Scan(&fid, &typ, &id, &status, &decision, &f.Name, &f.Quote, &f.SourceURL,
-			&f.Network, &f.NetworkQuote, &f.NetworkURL); err != nil {
+			&f.Network, &f.NetworkQuote, &f.NetworkURL, &f.SitemapURL, &f.NameCheck); err != nil {
 			rows.Close()
 			return "", nil, err
 		}
@@ -401,13 +423,16 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 			c.PrintedName = c.identityState.Name
 		}
 		c.DupName = dupNames[c.Flags.DupOf]
+		if c.State == "waiting" {
+			c.Flags.NameCheck, c.Flags.SitemapOnly = c.NameCheck, c.SitemapURL != ""
+		}
 		c.Blocked = blockReason(c.Network, c.Flags)
 		switch {
 		case c.Lifecycle == "rejected":
 			i.Rejected++
 		case c.NeedsOwner():
 			i.Waiting++
-			if c.State == "waiting" && c.Blocked == "" {
+			if c.State == "waiting" && inBulk(c.Network, c.Flags) {
 				i.Confirmable++
 				i.ConfirmFacts = append(i.ConfirmFacts, c.Facts...)
 			}
@@ -687,7 +712,37 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND f.entity_id = ANY
 		}
 		out[product].add(cid, detail)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = tx.Query(ctx, `SELECT entity_id, coalesce(value->>'name_check', ''), value ? 'sitemap_url' AND NOT value ? 'listing_url'
+FROM extracted_facts
+WHERE entity_type = 'card_product' AND field = 'identity' AND entity_id = ANY($1)
+  AND status IN ('staging', 'conflict') AND review_decision IS NULL AND value ?| ARRAY['name_check', 'sitemap_url']`, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var product, check string
+		var sitemapOnly bool
+		if err := rows.Scan(&product, &check, &sitemapOnly); err != nil {
+			return nil, err
+		}
+		if check != "" {
+			out[product].NameCheck = check
+		}
+		out[product].SitemapOnly = out[product].SitemapOnly || sitemapOnly
+	}
 	return out, rows.Err()
+}
+
+// settleName clears the name_check mark of a card's waiting facts; false when none has it.
+func settleName(ctx context.Context, tx pgx.Tx, id string) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE extracted_facts SET value = value - 'name_check'
+WHERE entity_type = 'card_product' AND entity_id = $1 AND field = 'identity'
+  AND status IN ('staging', 'conflict') AND value ? 'name_check'`, id)
+	return tag.RowsAffected() > 0, err
 }
 
 func (s *server) cardLedger(ctx context.Context, tx pgx.Tx, kind, id string, old, neu map[string]any, note *string) error {
@@ -780,7 +835,7 @@ func intersect(ids []int64, keep map[int64]bool) []int64 {
 
 // confirmAll confirms what the page showed (shown, fact ids) and is still
 // undecided: the issuer's facts, and those of every card of it that has a
-// network and no open flag. A fact staged after the page was loaded is never
+// network, no open flag and a settled name, and that a listing page shows. A fact staged after the page was loaded is never
 // confirmed unseen. The cards it skips stay on the page.
 func (s *server) confirmAll(ctx context.Context, tx pgx.Tx, issuer string, issuerFacts []int64, shown map[int64]bool, note *string) (string, error) {
 	if err := s.decideFacts(ctx, tx, issuerFacts, "approved", note); err != nil {
@@ -838,7 +893,7 @@ WHERE entity_type = 'card_product' AND field = 'identity' AND status IN ('stagin
 			continue
 		}
 		seen := intersect(waiting[p], shown)
-		if len(seen) == 0 || blockReason(networks[p], *flags[p]) != "" {
+		if len(seen) == 0 || !inBulk(networks[p], *flags[p]) {
 			skipped++
 			continue
 		}
@@ -945,6 +1000,9 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 	if len(flags[c.ID].NotListedConflicts) > 0 {
 		return "", conflictErr("card %s is no longer on the listing page; keep it or mark it discontinued, then confirm", c.ID)
 	}
+	if flags[c.ID].NameCheck != "" {
+		return "", conflictErr("the name of card %s is not settled; correct it or say it is right, then confirm", c.ID)
+	}
 	if err := s.decideFacts(ctx, tx, todo, "approved", trimNote(r.PostFormValue("note"))); err != nil {
 		return "", err
 	}
@@ -1016,6 +1074,16 @@ func (s *server) editCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *ca
 		}
 		return "disc_distinct", nil
 	}
+	if r.PostFormValue("name_ok") != "" {
+		settled, err := settleName(ctx, tx, c.ID)
+		if err != nil {
+			return "", err
+		}
+		if !settled {
+			return "unchanged", nil
+		}
+		return "disc_name_ok", nil
+	}
 
 	old := c.state()
 	changed := false
@@ -1028,6 +1096,9 @@ func (s *server) editCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *ca
 		c.Aliases = addAlias(aliases, c.Name)
 		c.Name = name
 		changed = true
+		if _, err := settleName(ctx, tx, c.ID); err != nil {
+			return "", err
+		}
 	}
 	if short := strings.Join(strings.Fields(r.PostFormValue("short_name")), " "); short != "" && short != c.ShortName {
 		if len([]rune(short)) > 40 {

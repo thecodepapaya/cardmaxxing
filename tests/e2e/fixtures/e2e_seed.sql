@@ -5,6 +5,10 @@
 
 -- Seeded real-issuer sources must never be fetched by a test run.
 UPDATE sources SET active = false WHERE active;
+-- Nor may a real bank's sitemap (P47): no walk is ever due.
+INSERT INTO issuer_sitemaps (issuer_id, next_walk_after)
+SELECT id, '9999-01-01' FROM issuers
+ON CONFLICT (issuer_id) DO UPDATE SET next_walk_after = excluded.next_walk_after;
 
 INSERT INTO issuers (id, name, short_name, website)
 VALUES ('e2e-test-bank', 'E2E Test Bank', 'E2E Bank', NULL)

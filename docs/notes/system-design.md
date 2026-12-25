@@ -131,6 +131,11 @@ flowchart TD
     DI -- "yes" --> DK["Nothing minted"]
     DI -- "maybe" --> DR
     DI -- "no" --> DC["Candidate card, id minted by code,<br/>identity fact staged with citation"]
+    RG --> SM["Walk each bank's sitemap weekly, no model<br/>own request cap, safe XML (P47)"]
+    SM --> SP["Card pages by path rules,<br/>read a few a night"]
+    SP --> SN{"Heading says what<br/>the address says?"}
+    SN -- "no card" --> SX["Set aside"]
+    SN -- "yes, or the owner must check" --> DI
     DC --> DN["Networks read from stored pages, no model:<br/>one candidate per network a line states (P45)"]
     DK --> DN
     DN --> DR["Review page /discovered<br/>confirm per bank, in bulk"]

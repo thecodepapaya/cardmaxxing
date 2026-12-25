@@ -37,6 +37,11 @@ default (decisions.md D100) the same source is switched on again and read. A
 sender the server has never seen gets a template, waits on /senders, and is in
 the next snapshot once assigned.
 
+Then a bank with no listing page at all (P47, fixtures/e2e_sitemap_seed.sql): its
+sitemap is walked, the card pages it names are read the next night without the model,
+the cards wait on /discovered marked as found in the sitemap, a further night changes
+nothing, and once confirmed they are in the snapshot.
+
 Nothing here calls a real model or a real issuer.
 
 Usage:  tests/e2e/run.sh [--keep] [--allow-incomplete] [--pg-image IMAGE]
@@ -141,6 +146,9 @@ NW_PRIVATE = "private/northwind-offers.html"
 NW_BREEZE_ID = "northwind-bank-breeze-credit"
 # Two headers the server has never seen, and a scrubbed message for each.
 NW_SENDER, NW_SENDER_2 = "NWBANK", "NWCARD"
+# The bank known only from its sitemap (fixtures/e2e_sitemap_seed.sql, make_docs.py).
+ML_ISSUER = "meadowlark-bank"
+ML_LANTERN_ID, ML_THISTLE_ID = "meadowlark-bank-lantern-credit", "meadowlark-bank-thistle-debit"
 NW_SCRUBBED = ("Northwind Bank: Rs.{AMT} spent on your card XX{CARD4} at {MERCHANT} "
                "on {DATE:dd-MM-yyyy}.")
 NW_SCRUBBED_2 = ("Northwind Cards: Rs.{AMT} spent using card XX{CARD4} at {MERCHANT} "
@@ -227,7 +235,7 @@ def clean_env(**extra: str) -> dict[str, str]:
     drop = ("OPENROUTER_", "SNAPSHOT_", "DATABASE_", "APP_TOKEN", "PUBLIC_ADDR", "VIRTUAL_ENV",
             "INTERNAL_ADDR", "MIGRATIONS_DIR", "SEEDS_DIR", "TEMPLATE_", "PG", "REVIEW_",
             "CLIENT_IP_HEADER", "STATUS_MAX_SNAPSHOT_AGE", "SHUTDOWN_TIMEOUT",
-            "FETCH_", "DISCOVER_", "EXTRACT_", "LLM_", "SCRAPER_")
+            "FETCH_", "SITEMAP_", "DISCOVER_", "EXTRACT_", "LLM_", "SCRAPER_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     env.update(extra)
     return env
@@ -359,7 +367,15 @@ class _DocsHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         type(self).hits.append(self.path)
-        super().do_GET()
+        sitemap = make_docs.meadowlark_sitemaps(f"http://{self.headers['Host']}").get(self.path)
+        if sitemap is None:
+            super().do_GET()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/xml")
+        self.send_header("Content-Length", str(len(sitemap)))
+        self.end_headers()
+        self.wfile.write(sitemap)
 
     def log_message(self, *args: Any) -> None:  # quiet
         pass
@@ -1953,6 +1969,110 @@ def phase_discovery(ctx: Ctx) -> None:
           default_ignores_robots, needs=["D14"])
 
 
+def phase_sitemap(ctx: Ctx) -> None:
+    """A bank with a sitemap and no listing page (P47)."""
+    r = ctx.report
+    ml: dict[str, Any] = {}
+
+    def night(label: str) -> tuple[dict, list[str]]:
+        before, calls = len(_DocsHandler.hits), len(fake_requests(ctx.fake_scraper))
+        run_scraper(ctx, label)
+        run = q1(ctx.dsn, "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 1")
+        check(run["status"] == "succeeded", f"{label}: {run['status']} ({run['error']})")
+        ml["calls"] = fake_requests(ctx.fake_scraper)[calls:]
+        return run, [h.split("?", 1)[0] for h in _DocsHandler.hits[before:]]
+
+    def rows(table: str) -> list[dict]:
+        where = "entity_id LIKE 'meadowlark%%'" if table == "extracted_facts" else "issuer_id = %s"
+        return q(ctx.dsn, f"SELECT * FROM {table} WHERE {where} ORDER BY id",
+                 () if table == "extracted_facts" else (ML_ISSUER,))
+
+    def walked() -> None:
+        with db(ctx.dsn) as c:
+            c.execute((FIXTURES / "e2e_sitemap_seed.sql").read_text()
+                      .replace("{{DOCS_BASE_URL}}", ctx.docs_base))
+        ml["version"] = q1(ctx.dsn, "SELECT max(version) AS v FROM catalog_snapshots")["v"]
+        run, hits = night("run-sitemap-a")
+        check("/sitemap.xml" in hits and "/maps/cards.xml.gz" in hits, f"paths requested: {hits}")
+        check("/maps/blog.xml" not in hits, "a blog's sitemap was asked for")
+        got = sorted(s["url"].removeprefix(ctx.docs_base + "/") for s in rows("sources"))
+        check(got == sorted(make_docs.MEADOWLARK_PAGES), f"pages registered: {got}")
+        for s in rows("sources"):
+            check((s["role"], s["origin"], s["sitemap_url"], s["last_sha256"]) ==
+                  ("sitemap", "discovered", f"{ctx.docs_base}/maps/cards.xml.gz", None), f"{s}")
+        walk = q1(ctx.dsn, "SELECT * FROM issuer_sitemaps WHERE issuer_id = %s", (ML_ISSUER,))
+        check((walk["result"], walk["files"], walk["card_pages"]) == ("ok", 2, 3), f"{walk}")
+        stats = run["stats"]["fetch"]
+        check((stats["sitemaps_walked"], stats["sitemap_pages_added"]) == (1, 3), f"stats {stats}")
+        check(not rows("card_products"), "a card was proposed before its page was read")
+    r.run("M1", "a bank's sitemap (an index, a gzip file) is walked: its card pages are registered, "
+          "and junk, a blog's file and other sites are not", walked, needs=["D1"])
+
+    def proposed() -> None:
+        run, hits = night("run-sitemap-b")
+        check("/sitemap.xml" not in hits, "the sitemap was read again within the week")
+        check(all("/" + p in hits for p in make_docs.MEADOWLARK_PAGES), f"paths requested: {hits}")
+        cards = {c["id"]: c for c in rows("card_products")}
+        check({i: (c["name"], c["card_kind"], c["network"], c["lifecycle"]) for i, c in cards.items()}
+              == {ML_LANTERN_ID: (make_docs.LANTERN_NAME, "credit", "rupay", "candidate"),
+                  ML_THISTLE_ID: (make_docs.THISTLE_NAME, "debit", "visa", "candidate")}, f"{cards}")
+        for f in rows("extracted_facts"):
+            name = cards[f["entity_id"]]["name"]
+            check(f["value"]["sitemap_url"] == f"{ctx.docs_base}/maps/cards.xml.gz" and
+                  "name_check" not in f["value"] and name in f["citation_quote"], f"{f}")
+        check(not ml["calls"], f"the model was called: {[c['kind'] for c in ml['calls']]}")
+        stats = run["stats"]["discover"]
+        check((stats["sitemap_pages"], stats["sitemap_candidates"], stats["sitemap_not_cards"])
+              == (3, 2, 1), f"stats {stats}")
+        check(q1(ctx.dsn, "SELECT max(version) AS v FROM catalog_snapshots")["v"] == ml["version"],
+              "an unconfirmed card built a snapshot")
+    r.run("M2", "the next run reads those pages without the model: each card's own page names it, "
+          "code mints the ids, and a page about several cards proposes nothing", proposed, needs=["M1"])
+
+    def stable() -> None:
+        keep = ("card_products", "extracted_facts")
+        before = {t: rows(t) for t in keep}
+        urls = [s["url"] for s in rows("sources")]
+        with db(ctx.dsn) as c:  # a week later: the sitemap is due again
+            c.execute("UPDATE pipeline_runs SET run_date = run_date - 60")
+            c.execute("UPDATE issuer_sitemaps SET next_walk_after = NULL WHERE issuer_id = %s",
+                      (ML_ISSUER,))
+        run, hits = night("run-sitemap-c")
+        check("/sitemap.xml" in hits, "the sitemap was not read again")
+        check({t: rows(t) for t in keep} == before, "a second walk changed a card or a fact")
+        check([s["url"] for s in rows("sources")] == urls, "a second walk added a source")
+        check(run["stats"]["fetch"]["sitemap_pages_added"] == 0, f"{run['stats']['fetch']}")
+    r.run("M3", "a second walk of the same sitemap changes nothing", stable, needs=["M2"])
+
+    def confirmed() -> None:
+        with http_client() as c:
+            page = c.get(ctx.public + "/review/discovered", params={"open": ML_ISSUER}).text
+            check(page.count("found in the bank's sitemap") == 2, "the cards are not marked")
+            for text in (make_docs.LANTERN_NAME, make_docs.THISTLE_NAME, "/maps/cards.xml.gz",
+                         "/credit-cards/lantern-credit-card.html"):
+                check(text in page, f"/review/discovered does not show {text!r}")
+            # Known only from the sitemap: never by the bank's button, only one by one.
+            facts = [f["id"] for f in rows("extracted_facts")]
+            resp = c.post(ctx.internal + f"/discovered/issuers/{ML_ISSUER}/confirm-all",
+                          data={"fact": facts})
+            check(resp.status_code == 303 and "confirmed=0" in resp.headers["location"],
+                  f"confirm-all -> {resp.status_code} {resp.headers.get('location')}")
+            for card in (ML_LANTERN_ID, ML_THISTLE_ID):
+                resp = c.post(ctx.internal + f"/discovered/products/{card}/confirm")
+                check(resp.status_code == 303, f"confirm {card} -> {resp.status_code}")
+        night("run-sitemap-d")
+        with http_client() as c:
+            _meta, doc = served_snapshot(ctx, c)
+        products = {p["id"]: p for p in doc["products"] if p["issuer_id"] == ML_ISSUER}
+        check(set(products) == {ML_LANTERN_ID, ML_THISTLE_ID}, f"in the snapshot: {sorted(products)}")
+        cites = products[ML_LANTERN_ID]["citations"]
+        check(cites[0]["url"] == f"{ctx.docs_base}/credit-cards/lantern-credit-card.html",
+              f"citations {cites}")
+    r.run("M4", "/review/discovered marks them as found in the bank's sitemap, the bank's button "
+          "leaves them alone; confirmed one by one, they are in "
+          "the next snapshot, cited from their own pages", confirmed, needs=["M3"])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true", help="keep logs and binaries (not containers)")
@@ -1973,6 +2093,7 @@ def main(argv: list[str] | None = None) -> int:
         phase_api(ctx)
         phase_owner_review(ctx)
         phase_discovery(ctx)
+        phase_sitemap(ctx)
     except KeyboardInterrupt:
         print("interrupted; cleaning up", file=sys.stderr)
         stack.close()

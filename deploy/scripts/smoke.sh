@@ -265,8 +265,8 @@ RUN="$(psql_q -c "SELECT status FROM pipeline_runs ORDER BY id DESC LIMIT 1")"
 psql_q -c "SELECT 'published facts: '||count(*) FROM extracted_facts WHERE status='published'" | sed 's/^/      /'
 # The budgets reach the scraper container (deploy/docker-compose.yml); the smoke env sets only the delay.
 budgets="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint sh scraper -c \
-  'echo "$FETCH_MAX_REQUESTS $FETCH_MAX_PER_HOST $FETCH_HOST_DELAY_S $FETCH_MAX_STORE_MB $DATABASE_MAX_MB $DISCOVER_MAX_CALLS $DISCOVER_MAX_SOURCES_PER_PRODUCT $EXTRACT_MAX_CALLS $LLM_MAX_COST_USD"' 2>/dev/null || true)"
-[ "$budgets" = "800 60 0 100 800 30 6 150 2.00" ] && pass "scraper budgets set from the env ($budgets)" || fail "scraper budgets: '$budgets'"
+  'echo "$FETCH_MAX_REQUESTS $FETCH_MAX_PER_HOST $FETCH_HOST_DELAY_S $FETCH_MAX_STORE_MB $DATABASE_MAX_MB $DISCOVER_MAX_CALLS $DISCOVER_MAX_SOURCES_PER_PRODUCT $SITEMAP_MAX_REQUESTS $SITEMAP_MAX_PAGES_PER_ISSUER $SITEMAP_MAX_PAGES $EXTRACT_MAX_CALLS $LLM_MAX_COST_USD"' 2>/dev/null || true)"
+[ "$budgets" = "800 60 0 100 800 30 6 80 8 80 150 2.00" ] && pass "scraper budgets set from the env ($budgets)" || fail "scraper budgets: '$budgets'"
 # Any bank, any card (P37): an invented bank with only a listing page.
 n="$(psql_q -c "SELECT count(*) FROM card_products WHERE issuer_id = 'northwind-bank' AND lifecycle = 'candidate'")"
 [ "$n" = 3 ] && pass "discover proposed 3 candidate cards from the listing page" || fail "candidate cards of northwind-bank: $n"

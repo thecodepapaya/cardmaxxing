@@ -104,6 +104,30 @@ func TestBanksPageCounts(t *testing.T) {
 	}
 }
 
+// TestBanksSitemap: a bank's sitemap is told apart from its listing pages, and its pages
+// are no listing pages of the bank.
+func TestBanksSitemap(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`INSERT INTO issuers (id, name, short_name) VALUES ('m-ok', 'A', 'A'), ('m-none', 'B', 'B'), ('m-bad', 'C', 'C'), ('m-off', 'D', 'D'), ('m-new', 'E', 'E')`)
+	e.exec(`INSERT INTO issuer_sitemaps (issuer_id, rules, result, card_pages) VALUES
+	  ('m-ok', '{}', 'ok', 3), ('m-none', '{}', 'none', 0), ('m-bad', '{}', 'failed: <b>HTTP 403</b>', 0), ('m-off', '{"off": "too many files"}', NULL, 0)`)
+	e.exec(`INSERT INTO sources (url, tier, source_type, format, issuer_id, role, origin, sitemap_url, active) SELECT
+	  'https://a.example/credit-cards/' || n, 2, 'issuer_page', 'html', 'm-ok', 'sitemap', 'discovered', 'https://a.example/sitemap.xml', n < 3
+	  FROM generate_series(1, 3) n`)
+	contains(t, e.get("/banks"), "<b>0</b>Listing pages answer", "0 not fetched yet")
+	for id, want := range map[string]string{
+		"m-ok":   `none known</span><span class="row muted">sitemap: 3 card pages, 2 to read</span>`,
+		"m-none": "no sitemap", "m-bad": "sitemap could not be read", "m-off": "sitemap not used", "m-new": "none known</span></td>",
+	} {
+		if row := e.bankRowHTML(id, "/banks"); !strings.Contains(row, want) {
+			t.Errorf("%s: no %q in\n%s", id, want, row)
+		}
+	}
+	if row := e.bankRowHTML("m-ok", "/banks"); !strings.Contains(row, "No cards: Card pages from its sitemap were not read yet.") {
+		t.Errorf("m-ok: the page does not say why it has no card\n%s", row)
+	}
+}
+
 func TestBanksPageWithNoData(t *testing.T) {
 	e := newEnv(t)
 	contains(t, e.get("/banks"), "No banks yet.", "<b>0</b>Banks known", "<b>none</b>Snapshot on phones", "<b>none</b>Last nightly run")

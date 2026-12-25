@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -32,6 +33,7 @@ from .http import (
 from .normalise import decode_html, html_main_text, sha256_hex
 from .render import Renderer, default_renderer
 from .robots import RobotsCache
+from .sitemaps import SitemapCounts, due_issuers, walk_sitemaps
 
 log = logging.getLogger("scraper.fetch")
 
@@ -183,15 +185,23 @@ def _waiting_since(src: Any) -> datetime:
 
 
 def _work_order(sources: list[Any], now: datetime) -> list[Any]:
-    """`sources` (in priority order) with those that may be asked tonight first, every
-    fourth place among them going to the one that has been due longest."""
+    """`sources` (in priority order) with those that may be asked tonight first: banks'
+    listing pages, then documents and cards' pages, then pages known only from a
+    sitemap, so no cap is used up on a later group while an earlier one waits. Listing
+    pages are few and due weekly, so they leave most nights to the rest. In the first
+    two groups every fourth place goes to the source that has been due longest."""
 
     def due(src: Any) -> bool:
         held = src["next_fetch_after"] is not None and src["next_fetch_after"] > now
         return src["active"] and not held and is_due(src["last_fetched_at"], src["cadence"], now)
 
+    waiting = [s for s in sources if due(s)]
     return [
-        *with_share_for_oldest([s for s in sources if due(s)], _waiting_since),
+        *with_share_for_oldest([s for s in waiting if s["role"] == "index"], _waiting_since),
+        *with_share_for_oldest(
+            [s for s in waiting if s["role"] not in ("index", "sitemap")], _waiting_since
+        ),
+        *(s for s in waiting if s["role"] == "sitemap"),
         *(s for s in sources if not due(s)),
     ]
 
@@ -238,6 +248,9 @@ def fetch_sources(
     never retried. Every failed night raises sources.consecutive_errors, which holds
     the source for 7 days at 3 and blocks it at 6.
 
+    Banks' listing pages (role 'index') come first (_work_order). Pages known from a
+    bank's sitemap (role 'sitemap') come last and have caps of their own; the sitemaps themselves are walked at the end (sitemaps.py).
+
     Every source ends in exactly one of changed, signals, unchanged, errors or
     skipped, except those a cap left out. disallowed, needs_render and a source
     passed over for its back-off are also in skipped; a source put on hold or
@@ -277,6 +290,7 @@ def fetch_sources(
         sources = conn.execute(
             """SELECT s.id, s.url, s.tier, s.format, s.cadence, s.active, s.last_fetched_at,
                       s.last_sha256, s.last_text_sha256, s.next_fetch_after, s.created_at,
+                      s.role, s.issuer_id, s.sitemap_url,
                       coalesce(i.domains, '{}') AS hosts
                FROM sources s LEFT JOIN issuers i ON i.id = s.issuer_id
                ORDER BY s.priority DESC, s.consecutive_errors ASC,
@@ -301,6 +315,8 @@ def fetch_sources(
         conn.rollback()
         raise
     sources = _work_order(sources, now)
+    sitemaps_due = due_issuers(conn, now) if limits.sitemap_max_requests > 0 else []
+    conn.commit()
     # The database may grow by this much tonight; what an earlier pass stored is in its size.
     room = database_max_mb * MB - database_size(conn)
     stored_before = stored
@@ -315,8 +331,13 @@ def fetch_sources(
         if row is not None and (row["outcome"] != "skipped" or row["http_status"] is not None):
             host = host_of(src["url"])
             spent[host] = spent.get(host, 1) + 1
+    # Requests kept back for the sitemaps, which are read after the sources.
+    kept_back = min(limits.sitemap_max_requests, max_requests // 4) if sitemaps_due else 0
     budget = Budget(
-        max_requests, max_per_host, spent_total=sum(spent.values()), spent_per_host=spent
+        max_requests - kept_back,
+        max_per_host,
+        spent_total=sum(spent.values()),
+        spent_per_host=spent,
     )
     fetcher = PoliteFetcher(http, delay=delay, sleep=sleep, clock=clock, budget=budget)
     robots = RobotsCache(
@@ -333,6 +354,15 @@ def fetch_sources(
     thin: list[tuple[int, int]] = []
     failures: list[tuple[int, FetchError]] = []
     docs: list[tuple[Any, FetchedDocument]] = []
+    # Pages known from a sitemap, asked for tonight: per issuer, an earlier pass included.
+    sitemap_asked = Counter(
+        s["issuer_id"]
+        for s in sources
+        if s["sitemap_url"] is not None
+        and s["id"] in earlier
+        and (earlier[s["id"]]["outcome"] != "skipped" or earlier[s["id"]]["http_status"])
+    )
+    sitemap_left = 0
 
     for src in sources:
         sid = src["id"]
@@ -374,6 +404,14 @@ def fetch_sources(
             else:
                 errors += 1  # its earlier error row stands
             continue
+        if src["role"] == "sitemap" and row is None:
+            if (
+                sitemap_asked[src["issuer_id"]] >= limits.sitemap_max_pages_per_issuer
+                or sitemap_asked.total() >= limits.sitemap_max_pages
+            ):
+                sitemap_left += 1
+                continue
+            sitemap_asked[src["issuer_id"]] += 1
         cap = budget.exhausted(host)
         if storage_full is None and stored - stored_before >= room:
             storage_full = (
@@ -541,6 +579,18 @@ def fetch_sources(
     except BaseException:
         conn.rollback()
         raise
+    maps = SitemapCounts()
+    if sitemaps_due and storage_full is None:
+        budget.max_total = max_requests
+        maps = walk_sitemaps(
+            conn,
+            sitemaps_due,
+            fetcher=fetcher,
+            robots=robots,
+            now=now,
+            max_requests=limits.sitemap_max_requests,
+            out_of_time=lambda: deadline is not None and clock() >= deadline,
+        )
     return FetchStageResult(
         changed=changed,
         unchanged=unchanged,
@@ -557,6 +607,11 @@ def fetch_sources(
         robots_unreadable=", ".join(robots.unreadable_hosts) or None,
         robots_ignored=robots.ignored,
         partial_reason=f"{storage_full}; {left_due} due sources left" if storage_full else None,
+        sitemaps_walked=maps.walked,
+        sitemaps_failed=maps.failed,
+        sitemaps_left=maps.left,
+        sitemap_pages_added=maps.pages_added,
+        sitemap_pages_left=sitemap_left,
     )
 
 

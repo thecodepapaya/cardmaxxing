@@ -338,7 +338,7 @@ class PoliteFetcher:
                 return bytes(body[:cut_at])
             pdf = named_pdf or body[:1024].lstrip().startswith(b"%PDF-")
             limit = MAX_PDF_BYTES if pdf else MAX_PAGE_BYTES
-            if len(body) > limit:
+            if cut_at is None and len(body) > limit:
                 raise FetchError(f"response larger than {limit} bytes", resp.status_code)
             if self._clock() - started > MAX_RESPONSE_S:
                 raise FetchError(

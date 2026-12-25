@@ -901,6 +901,38 @@ def test_stage_store_budget_leaves_the_rest_due(conn, monkeypatch):
 
 
 @pytestmark_db
+def test_stage_every_due_listing_page_is_read_before_documents_use_up_the_store(conn, monkeypatch):
+    """Production, 2026-12-25: heavy high-priority pages used up FETCH_MAX_STORE_MB two
+    runs in a row, and 29 banks' listing pages were never asked for."""
+    monkeypatch.setattr("scraper.fetch.stage.MB", 1000)
+    paths = [f"/doc/{i}" for i in range(4)] + [f"/list/{i}" for i in range(2)] + ["/map/0"]
+    web = Web({(NW, p): page(f"Northwind {p}") for p in paths})
+    issuer = "INSERT INTO issuers (id, name, short_name) VALUES ('nw', 'Northwind', 'NW')"
+    conn.execute(issuer)
+    add_source(
+        conn, f"https://{NW}/map/0", issuer_id="nw", role="sitemap", priority=100,
+        cadence="monthly", origin="discovered", sitemap_url=f"https://{NW}/sitemap.xml",
+    )  # fmt: skip
+    for i in range(4):
+        role = ("product", "document")[i % 2]
+        add_source(conn, f"https://{NW}/doc/{i}", role=role, priority=90, cadence="monthly")
+    for i in range(2):
+        add_source(conn, f"https://{NW}/list/{i}", role="index", issuer_id="nw", cadence="weekly")
+
+    def asked(n: int) -> list[str]:
+        web.log.clear()
+        go_night(conn, n, web, max_store_mb=1, database_max_mb=10**6)
+        return [p for p in web.paths(NW) if p != "/robots.txt"]
+
+    # The cap ends the first night after three pages, both listing pages among them.
+    assert asked(0) == ["/list/0", "/list/1", "/doc/0"]
+    # They are due again in a week, so the following nights belong to the rest.
+    assert asked(1) == ["/doc/1", "/doc/2", "/doc/3"]
+    assert asked(2) == ["/map/0"]
+    assert asked(7) == ["/list/0", "/list/1"]
+
+
+@pytestmark_db
 def test_stage_at_the_database_ceiling_asks_for_nothing_and_is_partial(conn):
     web = Web({(NW, "/cards/a"): page("Northwind Azure Card")})
     sid = add_source(conn, f"https://{NW}/cards/a")
@@ -1231,7 +1263,9 @@ def production_shaped(conn) -> tuple[Web, list[int], list[int]]:
 
 
 @pytestmark_db
-def test_production_upgrade_the_thirteen_sources_are_due_and_fetched(conn):
+def test_production_upgrade_the_thirteen_sources_are_due_and_fetched(conn, monkeypatch):
+    # The seeded banks' sitemaps have tests of their own (test_sitemaps.py).
+    monkeypatch.setattr("scraper.fetch.stage.due_issuers", lambda *_: [])
     web, pdfs, axis = production_shaped(conn)
 
     # Before D100 (the same as FETCH_OBEY_ROBOTS=true): 8 switched off, Axis never asked.

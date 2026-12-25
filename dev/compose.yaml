@@ -118,7 +118,7 @@ services:
       SNAPSHOT_SIGNING_KEY: 6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=
       SNAPSHOT_KEY_ID: test-2026-01
       # One local document server: no wait between two requests to it. The other budgets (FETCH_MAX_*, DATABASE_MAX_MB,
-      # DISCOVER_*, EXTRACT_MAX_CALLS, LLM_MAX_COST_USD, RUN_TIME_LIMIT_S) keep the scraper's defaults, which a synthetic run never reaches.
+      # DISCOVER_*, SITEMAP_*, EXTRACT_MAX_CALLS, LLM_MAX_COST_USD, RUN_TIME_LIMIT_S) keep the scraper's defaults, which a synthetic run never reaches.
       FETCH_HOST_DELAY_S: "0"
       # As in production (decisions.md D100): robots.txt rules are not enforced, so the page under /private/ is read too.
       FETCH_OBEY_ROBOTS: "false"

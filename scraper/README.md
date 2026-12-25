@@ -9,11 +9,20 @@ Fetch stores every raw document, PDF or HTML, exactly as served under the sha256
 Fetch is polite and bounded (server-interfaces.md 4.4):
 
 - `robots.txt` is fetched once per host and night, and a longer `Crawl-delay` in it is honoured. Its rules are not enforced (`FETCH_OBEY_ROBOTS=false`, the default; the owner's decision, decisions.md D100): every source is requested whatever robots.txt says or when it cannot be read, `stats.fetch.robots_ignored` counts the requests it forbids, and a source an earlier night set `disallowed` is switched on again. With `FETCH_OBEY_ROBOTS=true` it is obeyed for our user agent and `*`: a disallowed URL is not requested and its source becomes inactive with `fetch_state = 'disallowed'`; a robots.txt that cannot be fetched holds that host back for the night; a 404 means allowed.
-- Budgets: `FETCH_HOST_DELAY_S` between two requests to one host, at most `FETCH_MAX_PER_HOST` requests to a host and `FETCH_MAX_REQUESTS` in all per night, and at most `FETCH_MAX_STORE_MB` of new documents. What does not fit stays due; sources are taken by `priority`, then fewest failures, then oldest first, with every fourth place for the one due longest. At `DATABASE_MAX_MB` fetch and discover do nothing and the run is `partial`.
+- Budgets: `FETCH_HOST_DELAY_S` between two requests to one host, at most `FETCH_MAX_PER_HOST` requests to a host and `FETCH_MAX_REQUESTS` in all per night, and at most `FETCH_MAX_STORE_MB` of new documents. What does not fit stays due; banks' listing pages are taken first and pages known only from a sitemap last; within each group sources go by `priority`, then fewest failures, then oldest first, with every fourth place for the one due longest. At `DATABASE_MAX_MB` fetch and discover do nothing and the run is `partial`.
 - A 403, 429, time-out or connection error is not retried. After 3 failed nights in a row, whatever the failure, the source waits 7 days; after 6 it is `blocked` and inactive until the owner turns it on again (deploy/README.md). One user agent, no proxies.
 - A redirect is followed only on the source's own host or the issuer's `domains`, never to a private address or an unusual port. A page may be 5 MB and a PDF 20 MB.
 - A page with under 200 characters of text is a script shell: `fetch_state = 'needs_render'`, never sent to the model.
 - HTML whose normalised text did not change is not stored again; PDFs are unchanged only when their bytes are.
+
+## Sitemaps
+
+At the end of fetch each bank's sitemap is walked, about once a week and without a model (`fetch/sitemaps.py`; server-interfaces.md 4.4, "Sitemaps"; decisions.md P47).
+
+- It uses the stage's own fetcher, so every politeness rule above holds, and `SITEMAP_MAX_REQUESTS` requests kept back for it (`0` turns it off). A walk that fails is tried again after two weeks and costs no source anything.
+- Path rules that name no bank (`core/cardpaths.py`) keep the pages that look like one card's own. What one bank files differently is data: `db/seeds/issuers/sitemaps.json`.
+- Kept pages become sources (`role = 'sitemap'`), read from the next night on after everything else, at most `SITEMAP_MAX_PAGES_PER_ISSUER` a bank. Extract never reads them.
+- Discover reads each once (`discover/pagename.py`): the name is the part of the page's heading that says what its address says, quoted. The page is tied to the card it belongs to, proposes a candidate, or is set aside.
 
 ## Discover
 
@@ -93,10 +102,13 @@ The rules are in server-interfaces.md 4.4.
 | `FETCH_MAX_PER_HOST` | HTTP requests a night to one host | `60` |
 | `FETCH_HOST_DELAY_S` | seconds between two requests to one host | `5` |
 | `FETCH_OBEY_ROBOTS` | `true` enforces the sites' robots.txt rules; `false` requests every source regardless (D100) | `false` |
-| `FETCH_MAX_STORE_MB` | MB of new documents stored a night | `100` |
+| `FETCH_MAX_STORE_MB` | MB of new documents stored a night, counted before compression | `100` |
 | `DATABASE_MAX_MB` | database size at which fetch and discover add nothing more | `800` |
 | `DISCOVER_MAX_CALLS` | model calls a night for listing pages | `30` |
 | `DISCOVER_MAX_SOURCES_PER_PRODUCT` | sources discover may add for one card | `6` |
+| `SITEMAP_MAX_REQUESTS` | requests a night for banks' sitemaps, out of `FETCH_MAX_REQUESTS`; `0` for none, else 20 or more | `80` |
+| `SITEMAP_MAX_PAGES_PER_ISSUER` | pages known only from one bank's sitemap, asked for a night | `8` |
+| `SITEMAP_MAX_PAGES` | the same over all banks | `80` |
 | `EXTRACT_MAX_CALLS` | model calls a night for extract | `150` |
 | `LLM_MAX_COST_USD` | model cost a night, discover and extract together | `2.00` |
 | `RUN_TIME_LIMIT_S` | seconds a run may take; `0` for no limit. `nightly.sh` sets it from `NIGHTLY_TIMEOUT` | `10800` |

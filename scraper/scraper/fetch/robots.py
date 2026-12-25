@@ -79,6 +79,14 @@ class RobotsCache:
             self.ignored += 1
             log.info("robots.txt forbids %s; FETCH_OBEY_ROBOTS is off, so it is requested", url)
 
+    def sitemaps(self, site: str) -> list[str]:
+        """The ``Sitemap:`` lines of the robots.txt of `site` (scheme and host), read now
+        if tonight has not yet; none when there is no robots.txt or it cannot be read.
+        Raises what `check` raises."""
+        self.check(f"{site}/")
+        rules = self._rules.get(site)
+        return list((rules.site_maps() if rules is not None else None) or ())
+
     def _load(self, site: str) -> RobotFileParser | None:
         robots_url = f"{site}/robots.txt"
         host = host_of(robots_url)

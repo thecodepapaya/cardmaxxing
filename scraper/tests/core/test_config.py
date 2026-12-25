@@ -115,6 +115,11 @@ def test_budget_defaults_and_overrides():
     s = load_settings(BASE)
     assert (s.fetch_max_requests, s.fetch_max_per_host, s.fetch_host_delay_s) == (800, 60, 5.0)
     assert (s.discover_max_calls, s.discover_max_sources_per_product) == (30, 6)
+    assert (s.sitemap_max_requests, s.sitemap_max_pages_per_issuer, s.sitemap_max_pages) == (
+        80,
+        8,
+        80,
+    )
     assert (s.extract_max_calls, s.llm_max_cost_usd) == (150, 2.0)
     assert (s.fetch_max_store_mb, s.database_max_mb, s.run_time_limit_s) == (100, 800, 10800)
     assert s.fetch_obey_robots is False and Settings.fetch_obey_robots is False  # D100
@@ -125,6 +130,9 @@ def test_budget_defaults_and_overrides():
             "FETCH_MAX_PER_HOST": " 3 ",
             "FETCH_HOST_DELAY_S": "0.5",
             "DISCOVER_MAX_CALLS": "0",
+            "SITEMAP_MAX_REQUESTS": "0",
+            "SITEMAP_MAX_PAGES_PER_ISSUER": "2",
+            "SITEMAP_MAX_PAGES": "9",
             "DISCOVER_MAX_SOURCES_PER_PRODUCT": "4",
             "EXTRACT_MAX_CALLS": "9",
             "LLM_MAX_COST_USD": "0.25",
@@ -139,6 +147,11 @@ def test_budget_defaults_and_overrides():
         assert load_settings({**BASE, "FETCH_OBEY_ROBOTS": off}).fetch_obey_robots is False
     assert (s.fetch_max_requests, s.fetch_max_per_host, s.fetch_host_delay_s) == (40, 3, 0.5)
     assert (s.discover_max_calls, s.discover_max_sources_per_product) == (0, 4)
+    assert (s.sitemap_max_requests, s.sitemap_max_pages_per_issuer, s.sitemap_max_pages) == (
+        0,
+        2,
+        9,
+    )
     assert (s.extract_max_calls, s.llm_max_cost_usd) == (9, 0.25)
     assert (s.fetch_max_store_mb, s.database_max_mb, s.run_time_limit_s) == (7, 2000, 0)
     assert "llm_max_cost_usd=0.25" in repr(s) and "sk-test" not in repr(s)
@@ -150,6 +163,7 @@ def test_budget_defaults_and_overrides():
         ("FETCH_MAX_REQUESTS", "-1"),
         ("FETCH_MAX_PER_HOST", "1.5"),
         ("DISCOVER_MAX_CALLS", "many"),
+        ("SITEMAP_MAX_REQUESTS", "-1"),
         ("EXTRACT_MAX_CALLS", "1e3"),
         ("FETCH_HOST_DELAY_S", "-2"),
         ("LLM_MAX_COST_USD", "nan"),

@@ -332,13 +332,41 @@ class CheckUrlsTest(unittest.TestCase):
         self.assertFalse(v("http 404", False, {"confirmed_by": "web search"}))
 
 
+class SitemapRulesTest(unittest.TestCase):
+    def errors(self, **rules) -> list[str]:
+        doc = {"format": 1, "issuers": {"northwind": {"why": "Cards are under /plastic.", **rules}}}
+        return reg.validate_sitemap_rules(doc, registry(NORTHWIND))
+
+    def test_good_rules(self):
+        self.assertEqual(self.errors(sitemaps=["https://northwind.example/in.xml"],
+                                     include=[{"path": "/plastic/*", "kind": "credit"}, {"path": "/x/*-card"}],
+                                     exclude=["/old/**"]), [])
+        self.assertEqual(self.errors(off="files are by month"), [])
+
+    def test_bad_rules(self):
+        for rules in ({}, {"exclud": ["/a"]}, {"off": ""}, {"off": "x", "exclude": ["/a"]},
+                      {"sitemaps": ["https://elsewhere.example/s.xml"]}, {"sitemaps": ["http://northwind.example/s.xml"]},
+                      {"exclude": ["a"]}, {"exclude": ["/A"]}, {"exclude": ["/a/**/b"]}, {"exclude": ["/a?b"]},
+                      {"include": [{"path": "/a/*", "kind": "prepaid"}]}, {"include": [{"path": "/a", "name": "Aurora"}]}):
+            with self.subTest(rules=rules):
+                self.assertTrue(self.errors(**rules))
+        self.assertTrue(reg.validate_sitemap_rules({"format": 1, "issuers": {"nobody": {"why": "x", "off": "y"}}},
+                                                   registry(NORTHWIND)))
+
+    def test_the_sql_writes_only_what_differs(self):
+        sql = reg.render_sitemap_rules_sql({"issuers": {"northwind": {"why": "It's so.", "exclude": ["/old/**"]}}})
+        self.assertIn("""('northwind', '{"exclude": ["/old/**"]}'::jsonb)""", sql)
+        self.assertIn("WHERE issuer_sitemaps.rules IS DISTINCT FROM excluded.rules", sql)
+        self.assertNotIn("It's so", sql)
+
+
 class RepoRegistryTest(unittest.TestCase):
     """The real files, as a whole."""
 
     def test_the_registry_validates_and_the_generated_files_are_current(self):
         outputs = build.registry_outputs()
         self.assertEqual(sorted(outputs), ["0310_issuer_registry.sql", "0311_blocked_sources_inactive.sql",
-                                           "0314_index_sources_update.sql"])
+                                           "0314_index_sources_update.sql", "0315_issuer_sitemap_rules.sql"])
         for name, text in outputs.items():
             self.assertEqual((SEEDS / name).read_text(encoding="utf-8"), text, f"{name} is stale")
 

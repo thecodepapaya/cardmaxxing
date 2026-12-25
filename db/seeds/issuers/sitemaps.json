@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "about": "What a bank's sitemap files differently from the generic path rules (scraper/scraper/core/cardpaths.py). Hand-edited; see README.md, 'Sitemap rules'. A path is matched in lower case, without its page suffix (.html); * is any text within one segment, a last ** any number of segments. Never a card's name: only how a site files its pages.",
+  "issuers": {
+    "american-express": {
+      "why": "robots.txt names a worldwide index; the Indian pages are in en-in-sitemap.xml, filed under apply/personal.",
+      "sitemaps": ["https://www.americanexpress.com/en-in-sitemap.xml"],
+      "include": [
+        {"path": "/en-in/credit-cards/apply/personal/*", "kind": "credit"},
+        {"path": "/en-in/charge-cards/apply/personal/*", "kind": "credit"}
+      ],
+      "exclude": ["/en-in/travel/**", "/en-in/benefits/**", "/en-in/business/**"]
+    },
+    "icici": {
+      "why": "Service pages filed beside the cards.",
+      "exclude": ["/personal-banking/cards/debit-card/requested-for-*", "/personal-banking/cards/debit-card/tcs-*", "/personal-banking/cards/existing-*"]
+    },
+    "idfc-first": {
+      "why": "Cards filed under a card family's own page.",
+      "include": [{"path": "/credit-card/metal-credit-card/*", "kind": "credit"}]
+    },
+    "iob": {
+      "why": "648 child files, none named after cards; its listing pages are read.",
+      "off": "too many files to walk"
+    },
+    "jana": {
+      "why": "Every page is listed twice, once under index.php.",
+      "exclude": ["/index.php/**"]
+    },
+    "standard-chartered": {
+      "why": "Files by month, not by product; its listing pages are read.",
+      "off": "files are by month"
+    },
+    "utkarsh": {
+      "why": "Cards filed under a card family's own page.",
+      "include": [
+        {"path": "/personal/cards/rupay-debit-card/*", "kind": "debit"},
+        {"path": "/business/cards/rupay-debit-card/*", "kind": "debit"}
+      ]
+    }
+  }
+}

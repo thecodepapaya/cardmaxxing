@@ -88,6 +88,10 @@ class FetchStageResult(FetchResult):
     robots_ignored  URLs requested although robots.txt forbids them (FETCH_OBEY_ROBOTS
                     off, the default; always 0 with it on)
     partial_reason  why the night is incomplete (the database size limit); None otherwise
+    sitemaps_walked       banks whose sitemap was read tonight; sitemaps_failed of them could
+                          not be, and sitemaps_left wait for a later night
+    sitemap_pages_added   pages found in sitemaps and registered as sources
+    sitemap_pages_left    such pages due and left for a later night by their own caps
     """
 
     disallowed: int = 0
@@ -100,6 +104,11 @@ class FetchStageResult(FetchResult):
     robots_unreadable: str | None = None
     partial_reason: str | None = None
     robots_ignored: int = 0
+    sitemaps_walked: int = 0
+    sitemaps_failed: int = 0
+    sitemaps_left: int = 0
+    sitemap_pages_added: int = 0
+    sitemap_pages_left: int = 0
 
 
 @dataclass(frozen=True)
@@ -344,6 +353,7 @@ class SourceRow:
     discovered_text_sha256: str | None
     discover_failures: int
     discover_after: datetime | None
+    sitemap_url: str | None  # 0008_sitemaps
 
 
 @dataclass(frozen=True)

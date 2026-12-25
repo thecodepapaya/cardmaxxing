@@ -2,7 +2,8 @@
 
 Nobody types a card. Each issuer in the registry has one to three listing pages
 (``sources.role = 'index'``); fetch stores them, and this stage reads what fetch
-stored. It makes no HTTP request of its own.
+stored. It makes no HTTP request of its own. A bank's sitemap is a second source of
+cards' pages (decisions.md P47).
 
 Part 1, for each listing page whose text changed since discover last read it:
 
@@ -29,9 +30,12 @@ have not failed, and after PAGE_HOLD_AFTER failures in a row waits PAGE_HOLD_FOR
 so it never keeps the stage from the issuers after it. When the database has
 reached ``DATABASE_MAX_MB`` the stage does nothing and is partial.
 
-Part 2, without a model, runs every night: a card's own page becomes a source,
-links to its terms, fees and benefits found on that page become sources, and the
-networks the stored listing pages and cards' own pages state are read (networks.py):
+Part 2, without a model, runs every night: the pages fetch found in the banks'
+sitemaps (role ``sitemap``) are read once each (_read_sitemap_pages): one that is a
+card's own page becomes its source, and a card nobody had becomes a candidate named by
+that page (pagename.py), marked as found in the sitemap. Then a card's own page becomes
+a source, links to its terms, fees and benefits found on that page become sources, and
+the networks the stored listing pages and cards' own pages state are read (networks.py):
 a candidate with none gets one, and each further network is proposed as a card.
 
 Nothing here publishes anything. An identity fact is tier 2, so reconcile sends
@@ -51,6 +55,7 @@ from typing import Any
 
 import psycopg
 
+from scraper.core.cardpaths import SiteRules, card_page, slug_words, url_key
 from scraper.core.config import Settings
 from scraper.core.db import Jsonb, database_full, end_read, select_rows, transaction
 from scraper.core.llm import LLMClient, LLMError, LLMUsage
@@ -89,6 +94,7 @@ from scraper.discover.networks import (
     stated_networks,
     telling_names,
 )
+from scraper.discover.pagename import CHECK_NAME, PageName, read_name
 from scraper.discover.prompt import REPLY_SCHEMA, SCHEMA_NAME, SYSTEM_PROMPT, user_message
 from scraper.extract.chunking import DEFAULT_MAX_CHARS, chunk_pages
 from scraper.extract.citations import normalise, verify_citation
@@ -108,6 +114,8 @@ MAX_PROVIDER_FAILURES = 3
 # PAGE_HOLD_FOR before the next try.
 PAGE_HOLD_AFTER = 3
 PAGE_HOLD_FOR = timedelta(days=7)
+# A sitemap page read this many times without a card's name on it is set aside for good.
+MAX_SITEMAP_READINGS = 2
 # A fact that still speaks for its entity: waiting, published, or refused by the owner.
 # One rejected by reconcile alone (say, its document was replaced before review) does not.
 _LIVE_FACT = (
@@ -130,6 +138,11 @@ class DiscoverStageResult(DiscoverResult):
     unreadable_pages  listing pages whose text could not be read
     pending_pages     changed listing pages left for a later night
     held_pages        changed listing pages that wait after failing several times
+    sitemap_pages     pages from banks' sitemaps read tonight
+    sitemap_candidates  candidates minted from one
+    sitemap_matched   such pages that are the own page of a card already known
+    sitemap_unclear   candidates among them whose name the owner must check
+    sitemap_not_cards pages read that are no card's, or a second page of one
     """
 
     dropped_items: int = 0
@@ -141,6 +154,11 @@ class DiscoverStageResult(DiscoverResult):
     unreadable_pages: int = 0
     pending_pages: int = 0
     held_pages: int = 0
+    sitemap_pages: int = 0
+    sitemap_candidates: int = 0
+    sitemap_matched: int = 0
+    sitemap_unclear: int = 0
+    sitemap_not_cards: int = 0
 
 
 @dataclass(frozen=True)
@@ -174,6 +192,11 @@ class _Counts:
     unreadable_pages: int = 0
     pending_pages: int = 0
     held_pages: int = 0
+    sitemap_pages: int = 0
+    sitemap_candidates: int = 0
+    sitemap_matched: int = 0
+    sitemap_unclear: int = 0
+    sitemap_not_cards: int = 0
 
     def add(self, other: _Counts) -> None:
         for f in fields(self):
@@ -253,7 +276,7 @@ def discover_products(
     for src in _index_sources(conn):
         _handle_index_page(conn, run, src, budget, counts, max_chunk_chars, now)
 
-    _follow_cards(conn, run, settings, counts)
+    _follow_cards(conn, run, settings, counts, budget)
 
     result = DiscoverStageResult(
         pages=counts.pages,
@@ -275,6 +298,11 @@ def discover_products(
         unreadable_pages=counts.unreadable_pages,
         pending_pages=counts.pending_pages,
         held_pages=counts.held_pages,
+        sitemap_pages=counts.sitemap_pages,
+        sitemap_candidates=counts.sitemap_candidates,
+        sitemap_matched=counts.sitemap_matched,
+        sitemap_unclear=counts.sitemap_unclear,
+        sitemap_not_cards=counts.sitemap_not_cards,
     )
     log.info("discover.done", extra=summarise_result(result))
     return result
@@ -646,6 +674,8 @@ class _PageWriter:
             same = self._same_cards(item, cards)
             matches.append((item, same[0] if same else None))
             shown.update(c.id for c in same)
+            for c in same:
+                self._note_listed(item, c)
         seen_before = set(shown)
         taken = {
             r["id"]
@@ -784,6 +814,148 @@ class _PageWriter:
         )
         if renamed:
             self.counts.renames += 1
+
+    def _note_listed(self, item: CardItem, card: CardProductRow) -> None:
+        """A candidate known from the sitemap alone stands on a listing page too: its
+        waiting fact says so, and one whose own page did not settle its name takes the
+        name, quote and all, from the listing page. Its id stays."""
+        if card.lifecycle != "candidate":
+            return
+        waiting = self.conn.execute(
+            "SELECT id, value->>'name_check' AS name_check FROM extracted_facts"
+            " WHERE entity_type = 'card_product' AND entity_id = %s AND field = %s"
+            "   AND status IN ('staging', 'conflict') AND review_decision IS NULL"
+            "   AND value ? 'sitemap_url' AND NOT value ? 'listing_url' FOR UPDATE",
+            (card.id, IDENTITY_FIELD),
+        ).fetchall()
+        for fact in waiting:
+            value: dict[str, Any] = {"listing_url": self.src["url"]}
+            if fact["name_check"] == CHECK_NAME and item.name != card.name:
+                renamed = self.conn.execute(
+                    "UPDATE card_products SET name = %s, short_name = %s WHERE id = %s"
+                    " AND NOT EXISTS (SELECT 1 FROM card_products o WHERE o.issuer_id = %s"
+                    "   AND o.id <> %s AND o.name = %s AND o.network IS NOT DISTINCT FROM %s)",
+                    (
+                        item.name,
+                        short_name(item.name, self.issuer_names),
+                        card.id,
+                        self.issuer.id,
+                        card.id,
+                        item.name,
+                        card.network,
+                    ),
+                ).rowcount
+                if renamed:
+                    value["name"] = item.name
+                    self.conn.execute(
+                        "UPDATE extracted_facts SET source_id = %s, citation_document_sha256 = %s,"
+                        " citation_page = %s, citation_quote = %s WHERE id = %s",
+                        (
+                            self.src["id"],
+                            self.src["last_sha256"],
+                            item.page,
+                            item.quote,
+                            fact["id"],
+                        ),
+                    )
+            self.conn.execute(
+                "UPDATE extracted_facts SET value = (value - 'name_check') || %s WHERE id = %s",
+                (Jsonb(value), fact["id"]),
+            )
+
+    # -- a page from the bank's sitemap ------------------------------------------
+
+    def place_sitemap_page(self, page: PageName) -> str:
+        """Tie a card's own page, found in the sitemap, to its card, minting a candidate
+        when the issuer has none. Returns 'card', 'matched' or 'duplicate'."""
+        url = self.src["url"]
+        item = CardItem(page.name, page.kind, (), None, page.quote, url, page.page)
+        cards = select_rows(
+            self.conn, CardProductRow, "card_products", "issuer_id = %s", (self.issuer.id,), "id"
+        )
+        # A name the owner has to check says nothing about which card this is.
+        same = [] if page.check == CHECK_NAME else self._same_cards(item, cards)
+        family = [] if page.check == CHECK_NAME else self._family(item, cards)
+        named = networks_named(item.name)
+        if not same and len(named) == 1:
+            # "Aurora RuPay Credit Card" is the card "Aurora" on RuPay (P45), not one more.
+            same = [c for c in family if c.network == named[0]]
+        if same:
+            if any(c.lifecycle == "rejected" for c in same) and not any(
+                c.lifecycle != "rejected" for c in same
+            ):
+                self.own_page(same[0].id, active=False)
+                return "duplicate"
+            card = next(c for c in same if c.lifecycle != "rejected")
+            pages = self.conn.execute(
+                "SELECT 1 FROM sources WHERE card_product_id = ANY(%s) AND role = 'product' LIMIT 1",
+                ([c.id for c in same],),
+            ).fetchone()
+            if pages or any(c.product_url for c in same):
+                self.set_aside()
+                return "duplicate"
+            if card.lifecycle == "candidate":
+                self.conn.execute(
+                    "UPDATE card_products SET product_url = %s WHERE id = %s", (url, card.id)
+                )
+            self.own_page(card.id)
+            return "matched"
+        # Two cards that each have a page of their own are siblings, however alike
+        # their names; only a card with no page may be this one under another name, or
+        # one whose name differs by nothing but a network's.
+        lookalike = next(
+            (
+                c
+                for c in cards
+                if c.card_kind == item.kind
+                and c.lifecycle != "rejected"
+                and page.check != CHECK_NAME
+                and (
+                    # The same words but for a network, which one of the two does not state.
+                    (not named or c.network is None)
+                    if c in family
+                    else (c.product_url is None and self._near(item, c))
+                )
+            ),
+            None,
+        )
+        taken = {c.id for c in cards} | {
+            r["id"]
+            for r in self.conn.execute(
+                "SELECT id FROM card_products WHERE left(id, %s) = %s",
+                (len(self.issuer.id) + 1, f"{self.issuer.id}-"),
+            ).fetchall()
+        }
+        found: dict[str, Any] = {"sitemap_url": self.src["sitemap_url"]}
+        if page.check:
+            found["name_check"] = page.check
+        # An uncertain name makes a poor permanent id; the page's address does not change.
+        id_name = " ".join(slug_words(url)) if page.check == CHECK_NAME else item.name
+        self.own_page(self._mint(item, taken, lookalike, id_name=id_name, found=found))
+        return "card"
+
+    def _family(self, item: CardItem, cards: Sequence[CardProductRow]) -> list[CardProductRow]:
+        """The cards that are `item` on some network: the same words but for one's name."""
+        key = variant_key(item.name, self.issuer_names)
+        return [
+            c
+            for c in cards
+            if key
+            and c.card_kind == item.kind
+            and any(variant_key(n, self.issuer_names) == key for n in (c.name, *c.aliases))
+        ]
+
+    def own_page(self, card_id: str, *, active: bool = True) -> None:
+        """The page is that card's from now on, and is treated like any card's page."""
+        self.conn.execute(
+            "UPDATE sources SET role = 'product', card_product_id = %s, active = %s,"
+            " description = %s, discovered_text_sha256 = NULL, discover_failures = 0"
+            " WHERE id = %s",
+            (card_id, active, "A card's own page, found in the bank's sitemap", self.src["id"]),
+        )
+
+    def set_aside(self) -> None:
+        self.conn.execute("UPDATE sources SET active = false WHERE id = %s", (self.src["id"],))
 
     def _identity_value(
         self, item: CardItem, network: str | None, product_url: str | None
@@ -924,6 +1096,7 @@ class _PageWriter:
             "kind": card["card_kind"],
             "network": claim.network,
             "product_url": None,
+            **self._found_where(card["id"]),
             **self._evidence(claim),
         }
         # What may be a card the bank already has may be one on every network.
@@ -959,10 +1132,29 @@ class _PageWriter:
         )
         return new_id
 
+    def _found_where(self, card_id: str) -> dict[str, Any]:
+        """What the card's own identity fact says of the sitemap, for its variants."""
+        row = self.conn.execute(
+            f"SELECT value FROM extracted_facts WHERE entity_type = 'card_product'"
+            f" AND entity_id = %s AND field = %s AND {_LIVE_FACT} ORDER BY id DESC LIMIT 1",
+            (card_id, IDENTITY_FIELD),
+        ).fetchone()
+        value = row["value"] if row else {}
+        return {k: value[k] for k in ("sitemap_url", "listing_url", "name_check") if k in value}
+
     # -- step 6 ----------------------------------------------------------------
 
-    def _mint(self, item: CardItem, taken: set[str], lookalike: CardProductRow | None) -> str:
-        """A new candidate, its network not known yet (give_networks fills it)."""
+    def _mint(
+        self,
+        item: CardItem,
+        taken: set[str],
+        lookalike: CardProductRow | None,
+        *,
+        id_name: str | None = None,
+        found: dict[str, Any] | None = None,
+    ) -> str:
+        """A new candidate, its network not known yet (give_networks fills it). `id_name`
+        is what the id is made from when not the name; `found` is added to the fact."""
         url = item.product_url
         if (
             url is not None
@@ -971,7 +1163,7 @@ class _PageWriter:
             ).fetchone()
         ):
             url = None  # another card's page (of the other kind, say) is not this card's
-        card_id = mint_id(self.issuer.id, item.name, item.kind, self.issuer_names, taken)
+        card_id = mint_id(self.issuer.id, id_name or item.name, item.kind, self.issuer_names, taken)
         self.conn.execute(
             """
             INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network,
@@ -991,7 +1183,7 @@ class _PageWriter:
         fact_id = self._insert_fact(
             "card_product",
             card_id,
-            self._identity_value(item, None, url),
+            {**self._identity_value(item, None, url), **(found or {})},
             item.page,
             item.quote,
             status="conflict" if lookalike is not None else "staging",
@@ -1163,8 +1355,15 @@ def find_issuer_name(pages: Sequence[Page], names: Sequence[str]) -> tuple[int, 
 # ---------------------------------------------------------------------------
 
 
-def _follow_cards(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:
-    for step in (_add_product_pages, _read_networks, _harvest_links):
+def _follow_cards(
+    conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts, budget: _Budget
+) -> None:
+    def _sitemap_pages(*args: Any) -> None:
+        _read_sitemap_pages(
+            *args, late=lambda: budget.deadline is not None and budget.clock() >= budget.deadline
+        )
+
+    for step in (_sitemap_pages, _add_product_pages, _read_networks, _harvest_links):
         try:
             step(conn, run, settings, counts)
         except psycopg.OperationalError:
@@ -1177,6 +1376,148 @@ def _follow_cards(conn: psycopg.Connection, run: Run, settings: Settings, counts
             log.exception(
                 "discover.follow_failed", extra={"step": step.__name__, "error": _describe(exc)}
             )
+
+
+def _read_sitemap_pages(
+    conn: psycopg.Connection,
+    run: Run,
+    settings: Settings,
+    counts: _Counts,
+    *,
+    late: Callable[[], bool] = lambda: False,
+) -> None:
+    """The pages fetch took from the banks' sitemaps, without a model.
+
+    First, one that is already some card's page by its address is given to that card (a
+    rejected card's is switched off). Then each stored page not read yet is read once
+    (pagename.read_name): a card's page is tied to its card or mints one; a page that
+    shows the same text as another page of the bank (a redirect, "page not found") or a
+    second page of a card is set aside; one that names no card is looked at once more
+    when its text changes, and then set aside. One transaction a page, so a second run
+    finds nothing left to do."""
+    rows = conn.execute(
+        """
+        SELECT s.id, s.url, s.tier, s.format, s.issuer_id, s.sitemap_url, s.last_sha256,
+               s.last_text_sha256, s.discovered_text_sha256
+          FROM sources s
+         WHERE s.role = 'sitemap' AND s.active
+         ORDER BY s.issuer_id, s.id
+        """
+    ).fetchall()
+    rules = {
+        r["issuer_id"]: SiteRules.of(r["rules"])
+        for r in conn.execute("SELECT issuer_id, rules FROM issuer_sitemaps").fetchall()
+    }
+    pages_of: dict[str, dict[str, tuple[str, str]]] = {}
+    for r in conn.execute(
+        "SELECT id, issuer_id, product_url, lifecycle FROM card_products"
+        " WHERE product_url IS NOT NULL ORDER BY id"
+    ).fetchall():
+        pages_of.setdefault(r["issuer_id"], {})[url_key(r["product_url"])] = (
+            r["id"],
+            r["lifecycle"],
+        )
+    end_read(conn)
+    with transaction(conn):
+        # Nobody waits for the page of a card the owner rejected (nor a variant of it).
+        conn.execute(
+            """
+            UPDATE sources s SET active = false
+              FROM card_products p
+             WHERE p.id = s.card_product_id AND s.role = 'product' AND s.active
+               AND s.sitemap_url IS NOT NULL AND p.lifecycle = 'rejected'
+               AND NOT EXISTS (SELECT 1 FROM card_products v
+                                WHERE v.issuer_id = p.issuer_id AND v.lifecycle <> 'rejected'
+                                  AND left(v.id, length(p.id) + 1) = p.id || '-')
+            """
+        )
+    for src in rows:
+        if late():
+            return
+        issuer = _issuer(conn, src["issuer_id"])
+        end_read(conn)
+        tally = _Counts()
+        try:
+            with transaction(conn):
+                writer = _PageWriter(conn, run, src, issuer, tally)
+                owner = pages_of.get(issuer.id, {}).get(url_key(src["url"]))
+                if owner is not None:
+                    writer.own_page(owner[0], active=owner[1] != "rejected")
+                    tally.sitemap_matched += 1
+                elif src["last_sha256"] is not None:
+                    _read_sitemap_page(writer, src, rules.get(issuer.id, SiteRules()), tally)
+        except psycopg.OperationalError:
+            raise
+        except Exception as exc:  # one odd page must not keep the others from being read
+            if conn.closed:
+                raise
+            conn.rollback()
+            log.exception(
+                "discover.sitemap_page_failed",
+                extra={"source_id": src["id"], "error": _describe(exc)},
+            )
+            tally = _Counts(sitemap_pages=1, sitemap_not_cards=1)
+            with transaction(conn):
+                conn.execute(_SITEMAP_PAGE_UNREAD, (None, MAX_SITEMAP_READINGS, src["id"]))
+        counts.add(tally)
+
+
+# No card's name was read from the page: once more when it changes, then never again.
+_SITEMAP_PAGE_UNREAD = """
+    UPDATE sources
+       SET discovered_text_sha256 = %s, discover_failures = discover_failures + 1,
+           active = discover_failures + 1 < %s
+     WHERE id = %s
+"""
+
+
+def _read_sitemap_page(
+    writer: _PageWriter, src: dict[str, Any], rules: SiteRules, tally: _Counts
+) -> None:
+    conn = writer.conn
+    try:
+        pages, raw = _document_pages(conn, src["last_sha256"], src["format"])
+    except DocumentTextError:
+        pages, raw = [], {"content": b""}
+    text_hash = _text_hash(pages)
+    if text_hash == src["discovered_text_sha256"]:
+        return
+    tally.sitemap_pages += 1
+    # The address decides the kind; a rule that changed may no longer keep the page.
+    address = card_page(src["url"], rules)
+    twin = conn.execute(
+        "SELECT 1 FROM sources WHERE issuer_id = %s AND id <> %s AND role <> 'document'"
+        " AND (last_sha256 = %s OR last_text_sha256 = %s) AND (role <> 'sitemap' OR id < %s)"
+        " LIMIT 1",
+        (src["issuer_id"], src["id"], src["last_sha256"], src["last_text_sha256"], src["id"]),
+    ).fetchone()
+    if address is None or twin:
+        writer.set_aside()
+        tally.sitemap_not_cards += 1
+        return
+    page = pages and read_name(
+        src["url"],
+        bytes(raw["content"]),
+        pages,
+        kind=address.kind,
+        issuer_names=writer.issuer_names,
+    )
+    if not page:
+        conn.execute(_SITEMAP_PAGE_UNREAD, (text_hash, MAX_SITEMAP_READINGS, src["id"]))
+        tally.sitemap_not_cards += 1
+        return
+    placed = writer.place_sitemap_page(page)
+    if placed == "card":
+        tally.sitemap_candidates += 1
+        tally.sitemap_unclear += page.check is not None
+    elif placed == "matched":
+        tally.sitemap_matched += 1
+    else:
+        tally.sitemap_not_cards += 1
+    log.info(
+        "discover.sitemap_page",
+        extra={"source_id": src["id"], "result": placed, "name_check": page.check},
+    )
 
 
 def _add_product_pages(
