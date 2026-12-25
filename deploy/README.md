@@ -76,7 +76,7 @@ The VM runs published images, so it needs no git checkout and builds nothing. It
 6. **Timers:** `deploy/scripts/bootstrap-vm.sh` (uses sudo, safe to repeat). It checks Docker and the NPM network, installs the four `cardmaxxing-*` systemd units, and turns on the nightly timer (once the OpenRouter key is a real one) and, with `AUTO_DEPLOY=pull`, the deploy timer, which first checks 5 minutes later. With `--no-enable` it installs the units and leaves the timers as they are. It changes nothing else on the VM: no packages, swap or firewall.
 7. **Proxy:** add the [NPM proxy host](#nginx-proxy-manager) for the API, set up [TLS to the VM](#tls-to-the-vm), then check that `https://$API_HOST/healthz` says `ok`. Check the [Cloudflare](#cloudflare) settings.
 8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK.
-9. **App release,** only once [TLS to the VM](#tls-to-the-vm) is done: set the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables) and push a `v*` tag.
+9. **App release,** only once [TLS to the VM](#tls-to-the-vm) is done: set the secrets and variables in [.github/AUTOMATION.md](../.github/AUTOMATION.md#secrets-and-variables) and push a `v*` tag.
 
 Then open the [review page](#review-page): confirm the seeded lounges on **Seeded**, the banks and cards the scraper found on **Discovered**, and assign unverified senders on **Senders**.
 
@@ -281,7 +281,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
 - **Restore test:** `make restore-verify`. Run it after changes and now and then.
 - **Restore for real:** `deploy/scripts/restore.sh replace deploy/backups/<file>.dump --yes`. It stops the api, recreates the database, runs `pg_restore`, then starts the api and waits until it is healthy. A dump copied in from elsewhere restores the same way.
 - **Update:**
-  - Automatic after every push to `main` that changes what the VM runs: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes. If the new version is not healthy within 180 s, the last healthy one is put back. How it works: [.github/README.md](../.github/README.md#how-the-vm-gets-a-new-version).
+  - Automatic after every push to `main` that changes what the VM runs: CD publishes the images and the `cardmaxxing-deploy` timer deploys them within about 5 minutes. If the new version is not healthy within 180 s, the last healthy one is put back. How it works: [.github/AUTOMATION.md](../.github/AUTOMATION.md#how-the-vm-gets-a-new-version).
   - Now: `make deploy`. Pause: `sudo systemctl disable --now cardmaxxing-deploy.timer`, or `AUTO_DEPLOY=off` and run `bootstrap-vm.sh` again.
   - **When the units change** (`deploy/systemd/`), run `deploy/scripts/bootstrap-vm.sh` once more; a deploy unpacks them but does not install them.
 - **Roll back by hand:** `make rollback` (`:previous`), or `deploy/scripts/deploy.sh pull sha-<older>` for any older published commit. `pull` stays in force until a commit newer than any published so far; `make rollback` until one the VM has not tried yet.
@@ -375,7 +375,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - [ ] NPM: a proxy host for the API.
 - [ ] [Review page](#review-page): `REVIEW_PUBLIC_PATH=/review` in `deploy/.env`.
 - [ ] VM: [First deploy](#first-deploy).
-- [ ] App release: the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables).
+- [ ] App release: the secrets and variables in [.github/AUTOMATION.md](../.github/AUTOMATION.md#secrets-and-variables).
 
 **Known limits:**
 

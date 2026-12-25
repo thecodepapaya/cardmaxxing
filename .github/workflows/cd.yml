@@ -1,7 +1,7 @@
 name: CD
 
 # push to main -> CI (every server job) -> images on GHCR. The VM polls GHCR every 5 minutes
-# and switches to them; nothing here connects to it (.github/README.md "How the VM gets a
+# and switches to them; nothing here connects to it (.github/AUTOMATION.md "How the VM gets a
 # new version"). Only main publishes: a run by hand on another branch stops after CI.
 # Only files that end up in an image or on the VM start this workflow. Pushes to main that
 # touch only other server files (tests, tools, specs) are tested by ci.yml, whose list of
@@ -135,7 +135,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           # deploy.sh reads two labels: org.opencontainers.image.revision (from meta) and the
           # run number. A re-run keeps its number, so the VM sees that an old run's commit is
-          # old. The number restarts if this file is renamed: see .github/README.md.
+          # old. The number restarts if this file is renamed: see .github/AUTOMATION.md.
           labels: |
             ${{ steps.meta.outputs.labels }}
             cardmaxxing.run=${{ github.run_number }}

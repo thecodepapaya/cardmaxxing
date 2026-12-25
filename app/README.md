@@ -98,7 +98,7 @@ Do not generate a new keystore for an app that is already installed: its updates
 
 ### In CI
 
-`.github/workflows/app-release.yml` runs on a `v*` tag (or by hand with a tag name): it builds the APKs and then the bundle, checks the signatures, and publishes a GitHub release with the five APKs, the bundle as `cardmaxxing-<version>.aab` and `SHA256SUMS`. Before tagging, raise `versionCode` and set `versionName` to the tag without its `v`. The repository secrets and variables it needs are listed in [.github/README.md](../.github/README.md#secrets-and-variables).
+`.github/workflows/app-release.yml` runs on a `v*` tag (or by hand with a tag name): it builds the APKs and then the bundle, checks the signatures, and publishes a GitHub release with the five APKs, the bundle as `cardmaxxing-<version>.aab` and `SHA256SUMS`. Before tagging, raise `versionCode` and set `versionName` to the tag without its `v`. The repository secrets and variables it needs are listed in [.github/AUTOMATION.md](../.github/AUTOMATION.md#secrets-and-variables).
 
 | Environment variable | Same as |
 |---|---|
@@ -116,7 +116,7 @@ A CI secret holds text only, so store the keystore as base64 (`base64 < keystore
 - **Version code on Play:** the bundle's, base × 10 (`versionCode` 3 is 30).
 - **Release notes:** `fastlane/metadata/android/en-US/changelogs/<Play version code>.txt` must exist, 1 to 4 lines starting with `- ` ([fastlane/metadata/README.md](../fastlane/metadata/README.md)). Write it in the commit that raises `versionCode`.
 - **Signing:** the bundle is signed with the release key above, which Play must know as the upload key. With Play App Signing, Google signs what phones install; unless this same key was uploaded as the app signing key at the first release, a Play install and a GitHub release APK are signed differently and cannot update each other.
-- **Before the first run** (Play Console app, first upload by hand, the SMS permissions declaration, service account, secret): [.github/README.md](../.github/README.md#google-play).
+- **Before the first run** (Play Console app, first upload by hand, the SMS permissions declaration, service account, secret): [.github/AUTOMATION.md](../.github/AUTOMATION.md#google-play).
 
 ## Local or production
 

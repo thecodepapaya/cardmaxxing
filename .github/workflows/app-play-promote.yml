@@ -2,7 +2,7 @@ name: App Play promote
 
 # Moves a release that is already on Google Play from one track to another (for example
 # internal to production), by hand. Nothing is built: Play copies the bundle it has. The
-# version code is the one Play shows, versionCode * 10. Setup: .github/README.md, "Google Play".
+# version code is the one Play shows, versionCode * 10. Setup: .github/AUTOMATION.md, "Google Play".
 on:
   workflow_dispatch:
     inputs:
@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
-            echo "::error::Not set in the repository settings: secret:GOOGLE_PLAY_SERVICE_ACCOUNT_JSON (see .github/README.md, Secrets and variables)"; exit 1
+            echo "::error::Not set in the repository settings: secret:GOOGLE_PLAY_SERVICE_ACCOUNT_JSON (see .github/AUTOMATION.md, Secrets and variables)"; exit 1
           fi
           if [ "$PLAY_SOURCE_TRACK" = "$PLAY_TARGET_TRACK" ]; then
             echo "::error::source_track and target_track must differ"; exit 1

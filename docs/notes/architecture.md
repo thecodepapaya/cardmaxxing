@@ -212,7 +212,7 @@ State on 2026-12-25: the VM runs `main` through the auto-deploy timer, healthy, 
 - **Watching it:** `make status` and the API's `/status` show catalog freshness, the last nightly run and backup age, with no external service.
 - **Images** are built for arm64 only (P26): `cardmaxxing-api`, `cardmaxxing-scraper` and `cardmaxxing-deploy` on GHCR. The `-deploy` image carries the Compose files and scripts, so the VM needs no git checkout.
 - **Delivery:** the VM pulls (P25). A systemd timer runs `deploy.sh auto` every 5 minutes, which dumps the database, switches to a newly published commit, waits for health and rolls back images and Compose files on failure. GitHub holds no key to the VM. The nightly scraper runs the pulled image without rebuilding.
-- **App release:** a `v*` tag makes GitHub Actions sign the app and publish a GitHub release with per-ABI APKs, a universal APK, the app bundle and `SHA256SUMS` (D94, P28, P29; [app/README.md](../../app/README.md#release-signing)). The same bundle can go to Google Play through fastlane: by hand, or on the tag to the internal testing track once `PLAY_AUTO_PUBLISH` is set (D101; the Play Console setup is the owner's, [.github/README.md](../../.github/README.md#google-play)).
+- **App release:** a `v*` tag makes GitHub Actions sign the app and publish a GitHub release with per-ABI APKs, a universal APK, the app bundle and `SHA256SUMS` (D94, P28, P29; [app/README.md](../../app/README.md#release-signing)). The same bundle can go to Google Play through fastlane: by hand, or on the tag to the internal testing track once `PLAY_AUTO_PUBLISH` is set (D101; the Play Console setup is the owner's, [.github/AUTOMATION.md](../../.github/AUTOMATION.md#google-play)).
 
 ## Public repository
 

@@ -1,5 +1,5 @@
 # Google Play publishing for the Android app. Run by .github/workflows/app-play.yml,
-# app-play-promote.yml and app-play-listing.yml; see .github/README.md, "Google Play".
+# app-play-promote.yml and app-play-listing.yml; see .github/AUTOMATION.md, "Google Play".
 # A release uploads only the app bundle and the English changelog; the store listing is
 # uploaded by the `listing` lane alone.
 default_platform(:android)

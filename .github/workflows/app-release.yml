@@ -5,7 +5,7 @@ name: App release
 # to release: an existing tag is built from its own commit, a new one from the chosen branch.
 # Only commits on main are released, and a published release is never changed unless
 # replace_files says so. Versions below 1.0.0 are published as pre-releases, titled "(beta)".
-# dry_run builds and tests the permission, and publishes nothing. Secrets and variables: .github/README.md, "Secrets and variables".
+# dry_run builds and tests the permission, and publishes nothing. Secrets and variables: .github/AUTOMATION.md, "Secrets and variables".
 on:
   push:
     tags: ["v*"]
@@ -66,7 +66,7 @@ jobs:
             [ -n "${!n}" ] || missing="$missing variable:$n"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Not set in the repository settings:$missing (see .github/README.md, Secrets and variables)"
+            echo "::error::Not set in the repository settings:$missing (see .github/AUTOMATION.md, Secrets and variables)"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

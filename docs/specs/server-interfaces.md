@@ -72,7 +72,7 @@ Signing follows catalog-schema.md section 6: algorithm `ed25519-sha256`, i.e. Ed
 
 ### 3.1 Module and layout
 
-- Module path `thecodepapaya.dev/cardmaxxing/api`, `go 1.27`, in `api/go.mod`. Every Go module in the repo also pins `toolchain go1.27.5`, raised by hand together with the `golang` images ([.github/README.md](../../.github/README.md) "Dependency upkeep").
+- Module path `thecodepapaya.dev/cardmaxxing/api`, `go 1.27`, in `api/go.mod`. Every Go module in the repo also pins `toolchain go1.27.5`, raised by hand together with the `golang` images ([.github/AUTOMATION.md](../../.github/AUTOMATION.md) "Dependency upkeep").
 - Dependencies: standard library (`net/http` with method-and-wildcard `ServeMux` patterns, `log/slog`, `crypto/ed25519`), `github.com/jackc/pgx/v5` (`pgxpool`). No router or ORM.
 
 ```

@@ -44,4 +44,4 @@ bundle exec fastlane android validate_changelog
 bundle exec fastlane android validate_listing
 ```
 
-`bundle exec fastlane android release` uploads the release notes with the app bundle; `.github/workflows/app-play.yml` checks and uploads them. Setup and secrets: [.github/README.md](../../.github/README.md#google-play).
+`bundle exec fastlane android release` uploads the release notes with the app bundle; `.github/workflows/app-play.yml` checks and uploads them. Setup and secrets: [.github/AUTOMATION.md](../../.github/AUTOMATION.md#google-play).

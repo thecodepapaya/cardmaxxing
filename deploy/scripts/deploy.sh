@@ -185,7 +185,7 @@ pull_ref() { # pull_ref IMAGE: without a login first (the packages are public), 
 
 pull_image() { # pull_image COMPONENT TAG
   pull_ref "$REGISTRY/$REPO-$1:$2" && return 0
-  err "(not published yet? package private: make it public or docker login $REGISTRY? built for another CPU: IMAGE_ARCH, see .github/README.md)"
+  err "(not published yet? package private: make it public or docker login $REGISTRY? built for another CPU: IMAGE_ARCH, see .github/AUTOMATION.md)"
   return 1
 }
 
