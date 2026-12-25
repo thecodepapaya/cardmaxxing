@@ -100,6 +100,7 @@ type bankCard struct {
 	ID, Name, Kind string
 	Network, URL   *string
 	State          string // listed, waiting, confirmed or rejected
+	NoTerms        bool   // waits and is on hold: no terms or benefits page of it was read
 	Discontinued   bool
 	Waits          bool // a decision is open on it, also for a listed card
 }
@@ -114,6 +115,7 @@ type bankRow struct {
 	WithNetwork, NoNetwork                       int // of the cards not rejected
 	Senders, ActiveTemplates, CandidateTemplates int
 	ListedWaiting                                int // counted both as listed and as waiting
+	NoTerms                                      int // of the waiting: on hold, no terms or benefits page read
 	Rules, SnapshotCards                         int
 	InSnapshot, Open                             bool
 	BankWaits                                    bool // the bank itself waits for a decision
@@ -187,7 +189,7 @@ func (b *bankRow) WhyNoCards() string {
 type bankTotals struct {
 	Banks, BanksInSnapshot, SnapshotCards int
 	Listed, Waiting, Confirmed, Rejected  int
-	ListedWaiting, BanksWaiting           int
+	ListedWaiting, BanksWaiting, NoTerms  int
 	PagesAnswering, PagesRefusing         int
 	PagesRender, PagesNever, PagesOff     int
 	SendersActive, SendersUnverified      int
@@ -246,6 +248,7 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
 		t.Confirmed += b.Confirmed
 		t.Rejected += b.Rejected
 		t.ListedWaiting += b.ListedWaiting
+		t.NoTerms += b.NoTerms
 		if b.BankWaits {
 			t.BanksWaiting++
 		}
@@ -379,6 +382,10 @@ WHERE s.role = 'index' ORDER BY s.url`)
 }
 
 func (s *server) bankCards(ctx context.Context, banks map[string]*bankRow) error {
+	sources, err := s.cardSources(ctx, s.db, nil)
+	if err != nil {
+		return err
+	}
 	rows, err := s.db.Query(ctx, `
 SELECT p.issuer_id, p.id, p.name, p.card_kind, p.network, p.product_url, p.lifecycle, p.status = 'discontinued', w.id IS NOT NULL
 FROM card_products p
@@ -413,6 +420,9 @@ ORDER BY p.name, p.id`)
 		}
 		if c.Waits {
 			b.Waiting++
+			if c.NoTerms = noTerms(lifecycle, sources[c.ID]); c.NoTerms {
+				b.NoTerms++
+			}
 			if c.State == "listed" {
 				b.ListedWaiting++
 			}

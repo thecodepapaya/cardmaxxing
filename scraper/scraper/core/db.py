@@ -24,7 +24,7 @@ from psycopg.types.json import Jsonb
 from scraper.core.config import Settings
 
 __all__ = [
-    "REQUIRED_MIGRATION",
+    "REQUIRED_MIGRATIONS",
     "Jsonb",
     "SchemaNotReady",
     "connect",
@@ -37,10 +37,10 @@ __all__ = [
     "transaction",
 ]
 
-# The newest migration the scraper's queries rely on. The CLI passes it to
-# require_schema before any stage runs; raise it with every migration the
-# scraper needs (server-interfaces.md section 6).
-REQUIRED_MIGRATION = "0010_stepped_fetch"
+# The newest migrations the scraper relies on (server-interfaces.md section 6). The CLI
+# passes them to require_schema before any stage runs. Migrations may land out of order,
+# so every one that is needed is named here: add a new one to this line and nowhere else.
+REQUIRED_MIGRATIONS = ("0010_stepped_fetch", "0011_reset_confirmed_cards")
 
 MB = 1024 * 1024
 
@@ -65,19 +65,21 @@ def connect(settings: Settings | str, **kwargs: Any) -> psycopg.Connection[dict[
     return conn
 
 
-def require_schema(conn: psycopg.Connection, migration: str = "0001_init") -> None:
-    """Raise SchemaNotReady unless schema_migrations contains `migration`."""
+def require_schema(conn: psycopg.Connection, *migrations: str) -> None:
+    """Raise SchemaNotReady unless schema_migrations holds every one of `migrations`
+    (0001_init when none is named)."""
+    wanted = migrations or ("0001_init",)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute("SELECT to_regclass('schema_migrations') IS NOT NULL AS present")
         row = cur.fetchone()
         if not row or not row["present"]:
             end_read(conn)
             raise SchemaNotReady("schema_migrations is missing: start the API to apply migrations")
-        cur.execute("SELECT 1 FROM schema_migrations WHERE name = %s", (migration,))
-        found = cur.fetchone() is not None
+        cur.execute("SELECT name FROM schema_migrations WHERE name = ANY(%s)", (list(wanted),))
+        applied = {r["name"] for r in cur.fetchall()}
     end_read(conn)
-    if not found:
-        raise SchemaNotReady(f"migration {migration!r} has not been applied")
+    if missing := [m for m in wanted if m not in applied]:
+        raise SchemaNotReady(f"migration {', '.join(missing)} has not been applied")
 
 
 def database_full(conn: psycopg.Connection, max_mb: int) -> str | None:

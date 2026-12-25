@@ -20,7 +20,7 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from scraper.core.db import REQUIRED_MIGRATION, Jsonb, require_schema, select_rows
+from scraper.core.db import REQUIRED_MIGRATIONS, Jsonb, require_schema, select_rows
 from scraper.core.llm import LLMUsage
 from scraper.core.models import (
     CardProductRow,
@@ -216,10 +216,11 @@ CARD = (
 )
 
 
-def test_required_migration_is_the_newest(pg_conn):
-    assert REQUIRED_MIGRATION == "0010_stepped_fetch"
-    assert sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))[-1] == REQUIRED_MIGRATION
-    require_schema(pg_conn, REQUIRED_MIGRATION)
+def test_required_migrations_are_there_up_to_the_newest(pg_conn):
+    files = sorted(p.stem for p in MIGRATIONS_DIR.glob("*.sql"))
+    assert set(REQUIRED_MIGRATIONS) <= set(files) and files[-1] in REQUIRED_MIGRATIONS
+    assert {"0010_stepped_fetch", "0011_reset_confirmed_cards"} <= set(REQUIRED_MIGRATIONS)
+    require_schema(pg_conn, *REQUIRED_MIGRATIONS)
 
 
 def test_listed_card_needs_a_network(pg_conn, issuer):
@@ -579,7 +580,7 @@ def test_fetch_stage_result_adds_the_politeness_counts():
         "disallowed", "backed_off", "blocked", "needs_render", "requests", "budget_reached",
         "stored_bytes", "robots_unreadable", "partial_reason", "robots_ignored",
         "sitemaps_walked", "sitemaps_failed", "sitemaps_left", "sitemap_pages_added",
-        "sitemap_pages_left", "scrapingbee",
+        "sitemap_pages_left", "scrapingbee", "waiting_pages_left",
     ]  # fmt: skip
     assert summarise_result(result) == {
         "changed": 0, "unchanged": 1, "errors": 0, "skipped": 2, "signals": 0,
@@ -587,7 +588,7 @@ def test_fetch_stage_result_adds_the_politeness_counts():
         "budget_reached": "FETCH_MAX_PER_HOST", "stored_bytes": 0, "robots_unreadable": None,
         "partial_reason": None, "robots_ignored": 0,
         "sitemaps_walked": 0, "sitemaps_failed": 0, "sitemaps_left": 0, "sitemap_pages_added": 0,
-        "sitemap_pages_left": 0, "scrapingbee": None,
+        "sitemap_pages_left": 0, "scrapingbee": None, "waiting_pages_left": 0,
     }  # fmt: skip
     plain = FetchStageResult(changed=[], unchanged=0, errors=0, skipped=0, signals=0)
     assert plain.budget_reached is None and plain.requests == 0

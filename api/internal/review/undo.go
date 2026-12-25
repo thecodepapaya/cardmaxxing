@@ -125,9 +125,9 @@ func (s *server) undoCard(ctx context.Context, tx pgx.Tx, c *cardRow) (string, e
 	return "disc_undone", nil
 }
 
-// reopenPage has the card's own page read again: discover stops reading a page
-// found in the bank's sitemap when its card is rejected (P47). For a network
-// variant that is the page of the card it hangs off. What fetch switched off stays off.
+// reopenPage has the card's own page and documents read again: discover switches off
+// what it found of a card when the card is rejected (P47, P63). For a network variant
+// those are the sources of the card it hangs off. What fetch switched off stays off.
 // A page found while the card was rejected was tied to it but not made its own; it
 // becomes that now, as discover would have done.
 func reopenPage(ctx context.Context, tx pgx.Tx, c *cardRow) error {
@@ -139,8 +139,9 @@ WHERE p.id = $1 AND p.product_url IS NULL
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE sources s SET active = true FROM card_products p
-WHERE p.id = s.card_product_id AND s.url = p.product_url AND p.issuer_id = $2
-  AND s.role = 'product' AND s.sitemap_url IS NOT NULL AND NOT s.active AND s.fetch_state NOT IN ('disallowed', 'blocked')
+WHERE p.id = s.card_product_id AND p.issuer_id = $2
+  AND (s.role = 'document' OR (s.role = 'product' AND s.url = p.product_url))
+  AND s.origin = 'discovered' AND NOT s.active AND s.fetch_state NOT IN ('disallowed', 'blocked')
   AND (p.id = $1 OR left($1, length(p.id) + 1) = p.id || '-')`, c.ID, c.IssuerID)
 	return err
 }

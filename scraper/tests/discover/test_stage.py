@@ -535,15 +535,16 @@ def test_script_shell_and_inactive_listing_pages_are_not_read(world):
 # -- part 2: cards' own pages, without a model -------------------------------------------
 
 
-def listed_card_with_page(world, *lines, links=None):
-    """A listed card whose own page (an anchor of the listing) prints `lines`."""
+def card_with_page(world, *lines, links=None, approve=True):
+    """A card whose own page (an anchor of the listing) prints `lines`: a listed one, or
+    a candidate when not `approve`."""
     listing(
         world,
         "Northwind Platinum Credit Card",
         "Issued on Visa",
         links={"Platinum": "/cards/platinum"},
     )
-    world.discover(
+    result = world.discover(
         cards(
             card(
                 "Northwind Platinum Credit Card",
@@ -552,10 +553,10 @@ def listed_card_with_page(world, *lines, links=None):
             )
         )
     )
-    assert world.rows("SELECT 1 FROM sources WHERE role = 'product'") == []
-    world.approve("northwind-platinum-credit")
-    result = world.discover()
-    assert result.sources_added == 1 and result.calls == 0
+    # The night the card is found, before anybody confirmed it (P63).
+    assert result.sources_added == 1
+    if approve:
+        world.approve("northwind-platinum-credit")
     (src,) = world.rows("SELECT * FROM sources WHERE role = 'product'")
     assert (src["url"], src["origin"], src["tier"], src["cadence"]) == (
         PLATINUM_URL, "discovered", 2, "monthly",
@@ -566,7 +567,7 @@ def listed_card_with_page(world, *lines, links=None):
 
 
 def test_links_are_harvested_by_keyword_from_the_cards_own_page(world):
-    page = listed_card_with_page(
+    page = card_with_page(
         world,
         "Northwind Platinum Credit Card",
         links={
@@ -596,7 +597,7 @@ def test_links_are_harvested_by_keyword_from_the_cards_own_page(world):
 
 def test_harvest_stops_at_the_cap_and_never_duplicates_a_shared_document(world):
     links = {f"Terms {n}": f"/docs/terms-{n}.pdf" for n in range(20)}
-    listed_card_with_page(world, "Northwind Platinum Credit Card", links=links)
+    card_with_page(world, "Northwind Platinum Credit Card", links=links)
     result = world.discover()
     # The card's own page is one of its 6 discovered sources.
     assert result.sources_added == 5
@@ -662,8 +663,84 @@ def test_candidate_network_is_filled_only_when_its_page_names_exactly_one(world)
     reasons = {f["entity_id"]: f["status_reason"] for f in world.facts()}
     assert reasons["northwind-platinum-credit"] is None
     assert reasons["northwind-gold-credit"] == "network_unknown"
-    # Candidates' pages are not mined for documents: nobody reviewed the card yet.
-    assert world.rows("SELECT 1 FROM sources WHERE discovered_from IS NOT NULL") == []
+
+
+def text_of(world, source_id):
+    return world.rows(
+        "SELECT 1 FROM raw_document_pages rp JOIN sources s ON s.last_sha256 = rp.document_sha256"
+        " WHERE s.id = %s AND rp.text ~ '[^[:space:]]'",
+        (source_id,),
+    )
+
+
+FEES_URL = f"https://{HOST}/cards/platinum/fees"
+
+
+def test_a_candidates_page_and_documents_are_read_before_anyone_confirms_it(world):
+    """P63: found, then its own page, then the documents linked there; no model call."""
+    page = card_with_page(
+        world,
+        "Northwind Platinum Credit Card",
+        links={"Fees and charges": "/cards/platinum/fees"},
+        approve=False,
+    )
+    result = world.discover()
+    assert (result.sources_added, result.calls) == (1, 0) and text_of(world, page)
+    (doc,) = world.rows("SELECT * FROM sources WHERE role = 'document'")
+    assert (doc["url"], doc["card_product_id"]) == (FEES_URL, "northwind-platinum-credit")
+    world.serve(doc["id"], html("Annual fee Rs 499", title="Fees"))
+    assert not text_of(world, doc["id"])
+    assert world.discover().calls == 0 and text_of(world, doc["id"])
+    assert world.products()["northwind-platinum-credit"]["lifecycle"] == "candidate"
+
+
+def test_an_unreadable_document_of_a_candidate_stays_without_text(world):
+    card_with_page(world, "Platinum", links={"Fees": "/docs/fees.pdf"}, approve=False)
+    world.discover()
+    (doc,) = world.rows("SELECT id FROM sources WHERE role = 'document'")
+    world.serve(doc["id"], b"%PDF-1.4 broken")
+    result = world.discover()
+    assert result.failed_pages == 0 and not text_of(world, doc["id"])
+
+
+def test_a_shared_document_goes_to_the_card_that_is_listed(world):
+    card_with_page(world, "Platinum", links={"Fees": "/cards/platinum/fees"}, approve=False)
+    world.discover()
+
+    def owner():
+        return world.rows(
+            "SELECT card_product_id, active FROM sources WHERE url = %s", (FEES_URL,)
+        )[0]
+
+    # Another candidate that links it leaves it alone; once listed, that card has it.
+    world.product("nw-gold", "Northwind Gold Credit Card", lifecycle="candidate")
+    gold = world.source(
+        f"https://{HOST}/cards/gold", role="product", card="nw-gold", origin="discovered"
+    )
+    world.serve(gold, html("Gold", links={"Fees": "/cards/platinum/fees"}))
+    assert world.discover().sources_added == 0
+    assert owner()["card_product_id"] == "northwind-platinum-credit"
+    world.reject("northwind-platinum-credit")
+    world.discover()
+    assert owner() == {"card_product_id": "northwind-platinum-credit", "active": False}
+    world.conn.execute("UPDATE card_products SET lifecycle = 'listed' WHERE id = 'nw-gold'")
+    world.conn.commit()
+    assert world.discover().sources_added == 1
+    assert owner() == {"card_product_id": "nw-gold", "active": True}
+    assert world.discover().sources_added == 0
+
+
+def test_nothing_of_a_rejected_card_is_fetched_any_more(world):
+    card_with_page(world, "Platinum", links={"Fees": "/cards/platinum/fees"}, approve=False)
+    world.discover()
+    active = "SELECT role FROM sources WHERE active AND role <> 'index' ORDER BY role"
+    assert [r["role"] for r in world.rows(active)] == ["document", "product"]
+    world.reject("northwind-platinum-credit")
+    world.discover()
+    assert world.rows(active) == []
+    world.undo_reject("northwind-platinum-credit")
+    world.discover()
+    assert [r["role"] for r in world.rows(active)] == ["document", "product"]
 
 
 def test_a_product_url_no_stored_page_backs_never_becomes_a_source(world):

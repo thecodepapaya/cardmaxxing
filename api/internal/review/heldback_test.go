@@ -258,6 +258,7 @@ func TestSelectedConfirmSkipsAndSaysWhy(t *testing.T) {
 	e.exec(`UPDATE card_products SET lifecycle = 'rejected' WHERE id = 'nw-x-002'`)
 	e.exec(`INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network, lifecycle)
 	  VALUES ('nw-empty', 'northwind', 'Northwind Empty', 'Empty', 'credit', 'visa', 'candidate')`)
+	e.addPage("nw-empty", "https://pages.test/nw-empty", "product", "html", true)
 	e.exec(`INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network, lifecycle) VALUES
 	  ('nw-map', 'northwind', 'Northwind Map', 'Map', 'credit', 'visa', 'candidate'),
 	  ('nw-name', 'northwind', 'Northwind Name', 'Name', 'credit', 'visa', 'candidate')`)

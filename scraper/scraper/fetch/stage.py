@@ -59,6 +59,12 @@ HOLD_FOR = timedelta(days=7)
 PAID_EVERY_DAYS = 7
 # How long a climb starts at the paid step that last worked before all are tried again.
 CHEAPER_EVERY = timedelta(days=28)
+# Pages of cards the owner has not confirmed (P63) that one bank may have on the paid
+# steps in a night. Nobody may ever want these cards, and the credits run out.
+WAITING_PAID_PER_ISSUER = 5
+# How full (of DATABASE_MAX_MB) the database may be when such a card's own page, or a
+# document linked from it, is still asked for.
+WAITING_ROOM = {"product": 0.75, "document": 0.5}
 # source_fetches.fetch_step of a source passed over because its host was left alone.
 HELD = "held"
 
@@ -92,6 +98,8 @@ def _due(src: Any, now: datetime, paid_steps: bool) -> bool:
     costs credits waits a week."""
     held = src["next_fetch_after"] is not None and src["next_fetch_after"] > now
     paid = paid_steps and src["fetch_step"] != DIRECT
+    if paid and src["waiting"] and src["last_sha256"] is not None:
+        return False  # bought once; again only when the owner has confirmed the card
     return (
         src["active"]
         and not held
@@ -116,6 +124,11 @@ class NeedsRender(Exception):
         super().__init__(f"only {chars} characters of text")
         self.http_status = http_status
         self.chars = chars
+
+
+class _LeftWaiting(Exception):
+    """The page of an unconfirmed card wants a paid step it cannot have tonight: it stays
+    due, and that is no failure of the page."""
 
 
 class Challenge(FetchError):
@@ -376,16 +389,21 @@ def _waiting_since(src: Any) -> datetime:
 def _work_order(sources: list[Any], due: Callable[[Any], bool]) -> list[Any]:
     """`sources` (in priority order) with those that may be asked tonight first: banks'
     listing pages, then documents and cards' pages, then pages known only from a
-    sitemap, so no cap is used up on a later group while an earlier one waits. Listing
-    pages are few and due weekly, so they leave most nights to the rest. In the first
-    two groups every fourth place goes to the source that has been due longest."""
+    sitemap, then the own pages of cards the owner has not confirmed, then their
+    documents (P63), so no cap, and no credit, is used up on a later group while an
+    earlier one waits. Listing pages are few and due weekly, so they leave most nights to
+    the rest. In the first two groups every fourth place goes to the source that has been
+    due longest."""
     waiting = [s for s in sources if due(s)]
     return [
         *with_share_for_oldest([s for s in waiting if s["role"] == "index"], _waiting_since),
         *with_share_for_oldest(
-            [s for s in waiting if s["role"] not in ("index", "sitemap")], _waiting_since
+            [s for s in waiting if s["role"] not in ("index", "sitemap") and not s["waiting"]],
+            _waiting_since,
         ),
         *(s for s in waiting if s["role"] == "sitemap"),
+        *(s for s in waiting if s["waiting"] and s["role"] == "product"),
+        *(s for s in waiting if s["waiting"] and s["role"] == "document"),
         *(s for s in sources if not due(s)),
     ]
 
@@ -457,12 +475,16 @@ def fetch_sources(
     the source for 7 days at 3 and blocks it at 6.
 
     Banks' listing pages (role 'index') come first (_work_order). Pages known from a
-    bank's sitemap (role 'sitemap') come last and have caps of their own; the sitemaps
-    themselves are walked at the end (sitemaps.py).
+    bank's sitemap (role 'sitemap') come after the rest and have caps of their own; the
+    sitemaps themselves are walked at the end (sitemaps.py). The pages of cards the owner
+    has not confirmed come last (P63), and only while the database has room to spare
+    (WAITING_ROOM), so they never take the place of the cards on phones.
 
     With `scrapingbee` (a client of its own) and SCRAPINGBEE_API_KEY, a bank's page the
     direct request does not bring is asked for by the paid steps (scrapingbee.py) before
-    it is recorded as failed.
+    it is recorded as failed. Of the pages of unconfirmed cards that is at most
+    WAITING_PAID_PER_ISSUER a night for one bank, and once for each page; the others that
+    want a paid step stay due and are no failure.
 
     `retry_failed` asks for exactly the sources whose last fetch failed (FAILED), once,
     whatever their hold, their cadence, `blocked` or what this night did before. One that
@@ -510,8 +532,11 @@ def fetch_sources(
                       s.last_sha256, s.last_text_sha256, s.next_fetch_after, s.created_at,
                       s.role, s.issuer_id, s.sitemap_url, s.fetch_state,
                       s.fetch_step, s.cheaper_tried_at,
+                      coalesce(s.role IN ('product', 'document') AND p.lifecycle <> 'listed',
+                               false) AS waiting,
                       coalesce(i.domains, '{{}}') AS hosts
                FROM sources s LEFT JOIN issuers i ON i.id = s.issuer_id
+                              LEFT JOIN card_products p ON p.id = s.card_product_id
                WHERE {FAILED if retry_failed else "true"}
                ORDER BY s.priority DESC, s.consecutive_errors ASC,
                         s.last_fetched_at ASC NULLS FIRST, s.id"""
@@ -593,7 +618,15 @@ def fetch_sources(
         and s["id"] in earlier
         and (earlier[s["id"]]["outcome"] != "skipped" or earlier[s["id"]]["http_status"])
     )
-    sitemap_left = 0
+    sitemap_left = waiting_left = 0
+    # Pages of unconfirmed cards that went to the paid steps tonight, per issuer.
+    waiting_paid = Counter(
+        s["issuer_id"]
+        for s in sources
+        if s["waiting"]
+        and s["id"] in earlier
+        and earlier[s["id"]]["fetch_step"] not in (None, DIRECT, HELD)
+    )
 
     for src in sources:
         sid = src["id"]
@@ -645,6 +678,11 @@ def fetch_sources(
                 sitemap_left += 1
                 continue
             sitemap_asked[src["issuer_id"]] += 1
+        if src["waiting"] and row is None:
+            taken = database_max_mb * MB - (room - (stored - stored_before))
+            if taken > database_max_mb * MB * WAITING_ROOM[src["role"]]:
+                waiting_left += 1
+                continue
         cap = None if retry_failed and may_climb else budget.exhausted(host)
         if storage_full is None and stored - stored_before >= room:
             storage_full = (
@@ -676,6 +714,10 @@ def fetch_sources(
                     raise
                 if obey_robots:
                     robots.check(src["url"])
+                if src["waiting"] and not retry_failed:
+                    if waiting_paid[src["issuer_id"]] >= WAITING_PAID_PER_ISSUER:
+                        raise _LeftWaiting from exc
+                    waiting_paid[src["issuer_id"]] += 1
                 climb = climbs[sid] = Climb(exc, exc)
                 found = _climb(
                     src,
@@ -686,8 +728,16 @@ def fetch_sources(
                     in_time=lambda: deadline is None or clock() < deadline,
                 )
                 if found is None:
+                    if src["waiting"] and climb.cut and not climb.credits and not retry_failed:
+                        del climbs[sid]
+                        raise _LeftWaiting from exc
                     raise _verdict(climb) from exc
                 doc = found
+        except _LeftWaiting:
+            waiting_left += 1
+            if row is not None:
+                errors += 1  # its earlier error row stands
+            continue
         except BudgetReached as exc:
             budget_reached = (budget_reached or exc.cap) if exc.cap == CAP_HOST else exc.cap
             left_due += 1
@@ -894,6 +944,7 @@ def fetch_sources(
         sitemap_pages_added=maps.pages_added,
         sitemap_pages_left=sitemap_left,
         scrapingbee=asdict(bee.stats) if bee is not None else None,
+        waiting_pages_left=waiting_left,
     )
 
 

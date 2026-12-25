@@ -1,7 +1,7 @@
-"""A card's own page waits for extract until the card is listed (P37).
+"""A card's own page and documents wait for extract until the card is listed (P37, P63).
 
-Discover adds the page of a candidate with no network, to read the network from.
-Extract names only listed cards to the model and drops facts about any other, so
+Discover adds them for a candidate, because the owner confirms a card only with one
+of them at hand. Extract names only listed cards to the model and drops facts about any other, so
 reading that page early would lose its facts and mark it extracted for good.
 All data is synthetic and every name is invented.
 """
@@ -111,7 +111,7 @@ def test_a_rejected_cards_page_stays_out(catalog, candidate_page):
     assert pending_documents(catalog.conn) == []
 
 
-def test_other_documents_of_a_candidate_and_listed_cards_pages_are_unaffected(
+def test_a_candidates_documents_wait_too_and_a_listed_cards_page_does_not(
     catalog, candidate_page, make_pdf
 ):
     conn = catalog.conn
@@ -123,10 +123,14 @@ def test_other_documents_of_a_candidate_and_listed_cards_pages_are_unaffected(
         content_type="text/html",
     )
     conn.execute("UPDATE sources SET role = 'product' WHERE id = %s", (listed_page.source_id,))
-    # A hand-seeded document that names the candidate is not a product page: unchanged rule.
-    seeded = catalog.add_document(make_pdf(["Northwind terms", QUOTE]))
+    # The same rule for a document that names the candidate, and none for one that names no card.
+    terms = catalog.add_document(make_pdf(["Northwind terms", QUOTE]))
     conn.execute(
-        "UPDATE sources SET card_product_id = %s WHERE id = %s", (CANDIDATE, seeded.source_id)
+        "UPDATE sources SET card_product_id = %s WHERE id = %s", (CANDIDATE, terms.source_id)
     )
+    shared = catalog.add_document(make_pdf(["Northwind shared terms", QUOTE]))
+    conn.execute("UPDATE sources SET card_product_id = NULL WHERE id = %s", (shared.source_id,))
     conn.commit()
-    assert set(pending_documents(conn)) == {listed_page, seeded}
+    assert set(pending_documents(conn)) == {listed_page, shared}
+    set_card(conn, lifecycle="listed", network="visa")
+    assert set(pending_documents(conn)) == {listed_page, shared, terms, candidate_page}

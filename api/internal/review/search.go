@@ -39,7 +39,7 @@ type cardsView struct {
 	words   []string
 }
 
-var cardFilters = []string{showReady, showNetwork, showCheck, showConfirmed, showRejected}
+var cardFilters = []string{showReady, showTerms, showNetwork, showCheck, showConfirmed, showRejected}
 
 // cardsViewOf rebuilds the view from an address; a filter that does not exist is dropped.
 func cardsViewOf(q url.Values) cardsView {

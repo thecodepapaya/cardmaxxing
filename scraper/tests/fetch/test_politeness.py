@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from scraper.core.config import Settings
+from scraper.core.db import MB
 from scraper.core.models import FetchStageResult, Run
 from scraper.fetch import fetch_sources
 from scraper.fetch.http import (
@@ -930,6 +931,69 @@ def test_stage_every_due_listing_page_is_read_before_documents_use_up_the_store(
     assert asked(1) == ["/doc/1", "/doc/2", "/doc/3"]
     assert asked(2) == ["/map/0"]
     assert asked(7) == ["/list/0", "/list/1"]
+
+
+@pytestmark_db
+def test_stage_pages_of_unconfirmed_cards_come_last_and_never_fill_the_database(conn):
+    """P63: a candidate's own page comes after everything else, whatever its priority, and
+    the documents linked from it after that, each only while the database has room."""
+    paths = ["/terms/new", "/map/0", "/cards/new", "/terms/old"]
+    web = Web({(NW, p): page(f"Northwind {p}") for p in paths})
+    conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('nw', 'Northwind', 'NW')")
+    for card, lifecycle in (("nw-new", "candidate"), ("nw-old", "listed")):
+        conn.execute(
+            "INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network,"
+            " lifecycle) VALUES (%s, 'nw', %s, %s, 'credit', 'visa', %s)",
+            (card, card, card, lifecycle),
+        )
+    waiting = add_source(
+        conn, f"https://{NW}/terms/new", role="document", card_product_id="nw-new", priority=900
+    )
+    add_source(
+        conn, f"https://{NW}/map/0", issuer_id="nw", role="sitemap", origin="discovered",
+        sitemap_url=f"https://{NW}/sitemap.xml",
+    )  # fmt: skip
+    add_source(
+        conn, f"https://{NW}/cards/new", role="product", card_product_id="nw-new", priority=900
+    )
+    add_source(conn, f"https://{NW}/terms/old", role="document", card_product_id="nw-old")
+    size_mb = conn.execute("SELECT pg_database_size(current_database()) AS n").fetchone()["n"] / MB
+    conn.commit()
+    r = go_night(conn, 0, web, database_max_mb=int(size_mb * 1.5))
+    assert web.paths(NW) == ["/terms/old", "/map/0", "/cards/new"]
+    assert (r.waiting_pages_left, r.partial_reason, r.errors) == (1, None, 0)
+    assert source(conn, waiting)["last_fetched_at"] is None
+    web.log.clear()
+    r = go_night(conn, 1, web, database_max_mb=int(size_mb * 4))
+    assert web.paths(NW)[-1] == "/terms/new" and r.waiting_pages_left == 0
+
+
+@pytestmark_db
+@pytest.mark.parametrize("cap", ["max_requests", "max_per_host"])
+def test_stage_many_unconfirmed_cards_starve_no_listing_page_and_no_listed_card(conn, cap):
+    first = ["/list", "/terms/old", "/cards/old", "/map/0"]
+    many = [f"/cards/new{i}" for i in range(30)]
+    web = Web({(NW, p): page(f"Northwind {p}") for p in [*first, *many]})
+    conn.execute("INSERT INTO issuers (id, name, short_name) VALUES ('nw', 'Northwind', 'NW')")
+    for card, lifecycle in (("nw-new", "candidate"), ("nw-old", "listed")):
+        conn.execute(
+            "INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network,"
+            " lifecycle) VALUES (%s, 'nw', %s, %s, 'credit', 'visa', %s)",
+            (card, card, card, lifecycle),
+        )
+    for p in many:  # added first, and wanted most
+        add_source(conn, f"https://{NW}{p}", role="product", card_product_id="nw-new", priority=900)
+    add_source(
+        conn, f"https://{NW}/map/0", issuer_id="nw", role="sitemap", origin="discovered",
+        sitemap_url=f"https://{NW}/sitemap.xml",
+    )  # fmt: skip
+    add_source(conn, f"https://{NW}/cards/old", role="product", card_product_id="nw-old")
+    add_source(conn, f"https://{NW}/terms/old", role="document", card_product_id="nw-old")
+    add_source(conn, f"https://{NW}/list", role="index", issuer_id="nw")
+    r = go_night(conn, 0, web, **{cap: 7})  # robots.txt is one of them
+    asked = web.paths(NW)
+    assert asked[0] == "/list" and set(asked[:4]) == set(first) and len(asked) == 6
+    assert r.budget_reached is not None and r.errors == 0
 
 
 @pytestmark_db

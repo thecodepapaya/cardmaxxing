@@ -94,6 +94,8 @@ class FetchStageResult(FetchResult):
     sitemap_pages_left    such pages due and left for a later night by their own caps
     scrapingbee     what the paid steps of the stepped fetch did (fetch.scrapingbee.BeeStats);
                     None without a key
+    waiting_pages_left    pages and documents of cards not confirmed yet left for a later
+                          night: the database is too full, or no paid step for them tonight
     """
 
     disallowed: int = 0
@@ -112,6 +114,7 @@ class FetchStageResult(FetchResult):
     sitemap_pages_added: int = 0
     sitemap_pages_left: int = 0
     scrapingbee: dict[str, Any] | None = None
+    waiting_pages_left: int = 0
 
 
 @dataclass(frozen=True)

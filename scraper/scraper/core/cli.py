@@ -51,7 +51,7 @@ import httpx
 import psycopg
 
 from scraper.core.config import ConfigError, Settings, load_settings
-from scraper.core.db import REQUIRED_MIGRATION, SchemaNotReady, connect, end_read, require_schema
+from scraper.core.db import REQUIRED_MIGRATIONS, SchemaNotReady, connect, end_read, require_schema
 from scraper.core.deadline import stage_deadline
 from scraper.core.keys import generate_key_pair, load_signing_key
 from scraper.core.llm import stated_spend
@@ -374,7 +374,7 @@ def main(
         return 1
     try:
         try:
-            require_schema(conn, REQUIRED_MIGRATION)
+            require_schema(conn, *REQUIRED_MIGRATIONS)
         except SchemaNotReady as exc:
             log.error("db.schema_not_ready", extra={"error": str(exc)})
             return 1

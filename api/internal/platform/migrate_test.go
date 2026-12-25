@@ -155,6 +155,15 @@ func TestMigrateAppliesInOrderOnceAndRecords(t *testing.T) {
 	if seedRows != 2 {
 		t.Errorf("seed records = %d", seedRows)
 	}
+
+	// A number left free earlier and used after a higher one was applied still runs.
+	writeFiles(t, migs, map[string]string{"0009_late.sql": "CREATE TABLE late (x int);"})
+	if err := Migrate(ctx, pool, migs, seeds, nil); err != nil {
+		t.Fatalf("fourth Migrate: %v", err)
+	}
+	if !tableExists(t, pool, "late") {
+		t.Error("table late missing")
+	}
 }
 
 func TestMigrateMissingSeedsDirIsFine(t *testing.T) {

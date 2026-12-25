@@ -250,7 +250,6 @@ def test_discover_is_a_stage_after_fetch_and_needs_the_model_key(env):
     assert cli.PIPELINE.index("discover") < cli.PIPELINE.index("extract")
     no_llm = {k: v for k, v in env.items() if k != "OPENROUTER_API_KEY"}
     assert run_cli(["discover"], no_llm)[0] == 2
-    assert cli.REQUIRED_MIGRATION == "0010_stepped_fetch"
 
 
 def test_fetch_retry_failed_reaches_the_stage_and_dry_run_only_lists(env, pg_conn):
@@ -313,9 +312,11 @@ def test_schema_not_ready_exit_1(pg_server):
     assert code == 1 and calls == []
 
 
-def test_missing_required_migration_exit_1(env, pg_conn):
-    """A database the API migrated only to 0001 is refused before any stage runs."""
-    pg_conn.execute("DELETE FROM schema_migrations WHERE name = %s", (cli.REQUIRED_MIGRATION,))
+@pytest.mark.parametrize("missing", cli.REQUIRED_MIGRATIONS)
+def test_missing_required_migration_exit_1(env, pg_conn, missing):
+    """A database without one of them is refused before any stage runs, also when a later
+    migration is there."""
+    pg_conn.execute("DELETE FROM schema_migrations WHERE name = %s", (missing,))
     pg_conn.commit()
     calls = []
     code, _ = run_cli(["run"], env, stages=recording_stages(calls))

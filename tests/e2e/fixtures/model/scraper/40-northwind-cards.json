@@ -18,7 +18,7 @@
         "networks": [{"network": "rupay", "quote": "On the RuPay network, for everyday spends."}],
         "co_brand": null,
         "quote": "Northwind Harbor Debit Card",
-        "product_url": null
+        "product_url": "/northwind-harbor.html"
       },
       {
         "name": "Northwind Breeze Credit Card",

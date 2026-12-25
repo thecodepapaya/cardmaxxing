@@ -84,6 +84,7 @@ func TestPublicPathPages(t *testing.T) {
 	e.seedDiscovered()
 	e.seedTemplates()
 	e.seedLounges()
+	e.dropPages("nw-gold") // a card on hold, and the links to it
 	e.exec(`INSERT INTO senders (id, issuer_id, display_name, status) VALUES ('ZZTEST', NULL, 'ZZTEST', 'unverified')`)
 	c := e.addConflict(e.addFact(1, "benefit_rule", "fake:public-test", "rule", `{"v": 1}`, "conflict", "quoted"), nil, "needs_review")
 
@@ -105,7 +106,8 @@ func TestPublicPathPages(t *testing.T) {
 				t.Errorf("%s: link %q is outside %s", p, m[1], publicBase)
 			}
 			if strings.HasPrefix(m[0], "href=") {
-				links[strings.ReplaceAll(m[1], "&amp;", "&")] = true
+				l, _, _ := strings.Cut(strings.ReplaceAll(m[1], "&amp;", "&"), "#") // a browser keeps the fragment
+				links[l] = true
 			}
 		}
 		// The internal listener serves the same page at the root.

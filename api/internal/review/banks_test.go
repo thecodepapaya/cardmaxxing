@@ -55,7 +55,7 @@ func TestBanksPageCounts(t *testing.T) {
 		`data-l="Listed">1</td>`, `<a href="/discovered?open=northwind#i-northwind">3</a><span class="row muted">1 already listed</span>`, `data-l="Rejected"><a href="/discovered?open=northwind&amp;show=rejected#i-northwind">1</a></td>`,
 		`data-l="Network known">2<span class="row id warn">1 not stated</span>`, "1 read", "1 not fetched yet",
 		"4 cards, 2 listing pages", `<span class="tag ok">listed</span><span class="tag warn">needs a look</span>`,
-		`<a href="https://northwind.example/cards/gold" rel="noreferrer noopener">Northwind Gold</a>`,
+		`<a href="https://northwind.example/cards/gold" target="_blank" rel="noreferrer noopener">Northwind Gold</a>`,
 		`<span class="tag bad">rejected</span>`, `data-l="On phones"><span class="tag">no</span>`,
 	} {
 		if !strings.Contains(nw, want) {

@@ -17,6 +17,7 @@ from scraper.fetch import failed_sources
 from scraper.fetch.challenge import challenge_in
 from scraper.fetch.http import FetchError
 from scraper.fetch.scrapingbee import STEPS, ScrapingBee, ServiceError
+from scraper.fetch.stage import WAITING_PAID_PER_ISSUER
 from tests.fetch.test_politeness import (  # noqa: F401
     MR,
     NW,
@@ -349,6 +350,84 @@ def test_a_nightly_cap_is_kept_over_two_passes_and_fails_nothing(conn):
     # The next night starts from nothing spent.
     r, _ = go(conn, 1, web, bee, settings=capped)
     assert r.scrapingbee["credits"] == 2
+
+
+def waiting_cards(conn, n: int, lifecycle: str = "candidate") -> tuple[Web, Bee, list[int]]:
+    """n cards of one refusing bank with a page each, which the plain step reads."""
+    issuer(conn, "northwind", NW)
+    ids = []
+    for i in range(n):
+        conn.execute(
+            "INSERT INTO card_products (id, issuer_id, name, short_name, card_kind, network,"
+            " lifecycle) VALUES (%(c)s, 'northwind', %(c)s, %(c)s, 'credit', 'visa', %(l)s)",
+            {"c": f"w{i}", "l": lifecycle},
+        )
+        ids.append(add(conn, f"/w{i}", role="product", card_product_id=f"w{i}", priority=900))
+    paths = [f"/w{i}" for i in range(n)]
+    web = Web({(NW, p): 403 for p in paths})
+    return web, Bee({(p, False): ok(page(f"Card {p}")) for p in paths}), ids
+
+
+def test_pages_of_unconfirmed_cards_are_bought_last_and_a_few_a_night(conn):
+    """P63: credits go to every other page first; what is left out has not failed."""
+    n = WAITING_PAID_PER_ISSUER + 2
+    web, bee, ids = waiting_cards(conn, n)
+    for path, role in (("/list", "index"), ("/other", "document"), ("/map", "sitemap")):
+        web.routes[(NW, path)] = 403
+        bee.pages[(path, False)] = ok(page(f"Page {path}"))
+        extra = (
+            {"sitemap_url": f"https://{NW}/s.xml", "origin": "discovered"}
+            if role == "sitemap"
+            else {}
+        )
+        add(conn, path, role=role, **extra)
+    r, f = go(conn, 0, web, bee)
+    assert [p for p, _ in bee.log[:3]] == ["/list", "/other", "/map"]
+    assert len(bee.log) == 3 + WAITING_PAID_PER_ISSUER
+    assert (r.waiting_pages_left, r.errors, r.partial_reason, r.budget_reached) == (
+        2,
+        0,
+        None,
+        None,
+    )
+    left = [i for i in ids if i not in f]
+    assert len(left) == 2 and all(source(conn, i)["consecutive_errors"] == 0 for i in left)
+    # A second pass of the night buys no more of them; the next night takes the rest.
+    go(conn, 0, web, bee)
+    assert len(bee.log) == 3 + WAITING_PAID_PER_ISSUER
+    go(conn, 1, web, bee)
+    assert len(bee.log) == 3 + n
+
+
+def test_the_page_of_an_unconfirmed_card_is_bought_once(conn):
+    web, bee, (src,) = waiting_cards(conn, 1)
+    go(conn, 0, web, bee)
+    go(conn, 40, web, bee)
+    assert spent(conn) == 1
+    conn.execute("UPDATE card_products SET lifecycle = 'listed'")
+    conn.commit()
+    go(conn, 80, web, bee)
+    assert spent(conn) == 2 and source(conn, src)["consecutive_errors"] == 0
+
+
+def test_without_credits_the_page_of_an_unconfirmed_card_has_not_failed(conn):
+    web, bee, (src,) = waiting_cards(conn, 1)
+    bee.left = 0
+    for n in range(7):
+        r, f = go(conn, n, web, bee)
+        assert (r.waiting_pages_left, r.errors) == (1, 0) and src not in f
+    assert source(conn, src)["fetch_state"] == "ok"
+
+
+def test_retry_failed_takes_unconfirmed_cards_too_whatever_their_number(conn):
+    n = WAITING_PAID_PER_ISSUER + 3
+    web, bee, _ = waiting_cards(conn, n)
+    conn.execute(
+        "UPDATE sources SET consecutive_errors = 6, fetch_state = 'blocked', active = false"
+    )
+    conn.commit()
+    r, _ = go(conn, 0, web, bee, retry_failed=True)
+    assert len(r.changed) == n and r.waiting_pages_left == 0
 
 
 def test_an_account_with_too_little_left_buys_only_what_it_can(conn):

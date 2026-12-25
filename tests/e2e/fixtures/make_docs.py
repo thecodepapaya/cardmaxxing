@@ -72,10 +72,17 @@ that the page has enough text to be read as a page and not as an empty script sh
 # Its listing page names three cards. The canned discovery reply
 # (fixtures/model/scraper/40-northwind-cards.json) copies these names; code mints the ids.
 NORTHWIND_NAME = "Northwind Bank"
-SUMMIT_NAME = "Northwind Summit Credit Card"  # Visa, has its own page
-HARBOR_NAME = "Northwind Harbor Debit Card"  # RuPay, no page of its own
+SUMMIT_NAME = "Northwind Summit Credit Card"  # Visa; its page links its terms
+HARBOR_NAME = "Northwind Harbor Debit Card"  # RuPay
 BREEZE_NAME = "Northwind Breeze Credit Card"  # the listing states no network; its page does
 BREEZE_FEES_QUOTE = "Annual fee: Rs. 750 plus taxes."
+
+# A card's own page counts for the owner only with some text about fees, benefits or terms
+# (P63), so each page says what it lacks. No figure, no network, no fact.
+CARD_PAGE_NOTE = """<p>A bank's page lists fees and charges, rewards, lounge visits and offers here. This page
+only says that such things exist, so that it is long enough to be taken for a card's page, and
+names none of them: no amount, no rate, no date and no partner. Whoever reads it learns nothing
+about any real card, and a test that finds a fact in this paragraph has found a mistake.</p>"""
 
 NORTHWIND_CARDS_HTML = f"""<!DOCTYPE html>
 <html lang="en">
@@ -89,7 +96,7 @@ NORTHWIND_CARDS_HTML = f"""<!DOCTYPE html>
 <ul>
 <li><p><a href="/northwind-summit.html">{SUMMIT_NAME}</a></p>
 <p>On the Visa network, for people who travel.</p></li>
-<li><p>{HARBOR_NAME}</p>
+<li><p><a href="/northwind-harbor.html">{HARBOR_NAME}</a></p>
 <p>On the RuPay network, for everyday spends.</p></li>
 <li><p><a href="/northwind-breeze.html">{BREEZE_NAME}</a></p>
 <p>No joining fee in the first year.</p></li>
@@ -110,7 +117,32 @@ NORTHWIND_SUMMIT_HTML = f"""<!DOCTYPE html>
 <p>Synthetic card page for end-to-end tests. Page code E2E-DOC-NORTHWIND-SUMMIT.</p>
 <p>All names on this page are fictional. The bank and the card do not exist.</p>
 <p>This page states no fee and no benefit, so reading it gives no facts. It exists to show
-that a card's own page becomes a source once the card is listed.</p>
+that a card's own page is read, and the terms it links are found, before the card is confirmed.</p>
+{CARD_PAGE_NOTE}
+<p><a href="/northwind-summit-terms.pdf">Terms and conditions</a></p>
+</main>
+</body>
+</html>
+"""
+
+NORTHWIND_SUMMIT_TERMS = [
+    [
+        f"{SUMMIT_NAME} - terms and conditions",
+        "Synthetic test document. Document code E2E-DOC-NORTHWIND-SUMMIT-TERMS",
+        "All names in this document are fictional. It states no fee and no benefit.",
+    ]
+]
+
+NORTHWIND_HARBOR_HTML = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>{HARBOR_NAME}</title></head>
+<body>
+<main>
+<h1>{HARBOR_NAME}</h1>
+<p>Synthetic card page for end-to-end tests. Page code E2E-DOC-NORTHWIND-HARBOR.</p>
+<p>All names on this page are fictional. The bank and the card do not exist.</p>
+<p>This page states no fee and no benefit, so reading it gives no facts.</p>
+{CARD_PAGE_NOTE}
 </main>
 </body>
 </html>
@@ -126,6 +158,7 @@ NORTHWIND_BREEZE_HTML = f"""<!DOCTYPE html>
 <p>All names on this page are fictional. The bank and the card do not exist.</p>
 <p>The card is issued on the Mastercard network.</p>
 <p>{BREEZE_FEES_QUOTE}</p>
+{CARD_PAGE_NOTE}
 </main>
 </body>
 </html>
@@ -148,7 +181,8 @@ def _meadowlark_page(heading: str, *lines: str) -> bytes:
 <main>
 <h1>{heading}</h1>
 <p>Synthetic card page for end-to-end tests. All names on this page are fictional.</p>
-{body}<p>The bank and the card do not exist, and no other page of these fixtures links here:
+{body}{CARD_PAGE_NOTE}
+<p>The bank and the card do not exist, and no other page of these fixtures links here:
 only the bank's sitemap names this address.</p>
 </main>
 </body>
@@ -262,6 +296,8 @@ def build_all() -> dict[str, bytes]:
         "orbit-product.html": PRODUCT_HTML.encode("utf-8"),
         "northwind-cards.html": NORTHWIND_CARDS_HTML.encode("utf-8"),
         "northwind-summit.html": NORTHWIND_SUMMIT_HTML.encode("utf-8"),
+        "northwind-summit-terms.pdf": build_pdf(NORTHWIND_SUMMIT_TERMS),
+        "northwind-harbor.html": NORTHWIND_HARBOR_HTML.encode("utf-8"),
         "northwind-breeze.html": NORTHWIND_BREEZE_HTML.encode("utf-8"),
         "private/northwind-offers.html": NORTHWIND_PRIVATE_HTML.encode("utf-8"),
         "robots.txt": ROBOTS_TXT.encode("utf-8"),

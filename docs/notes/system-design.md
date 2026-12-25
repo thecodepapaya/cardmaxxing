@@ -170,9 +170,13 @@ flowchart TD
     SN -- "yes, or the owner must check" --> DI
     DC --> DN["Networks read from stored pages, no model:<br/>one candidate per network a line states (P45)"]
     DK --> DN
-    DN --> DR["Review page /discovered<br/>confirm per bank, in bulk"]
+    DN --> DS["Its own page and the terms, fees and benefits<br/>documents linked from it fetched and read, no model (P63)"]
+    DS --> DT{"One of them about this card,<br/>with fees, benefits or terms?"}
+    DT -- "no" --> DH["On hold: no terms page yet"]
+    DH -- "next nights" --> DS
+    DT -- "yes, links on its row" --> DR["Review page /discovered<br/>confirm per bank, in bulk"]
     DR -- "confirmed" --> DP["Published: card listed by name,<br/>bank listed with its senders"]
-    DP --> DX["Its own page and documents become sources;<br/>benefits follow through extract"]
+    DP --> DX["Its benefits follow through extract"]
 ```
 
 ## SMS parsing on the phone

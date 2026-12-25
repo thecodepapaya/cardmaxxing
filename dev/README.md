@@ -32,11 +32,12 @@ stops the log terminals, not the containers.
   (`FETCH_HOST_DELAY_S`); the other nightly budgets keep their defaults.
 - Two invented banks are loaded (`e2e_seed.sql`, `e2e_discovery_seed.sql`). "E2E Test Bank" has a card and documents,
   so the first scrape publishes a snapshot. "Northwind Bank" has only a listing page, as a bank from the issuer
-  registry does: the first scrape proposes its three cards and they wait on the review page.
-- To see a discovered card reach the app: `dev/dev.sh scrape`, open `http://127.0.0.1:8081/discovered`, confirm the
-  bank and its cards (the "Confirm the bank and 2 cards" button skips the card with no network), `scrape` again (the snapshot now lists them, and
-  the third card gets its network from its own page), confirm that card, `scrape` again. A card's own page is read
-  for fees and benefits on the scrape after the one that lists it.
+  registry does: the first scrape proposes its three cards and they wait on the review page, on hold until their
+  own pages were read.
+- To see a discovered card reach the app: `dev/dev.sh scrape` twice (the second run reads the cards' own pages, which
+  takes them off hold and gives the third card its network), open `http://127.0.0.1:8081/discovered`, confirm the bank
+  and its cards ("Confirm the bank and 3 cards"), `scrape` again: the snapshot now lists them. A card's own page is
+  read for fees and benefits on the scrape after the one that lists it.
 - A sender the server has never seen: `POST /v1/templates/generate` with any well-formed `sender_id` returns a
   template and the sender waits on `http://127.0.0.1:8081/senders`; assign it to a bank there and the next scrape
   puts it in the snapshot.

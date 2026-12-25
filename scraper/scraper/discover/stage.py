@@ -34,9 +34,11 @@ Part 2, without a model, runs every night: the pages fetch found in the banks'
 sitemaps (role ``sitemap``) are read once each (_read_sitemap_pages): one that is a
 card's own page becomes its source, and a card nobody had becomes a candidate named by
 that page (pagename.py), marked as found in the sitemap. Then a card's own page becomes
-a source, links to its terms, fees and benefits found on that page become sources, and
-the networks the stored listing pages and cards' own pages state are read (networks.py):
-a candidate with none gets one, and each further network is proposed as a card.
+a source, the networks the stored listing pages and cards' own pages state are read
+(networks.py): a candidate with none gets one, and each further network is proposed as a
+card. Last, links to a card's terms, fees and benefits found on its own page become
+sources. All of it is done for candidates as for listed cards, because the owner can
+confirm a card only once a page or document of its own has been read (P63).
 
 Nothing here publishes anything. An identity fact is tier 2, so reconcile sends
 it to review and the owner confirms it on the review page.
@@ -1358,12 +1360,22 @@ def find_issuer_name(pages: Sequence[Page], names: Sequence[str]) -> tuple[int, 
 def _follow_cards(
     conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts, budget: _Budget
 ) -> None:
-    def _sitemap_pages(*args: Any) -> None:
-        _read_sitemap_pages(
-            *args, late=lambda: budget.deadline is not None and budget.clock() >= budget.deadline
-        )
+    def late() -> bool:
+        return budget.deadline is not None and budget.clock() >= budget.deadline
 
-    for step in (_sitemap_pages, _add_product_pages, _read_networks, _harvest_links):
+    def _sitemap_pages(*args: Any) -> None:
+        _read_sitemap_pages(*args, late=late)
+
+    def _waiting_documents(*args: Any) -> None:
+        _read_waiting_documents(*args, late=late)
+
+    for step in (
+        _sitemap_pages,
+        _add_product_pages,
+        _read_networks,
+        _harvest_links,
+        _waiting_documents,
+    ):
         try:
             step(conn, run, settings, counts)
         except psycopg.OperationalError:
@@ -1419,13 +1431,13 @@ def _read_sitemap_pages(
         )
     end_read(conn)
     with transaction(conn):
-        # Nobody waits for the page of a card the owner rejected (nor a variant of it).
+        # Nobody waits for what was found of a card the owner rejected (nor a variant of it).
         conn.execute(
             """
             UPDATE sources s SET active = false
               FROM card_products p
-             WHERE p.id = s.card_product_id AND s.role = 'product' AND s.active
-               AND s.sitemap_url IS NOT NULL AND p.lifecycle = 'rejected'
+             WHERE p.id = s.card_product_id AND s.role IN ('product', 'document') AND s.active
+               AND s.origin = 'discovered' AND p.lifecycle = 'rejected'
                AND NOT EXISTS (SELECT 1 FROM card_products v
                                 WHERE v.issuer_id = p.issuer_id AND v.lifecycle <> 'rejected'
                                   AND left(v.id, length(p.id) + 1) = p.id || '-')
@@ -1523,25 +1535,27 @@ def _read_sitemap_page(
 def _add_product_pages(
     conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts
 ) -> None:
-    """A card's own page becomes a source: for a listed card, and for a candidate
-    whose network is unknown (its page is where the network is read from)."""
+    """The own page of a listed card and of a candidate becomes a source."""
     rows = conn.execute(
         """
         SELECT p.id, p.name, p.issuer_id, p.product_url, i.domains
           FROM card_products p
           JOIN issuers i ON i.id = p.issuer_id
          WHERE p.product_url IS NOT NULL AND p.status = 'active'
-           AND (p.lifecycle = 'listed' OR (p.lifecycle = 'candidate' AND p.network IS NULL))
+           AND p.lifecycle IN ('listed', 'candidate')
            AND NOT EXISTS (SELECT 1 FROM sources s
                             WHERE s.card_product_id = p.id AND s.role = 'product')
-           AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = p.product_url)
+           AND NOT EXISTS (SELECT 1 FROM sources s
+                            WHERE s.url = p.product_url
+                              AND (s.role <> 'document' OR s.origin <> 'discovered'))
          ORDER BY p.id
         """
     ).fetchall()
     end_read(conn)
+    anchors: dict[tuple[str, str], frozenset[str]] = {}
     for card in rows:
         with transaction(conn):
-            if not _is_cited_anchor(conn, card):
+            if not _is_stored_anchor(conn, card, anchors):
                 log.warning("discover.product_url_unbacked", extra={"card_product_id": card["id"]})
                 continue
             counts.sources_added += _insert_source(
@@ -1556,42 +1570,54 @@ def _add_product_pages(
             )
 
 
-def _is_cited_anchor(conn: psycopg.Connection, card: dict[str, Any]) -> bool:
+def _is_stored_anchor(
+    conn: psycopg.Connection, card: dict[str, Any], seen: dict[tuple[str, str], frozenset[str]]
+) -> bool:
     """True when the card's product_url is an anchor, on the issuer's hosts, of a
-    stored page one of the card's identity facts cites. Checked again here so no
-    URL becomes a source on the word of a column alone."""
+    stored page: one that an identity fact of the card cites, or one of the bank's
+    listing pages. Checked again here so no URL becomes a source on the word of a
+    column alone. `seen` keeps the anchors of the pages already parsed."""
     docs = conn.execute(
         """
-        SELECT DISTINCT ON (d.sha256, s.url) d.content, d.content_type, s.url
+        SELECT f.citation_document_sha256 AS sha256, s.url
           FROM extracted_facts f
-          JOIN sources s ON s.id = f.source_id AND s.issuer_id = %s
-          JOIN raw_documents d ON d.sha256 = f.citation_document_sha256
-         WHERE f.entity_type = 'card_product' AND f.entity_id = %s AND f.field = %s
+          JOIN sources s ON s.id = f.source_id AND s.issuer_id = %(issuer)s
+         WHERE f.entity_type = 'card_product' AND f.entity_id = %(card)s AND f.field = %(field)s
+        UNION
+        SELECT s.last_sha256, s.url
+          FROM sources s
+         WHERE s.issuer_id = %(issuer)s AND s.role = 'index' AND s.last_sha256 IS NOT NULL
         """,
-        (card["issuer_id"], card["id"], IDENTITY_FIELD),
+        {"issuer": card["issuer_id"], "card": card["id"], "field": IDENTITY_FIELD},
     ).fetchall()
     for doc in docs:
-        anchors = parse_anchors(
-            bytes(doc["content"]), doc["content_type"], doc["url"], card["domains"]
-        )
-        if any(a.url == card["product_url"] for a in anchors):
+        key = (doc["sha256"], doc["url"])
+        if key not in seen:
+            raw = conn.execute(
+                "SELECT content, content_type FROM raw_documents WHERE sha256 = %s", (key[0],)
+            ).fetchone()
+            found = parse_anchors(
+                bytes(raw["content"]), raw["content_type"], doc["url"], card["domains"]
+            )
+            seen[key] = frozenset(a.url for a in found)
+        if card["product_url"] in seen[key]:
             return True
     return False
 
 
-def _listed_product_pages(conn: psycopg.Connection) -> list[dict[str, Any]]:
-    """Listed cards' own pages that have a stored document."""
+def _product_pages(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """The own pages, with a stored document, of listed cards and then of candidates."""
     rows = conn.execute(
         """
         SELECT s.id AS source_id, s.url, s.format, s.last_sha256, s.discovered_text_sha256,
-               p.id AS card_id, p.name, p.issuer_id, i.domains
+               p.id AS card_id, p.name, p.lifecycle, p.issuer_id, i.domains
           FROM sources s
           JOIN card_products p ON p.id = s.card_product_id
           JOIN issuers i ON i.id = p.issuer_id
           JOIN raw_documents d ON d.sha256 = s.last_sha256
          WHERE s.role = 'product' AND s.active AND s.fetch_state <> 'needs_render'
-           AND p.status = 'active' AND p.lifecycle = 'listed'
-         ORDER BY p.id, s.id
+           AND p.status = 'active' AND p.lifecycle IN ('listed', 'candidate')
+         ORDER BY p.lifecycle <> 'listed', p.id, s.id
         """
     ).fetchall()
     end_read(conn)
@@ -1670,16 +1696,20 @@ def _read_issuer_networks(
 
 
 def _harvest_links(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:
-    """Links on a listed card's own page to its terms, fees and benefits become
-    sources, up to DISCOVER_MAX_SOURCES_PER_PRODUCT discovered sources a card."""
+    """Links on a card's own page to its terms, fees and benefits become sources, up to
+    DISCOVER_MAX_SOURCES_PER_PRODUCT discovered sources a card. A candidate's page is
+    read for links once more when the card is listed: a document it shares with cards
+    that are not is its own from then on (_insert_source)."""
     cap = settings.discover_max_sources_per_product
-    for row in _listed_product_pages(conn):
+    for row in _product_pages(conn):
         with transaction(conn):
             try:
                 pages, raw = _document_pages(conn, row["last_sha256"], row["format"])
             except DocumentTextError:
                 continue
             text_hash = _text_hash(pages)
+            if row["lifecycle"] == "candidate":
+                text_hash = hashlib.sha256(f"candidate {text_hash}".encode()).hexdigest()
             if text_hash == row["discovered_text_sha256"]:
                 continue
             have = conn.execute(
@@ -1714,6 +1744,43 @@ def _harvest_links(conn: psycopg.Connection, run: Run, settings: Settings, count
             )
 
 
+def _read_waiting_documents(
+    conn: psycopg.Connection,
+    run: Run,
+    settings: Settings,
+    counts: _Counts,
+    *,
+    late: Callable[[], bool] = lambda: False,
+) -> None:
+    """Store the page text of candidates' documents, as extract does for listed cards'
+    (it does not read these until the card is listed). Text is what makes a document
+    count for the review page: a card with none of its own is on hold (P63)."""
+    rows = conn.execute(
+        """
+        SELECT s.id, s.last_sha256, s.format
+          FROM sources s
+          JOIN card_products p ON p.id = s.card_product_id
+          JOIN raw_documents d ON d.sha256 = s.last_sha256
+         WHERE s.role = 'document' AND s.active AND p.lifecycle = 'candidate'
+           AND NOT EXISTS (SELECT 1 FROM raw_document_pages rp
+                            WHERE rp.document_sha256 = s.last_sha256)
+         ORDER BY s.id
+        """
+    ).fetchall()
+    end_read(conn)
+    for src in rows:
+        if late():
+            return
+        try:
+            with transaction(conn):
+                _document_pages(conn, src["last_sha256"], src["format"])
+        except DocumentTextError as exc:
+            log.warning(
+                "discover.document_unreadable",
+                extra={"source_id": src["id"], "error": _describe(exc)},
+            )
+
+
 def _insert_source(
     conn: psycopg.Connection,
     *,
@@ -1726,13 +1793,25 @@ def _insert_source(
     description: str,
 ) -> int:
     """Insert a discovered source; 0 when the URL is a source already (it is left
-    alone, so a document several cards share is read once)."""
+    alone, so a document several cards share is read once). One exception: a document
+    found for a card that is not listed goes to a listed card that links it too, and to
+    the card whose own page it is."""
     cur = conn.execute(
         """
-        INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id,
-                             card_product_id, description, role, origin, discovered_from)
+        INSERT INTO sources AS s (url, tier, source_type, format, cadence, issuer_id,
+                                  card_product_id, description, role, origin, discovered_from)
         VALUES (%s, %s, %s, %s, 'monthly', %s, %s, %s, %s, 'discovered', %s)
-        ON CONFLICT (url) DO NOTHING
+        ON CONFLICT (url) DO UPDATE
+           SET role = EXCLUDED.role, card_product_id = EXCLUDED.card_product_id,
+               description = EXCLUDED.description, discovered_from = EXCLUDED.discovered_from,
+               active = s.active OR s.fetch_state = 'ok'
+         WHERE s.role = 'document' AND s.origin = 'discovered'
+           AND s.issuer_id = EXCLUDED.issuer_id
+           AND EXISTS (SELECT 1 FROM card_products p
+                        WHERE p.id = s.card_product_id AND p.lifecycle <> 'listed')
+           AND (EXCLUDED.role = 'product'
+                OR EXISTS (SELECT 1 FROM card_products p
+                            WHERE p.id = EXCLUDED.card_product_id AND p.lifecycle = 'listed'))
         """,
         (
             url,

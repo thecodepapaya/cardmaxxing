@@ -147,7 +147,7 @@ table.stack td.n{display:inline-block;margin-right:20px;vertical-align:top}table
 
 {{define "quote"}}{{if long .}}<details class="quote"><summary><span>{{.}}</span></summary></details>{{else}}<blockquote>{{.}}</blockquote>{{end}}{{end}}
 
-{{define "link"}}<a class="src" href="{{.}}" rel="noreferrer noopener">{{short .}}</a>{{end}}
+{{define "link"}}<a class="src" href="{{.}}" target="_blank" rel="noreferrer noopener">{{short .}}</a>{{end}}
 
 {{define "fact"}}
 <p><b>{{words .EntityType}}</b> <code>{{.EntityID}}</code>, {{words .Field}}</p>

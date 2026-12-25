@@ -202,7 +202,9 @@ func (e *env) seedBase() {
 	  WHERE r.run_date = '2027-01-10' AND s.tier = 2`)
 }
 
-// addFact inserts a fact for the given source tier and returns its id.
+// addFact inserts a fact for the given source tier and returns its id. A card's
+// identity fact comes with a page of the card that was read, as discover leaves it;
+// dropPages takes that away.
 func (e *env) addFact(sourceTier int, entityType, entityID, field, valueJSON, status, quote string) int64 {
 	var id int64
 	e.queryOne(&id, `
@@ -210,8 +212,33 @@ INSERT INTO extracted_facts (run_id, entity_type, entity_id, field, value, sourc
   citation_document_sha256, citation_page, citation_quote, citation_verified, status, published_at)
 SELECT (SELECT id FROM pipeline_runs WHERE run_date = '2027-01-09'), $1, $2, $3, $4::jsonb, s.id, s.tier,
   encode(sha256('doc one'::bytea), 'hex'), 2, $6, true, $5, CASE WHEN $5 IN ('published','superseded') THEN now() END
-FROM sources s WHERE s.tier = $7 RETURNING id`, entityType, entityID, field, valueJSON, status, quote, sourceTier)
+FROM (SELECT * FROM sources WHERE tier = $7 ORDER BY id LIMIT 1) s RETURNING id`, entityType, entityID, field, valueJSON, status, quote, sourceTier)
+	if entityType == "card_product" && field == "identity" {
+		e.addPage(entityID, "https://pages.test/"+entityID, "product", "html", true)
+	}
 	return id
+}
+
+// cardPageText is what the pages of addPage say after the card's name.
+var cardPageText = ". Joining fee and annual fee as below. Reward points on every purchase. " + strings.Repeat("The card is for everyday use in shops and online. ", 9)
+
+// addPage registers a page or document of a card, read by the nightly run or not.
+func (e *env) addPage(card, url, role, format string, read bool) {
+	e.t.Helper()
+	e.exec(`INSERT INTO raw_documents (sha256, content, content_type, byte_size) VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), 'text/html', octet_length($1))
+ON CONFLICT DO NOTHING`, url)
+	e.exec(`INSERT INTO raw_document_pages (document_sha256, page_no, text)
+SELECT encode(sha256(convert_to($2, 'UTF8')), 'hex'), 1, name || $3 FROM card_products WHERE id = $1 ON CONFLICT DO NOTHING`, card, url, cardPageText)
+	e.exec(`INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, card_product_id, role, origin, description, last_fetched_at, last_sha256)
+SELECT $2, 2, 'issuer_page', $4, 'monthly', p.issuer_id, p.id, $3, 'discovered', p.name || ': Link of ' || $3,
+  CASE WHEN $5 THEN now() END, CASE WHEN $5 THEN encode(sha256(convert_to($2, 'UTF8')), 'hex') END
+FROM card_products p WHERE p.id = $1 ON CONFLICT (url) DO NOTHING`, card, url, role, format, read)
+}
+
+// dropPages leaves cards with no page or document at all.
+func (e *env) dropPages(cards ...string) {
+	e.t.Helper()
+	e.exec(`DELETE FROM sources WHERE card_product_id = ANY($1) AND url LIKE 'https://pages.test/%'`, cards)
 }
 
 func (e *env) addConflict(factID int64, existing *int64, kind string) int64 {

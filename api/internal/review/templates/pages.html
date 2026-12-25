@@ -43,7 +43,7 @@
 <div class="tiles">
 <div class="tile"><b>{{.Banks}}</b>Banks known<span class="muted">{{.BanksInSnapshot}} with a card on phones{{with .BanksWaiting}}, {{.}} waiting for you{{end}}</span></div>
 <div class="tile"><b>{{.SnapshotCards}}</b>Cards on phones<span class="muted">{{.Listed}} listed in the catalog</span></div>
-<a class="tile" href="{{base}}/discovered"><b>{{.Waiting}}</b>Cards waiting<span class="muted">{{with .ListedWaiting}}{{.}} of them already listed. {{end}}{{.Confirmed}} confirmed, {{.Rejected}} rejected</span></a>
+<a class="tile" href="{{base}}/discovered"><b>{{.Waiting}}</b>Cards waiting<span class="muted">{{with .NoTerms}}{{.}} on hold: no terms page. {{end}}{{with .ListedWaiting}}{{.}} of them already listed. {{end}}{{.Confirmed}} confirmed, {{.Rejected}} rejected</span></a>
 <div class="tile"><b>{{.PagesAnswering}}</b>Listing pages answer<span class="muted">{{.PagesRefusing}} refuse or fail, {{.PagesRender}} need a browser, {{.PagesNever}} not fetched yet{{with .PagesOff}}, {{.}} off{{end}}</span></div>
 <a class="tile" href="{{base}}/senders"><b>{{.SendersActive}}</b>Active senders<span class="muted">{{.SendersUnverified}} unverified</span></a>
 <a class="tile" href="{{base}}/templates?show=phones"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
@@ -59,11 +59,11 @@
 <div class="tabs" aria-label="Order">{{range .Sorts}}<a href="{{base}}/banks?sort={{.ID}}{{with $.Q}}&amp;q={{.}}{{end}}"{{if eq .ID $.Sort}} class="on" aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
 <div class="panel"><table class="stack">
 <thead><tr><th style="width:26%">Bank</th><th>Listing pages</th><th class="n">Listed</th><th class="n">Waiting</th><th class="n">Rejected</th><th class="n">Network known</th><th class="n">Senders</th><th class="n">Templates</th><th class="n">Rules</th><th>On phones</th></tr></thead><tbody>
-{{range .Banks}}
+{{range .Banks}}{{$b := .ID}}
 <tr id="b-{{.ID}}"><td><b>{{.Name}}</b><span class="row muted">{{.Kind}}{{if and .Kind .Website}}, {{end}}{{with .Website}}{{template "link" .}}{{end}}</span></td>
 <td data-l="Listing pages">{{range .PageCounts}}<span class="tag{{if eq .State "read"}} ok{{else if or (eq .State "refused") (eq .State "failing")}} bad{{else if eq .State "render"}} warn{{end}}">{{.N}} {{.Label}}</span>{{else}}<span class="muted">none known</span>{{end}}{{with .Sitemap.Label}}<span class="row muted">{{.}}</span>{{end}}</td>
 <td class="n" data-l="Listed">{{.Listed}}</td>
-<td class="n" data-l="Waiting">{{if or .Waiting .BankWaits}}<a href="{{base}}/discovered?open={{.ID}}#i-{{.ID}}">{{if .Waiting}}{{.Waiting}}{{else}}the bank{{end}}</a>{{else}}0{{end}}{{with .ListedWaiting}}<span class="row muted">{{.}} already listed</span>{{end}}{{with .Confirmed}}<span class="row muted">{{.}} confirmed</span>{{end}}</td>
+<td class="n" data-l="Waiting">{{if or .Waiting .BankWaits}}<a href="{{base}}/discovered?open={{.ID}}#i-{{.ID}}">{{if .Waiting}}{{.Waiting}}{{else}}the bank{{end}}</a>{{else}}0{{end}}{{with .NoTerms}}<span class="row"><a class="warn" href="{{base}}/discovered?open={{$b}}&amp;show=terms#i-{{$b}}">{{.}} without terms</a></span>{{end}}{{with .ListedWaiting}}<span class="row muted">{{.}} already listed</span>{{end}}{{with .Confirmed}}<span class="row muted">{{.}} confirmed</span>{{end}}</td>
 <td class="n" data-l="Rejected">{{if .Rejected}}<a href="{{base}}/discovered?open={{.ID}}&amp;show=rejected#i-{{.ID}}">{{.Rejected}}</a>{{else}}0{{end}}</td>
 <td class="n" data-l="Network known">{{.WithNetwork}}{{with .NoNetwork}}<span class="row id warn">{{.}} not stated</span>{{end}}</td>
 <td class="n" data-l="Senders">{{if .Senders}}<a href="{{base}}/senders?open={{.ID}}#s-{{.ID}}">{{.Senders}}</a>{{else}}0{{end}}</td>
@@ -76,8 +76,8 @@
 {{range .Pages}}<tr><td>{{template "link" .URL}}</td><td data-l="State">{{.Label}}{{with .Error}}<span class="row muted">{{.}}</span>{{end}}</td><td data-l="Last answered">{{with .LastFetched}}{{tsp .}}{{else}}never{{end}}</td></tr>
 {{end}}</tbody></table>{{end}}
 {{if .Cards}}<table class="stack"><thead><tr><th>Card</th><th>Kind</th><th>Network</th><th>State</th></tr></thead><tbody>
-{{range .Cards}}<tr><td>{{if .URL}}<a href="{{.URL}}" rel="noreferrer noopener">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td data-l="Kind">{{.Kind}}</td><td data-l="Network">{{with .Network}}{{network .}}{{else}}<span class="warn">not stated</span>{{end}}</td>
-<td data-l="State">{{if eq .State "listed"}}<span class="tag ok">listed</span>{{if .Waits}}<span class="tag warn">needs a look</span>{{end}}{{else if eq .State "waiting"}}<span class="tag warn">waiting</span>{{else if eq .State "confirmed"}}<span class="tag ok">confirmed, listed by the next nightly run</span>{{else}}<span class="tag bad">rejected</span>{{end}}{{if .Discontinued}}<span class="tag">discontinued</span>{{end}}</td></tr>
+{{range .Cards}}<tr><td>{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noreferrer noopener">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td data-l="Kind">{{.Kind}}</td><td data-l="Network">{{with .Network}}{{network .}}{{else}}<span class="warn">not stated</span>{{end}}</td>
+<td data-l="State">{{if eq .State "listed"}}<span class="tag ok">listed</span>{{if .Waits}}<span class="tag warn">needs a look</span>{{end}}{{else if eq .State "waiting"}}<span class="tag warn">waiting</span>{{if .NoTerms}}<span class="row muted">on hold: no terms or benefits page</span>{{end}}{{else if eq .State "confirmed"}}<span class="tag ok">confirmed, listed by the next nightly run</span>{{else}}<span class="tag bad">rejected</span>{{end}}{{if .Discontinued}}<span class="tag">discontinued</span>{{end}}</td></tr>
 {{end}}</tbody></table>{{end}}
 </details>{{end}}</td></tr>
 {{end}}
@@ -316,7 +316,7 @@
 {{define "discovered"}}{{template "head" .}}
 <h1>Found on banks' sites</h1>
 <p class="lead">Cards the nightly run read on the banks' own pages. Confirm the real ones; nothing here reaches phones until you do. <b>{{.Waiting}}</b> cards and banks wait for a decision.</p>
-<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. A card needs its network before it can be confirmed: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A card found only in a bank's sitemap may be an old one the bank no longer sells, so each is confirmed on its own row, never together with others. A rejected card is not proposed again. A decision can be taken back: a rejected card or bank under Rejected, a confirmed one under Confirmed until the next nightly run has published it. Tick several cards of a bank to decide them together.</p></details>
+<details class="help"><summary>How this works</summary><p>A confirmed bank or card is published by the next nightly run and is in the snapshot after it. The run first finds a card, then reads the card's own page and the terms and benefits linked there, and lists those links on its row. Until one of them was read that is about this card and says something of its fees, benefits or terms, the card is on hold and cannot be confirmed. If its page does not name the card, correct the name under Edit. A card also needs its network: choose it next to the card when the bank does not state it. A card the bank issues on several networks is one row per network, shown together under one heading; confirm the ones that exist and reject the others. A card found only in a bank's sitemap may be an old one the bank no longer sells, so each is confirmed on its own row, never together with others. A rejected card is not proposed again. A decision can be taken back: a rejected card or bank under Rejected, a confirmed one under Confirmed until the next nightly run has published it. Tick several cards of a bank to decide them together.</p></details>
 {{with .Undo}}<div class="flash" role="status"><b>{{.Name}}</b>: {{.Text}} <form method="post" action="{{base}}/discovered/{{.Action}}/undo{{$.Back}}"><button type="submit">Undo</button></form></div>{{end}}
 {{with .Result}}<p class="flash" role="status">{{.Done}} {{.Verb}}{{with .Left}}, {{.}} left as {{if eq . 1}}it was{{else}}they were{{end}}{{end}}.</p>{{if $.ResultHere}}{{template "result" .}}{{end}}{{end}}
 {{if .Bulk}}<p class="flash" role="status">{{.BulkConfirmed}} confirmed, {{.BulkSkipped}} skipped.{{if .BulkSkipped}} Each skipped card is still listed, with the reason or as found after the page was loaded.{{end}}</p>{{end}}
@@ -324,6 +324,7 @@
 <div class="tabs">
 <a href="{{base}}/discovered{{.View.With ""}}"{{if not .Show}} class="on" aria-current="true"{{end}}>All banks</a>
 <a href="{{base}}/discovered{{.View.With "ready"}}"{{if eq .Show "ready"}} class="on" aria-current="true"{{end}}>Ready to confirm ({{index .Need "ready"}})</a>
+<a href="{{base}}/discovered{{.View.With "terms"}}"{{if eq .Show "terms"}} class="on" aria-current="true"{{end}}>On hold: no terms page ({{index .Need "terms"}})</a>
 <a href="{{base}}/discovered{{.View.With "network"}}"{{if eq .Show "network"}} class="on" aria-current="true"{{end}}>Needs a network ({{index .Need "network"}})</a>
 <a href="{{base}}/discovered{{.View.With "check"}}"{{if eq .Show "check"}} class="on" aria-current="true"{{end}}>Needs a closer look ({{index .Need "check"}})</a>
 <a href="{{base}}/discovered{{.View.With "confirmed"}}"{{if eq .Show "confirmed"}} class="on" aria-current="true"{{end}}>Confirmed, not published yet ({{index .Need "confirmed"}})</a>
@@ -356,7 +357,9 @@
 <tr id="c-{{.ID}}"><td class="pick">{{range .Before}}<span class="at" id="c-{{.}}"></span>{{end}}
 {{if .Tick}}<label class="tick"><input type="checkbox" name="card" value="{{.ID}}" form="t-{{$bank}}" aria-label="Tick {{.Name}}"></label>{{end}}
 <b>{{.Name}}</b><span class="row">{{.Kind}}, co-brand: {{with .CoBrand}}{{.}}{{else}}<span class="muted">none stated</span>{{end}}</span>
-<span class="row id"><code>{{.ID}}</code></span>{{with .ProductURL}}<a class="row muted" href="{{.}}" rel="noreferrer noopener">Card's own page</a>{{end}}</td>
+<span class="row id"><code>{{.ID}}</code></span>
+{{range .Sources}}<span class="row"><a href="{{.URL}}" target="_blank" rel="noreferrer noopener">{{.Label}}</a>{{with .Note}} <span class="muted">{{.}}</span>{{end}}</span>{{end}}
+{{if .Flags.NoTerms}}<span class="row warn">no terms or benefits page yet</span>{{end}}</td>
 <td data-l="Network">{{with .Network}}<b>{{network .}}</b>{{else}}<span class="warn">not stated</span>{{end}}
 {{if eq .NetworkFrom "quote"}}{{template "quote" .NetworkQuote}}{{if ne .NetworkURL .SourceURL}}<span class="row">{{template "link" .NetworkURL}}</span>{{end}}
 {{else if eq .NetworkFrom "name"}}<span class="row muted">in the card's name</span>
@@ -369,7 +372,7 @@
 {{if .Flags.NotListedConflicts}}<span class="tag bad">gone from the page</span><span class="row">The listing page no longer shows this card. Keep it, or mark it discontinued.</span>{{end}}
 {{if .Flags.NameCheck}}<span class="tag bad">check the name</span><span class="row">{{if eq .Flags.NameCheck "category"}}This may be a kind of card and not one card. Reject it if so.{{else}}The page's heading and its address do not say the same name. Correct it under Edit, or say it is right.{{end}}</span>
 {{else if .Flags.SitemapOnly}}<span class="row muted">Not part of the bank's confirm button: confirm it here if the bank still sells it.</span>{{end}}
-{{if and .Blocked (eq .State "waiting") (not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck))}}<span class="row muted">Cannot confirm yet: {{.Blocked}}.</span>{{end}}
+{{range .Holds}}<span class="row muted">Cannot confirm yet: {{.}}.</span>{{end}}
 {{if .PrintedName}}<span class="row">The page prints this card as <b>{{.PrintedName}}</b>. Confirming does not rename it; use the printed name first if you want that.</span>{{end}}</td>
 <td><div class="do">
 {{if or (eq .Needs "rejected") (eq .Needs "confirmed")}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/undo{{$.Back}}"><button type="submit">Undo</button></form>{{end}}
@@ -384,7 +387,8 @@
 <form method="post" action="{{base}}/discovered/products/{{.ID}}/discontinue{{$.Back}}"><button class="reject" type="submit">Discontinued</button></form>
 {{end}}
 {{if eq .State "waiting"}}
-{{if not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{$.Back}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
+{{if .Flags.NoTerms}}{{if not .Network}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}"><select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select><button type="submit">Set network</button></form>{{end}}
+{{else if not (or .Flags.DupConflicts .Flags.NotListedConflicts .Flags.NameCheck)}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/confirm{{$.Back}}">{{if not .Network}}<select name="network" required aria-label="Network of {{.Name}}"><option value="">Network...</option>{{range $.Networks}}<option value="{{.}}">{{network .}}</option>{{end}}</select>{{end}}<button class="approve" type="submit">{{if .PrintedName}}Confirm, keep the name{{else if not .Network}}Set network and confirm{{else}}Confirm{{end}}</button></form>{{end}}
 {{if .PrintedName}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/edit{{$.Back}}"><input type="hidden" name="name" value="{{.PrintedName}}"><button type="submit">Use the printed name</button></form>{{end}}
 {{end}}
 {{if or (ne .Lifecycle "listed") (eq .State "waiting") (eq .State "approved")}}<form method="post" action="{{base}}/discovered/products/{{.ID}}/reject{{$.Back}}"><button class="reject" type="submit">Reject</button></form>{{end}}

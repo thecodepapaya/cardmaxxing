@@ -213,8 +213,9 @@ class World:
         )
         self.conn.execute(
             "UPDATE sources s SET active = true FROM card_products p WHERE p.id = %s"
-            " AND p.id = s.card_product_id AND s.url = p.product_url AND s.role = 'product'"
-            " AND s.sitemap_url IS NOT NULL",
+            " AND p.id = s.card_product_id"
+            " AND (s.role = 'document' OR (s.role = 'product' AND s.url = p.product_url))"
+            " AND s.origin = 'discovered' AND s.fetch_state NOT IN ('blocked', 'disallowed')",
             (card_id,),
         )
         self.conn.commit()

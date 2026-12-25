@@ -12,7 +12,8 @@ package review
 // `possible_duplicate_product: <existing id>` and `network_unknown` on a card's
 // identity fact, `not_listed` on a fact of a listed card the listing page no
 // longer shows. A card with no network is flagged whether or not a conflict
-// says so. A card known only from the bank's sitemap (decisions.md P47) says so, and
+// says so. A card of which no page or document of its own was read is on hold until
+// the nightly run has read one (cardpages.go; decisions.md P63). A card known only from the bank's sitemap (decisions.md P47) says so, and
 // one whose page did not settle its name (`name_check` in the fact) waits until the
 // owner renames it or says the name is right. Changes to a card row (rename, network, same card as another,
 // discontinued) write `owner_review` ledger rows, entity type `card_product`,
@@ -65,6 +66,8 @@ type cardFlags struct {
 	// SitemapOnly: the card waits and is known only from the bank's sitemap, which
 	// also lists cards no longer sold.
 	SitemapOnly bool
+	// NoTerms: the card is not in the catalog and no page or document of it was read.
+	NoTerms bool
 }
 
 func (f *cardFlags) add(conflictID int64, detail string) {
@@ -87,6 +90,7 @@ func (f *cardFlags) add(conflictID int64, detail string) {
 // The filters of the page (?show=): which waiting cards to list.
 const (
 	showReady   = "ready"   // nothing is missing: can be confirmed as it is
+	showTerms   = "terms"   // on hold: no terms or benefits page read; such a card is under network or check too when that is missing
 	showNetwork = "network" // needs its network first
 	showCheck   = "check"   // a possible duplicate, off its listing page, with an unsettled name, only in the sitemap, or with no reading
 
@@ -109,31 +113,37 @@ func (c *discCard) Needs() string {
 		return showCheck
 	case c.Network == nil:
 		return showNetwork
-	case c.State == "waiting":
-		return showReady
+	case c.State != "waiting":
+		return showCheck
+	case c.Flags.NoTerms:
+		return showTerms
 	}
-	return showCheck
+	return showReady
 }
 
-// blockReason says why a card cannot be confirmed, or "" when it can.
-func blockReason(network *string, f cardFlags) string {
-	switch {
-	case len(f.DupConflicts) > 0:
-		return "possible duplicate of " + f.DupOf + ": decide that first"
-	case len(f.NotListedConflicts) > 0:
-		return "no longer on the listing page: decide that first"
-	case f.NameCheck != "":
-		return "name not settled: correct it, or say it is right"
-	case network == nil:
-		return "network unknown: set it first"
+// In reports whether the card is listed under a filter: the one it Needs, and the
+// hold for terms beside it, because the owner can settle the other thing meanwhile.
+func (c *discCard) In(show string) bool {
+	return c.Needs() == show || (show == showTerms && c.NeedsOwner() && c.Flags.NoTerms)
+}
+
+// holds are the things a card waits for before it can be confirmed, all of them.
+func holds(network *string, f cardFlags) []string {
+	var out []string
+	if f.NoTerms {
+		out = append(out, "no page with its terms or benefits was read yet")
 	}
-	return ""
+	if network == nil {
+		out = append(out, "network unknown: set it first")
+	}
+	return out
 }
 
 // inBulk reports whether the bulk button confirms the card. One known only from the
 // bank's sitemap may no longer be sold, so the owner confirms each on its own row.
 func inBulk(network *string, f cardFlags) bool {
-	return blockReason(network, f) == "" && !f.SitemapOnly
+	return len(f.DupConflicts) == 0 && len(f.NotListedConflicts) == 0 && f.NameCheck == "" &&
+		len(holds(network, f)) == 0 && !f.SitemapOnly
 }
 
 // identityState summarises the identity facts of one issuer or card.
@@ -201,13 +211,14 @@ type discCard struct {
 	Network, CoBrand  *string
 	Lifecycle, Status string
 	ProductURL        *string
+	Sources           []cardSource  // its pages and documents
 	Group             *variantGroup // set on the first card of a group
 	Grouped           bool
 	OwnerSet          bool // the owner chose its network here
 	identityState
 	Flags   cardFlags
 	DupName string
-	Blocked string
+	Holds   []string
 	// Before are the ids of cards that stood before this one and are not shown:
 	// their anchors, so a decided card leaves the page where it was.
 	Before []string
@@ -278,7 +289,7 @@ type cardsPage struct {
 func (s *server) discovered(r *http.Request) (string, any, error) {
 	q := r.URL.Query()
 	if show := q.Get("show"); show != "" && !slices.Contains(cardFilters, show) {
-		return "", nil, badRequest("show must be ready, network, check, confirmed or rejected")
+		return "", nil, badRequest("show must be ready, terms, network, check, confirmed or rejected")
 	}
 	view := cardsViewOf(q)
 	p, err := s.loadCards(r.Context(), view, q.Get("open"))
@@ -478,6 +489,10 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		}
 	}
 
+	sources, err := s.cardSources(ctx, s.db, nil)
+	if err != nil {
+		return nil, err
+	}
 	ids := make([]string, 0, len(issuerIDs))
 	for id := range issuerIDs {
 		ids = append(ids, id)
@@ -526,7 +541,14 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		if c.State == "waiting" {
 			c.Flags.NameCheck, c.Flags.SitemapOnly = c.NameCheck, c.SitemapURL != ""
 		}
-		c.Blocked = blockReason(c.Network, c.Flags)
+		c.Sources = sources[id]
+		c.Flags.NoTerms = noTerms(c.Lifecycle, c.Sources)
+		if u := c.ProductURL; u != nil && !slices.ContainsFunc(c.Sources, func(x cardSource) bool { return x.URL == *u }) {
+			c.Sources = slices.Insert(c.Sources, 0, cardSource{URL: *u, Label: "Card's own page", State: pageStateLabels[pageNever]})
+		}
+		if c.State == "waiting" {
+			c.Holds = holds(c.Network, c.Flags)
+		}
 		found := matches(view.words, c.Name, c.ShortName, c.PrintedName, c.ID, i.Name, i.ShortName, i.ID)
 		switch {
 		case c.Lifecycle == "rejected":
@@ -540,11 +562,13 @@ WHERE c.status = 'open' AND f.entity_type = 'card_product' AND `+discoveryConfli
 		case c.State == "approved" || c.State == "published":
 			i.Confirmed++
 		}
-		if found {
-			need[c.Needs()]++
+		for _, f := range cardFilters {
+			if found && c.In(f) {
+				need[f]++
+			}
 		}
 		switch {
-		case found && (c.Needs() == show || (show == "" && c.Shown())):
+		case found && (c.In(show) || (show == "" && c.Shown())):
 			c.Before, i.After = i.After, nil
 			if c.Tick = c.Pick(show); c.Tick {
 				i.Ticks++
@@ -813,7 +837,7 @@ func (s *server) saveCard(ctx context.Context, tx pgx.Tx, c *cardRow) error {
 	return err
 }
 
-func cardOpenFlags(ctx context.Context, tx pgx.Tx, products []string) (map[string]*cardFlags, error) {
+func (s *server) cardOpenFlags(ctx context.Context, tx pgx.Tx, products []string) (map[string]*cardFlags, error) {
 	rows, err := tx.Query(ctx, `
 SELECT c.id, f.entity_id, coalesce(c.detail, '')
 FROM conflicts c JOIN extracted_facts f ON f.id = c.fact_id
@@ -856,6 +880,25 @@ WHERE entity_type = 'card_product' AND field = 'identity' AND entity_id = ANY($1
 			out[product].NameCheck = check
 		}
 		out[product].SitemapOnly = out[product].SitemapOnly || sitemapOnly
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sources, err := s.cardSources(ctx, tx, products)
+	if err != nil {
+		return nil, err
+	}
+	rows, err = tx.Query(ctx, `SELECT id, lifecycle FROM card_products WHERE id = ANY($1)`, products)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, lifecycle string
+		if err := rows.Scan(&id, &lifecycle); err != nil {
+			return nil, err
+		}
+		out[id].NoTerms = noTerms(lifecycle, sources[id])
 	}
 	return out, rows.Err()
 }
@@ -965,7 +1008,8 @@ func intersect(ids []int64, keep map[int64]bool) []int64 {
 
 // confirmAll confirms what the page showed (shown, fact ids) and is still
 // undecided: the issuer's facts, and those of every card of it that has a
-// network, no open flag and a settled name, and that a listing page shows. A fact staged after the page was loaded is never
+// network, a page or document of its own, no open flag and a settled name, and that a
+// listing page shows. A fact staged after the page was loaded is never
 // confirmed unseen. The cards it skips stay on the page.
 func (s *server) confirmAll(ctx context.Context, tx pgx.Tx, r *http.Request, issuer string, issuerFacts []int64, shown map[int64]bool, note *string) (string, error) {
 	if err := s.decideFacts(ctx, tx, issuerFacts, "approved", note); err != nil {
@@ -1012,7 +1056,7 @@ WHERE entity_type = 'card_product' AND field = 'identity' AND status IN ('stagin
 	if err := rows.Err(); err != nil {
 		return "", err
 	}
-	flags, err := cardOpenFlags(ctx, tx, products)
+	flags, err := s.cardOpenFlags(ctx, tx, products)
 	if err != nil {
 		return "", err
 	}
@@ -1144,10 +1188,7 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 			return "", err
 		}
 	}
-	if c.Network == nil {
-		return "", skipped("network", conflictErr("card %s has no network yet; set it before confirming", c.ID))
-	}
-	flags, err := cardOpenFlags(ctx, tx, []string{c.ID})
+	flags, err := s.cardOpenFlags(ctx, tx, []string{c.ID})
 	if err != nil {
 		return "", err
 	}
@@ -1159,6 +1200,9 @@ func (s *server) confirmCard(ctx context.Context, tx pgx.Tx, r *http.Request, c 
 	}
 	if flags[c.ID].NameCheck != "" {
 		return "", conflictErr("the name of card %s is not settled; correct it or say it is right, then confirm", c.ID)
+	}
+	if h := holds(c.Network, *flags[c.ID]); len(h) > 0 {
+		return "", skipped(blockKey(c.Network, *flags[c.ID]), conflictErr("card %s cannot be confirmed yet: %s", c.ID, strings.Join(h, "; ")))
 	}
 	if err := s.decideFacts(ctx, tx, todo, "approved", trimNote(r.PostFormValue("note"))); err != nil {
 		return "", err
@@ -1214,7 +1258,7 @@ func (s *server) editCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *ca
 		return s.sameCard(ctx, tx, c, sameAs, note)
 	}
 	if r.PostFormValue("not_duplicate") != "" {
-		flags, err := cardOpenFlags(ctx, tx, []string{c.ID})
+		flags, err := s.cardOpenFlags(ctx, tx, []string{c.ID})
 		if err != nil {
 			return "", err
 		}
@@ -1353,7 +1397,7 @@ func (s *server) sameCard(ctx context.Context, tx pgx.Tx, c *cardRow, sameAs str
 // notListedCard settles a not_listed flag: the card is discontinued, or kept as it is.
 func (s *server) notListedCard(ctx context.Context, tx pgx.Tx, r *http.Request, c *cardRow) (string, error) {
 	action := r.PathValue("action")
-	flags, err := cardOpenFlags(ctx, tx, []string{c.ID})
+	flags, err := s.cardOpenFlags(ctx, tx, []string{c.ID})
 	if err != nil {
 		return "", err
 	}

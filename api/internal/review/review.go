@@ -51,6 +51,8 @@ type server struct {
 	ist   *time.Location
 	// examples are the seeded templates' messages, by template id.
 	examples map[string]seedExample
+	// pages remembers what cards' stored pages say (cardpages.go).
+	pages pageTexts
 }
 
 // Register mounts the review routes on m.Internal, where cmd/server wraps the

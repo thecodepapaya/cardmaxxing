@@ -28,10 +28,11 @@ document, in a new signed snapshot).
 
 Last it proves the path for a bank nobody typed a card for (P37, P38), with
 invented names only: a listing page of "Northwind Bank" (fixtures/
-e2e_discovery_seed.sql) -> discover proposes its cards -> the owner confirms the
-bank and the cards on /discovered (in bulk, and one by one) -> publish lists
-them -> the signed snapshot carries the bank, its senders and the cards by name
-with no rules -> a card's own page is read only once the card is listed. With
+e2e_discovery_seed.sql) -> discover proposes its cards, on hold -> the next night
+their own pages are read and the terms linked there found, without the model (P63) ->
+the owner confirms the bank and the cards on /discovered (in bulk, and one by one) ->
+publish lists them -> the signed snapshot carries the bank, its senders and the cards
+by name with no rules -> a card's own page is extracted only once the card is listed. With
 FETCH_OBEY_ROBOTS=true a URL robots.txt disallows is never requested; with the
 default (decisions.md D100) the same source is switched on again and read. A
 sender the server has never seen gets a template, waits on /senders, and is in
@@ -139,6 +140,8 @@ RETIRED_SENDER_ID = "E2ERTD"
 NW_ISSUER = "northwind-bank"
 NW_INDEX = "northwind-cards.html"
 NW_SUMMIT_PAGE = "northwind-summit.html"
+NW_SUMMIT_TERMS = "northwind-summit-terms.pdf"
+NW_HARBOR_PAGE = "northwind-harbor.html"
 NW_BREEZE_PAGE = "northwind-breeze.html"
 NW_PRIVATE = "private/northwind-offers.html"
 # The id code mints for the Breeze card; the canned extraction reply for its page names it
@@ -1664,7 +1667,7 @@ def phase_discovery(ctx: Ctx) -> None:
         check(breeze["id"] == NW_BREEZE_ID, f"Breeze id {breeze['id']}, want {NW_BREEZE_ID}")
         check(summit["product_url"] == f"{ctx.docs_base}/{NW_SUMMIT_PAGE}" and
               breeze["product_url"] == f"{ctx.docs_base}/{NW_BREEZE_PAGE}" and
-              harbor["product_url"] is None,
+              harbor["product_url"] == f"{ctx.docs_base}/{NW_HARBOR_PAGE}",
               f"product urls {[c_['product_url'] for c_ in (summit, harbor, breeze)]}")
         nw["ids"] = {"summit": summit["id"], "harbor": harbor["id"], "breeze": breeze["id"]}
         # Every proposal is a cited fact waiting for the owner, never published by itself.
@@ -1687,12 +1690,13 @@ def phase_discovery(ctx: Ctx) -> None:
               f"model calls {[(x['kind'], x['schema_name'], x['canned']) for x in calls]}")
         check("E2E Test Bank" not in calls[0]["body"] and "Orbit" not in calls[0]["body"],
               "the discovery message names another issuer's data")
-        # A candidate with no network gets its own page as a source (to read the network
-        # from); a candidate that has one waits until it is listed.
-        page = source(NW_BREEZE_PAGE)
-        check(page is not None and (page["role"], page["origin"], page["card_product_id"]) ==
-              ("product", "discovered", breeze["id"]), f"Breeze page source {page}")
-        check(source(NW_SUMMIT_PAGE) is None, "Summit's page became a source before it was listed")
+        # Each candidate's own page is a source from the night the card is found (P63).
+        for name, card in ((NW_SUMMIT_PAGE, summit), (NW_HARBOR_PAGE, harbor),
+                           (NW_BREEZE_PAGE, breeze)):
+            page = source(name)
+            check(page is not None and (page["role"], page["origin"], page["card_product_id"],
+                                        page["last_sha256"]) ==
+                  ("product", "discovered", card["id"], None), f"{name} source {page}")
         # Candidates alone build no snapshot and reach no phone.
         check(version() == nw["version"], "a night that only found candidates built a snapshot")
         with http_client() as c:
@@ -1719,15 +1723,48 @@ def phase_discovery(ctx: Ctx) -> None:
     r.run("D5", "/discovered shows the bank, its cards and the listing page they were found on",
           discovered_page, needs=["D4"])
 
+    def on_hold() -> None:
+        ids = nw["ids"]
+        hold = "no page with its terms or benefits was read yet"
+        with http_client() as c:
+            page = c.get(ctx.internal + "/discovered", params={"open": NW_ISSUER}).text
+            check(page.count(f"Cannot confirm yet: {hold}.") == 3, "not every card is on hold")
+            check("On hold: no terms page (3)" in page and "Ready to confirm (0)" in page,
+                  "the filters do not count the cards on hold")
+            form = page.split(f'action="/discovered/issuers/{NW_ISSUER}/confirm-all">', 1)[1]
+            shown = re.findall(r'name="fact" value="(\d+)"', form.split("</form>", 1)[0])
+            check(len(shown) == 1, f"the bulk form names {len(shown)} facts, want only the bank")
+            for key in ids:
+                resp = post(c, f"/discovered/products/{ids[key]}/confirm")
+                check(resp.status_code == 409 and hold in resp.text,
+                      f"confirming {key} on hold -> {resp.status_code}")
+                check(("network unknown" in resp.text) == (key == "breeze"), f"{key}: {resp.text}")
+        run, hits, calls = night("run-discover-a2")
+        nw["hits_a2"] = hits
+        for name in (NW_SUMMIT_PAGE, NW_HARBOR_PAGE, NW_BREEZE_PAGE):
+            check("/" + name in hits, f"{name} not fetched: {hits}")
+            check(source(name)["last_sha256"] == ctx.doc_sha[name], f"{name} not stored")
+        check(not calls, f"the model was called: {[(x['kind'], x['canned']) for x in calls]}")
+        check(all(c_["lifecycle"] == "candidate" for c_ in cards().values()), "a card was listed")
+        terms = source(NW_SUMMIT_TERMS)
+        check(terms is not None and (terms["role"], terms["card_product_id"]) ==
+              ("document", ids["summit"]), f"the terms linked on Summit's page: {terms}")
+        check(version() == nw["version"], "reading candidates' pages built a snapshot")
+        with http_client() as c:
+            page = c.get(ctx.internal + "/discovered", params={"open": NW_ISSUER}).text
+        check(hold not in page and "Ready to confirm (3)" in page, "a card is still on hold")
+        for name in (NW_SUMMIT_PAGE, NW_HARBOR_PAGE, NW_BREEZE_PAGE, NW_SUMMIT_TERMS):
+            check(f'href="{ctx.docs_base}/{name}"' in page, f"/discovered has no link to {name}")
+    r.run("D5b", "a card found tonight is on hold and refused (409) until the next night has read "
+          "its own page, without the model; its row then links the page and the terms", on_hold,
+          needs=["D5"])
+
     def bulk_confirm() -> None:
         ids = nw["ids"]
         with http_client() as c:
             forged = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all",
                           headers={"Origin": "http://evil.example"})
             check(forged.status_code == 403, f"cross-origin confirm-all -> {forged.status_code}")
-            early = post(c, f"/discovered/products/{ids['breeze']}/confirm")
-            check(early.status_code == 409,
-                  f"confirming a card with no network -> {early.status_code}, want 409")
             check(all(f["review_decision"] is None for f in identity_facts("issuer", NW_ISSUER)),
                   "a refused request changed a decision")
             blind = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all", {"note": "e2e"})
@@ -1737,7 +1774,11 @@ def phase_discovery(ctx: Ctx) -> None:
             page = c.get(ctx.internal + "/discovered").text
             form = page.split(f'action="/discovered/issuers/{NW_ISSUER}/confirm-all">', 1)[1]
             shown = re.findall(r'name="fact" value="(\d+)"', form.split("</form>", 1)[0])
-            check(len(shown) == 3, f"the bulk form names {len(shown)} facts, want the bank and 2 cards")
+            check(len(shown) == 4, f"the bulk form names {len(shown)} facts, want the bank and 3 cards")
+            # A page loaded before Breeze was ready does not name it, so it is left alone.
+            breeze = str(identity_facts("card_product", ids["breeze"])[0]["id"])
+            check(breeze in shown, "the bulk form does not name Breeze")
+            shown.remove(breeze)
             resp = post(c, f"/discovered/issuers/{NW_ISSUER}/confirm-all",
                         {"note": "e2e", "fact": shown})
         check(resp.status_code == 303, f"confirm-all -> {resp.status_code} {resp.text[:200]}")
@@ -1751,8 +1792,8 @@ def phase_discovery(ctx: Ctx) -> None:
               "the bank's identity fact was not approved")
         check(all(c_["lifecycle"] == "candidate" for c_ in cards().values()),
               "the review page listed a card itself; only publish does")
-    r.run("D6", "bulk confirm on /discovered approves the bank and the cards that have a network, "
-          "skips the one that has none; cross-origin POST refused", bulk_confirm, needs=["D5"])
+    r.run("D6", "bulk confirm on /discovered approves the bank and the cards the form names, and "
+          "skips one it does not; cross-origin POST refused", bulk_confirm, needs=["D5b"])
 
     def assign(sender: str) -> None:
         with http_client() as c:
@@ -1839,13 +1880,12 @@ def phase_discovery(ctx: Ctx) -> None:
           sender_in_snapshot, needs=["D7", "D8"])
 
     def candidate_page_waits() -> None:
-        # The same run fetched the Breeze page and read its network from it without a model.
-        check("/" + NW_BREEZE_PAGE in nw["hits_b"], f"Breeze page not fetched: {nw['hits_b']}")
         breeze = cards()[make_docs.BREEZE_NAME]
         check((breeze["lifecycle"], breeze["network"]) == ("candidate", "mastercard"),
               f"Breeze {breeze['lifecycle']}/{breeze['network']}, want candidate/mastercard")
         src = source(NW_BREEZE_PAGE)
-        check(src["last_sha256"] == ctx.doc_sha[NW_BREEZE_PAGE], "Breeze page not stored")
+        check(source(NW_SUMMIT_TERMS)["last_sha256"] == ctx.doc_sha[NW_SUMMIT_TERMS],
+              "the terms linked on Summit's page were not fetched the night after they were found")
         check(extraction(NW_BREEZE_PAGE) is None,
               f"the page of a card that is not listed was extracted: {extraction(NW_BREEZE_PAGE)}")
         check(not nw["calls_b"], "run B called the model: "
@@ -1876,17 +1916,12 @@ def phase_discovery(ctx: Ctx) -> None:
         check_known_by_name(doc, products[ids["breeze"]], make_docs.BREEZE_NAME, "credit",
                             "mastercard")
         check(cards()[make_docs.BREEZE_NAME]["lifecycle"] == "listed", "Breeze is not listed")
-        page = source(NW_SUMMIT_PAGE)
-        check(page is not None and (page["role"], page["origin"], page["card_product_id"]) ==
-              ("product", "discovered", ids["summit"]),
-              f"a listed card's own page did not become a source: {page}")
-    r.run("D11", "a card confirmed one by one, once its network is known, is listed and in the "
-          "next snapshot; a listed card's own page becomes a source", confirm_one,
+    r.run("D11", "a card confirmed one by one is listed and in the next snapshot", confirm_one,
           needs=["D10"])
 
     def page_extracted() -> None:
         ids = nw["ids"]
-        _run, hits, calls = night("run-discover-d")
+        _run, _hits, calls = night("run-discover-d")
         ext = extraction(NW_BREEZE_PAGE)
         check(ext is not None and ext["status"] == "succeeded",
               f"Breeze page extraction after the card was listed: {ext}")
@@ -1902,10 +1937,10 @@ def phase_discovery(ctx: Ctx) -> None:
               f"fact {f['entity_id']}/{f['field']} {f['value']}")
         check(f["tier"] == 2 and f["status"] == "conflict",
               f"tier-2 fact {f['tier']}/{f['status']}, want it waiting for review")
-        # The listed Summit card's own page was fetched and read too; it states nothing.
-        check("/" + NW_SUMMIT_PAGE in hits, f"Summit page not fetched: {hits}")
-        ext = extraction(NW_SUMMIT_PAGE)
-        check(ext is not None and ext["status"] == "succeeded", f"Summit page extraction {ext}")
+        # The listed Summit card's own page and terms were read too; they state nothing.
+        for name in (NW_SUMMIT_PAGE, NW_SUMMIT_TERMS):
+            ext = extraction(name)
+            check(ext is not None and ext["status"] == "succeeded", f"{name} extraction {ext}")
         check(version() == nw["version"], "an unreviewed tier-2 fact built a snapshot")
     r.run("D12", "the candidate's own page is extracted once the card is listed, and its facts "
           "wait for review", page_extracted, needs=["D11"])
@@ -1934,7 +1969,7 @@ def phase_discovery(ctx: Ctx) -> None:
         check(not [x for x in fake_requests(ctx.fake_scraper) if x["canned"] == "northwind-private"],
               "the disallowed page reached the model")
         check(nw["hits"].count("/robots.txt") >= 1, "robots.txt was not requested")
-    r.run("D14", "in five more runs with FETCH_OBEY_ROBOTS=true the disallowed URL was never "
+    r.run("D14", "in six more runs with FETCH_OBEY_ROBOTS=true the disallowed URL was never "
           "requested and its source stayed off", never_requested, needs=["D3", "D12"])
 
     def default_ignores_robots() -> None:

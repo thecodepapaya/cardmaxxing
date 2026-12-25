@@ -19,6 +19,7 @@ import (
 var skipReasons = []option{
 	{"dup", "possible duplicate: say whether it is the same card first"},
 	{"gone", "no longer on the bank's page: keep it or mark it discontinued first"},
+	{"terms", "no page with its terms or benefits was read yet"},
 	{"network", "no network yet: set it first"},
 	{"name", "name not settled: correct it or say it is right first"},
 	{"sitemap", "known only from the bank's sitemap: confirm it on its own row if the bank still sells it"},
@@ -58,6 +59,8 @@ func blockKey(network *string, f cardFlags) string {
 		return "gone"
 	case f.NameCheck != "":
 		return "name"
+	case f.NoTerms:
+		return "terms"
 	case network == nil:
 		return "network"
 	case f.SitemapOnly:
@@ -93,7 +96,7 @@ func skipLines(cards []skippedCard) []skipLine {
 // Pick reports whether the card can be ticked under the filter.
 func (c *discCard) Pick(show string) bool {
 	if show == showConfirmed || show == showRejected {
-		return c.Needs() == show
+		return c.In(show)
 	}
 	return c.NeedsOwner()
 }
@@ -167,7 +170,7 @@ func (s *server) selectedCards(r *http.Request) (string, error) {
 	if ids, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 		return "", err
 	}
-	flags, err := cardOpenFlags(ctx, tx, ids)
+	flags, err := s.cardOpenFlags(ctx, tx, ids)
 	if err != nil {
 		return "", err
 	}
