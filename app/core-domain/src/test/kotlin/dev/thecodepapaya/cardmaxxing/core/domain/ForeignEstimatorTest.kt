@@ -39,9 +39,9 @@ class ForeignEstimatorTest {
         spend(CARD, date, Paise.ZERO, foreign = ForeignAmount(hundredths, currency))
 
     @Test
-    fun `the amount times the rate of the day, plus the card's fee when the catalog states one`() = runTest {
+    fun `the amount times the rate of the day, plus the card's fee and GST when the catalog states one`() = runTest {
         val e = estimate(abroad(), mapOf("nw-aurora" to 200, "other" to 100))!!
-        assertEquals(rupees(2125) + Paise(4_250) to RupeeSource.ESTIMATED, e.amount to e.foreign!!.rupees)
+        assertEquals(rupees(2125) + Paise(4_250 + 765) to RupeeSource.ESTIMATED, e.amount to e.foreign!!.rupees)
         assertEquals(RupeeEstimate(85_000_000, day("2026-12-07"), 200), e.foreign!!.estimate)
         assertEquals(rupees(2125) to RupeeEstimate(85_000_000, day("2026-12-07"), 0), estimate(abroad(), mapOf("nw-aurora" to 0))!!.let { it.amount to it.foreign!!.estimate }, "a stated zero is a fee that is known")
     }
@@ -50,10 +50,30 @@ class ForeignEstimatorTest {
     fun `a card whose fee is not known takes the default of 3,5 percent, and the estimate says so`() = runTest {
         val e = estimate(abroad(), mapOf("other" to 100))!!
         assertEquals(350, RupeeEstimate.DEFAULT_MARKUP_BP)
-        assertEquals(Paise(219_938), e.amount, "2,125 and 3.5% are 2,199.375, half up")
+        assertEquals(Paise(221_276), e.amount, "2,125 and 4.13% (3.5% and 18% of it) are 2,212.7625")
+        assertEquals(Paise(88_511), estimate(abroad(hundredths = 1000))!!.amount, "885.105, half up")
         assertEquals(RupeeEstimate(85_000_000, day("2026-12-07"), 350, markupAssumed = true), e.foreign!!.estimate)
         val noProduct = ForeignEstimator({ rates }, { mapOf("nw-aurora" to 0) }).estimate(listOf(abroad()), listOf(card.copy(productId = null))).single()
-        assertEquals(Paise(219_938), noProduct.amount, "a card not in the catalog")
+        assertEquals(Paise(221_276), noProduct.amount, "a card not in the catalog")
+    }
+
+    @Test
+    fun `one half-up rounding at the end, whatever the fee, the currency or the size`() {
+        fun paise(hundredths: Long, micros: Long, bp: Int) = RupeeEstimate(micros, day("2026-12-07"), bp).rupeesFor(hundredths).value
+        assertEquals(217_490, paise(2500, 85_000_000, 199), "1.99%: 2,125 x 1.023482 = 2,174.89925")
+        assertEquals(218_769, paise(2500, 85_000_000, 250), "2.5%: 2,125 x 1.0295 = 2,187.6875")
+        assertEquals(90_047, paise(1012, 85_450_000, 350), "86,475.4 x 1.0413 = 90,046.83; rounded before the fee too it would be 90,046")
+        assertEquals(172_075, paise(300_000, 573_584, 0), "JPY 3,000, no fee: the rate alone")
+        assertEquals(179_182, paise(300_000, 573_584, 350), "JPY 3,000")
+        assertEquals(391_987, paise(1234, 305_057_000, 350), "KWD 12.340")
+        assertEquals(31_765_585_410_000, paise(100_000_000_000, 305_057_000, 350), "a billion dinars")
+    }
+
+    @Test
+    fun `a refund of the whole payment takes back what its estimate added, fee and GST too`() = runTest {
+        val back = estimate(refund(CARD, "2026-12-07", Paise.ZERO, foreign = ForeignAmount(2500, "USD")))!!
+        assertEquals(Paise(221_276), back.amount)
+        assertEquals(Paise.ZERO, estimatedNet(listOf(estimate(abroad())!!, back)))
     }
 
     @Test

@@ -10,6 +10,15 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -153,6 +162,21 @@ class SpendScreenshotTest : ScreenshotTest() {
         val (row, choices) = abroadRow("f06")
         SheetPreview { CategorySheet(row, choices) {} }
     }
+
+    /** The narrowest phone at the largest text: how it was paid ("Harbor Credit ending 7720 · Card") is never cut, and "Save" can be reached. */
+    private fun tightSheet(name: String, id: String) {
+        val (row, choices) = abroadRow(id)
+        captureTight(name) { SheetPreview { CategorySheet(row, choices) {} } }
+        val drawn = ArrayList<TextLayoutResult>()
+        composeRule.onNodeWithText(row.caption).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+        val text = drawn.single()
+        assertFalse("${row.caption} is cut", (0 until text.lineCount).any(text::isLineEllipsized))
+        composeRule.onNodeWithText("Save").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test fun rupeesSheetEstimatedTight() = tightSheet("spend_sheet_rupees_estimated", "f05")
+
+    @Test fun rupeesSheetDefaultFeeTight() = tightSheet("spend_sheet_rupees_default_fee", "f06")
 
     @Test fun rupeesSheetSetByTheUser() = captureVariants("spend_sheet_rupees_set", heightDp = 720) {
         val (row, choices) = abroadRow("f03")

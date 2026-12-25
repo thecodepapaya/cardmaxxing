@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
@@ -135,7 +136,7 @@ class ForeignSettlementTest {
         assertEquals(Paise(210455), (counted(a, p).kept.single() as Spend).amount)
     }
 
-    /** The alert with its estimate: 84 rupees a unit and the default fee, so 25 dollars are ₹2,173.50. */
+    /** The alert with its estimate: 84 rupees a unit and the default fee with GST, so 25 dollars are ₹2,186.73. */
     private fun estimated(date: String = "2026-12-05", merchant: String? = "acme", on: String = date, hundredths: Long = 2500): Spend {
         val a = alert(date, merchant, ForeignAmount(hundredths, "USD"), on)
         return a.estimated(RupeeEstimate(84_000_000, a.date, RupeeEstimate.DEFAULT_MARKUP_BP, markupAssumed = true)) as Spend
@@ -144,7 +145,7 @@ class ForeignSettlementTest {
     @Test
     fun `the bank's posting takes the place of the estimate, and without one the estimate stays`() {
         val a = estimated()
-        assertEquals(Paise(217_350), (counted(a).kept.single() as Spend).amount)
+        assertEquals(Paise(218_673), (counted(a).kept.single() as Spend).amount)
         fun posting(date: String, shop: String? = "acme") = spend(CARD, date, Paise(210_455), merchantKey = shop, foreign = stated).arrived(date)
         val one = counted(a, posting("2026-12-15")).kept.single() as Spend
         assertEquals(Paise(210_455) to ForeignAmount(2500, "USD", RupeeSource.POSTED), one.amount to one.foreign)
@@ -160,8 +161,9 @@ class ForeignSettlementTest {
         assertTrue(joined(posting(210_000)), "the same day; a card that adds no fee")
         assertTrue(joined(posting(210_000, "2026-12-08", international = true)), "another day, called international")
         assertFalse(joined(posting(210_000, "2026-12-08")), "another day and not called so: it may be another purchase")
-        assertTrue(joined(posting(206_483)) && joined(posting(228_217)), "5% either way")
-        assertFalse(joined(posting(206_482)) || joined(posting(228_218)))
+        assertTrue(joined(posting(218_673)) && joined(posting(217_350)), "the fee with GST, and without: it may be a line of its own")
+        assertTrue(joined(posting(205_553)) && joined(posting(229_606)), "from 6% below to 5% above")
+        assertFalse(joined(posting(205_552)) || joined(posting(229_607)))
         assertFalse(joined(posting(50_000, international = true)), "what does not fit is another payment, whatever it is called")
         assertFalse(joined(posting(210_000, merchant = "other")))
         assertFalse(joined(posting(210_000), posting(211_000)), "two that fit: neither is taken")
@@ -202,6 +204,11 @@ class ForeignSettlementTest {
         assertEquals(rupees(2100), value(fee(8_673)), "3.5% and the tax on it")
         assertEquals(rupees(2100), value(fee(4_200)), "the card's own fee, not known, is 2%")
         assertTrue((counted(a, fee(7_350)).kept.first { it.id == a.id } as Spend).foreign!!.estimate!!.feeApart)
+        // The tax on it as a line of its own, under either name: both lines count, and the estimate holds neither.
+        for (kind in listOf(FeeKind.TAX, FeeKind.FOREX_MARKUP)) {
+            val all = counted(a, fee(7_350), fee(1_323, kind = kind)).kept.filterIsInstance<MoneyEvent>()
+            assertEquals(Paise(218_673), Paise(all.sumOf { it.amount.value }), "what the estimate was with the fee in it")
+        }
         for (other in listOf(fee(50_000), fee(1_000), fee(7_350, on = "2026-12-16"), fee(7_350, on = "2026-12-04"), fee(7_350, kind = FeeKind.OTHER))) {
             assertEquals(a.amount, value(other))
         }
@@ -236,7 +243,7 @@ class ForeignSettlementTest {
         val a = alert()
         fun left(r: DedupResult) = DefaultBalanceTracker().estimate(CARD, limit, r.kept + r.readingsFromRemoved)!!
         assertEquals(rupees(50_000) to BalanceBasis.ESTIMATED, left(counted(before, a)).let { it.amount to it.basis })
-        assertEquals(Paise(4_782_650) to BalanceBasis.ESTIMATED, left(counted(before, estimated())).let { it.amount to it.basis })
+        assertEquals(Paise(4_781_327) to BalanceBasis.ESTIMATED, left(counted(before, estimated())).let { it.amount to it.basis })
         // The bank's next reading includes the payment; the posting that follows must not take it off again.
         val reading = balance(CARD, "2026-12-06", limit, rupees(47_900))
         val p = spend(CARD, "2026-12-07", rupees(2_100), merchantKey = "acme", foreign = stated).arrived("2026-12-07")

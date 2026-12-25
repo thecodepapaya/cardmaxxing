@@ -245,8 +245,8 @@ All templates for these banks rest on one source each. Statement, due-reminder, 
 | RuPay (`rupay-lounge`) | rupay.co.in returned 403 for the lounges page and terms PDF (sources `blocked`), so the programme has no lounges. Bank-hosted RuPay lists predate the April 2026 changes, but for HDFC's RuPay debit page, which is loaded as HDFC's own list. |
 | American Express | The Platinum Travel (16) and Platinum Reserve (23) lists are loaded. Left out: rows marked not available or non-operational, and three that do not say which room (Bengaluru T1 "080" and "TFS Intl BLR (Now Domestic)", Chennai T1 Travel Club). |
 | Diners Club | Its own site was not checked. HDFC's Diners lists are from 2023 (below). |
-| Priority Pass (`priority-pass`) | Not read: it needs the owner's yes (decisions.md Q30). The programme has no lounges; the phone links its finder. |
-| DreamFolks | Not a programme here: it left domestic airport lounges in September 2025. It appears only as the operator of railway programmes. Its other pages were not read (an aggregator's site: the owner's yes, Q30). |
+| Priority Pass (`priority-pass`) | Not read: the owner said "skip" (decisions.md Q30). The programme has no lounges; the phone links its finder. |
+| DreamFolks | Not a programme here: it left domestic airport lounges in September 2025. It appears only as the operator of railway programmes. Its other pages were not read (an aggregator's site: the owner said "skip", Q30). |
 | Visa Airport Companion, Mastercard Travel Pass, other international programmes | Not researched. |
 | IRCTC railway lounges | New Delhi Platform 1 is "temporary closed for maintenance from 20-Jan-26"; still `active`. Station codes assigned from general knowledge and not checked against an official list: `BYNR`, `CHI`, `KHED`, `KRMI`, `THVM`, `UD`, `DWK` (a wrong code only sends a later scraped listing to review). Sealdah Platform 8 (ICICI, RBL, DreamFolks) and Platform 1 (BOBCARD) are kept apart. |
 

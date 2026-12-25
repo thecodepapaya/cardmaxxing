@@ -181,7 +181,7 @@ class SpendViewModelTest {
         vm.setRupees(row("f05"), Paise(250_000))
         assertEquals("₹2,500", row("f05").amount)
         vm.setRupees(row("f05"), null)
-        assertEquals("≈ ₹2,404", row("f05").amount)
+        assertEquals("≈ ₹2,418", row("f05").amount)
         assertTrue(vm.state.value.message!!.endsWith("counts as our estimate again"))
 
         // The bank stated this one: nothing to type.

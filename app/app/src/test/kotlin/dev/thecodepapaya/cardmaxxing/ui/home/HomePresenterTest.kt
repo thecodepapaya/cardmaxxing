@@ -442,7 +442,7 @@ class HomePresenterTest {
         assertNull(spent(events).foreignNote)
         // An estimate is in the total and compared like any amount.
         val estimated = spent(events + dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData.estimated.first())
-        assertEquals("Includes about ₹2,404 we estimated", estimated.foreignNote!!.replace(nbsp, ' '))
+        assertEquals("Includes about ₹2,418 we estimated", estimated.foreignNote!!.replace(nbsp, ' '))
         assertTrue("last month" in estimated.caption.replace(nbsp, ' '))
         // Nothing else this month: a zero that never claims a refund or that nothing was spent.
         assertEquals("1 – 23 Dec", spent(listOf(usd)).caption.replace(nbsp, ' '))

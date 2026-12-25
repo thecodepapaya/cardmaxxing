@@ -88,11 +88,11 @@ data class RupeeEstimate(
     @SerialName("rate_micros") val rateMicros: Long,
     /** The day the rate is of: the payment's, or the last one before it that has a rate. */
     @SerialName("rate_on") val rateOn: LocalDate,
-    /** The foreign currency fee that was added, in basis points, without tax. */
+    /** The foreign currency fee, in basis points, without the GST that [rupeesFor] adds on it. */
     @SerialName("markup_bp") val markupBp: Int,
     /** The catalog states no fee for the card, so [markupBp] is [DEFAULT_MARKUP_BP]. */
     @SerialName("markup_assumed") @EncodeDefault(EncodeDefault.Mode.NEVER) val markupAssumed: Boolean = false,
-    /** The bank reported the fee in a message of its own, so it is not in the rupees. Never stored: ForeignSettlement works it out. */
+    /** The bank reported the fee in a message of its own, so neither it nor its GST is in the rupees. Never stored: ForeignSettlement works it out. */
     @SerialName("fee_apart") @EncodeDefault(EncodeDefault.Mode.NEVER) val feeApart: Boolean = false,
 ) {
     init {
@@ -100,17 +100,21 @@ data class RupeeEstimate(
         require(markupBp >= 0) { "a markup is not negative" }
     }
 
-    /** [hundredths] of the currency in paise, half up. */
+    /** [hundredths] of the currency in paise, with the fee and the GST on it, half up. Exact until that one rounding. */
     fun rupeesFor(hundredths: Long): Paise {
-        val exact = BigDecimal(hundredths) * BigDecimal(rateMicros) * BigDecimal(WHOLE_BP + if (feeApart) 0 else markupBp)
+        val fee = if (feeApart) 0L else markupBp * (100L + GST_PERCENT)
+        val exact = BigDecimal(hundredths) * BigDecimal(rateMicros) * BigDecimal(WHOLE_BP * 100L + fee)
         return Paise(exact.divide(PER_UNIT, 0, RoundingMode.HALF_UP).longValueExact())
     }
 
     companion object {
         /** The fee taken for a card whose own is not known: 3.5%, the owner's choice (D113). A fee the catalog states always wins. */
         const val DEFAULT_MARKUP_BP = 350
+
+        /** GST, in percent of the fee itself, on a stated fee and the default alike. Owner, 2026-12-25 (D113): "leave at 3.5% + GST". */
+        const val GST_PERCENT = 18
         private const val WHOLE_BP = 10_000
-        private val PER_UNIT = BigDecimal(1_000_000L * WHOLE_BP)
+        private val PER_UNIT = BigDecimal(1_000_000L * WHOLE_BP * 100)
     }
 }
 

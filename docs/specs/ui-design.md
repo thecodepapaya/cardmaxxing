@@ -50,7 +50,7 @@ or can get, it does not belong on a main screen.
 | needs setup | "Add bill date" for bill-cycle benefits, with "Set this card's bill date and we'll start counting." (no mention of Settings: Card detail has "Set bill date" itself); "Needs a detail" for the rest |
 | information-only benefit | no status label |
 | bill forecast without a baseline | "Your actual bill may be higher." |
-| a foreign payment the bank has not put in rupees | "≈ ₹2,404" with "USD 25.00"; in a total "Includes about ₹2,174 we estimated". Never "forex", "markup", "conversion" or "pending" |
+| a foreign payment the bank has not put in rupees | "≈ ₹2,418" with "USD 25.00"; in a total "Includes about ₹2,198 we estimated". Never "forex", "markup", "conversion" or "pending" |
 | a foreign payment with no rate either | "Not in rupees yet"; beside a total "+ USD 25.00 not in rupees yet". Never "unconverted", "forex" or "pending" (the bank has not said that) |
 | rupee value the user typed | "Amount in rupees", "Set by you" |
 | rail | "How you paid", "Any payment" |
@@ -506,22 +506,22 @@ A web name too long for its row ("Streambox.com" at font scale 1.3) goes on at i
 figure with western grouping and always two decimals ("USD 1,250.00"; "JPY 5,000" when the currency has no smaller
 unit). Never a `$`, which says no country.
 
-- *An estimated payment* is an amount like any other, marked the way an estimated balance is: "≈ ₹2,404", whole rupees because it
+- *An estimated payment* is an amount like any other, marked the way an estimated balance is: "≈ ₹2,418", whole rupees because it
   is no exact figure (paise only below one rupee), the `≈` muted and read by TalkBack as "about"; a refund "≈ +₹1,721". In the
   quiet text beside it (under the amount on Spend, after the date on Card detail): "USD 25.00". A day total with one in it has the `≈` too.
 - *A total* counts it and says so on one quiet line under the figure, `ForeignNote` (bodySmall, muted, never amber): "Includes about
-  ₹2,174 we estimated", net of refunds ("Includes refunds we estimated" when more came back). It is on Spend's hero, on Home's spending
+  ₹2,198 we estimated", net of refunds ("Includes refunds we estimated" when more came back). It is on Spend's hero, on Home's spending
   figure, and on Card detail under what was spent since the last bill or this month. On Cards the line "₹4,809 spent since last bill"
   gets the `≈`. While the bank may still post a payment in it, an expected bill says "Your actual bill may be higher."
-- *Its sheet* explains it above the field: "USD 25.00 at the European Central Bank's rate for 22 Dec (USD 1 was ₹92.89), plus your
-  card's 3.5% foreign currency fee." The rate is per 1, 100 or 10,000 units, whichever is worth a rupee. The end is one of
-  four; the others: ", plus 3.5% because we don't know your card's foreign currency fee.", ". Your card adds no foreign currency fee."
+- *Its sheet* (with large text or a short window all of it scrolls, so "Save" is always reachable) explains it above the field: "USD 25.00 at the European Central Bank's rate for 22 Dec (USD 1 was ₹92.89), plus your
+  card's 3.5% foreign currency fee and GST." The rate is per 1, 100 or 10,000 units, whichever is worth a rupee. The end is one of
+  four; the others: ", plus 3.5% and GST because we don't know your card's foreign currency fee.", ". Your card adds no foreign currency fee."
   and ". Your bank charged its foreign currency fee separately."
   The European Central Bank is always named: its terms ask for it.
 - *With no rate* the payment shows its own currency with "Not in rupees yet" in that quiet text and is in no total. What a total leaves
   out stands on the note's own line: "+ KWD 12.00 not in rupees yet", per currency, net of refunds ("−" when more came back); from the third currency on "and 2
   more currencies". Home then does not compare with last month. A day with nothing in rupees has no day total.
-- *A benefit* whose spending has estimates in it says so at the end of its explanation: "We estimated about ₹2,404 of your spending from
+- *A benefit* whose spending has estimates in it says so at the end of its explanation: "We estimated about ₹2,418 of your spending from
   other currencies, so this may change." So one that is unlocked, or a step from it, on an estimate is never a surprise when the bank's figure moves it.
 - *Once the bank has said the rupees* the payment shows them plainly, with "USD 25.00" beside it.
 - There is no badge, notice or notification, also not when the bank's figure replaces the estimate.

@@ -87,7 +87,7 @@ class RupeeAmountsTest {
         events.replaceForRawSms(RawSmsId("raw-2"), listOf(none))
         refresher(84_000_000, markup = null).refresh()
         val first = stored(abroad)
-        assertEquals("the default fee is in it", Paise(217_350) to RupeeSource.ESTIMATED, first.amount to first.foreign!!.rupees)
+        assertEquals("the default fee and GST are in it", Paise(218_673) to RupeeSource.ESTIMATED, first.amount to first.foreign!!.rupees)
         assertTrue(first.foreign!!.estimate!!.markupAssumed)
         assertTrue("no rate for it", stored(none).isUnconverted)
 

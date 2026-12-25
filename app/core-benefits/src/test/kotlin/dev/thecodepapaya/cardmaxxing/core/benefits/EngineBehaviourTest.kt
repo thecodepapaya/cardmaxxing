@@ -141,7 +141,7 @@ class EngineBehaviourTest {
         assertEquals(capped.expected, capped.run(events = capped.events + open).sureOfAll())
         // An estimate fills a cap exactly as the same rupees do.
         val estimated = open.estimated(RupeeEstimate(84_000_000, LocalDate.of(2026, 12, 1), 350)) as Spend
-        assertEquals(Paise(8_694_000_00), estimated.amount)
+        assertEquals(Paise(8_746_920_00), estimated.amount)
         val inRupees = capped.run(events = listOf(open.copy(amount = estimated.amount, foreign = null)))
         assertEquals(inRupees, capped.run(events = listOf<Event>(estimated)))
         assertEquals(EntitlementStatus.CAPPED, inRupees.entitlements.single().status)

@@ -75,7 +75,7 @@ object Format {
 
     /**
      * What an estimate was worked out from: `USD 25.00 at the European Central Bank's rate for 24 Dec (USD 1 was ₹92.89),
-     * plus your card's 3.5% foreign currency fee.` The rate is per 1, 100 or 10,000 units, whichever is worth a rupee.
+     * plus your card's 3.5% foreign currency fee and GST.` The rate is per 1, 100 or 10,000 units, whichever is worth a rupee.
      */
     fun estimateBasis(foreign: ForeignAmount, estimate: RupeeEstimate, today: LocalDate): String {
         val units = listOf(1L, 100L, 10_000L).firstOrNull { it * estimate.rateMicros >= 1_000_000 } ?: 10_000L
@@ -83,9 +83,9 @@ object Format {
         val markup = estimate.markupBp
         val fee = when {
             estimate.feeApart -> ". Your bank charged its foreign currency fee\u00A0separately."
-            estimate.markupAssumed -> ", plus ${percent(markup)} because we don't know your card's foreign currency\u00A0fee."
+            estimate.markupAssumed -> ", plus ${percent(markup)} and GST because we don't know your card's foreign currency\u00A0fee."
             markup == 0 -> ". Your card adds no foreign currency\u00A0fee."
-            else -> ", plus your card's ${percent(markup)} foreign currency\u00A0fee."
+            else -> ", plus your card's ${percent(markup)} foreign currency fee and\u00A0GST."
         }
         return "${money(foreign)} at the European Central Bank's rate for ${date(estimate.rateOn, today)} ($one)$fee"
     }

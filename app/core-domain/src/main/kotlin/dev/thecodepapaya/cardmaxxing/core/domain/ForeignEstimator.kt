@@ -11,7 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.FxRates
 /**
  * Gives a payment in another currency its estimated rupee value (phone-data-model.md 8.8, D113): the amount times the
  * reference rate of its day, plus the card's foreign currency fee: the catalog's, or [RupeeEstimate.DEFAULT_MARKUP_BP]
- * when it states none. The caller keeps what comes out, so an estimate is made once and never follows a later rate.
+ * when it states none, and the GST on it. The caller keeps what comes out, so an estimate is made once and never follows a later rate.
  *
  * [rates] is asked on every call, so a newer table counts at once. [markups] are the catalog's `forex_markup_bp` by
  * product id; it is asked only when there is something to estimate.

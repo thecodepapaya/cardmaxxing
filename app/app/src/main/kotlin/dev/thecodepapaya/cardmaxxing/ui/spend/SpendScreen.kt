@@ -679,7 +679,7 @@ private fun railHint(r: Rail): String = when (r) {
 }
 
 /**
- * The category correction (P1). A fixed header recalls the transaction (monogram, amount, card or time, rail); the
+ * The category correction (P1). What stands above the list recalls the transaction (monogram, amount, card or time, rail); with large text it scrolls with the list. The
  * current category is selected. A pick moves the selection first, holds it for [PICK_HOLD_MS] so the change reads,
  * then hands it on and the sheet closes; the row's label then cross-fades and a snackbar (with a confirm haptic)
  * says it stuck. Picking the current category just closes. For a payment in another currency "Amount in rupees" comes first
@@ -707,9 +707,12 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupee
     PickerSheetContent(
         title = txn.title,
         supporting = about.takeIf { txn.rupees == null },
-        header = {
-            CategorySheetHeader(txn)
-            txn.rupees?.let { RupeeAmountEntry(txn.id, it, onRupees) }
+        // Not the header, which never scrolls: with large text the rupee field and its button would leave the screen.
+        about = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                CategorySheetHeader(txn)
+                txn.rupees?.let { RupeeAmountEntry(txn.id, it, onRupees) }
+            }
         },
     ) {
         if (!txn.canRecategorise) return@PickerSheetContent
@@ -795,8 +798,6 @@ private fun CategorySheetHeader(txn: SpendTxn) {
                 txn.caption,
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -411,11 +411,11 @@ data class RupeeEstimate(
     @SerialName("rate_micros") val rateMicros: Long,
     /** The day the rate is of: the payment's, or the last one before it that has a rate. */
     @SerialName("rate_on") val rateOn: LocalDate,
-    /** The foreign currency fee that was added, in basis points, without tax. */
+    /** The foreign currency fee, in basis points, without the GST that [rupeesFor] adds on it. */
     @SerialName("markup_bp") val markupBp: Int,
     /** The catalog states no fee for the card, so [markupBp] is [DEFAULT_MARKUP_BP]. */
     @SerialName("markup_assumed") @EncodeDefault(EncodeDefault.Mode.NEVER) val markupAssumed: Boolean = false,
-    /** The bank reported the fee in a message of its own, so it is not in the rupees. Never stored: ForeignSettlement works it out. */
+    /** The bank reported the fee in a message of its own, so neither it nor its GST is in the rupees. Never stored: ForeignSettlement works it out. */
     @SerialName("fee_apart") @EncodeDefault(EncodeDefault.Mode.NEVER) val feeApart: Boolean = false,
 ) {
     init {
@@ -423,17 +423,21 @@ data class RupeeEstimate(
         require(markupBp >= 0) { "a markup is not negative" }
     }
 
-    /** [hundredths] of the currency in paise, half up. */
+    /** [hundredths] of the currency in paise, with the fee and the GST on it, half up. Exact until that one rounding. */
     fun rupeesFor(hundredths: Long): Paise {
-        val exact = BigDecimal(hundredths) * BigDecimal(rateMicros) * BigDecimal(WHOLE_BP + if (feeApart) 0 else markupBp)
+        val fee = if (feeApart) 0L else markupBp * (100L + GST_PERCENT)
+        val exact = BigDecimal(hundredths) * BigDecimal(rateMicros) * BigDecimal(WHOLE_BP * 100L + fee)
         return Paise(exact.divide(PER_UNIT, 0, RoundingMode.HALF_UP).longValueExact())
     }
 
     companion object {
         /** The fee taken for a card whose own is not known: 3.5%, the owner's choice (D113). A fee the catalog states always wins. */
         const val DEFAULT_MARKUP_BP = 350
+
+        /** GST, in percent of the fee itself, on a stated fee and the default alike. Owner, 2026-12-25 (D113): "leave at 3.5% + GST". */
+        const val GST_PERCENT = 18
         private const val WHOLE_BP = 10_000
-        private val PER_UNIT = BigDecimal(1_000_000L * WHOLE_BP)
+        private val PER_UNIT = BigDecimal(1_000_000L * WHOLE_BP * 100)
     }
 }
 
@@ -2386,10 +2390,11 @@ A card used abroad or on a foreign site is billed in rupees, but its alert often
 
 **The estimate** (`ForeignEstimator`, `RupeeEstimate`):
 
-`rupees = amount × rate × (1 + fee)`, to the paisa, half up.
+`rupees = amount × rate × (1 + fee × 1.18)`, to the paisa, half up, exact until then. USD 25.00 at ₹84 with 3.5%: 210,000 paise × 1.0413 = 218,673 paise.
 
 - *Rate:* the reference rate of the payment's date in India (`FxRates`; the part `fx_rates`, [data-pack.md](data-pack.md) section 15). A day without one (a weekend, or today before the table has it) takes the last rate before it, at most 7 days back, never a later one.
-- *Fee:* the card's `forex_markup_bp` in the catalog (0 is a fee that is known), **else 350 basis points, 3.5%** (`RupeeEstimate.DEFAULT_MARKUP_BP`, D113): a card with no catalog product, or one whose terms were not read, takes it too, and the estimate says that it was assumed (`markup_assumed`). Tax on the fee is not added.
+- *Fee:* the card's `forex_markup_bp` in the catalog (0 is a fee that is known), **else 350 basis points, 3.5%** (`RupeeEstimate.DEFAULT_MARKUP_BP`, D113): a card with no catalog product, or one whose terms were not read, takes it too, and the estimate says that it was assumed (`markup_assumed`).
+- *GST:* 18% of the fee itself is added, on a stated fee and on the 3.5% alike, so 3.5% adds 4.13% (`RupeeEstimate.GST_PERCENT`; owner, D113). A refund's estimate is worked out the same way.
 - *No rate* for the currency or the days: no estimate. The payment is "not in rupees yet", below, until a rate or the bank's posting arrives.
 - *Made once and kept.* Rate, its day, the fee and whether it was assumed are stored by event id in `rupee_estimates`, and the figure is worked out from them on every read. Reading the message again therefore gives the same estimate; a newer table, a corrected rate or a fee learned later does not change it. An estimate whose currency is no longer the event's is not used.
 - *When:* `DerivedViewsRefresher`, which runs after every change of events, first estimates the payments that have no rupee value. So one that waited for a rate gets it at the next refresh.
@@ -2401,13 +2406,13 @@ A card used abroad or on a foreign site is billed in rupees, but its alert often
 **The bank's posting** (`ForeignSettlement`, the last step of `CountedEvents`) replaces an estimate or a typed value, so the payment is counted once, with the bank's rupees. It is on the same card, of the same event type, arrived after the alert and at most 10 days after it (later: below), and either
 
 - (a) states the same foreign figure in rupees and does not name another merchant; or
-- (b) is in rupees only, names the same merchant key by the same rail, and at least two of three signs speak for it: its message calls it international; it is of the same India date; its rupees are 95 to 105% of the value the alert has. Rupees outside that range rule it out, whatever else agrees. And the two are each other's only match; or several alerts of one foreign figure and at most as many postings all fit each other, and then it does not matter which is whose.
+- (b) is in rupees only, names the same merchant key by the same rail, and at least two of three signs speak for it: its message calls it international; it is of the same India date; its rupees are 94 to 105% of the value the alert has. Rupees outside that range rule it out, whatever else agrees. And the two are each other's only match; or several alerts of one foreign figure and at most as many postings all fit each other, and then it does not matter which is whose.
 
 **A late posting,** more than 10 and at most 25 days after the alert, is taken when more speaks for it, with the same rule about only matches: it names the same merchant key by the same rail and states the same foreign figure, or it passes (b) and its rupees fit. 25 days is less than a month, so a monthly payment never takes the next one's posting. After that the estimate stays for good.
 
-**A foreign currency fee in a message of its own** (`fee_charged`, kind `forex_markup`, in rupees) is taken out of the estimate it belongs to: same card, at most 10 days after the payment, 95% of the card's fee up to 124% of it (18% tax, and 5%), counted from 1% to 3.5% when the card's fee is not known, and the fee and the payment are each other's only match among all payments in other currencies. The estimate then has `fee_apart`, and its rupees are the amount at the rate alone. It is worked out on every read; `rupee_estimates` keeps what was estimated.
+**A foreign currency fee in a message of its own** (`fee_charged`, kind `forex_markup`, in rupees) is taken out of the estimate it belongs to: same card, at most 10 days after the payment, 95% of the card's fee up to 124% of it (18% tax, and 5%), counted from 1% to 3.5% when the card's fee is not known, and the fee and the payment are each other's only match among all payments in other currencies. The estimate then has `fee_apart`, and its rupees are the amount at the rate alone, without the fee and without its GST. GST on the fee in a further message counts as the charge it is. It is worked out on every read; `rupee_estimates` keeps what was estimated.
 
-The range allows for the network's own rate, tax on the fee, and a card that adds no fee where 3.5% was assumed. The posting is kept, with the alert's foreign figure, time and balance reading; the alert is its duplicate; a balance the posting states is read at the posting's own time. A posting of the alert's own date is taken before any other. Anything less certain is not linked.
+The range allows for the network's own rate, and for a card that adds no fee where 3.5% and GST were assumed: its posting is 96% of the estimate at equal rates. The posting is kept, with the alert's foreign figure, time and balance reading; the alert is its duplicate; a balance the posting states is read at the posting's own time. A posting of the alert's own date is taken before any other. Anything less certain is not linked.
 
 **A payment with no rupee value at all** ("not in rupees yet") is left with no rate for its currency:
 
@@ -2427,7 +2432,7 @@ No rupee value is derived from a bill, from two limit readings or from another p
 
 **What leaves the phone.** The scrubber replaces a foreign figure like a rupee one, whatever its mark, and the shared check refuses one that is left ([scrub-check.md](scrub-check.md) 2.3).
 
-**Limits, stated plainly.** A posting is not linked, and the payment then counts twice (the estimate and the rupees), when it arrives after more than 25 days, prints another merchant name, or is in rupees only and either of another date without calling itself international or one of more that fit than there are alerts. A forex fee in a message of its own that could be of two payments is taken off a balance beside the fee in the estimate. Tax on the fee is missing, and the card network's rate differs a little from the reference rate. The 3.5% is assumed for a payment from a bank account too. A bare `$` from a bank that means another dollar is read as USD.
+**Limits, stated plainly.** A posting is not linked, and the payment then counts twice (the estimate and the rupees), when it arrives after more than 25 days, prints another merchant name, or is in rupees only and either of another date without calling itself international or one of more that fit than there are alerts. A forex fee in a message of its own that could be of two payments is taken off a balance beside the fee in the estimate. A bank that reports the fee by itself but not its GST leaves that GST out of the figures, and one that reports only the GST has it counted beside the estimate's. The card network's rate differs a little from the reference rate. The 3.5% is assumed for a payment from a bank account too. A bare `$` from a bank that means another dollar is read as USD.
 
 ## 9. Fixture JSON encoding
 

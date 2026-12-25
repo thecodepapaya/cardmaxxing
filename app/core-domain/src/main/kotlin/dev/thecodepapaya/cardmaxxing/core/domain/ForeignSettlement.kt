@@ -49,8 +49,8 @@ import java.time.LocalDate
  * says, so a balance the bank gave in between already includes it. The posting's own reading is re-emitted at its own
  * time as "<posting id>#balance". An alert with no posting keeps the value it has.
  *
- * A foreign currency fee the bank reports in a message of its own is then taken out of the estimate it belongs to
- * ([feesApart]), so it is not counted twice.
+ * A foreign currency fee the bank reports in a message of its own is then taken out of the estimate it belongs to,
+ * with its GST ([feesApart]), so it is not counted twice.
  *
  * Pure; the result does not depend on the order of the input.
  */
@@ -125,9 +125,9 @@ class ForeignSettlement {
     }
 
     /**
-     * [events] with the fee left out of an estimate whose fee the bank charged in a message of its own: a [FeeKind.FOREX_MARKUP]
+     * [events] with the fee and its GST left out of an estimate whose fee the bank charged in a message of its own: a [FeeKind.FOREX_MARKUP]
      * in rupees on the same instrument, arrived within [WINDOW] after the payment, that is what such a fee comes to, with or
-     * without tax. Only when the fee and the payment are each other's only match among all payments in other currencies.
+     * without GST (which may come as a line of its own, a [FeeKind.TAX]). Only when the fee and the payment are each other's only match among all payments in other currencies.
      */
     private fun feesApart(events: List<Event>, originOf: (EventId) -> EventOrigin?): List<Event> {
         fun arrived(e: Event) = originOf(e.id)?.receivedAt
@@ -205,9 +205,9 @@ class ForeignSettlement {
         /** The lowest foreign currency fee a card with one adds; it is asked only when the card's own is not known. */
         private const val LOWEST_FEE_BP = 100
 
-        /** What a posting may be of the value the alert has, in percent: the network's rate differs a little, tax is added to
-         * the fee, and a card whose fee is not known may add none of the 3.5% the estimate took. */
-        private const val LEAST = 95L
+        /** What a posting may be of the value the alert has, in percent: the network's rate differs a little, and a card
+         * whose fee is not known may add none of the 3.5% and GST the estimate took: its posting is then 96% at equal rates. */
+        private const val LEAST = 94L
         private const val MOST = 105L
     }
 }

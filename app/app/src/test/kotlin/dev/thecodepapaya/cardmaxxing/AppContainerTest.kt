@@ -111,6 +111,6 @@ class AppContainerTest {
         val rates = """{"currencies":["USD"],"days":[{"date":"2026-12-24","rates":[84000000]}],"format":1,"source":"ecb"}"""
         packs.switchTo(TestPacks.pack(4, TestPacks.parts(templates = listOf(template), parts = mapOf(PackPart.FX_RATES to rates.toByteArray()))))
         container.warmUp()
-        assertEquals("with the default fee", Paise(217_350) to RupeeSource.ESTIMATED, value())
+        assertEquals("with the default fee and GST", Paise(218_673) to RupeeSource.ESTIMATED, value())
     }
 }

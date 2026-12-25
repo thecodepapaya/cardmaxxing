@@ -115,7 +115,7 @@ The ninth part of the data pack: `lounges`, `lounges.json`, format 1, canonical 
 | A bank's lounge, golf and benefit documents | Links on the card's own page (discover, server-interfaces.md 4.4). The keywords gain: `golf`, `concierge`, `insurance`, `priority pass`, `airport`, `meet and greet`, `spa`, `movie`, `forex`, `mark-up`, `markup`, `privilege`. A link whose text or file name holds `lounge` or `golf` is taken before the others under `DISCOVER_MAX_SOURCES_PER_PRODUCT` |
 | The same, from the sitemap | The walk of P47 also keeps addresses whose last path segment holds the word `lounge` or `golf`, as document sources and never as card candidates |
 | A network's or aggregator's list | A link that leaves the bank's domains is kept only when its host is in `scraper/scraper/discover/operator_hosts.json` (host → operator: Visa, Mastercard and its `priceless.com`, RuPay, Diners, Amex, Priority Pass, DreamFolks). Tier 3. SBI Card's page links Visa's and Mastercard's PDFs this way |
-| Priority Pass | **Only if the owner says yes to Q30;** nothing else needs it (package 6). Its public country page links one page an airport, and that one page a lounge (server-rendered HTML; `robots.txt` allows it, seen on 2026-12-25). A small parser reads code, name, terminal and "Airside - Domestic Departures" with **no model**. India only, weekly, about 45 airport pages within the usual host budget and delay. The heading and the location line are the quote |
+| Priority Pass | **Not read:** the owner said "skip" (Q30, 2026-12-25), and nothing else needs it (package 6). What it would take: its public country page links one page an airport, and that one page a lounge (server-rendered HTML; `robots.txt` allows it, seen on 2026-12-25). A small parser reads code, name, terminal and "Airside - Domestic Departures" with **no model**. India only, weekly, about 45 airport pages within the usual host budget and delay. The heading and the location line are the quote |
 
 Budgets, delays, back-off and `FETCH_OBEY_ROBOTS` (D100) apply unchanged. A site that refuses (rupay.co.in and Mastercard's file answer 403) is left alone. **When a list cannot be read,** or never was, the list stays: with the rooms it had when last read (a failed read ends nothing), or with none. Cards may link to it, the phone then shows the visits and the operator's own page (section 8), and `/lounges` shows the gap. Its rooms can still come from a bank's own document.
 
@@ -214,7 +214,7 @@ They start when the data pack (its scraper, API and app parts), the merchant cod
 | 3 | **Scraper: finding, places, merging** | `discover/`, `fetch/sitemaps.py`, `lounges/` with `places.json`, `db/seeds/lounges/` and its generated SQL, `db/seeds/build.py`, GAPS.md | `places.lookup(kind: str, text: str) -> list[Place]` (one item is a hit), agreed here so that 2 can start with a stub |
 | 4 | **Review page** | `api/internal/review/` | |
 | 5 (built) | **App** (Opus) | `core-benefits`, `core-domain`, `data`, `ui`. Engine and `CardLounges` first, then the screens | |
-| 6 | **Priority Pass** (only on a yes to Q30, after 3) | a new `lounges/priority_pass.py`, its source rows and tests | Nothing depends on it |
+| 6 | **Priority Pass** (not built: the owner said "skip", Q30) | a new `lounges/priority_pass.py`, its source rows and tests | Nothing depends on it |
 
 `docs/`: each package moves its own part of this file into the spec that owns it; the last one deletes the file.
 
