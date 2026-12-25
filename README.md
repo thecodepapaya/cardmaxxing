@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/thecodepapaya/cardmaxxing/actions/workflows/ci.yml"><img src="https://github.com/thecodepapaya/cardmaxxing/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="https://github.com/thecodepapaya/cardmaxxing/releases"><img src="https://img.shields.io/github/v/release/thecodepapaya/cardmaxxing" alt="Latest release"></a>
+  <a href="https://github.com/thecodepapaya/cardmaxxing/releases"><img src="https://img.shields.io/github/v/release/thecodepapaya/cardmaxxing?include_prereleases&sort=semver" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0 and later">
 </p>
 
