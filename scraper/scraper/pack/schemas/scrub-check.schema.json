@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thecodepapaya.dev/cardmaxxing/specs/scrub-check.schema.json",
+  "title": "Scrubbed-text check rules, format version 1",
+  "description": "Structure of docs/specs/scrub-check/scrub-check.json (the root) and of the conformance fixtures in docs/specs/fixtures/scrub/ ($defs/fixture_file). Semantics: scrub-check.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "description", "pattern_input", "rules"],
+  "properties": {
+    "format_version": { "const": 1 },
+    "description": { "type": "string" },
+    "pattern_input": {
+      "description": "Steps that turn the text into the string every pattern runs on, applied in this order. max_code_points and forbid_code_points ignore them and see the text as received.",
+      "type": "array",
+      "items": { "enum": ["fold_decimal_digits", "pad_with_spaces"] },
+      "uniqueItems": true
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "rule_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+    "reason": { "enum": ["text_empty", "text_too_long", "not_canonical", "unscrubbed_text"] },
+    "code_point_range": { "type": "string", "pattern": "^U\\+[0-9A-F]{4,6}(-U\\+[0-9A-F]{4,6})?$" },
+    "rule": {
+      "type": "object",
+      "required": ["id", "kind", "reason", "message"],
+      "properties": {
+        "id": { "$ref": "#/$defs/rule_id" },
+        "kind": { "enum": ["require_match", "reject_match", "max_code_points", "forbid_code_points"] },
+        "reason": { "$ref": "#/$defs/reason" },
+        "message": {
+          "description": "Fixed text shown in errors and logs. Never quotes the checked text.",
+          "type": "string", "minLength": 1, "maxLength": 120
+        },
+        "pattern": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "max": { "type": "integer", "minimum": 1 },
+        "code_points": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/code_point_range" } }
+      },
+      "oneOf": [
+        {
+          "properties": { "kind": { "enum": ["require_match", "reject_match"] } },
+          "required": ["pattern"],
+          "propertyNames": { "enum": ["id", "kind", "reason", "message", "pattern"] }
+        },
+        {
+          "properties": { "kind": { "const": "max_code_points" } },
+          "required": ["max"],
+          "propertyNames": { "enum": ["id", "kind", "reason", "message", "max"] }
+        },
+        {
+          "properties": { "kind": { "const": "forbid_code_points" } },
+          "required": ["code_points"],
+          "propertyNames": { "enum": ["id", "kind", "reason", "message", "code_points"] }
+        }
+      ]
+    },
+    "fixture_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fixture_format", "name", "description", "cases"],
+      "properties": {
+        "fixture_format": { "const": 1 },
+        "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "description": { "type": "string" },
+        "cases": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fixture_case" } }
+      }
+    },
+    "fixture_case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "expect"],
+      "properties": {
+        "note": { "type": "string" },
+        "text": { "type": "string" },
+        "repeat": {
+          "description": "When present, the input is text repeated this many times.",
+          "type": "integer", "minimum": 1, "maximum": 10000
+        },
+        "expect": { "enum": ["accept", "reject"] },
+        "rule": { "$ref": "#/$defs/rule_id" },
+        "reason": { "$ref": "#/$defs/reason" }
+      },
+      "if": { "properties": { "expect": { "const": "reject" } } },
+      "then": { "required": ["rule", "reason"] },
+      "else": { "not": { "anyOf": [{ "required": ["rule"] }, { "required": ["reason"] }] } }
+    }
+  }
+}

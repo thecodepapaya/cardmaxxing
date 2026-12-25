@@ -1,0 +1,226 @@
+"""check_pack: each part's format and the rules across parts (data-pack.md 2 and 9)."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from scraper.pack import PARTS, PackError, canonical, check_pack, check_part
+
+REPO = Path(__file__).resolve().parents[3]
+FIXTURE = REPO / "docs" / "specs" / "fixtures" / "pack" / "parts"
+
+
+def fixture_parts() -> dict[str, bytes]:
+    return {name: (FIXTURE / file).read_bytes() for name, (file, _, _) in PARTS.items()}
+
+
+def test_the_schema_copies_are_the_specs():
+    copies = REPO / "scraper" / "scraper" / "pack" / "schemas"
+    for spec in (
+        "docs/specs/data-pack/manifest.schema.json",
+        "docs/specs/template.schema.json",
+        "docs/specs/scrub-check.schema.json",
+    ):
+        source = REPO / spec
+        assert (copies / source.name).read_bytes() == source.read_bytes(), spec
+
+
+def refused_with(name: str, edit, *, raw: bytes | None = None) -> str:
+    parts = fixture_parts()
+    if raw is None:
+        doc = json.loads(parts[name])
+        edit(doc)
+        raw = canonical(doc)
+    with pytest.raises(PackError) as error:
+        check_pack({**parts, name: raw})
+    return str(error.value)
+
+
+def header_file(
+    *differences: int, count: int | None = None, version: int = 1, day: int = 20261225
+) -> bytes:
+    body = bytearray()
+    for n in differences:
+        while n >= 128:
+            body.append(n & 127 | 128)
+            n >>= 7
+        body.append(n)
+    head = b"CMSH" + bytes([version]) + day.to_bytes(4, "big")
+    return head + (len(differences) if count is None else count).to_bytes(4, "big") + bytes(body)
+
+
+CASES = {
+    "two issuers, one header": (
+        "bank_senders",
+        lambda d: d["issuers"][1].update(headers=["LKSALT"]),
+        "in two issuers",
+    ),
+    "issuer ids out of order": ("bank_senders", lambda d: d["issuers"].reverse(), "not ascending"),
+    "headers out of order": (
+        "bank_senders",
+        lambda d: d["issuers"][1]["headers"].reverse(),
+        "not ascending",
+    ),
+    "a numeric header": (
+        "bank_senders",
+        lambda d: d["issuers"][0].update(headers=["123456"]),
+        "schema",
+    ),
+    "a header with a line break": (
+        "bank_senders",
+        lambda d: d["issuers"][0].update(headers=["LKSALT\n"]),
+        "does not match",
+    ),
+    "a list date that is no day": (
+        "bank_senders",
+        lambda d: d.update(as_on="2026-02-30"),
+        "not a day",
+    ),
+    "a catalog id with a line break": (
+        "catalog",
+        lambda d: d["issuers"][0].update(id=d["issuers"][0]["id"] + "\n"),
+        "does not match",
+    ),
+    "catalog of another schema": ("catalog", lambda d: d.update(schema_version=2), "catalog"),
+    "catalog naming no product": (
+        "catalog",
+        lambda d: d["benefit_rules"][0].update(product_id="nothing"),
+        "rule 2",
+    ),
+    "a template sample": (
+        "templates",
+        lambda d: d["active"][0].update(scrubbed_sample="x"),
+        "schema",
+    ),
+    "a template description": (
+        "templates",
+        lambda d: d["active"][0].update(description="x"),
+        "schema",
+    ),
+    "a candidate template": (
+        "templates",
+        lambda d: d["active"][0].update(status="candidate"),
+        "schema",
+    ),
+    "active twice": ("templates", lambda d: d["active"].append(d["active"][0]), "not ascending"),
+    "active and withdrawn": (
+        "templates",
+        lambda d: d.update(withdrawn=[d["active"][0]["id"]]),
+        "both active and withdrawn",
+    ),
+    "codes out of order": ("mcc", lambda d: d["codes"].reverse(), "not ascending"),
+    "a code twice": ("mcc", lambda d: d["codes"].insert(0, d["codes"][0]), "not ascending"),
+    "ranges overlap": (
+        "mcc",
+        lambda d: d["ranges"].append({**d["ranges"][0], "from": "3299", "to": "3400"}),
+        "overlaps",
+    ),
+    "a range backwards": ("mcc", lambda d: d["ranges"][0].update(to="2000"), "backwards"),
+    "main without a category": ("mcc", lambda d: d["codes"][-1].update(main=True), "is main"),
+    "a long name": ("mcc", lambda d: d["codes"][0].update(name="x" * 41), "schema"),
+    "a new mcc property": ("mcc", lambda d: d.update(more=1), "schema"),
+    "a category the catalog lacks": (
+        "mcc",
+        lambda d: d["codes"][0].update(category="yachts"),
+        "catalog lacks",
+    ),
+    "a merchant category the catalog lacks": (
+        "merchant_rules",
+        lambda d: d["keywords"][0].update(category="yachts"),
+        "catalog lacks",
+    ),
+    "a merchant rules version": ("merchant_rules", lambda d: d.update(version=1), "schema"),
+    "no scrub rule": ("scrub_rules", lambda d: d.update(rules=[]), "schema"),
+    "an unknown rule kind": (
+        "scrub_rules",
+        lambda d: d["rules"][0].update(kind="maybe"),
+        "schema",
+    ),
+    "an unknown step": ("scrub_rules", lambda d: d.update(pattern_input=["lower"]), "schema"),
+    "a pattern that does not compile": (
+        "scrub_rules",
+        lambda d: d["rules"][0].update(pattern="["),
+        "does not compile",
+    ),
+    "a rule id twice": (
+        "scrub_rules",
+        lambda d: d["rules"].append(copy.deepcopy(d["rules"][0])),
+        "used twice",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_refused(case):
+    name, edit, message = CASES[case]
+    assert message in refused_with(name, edit)
+
+
+@pytest.mark.parametrize("name", ["bank_senders", "catalog", "templates"])
+def test_a_generated_part_must_be_canonical(name):
+    raw = fixture_parts()[name] + b"\n"
+    assert "not in canonical form" in refused_with(name, None, raw=raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        header_file(5, 0),
+        header_file(5, count=2),
+        header_file(5) + b"\x80",
+        header_file(5, version=2),
+        header_file(5, day=0),
+        header_file(5, day=20260230),
+        header_file(37**12),
+        header_file(5)[:-1] + b"\x85\x00",
+        header_file(5)[:-1] + b"\xff" * 2000,
+        b"XMSH" + header_file(5)[4:],
+    ],
+)
+def test_bad_header_files(raw):
+    assert "sender_headers" in refused_with("sender_headers", None, raw=raw)
+
+
+def test_a_header_in_both_sender_parts():
+    value = 0
+    for c in "NWBALT":
+        value = value * 37 + ord(c) - 54
+    assert "both sender parts" in refused_with("sender_headers", None, raw=header_file(value))
+
+
+def test_a_part_alone_is_held_to_its_size_limit():
+    for name, (_, _, limit) in PARTS.items():
+        with pytest.raises(PackError, match=r"^too_large"):
+            check_part(name, b"[" * (limit + 1))
+
+
+def test_a_committed_part_holds_only_values_every_reader_reads_alike():
+    raw = fixture_parts()["mcc"]
+    for bad in (b'"\\ud800"', b"[" * 5000 + b"]" * 5000, b"1.0"):
+        edited = raw.replace(b'"Supermarket"', bad, 1)
+        assert edited != raw
+        with pytest.raises(PackError, match=r"^not_"):
+            check_part("mcc", edited)
+
+
+def test_the_schemas_patterns_compile_in_every_engine():
+    """No lookaround and no backreference: Go's regexp has neither."""
+
+    def patterns(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("pattern"), str):
+                yield node["pattern"]
+            for value in node.values():
+                yield from patterns(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from patterns(value)
+
+    copies = REPO / "scraper" / "scraper" / "pack" / "schemas"
+    found = [p for f in copies.glob("*.json") for p in patterns(json.loads(f.read_text("utf-8")))]
+    assert found
+    assert not [p for p in found if "(?" in p or any(f"\\{n}" in p for n in range(1, 10))]

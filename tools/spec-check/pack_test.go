@@ -1,0 +1,141 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// packRoot copies what the pack checks read into a scratch repository.
+func packRoot(t *testing.T) string {
+	t.Helper()
+	real := repoRoot(t)
+	root := t.TempDir()
+	for _, d := range []string{"docs/specs", "data"} {
+		if err := os.CopyFS(filepath.Join(root, d), os.DirFS(filepath.Join(real, d))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func packFails(root string) string {
+	rep := &Report{}
+	CheckPack(rep, root)
+	return strings.Join(rep.Fails, "\n")
+}
+
+func edit(t *testing.T, root, rp, old, replacement string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, rp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("%s does not contain %q", rp, old)
+	}
+	write(t, root, rp, strings.Replace(string(b), old, replacement, 1))
+}
+
+func TestPackOfTheRepositoryPasses(t *testing.T) {
+	if got := packFails(repoRoot(t)); got != "" {
+		t.Fatal(got)
+	}
+	if got := packFails(packRoot(t)); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestPackDriftIsFound(t *testing.T) {
+	const parts = packFixtureDir + "/parts/"
+	const bundle = packBundleDir + "/"
+	cases := []struct {
+		name, file, old, new, want string
+	}{
+		{"a changed fixture part", parts + "templates.json", "nwb-cc-spend-old", "nwb-cc-spend-olx", "sizes or hashes"},
+		{"a tampered golden pack", packFixtureDir + "/pack.json", `1798234805}`, `1798234806}`, "signature does not verify"},
+		{"another example manifest", packExamplePath, `1798234805`, `1798234806`, "differs from the manifest string"},
+		{"a stale manifest", bundle + "manifest.json", `"version":1}`, `"version":2}`, "stale"},
+		{"a changed bundle part", bundle + "mcc.json", "Supermarket", "Supermarkets", "stale"},
+		{"codes out of order", bundle + "mcc.json", `"5411"`, `"5999"`, "not ascending"},
+		{"two entries on a line", bundle + "mcc.json", "},\n    {", "}, {", "line of its own"},
+		{"an unknown category", bundle + "mcc.json", `"groceries"`, `"yachts"`, "not a spend category"},
+		{"an unknown property", bundle + "templates.json", `"withdrawn":`, `"more":1,"withdrawn":`, "templates.json"},
+		{"not canonical", bundle + "templates.json", `{"active"`, `{ "active"`, "not canonical"},
+		{"scrub rules apart from their source", bundle + "scrub_rules.json", `"max": 2000`, `"max": 3000`, "differs from"},
+		{"a list date that is no day", bundle + "bank_senders.json", `"as_on":"2026-12-25"`, `"as_on":"2026-02-30"`, "not a day"},
+		{"a numeric header", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["123456",`, "bank_senders"},
+		{"a header twice", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["ZZZZZZ","ZZZZZZ",`, "bank_senders"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := packRoot(t)
+			// The sources the bundle is compared with.
+			for _, p := range []string{merchantSource} {
+				b, err := os.ReadFile(filepath.Join(repoRoot(t), p))
+				if err == nil {
+					write(t, root, p, string(b))
+				}
+			}
+			edit(t, root, c.file, c.old, c.new)
+			if got := packFails(root); !strings.Contains(got, c.want) {
+				t.Fatalf("want a failure with %q, got:\n%s", c.want, got)
+			}
+		})
+	}
+}
+
+func TestCanonicalJSON(t *testing.T) {
+	got, err := canonicalJSON([]byte(`{"b": [1, true, null, "<\u2028>"], "a": "\"\\\b\t\n\f\r\u0001"}`))
+	want := "{\"a\":\"\\\"\\\\\\b\\t\\n\\f\\r\\u0001\",\"b\":[1,true,null,\"<\u2028>\"]}"
+	if err != nil || string(got) != want {
+		t.Fatalf("%s %v", got, err)
+	}
+	if got, err := canonicalJSON([]byte(`[-0]`)); err != nil || string(got) != "[0]" {
+		t.Errorf("-0 gives %s %v", got, err)
+	}
+	for _, bad := range []string{`1.5`, `1e3`, `9007199254740992`, `{"é":1}`} {
+		if _, err := canonicalJSON([]byte(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
+
+func TestProductionPackGivesTheBundleItsVersion(t *testing.T) {
+	root := packRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, packFixtureDir, "pack.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, productionPath, string(b))
+	if got := packFails(root); !strings.Contains(got, "stale") {
+		t.Fatalf("want a stale manifest, got:\n%s", got)
+	}
+	edit(t, root, packBundleDir+"/manifest.json", `"created_at":"2026-01-01T00:00:00Z"`, `"created_at":"2026-12-25T21:40:05Z"`)
+	edit(t, root, packBundleDir+"/manifest.json", `"version":1}`, `"version":1798234805}`)
+	if got := packFails(root); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestHeaderKeys(t *testing.T) {
+	const head = "CMSH\x01\x01\x35\x29\x69\x00\x00\x00"
+	// The example of phone-data-model.md 8.5: the keys 0 and A.
+	keys, err := headerKeys([]byte(head + "\x02\x01\x0a"))
+	if err != nil || len(keys) != 2 || !keys[packKey("0")] || !keys[packKey("A")] {
+		t.Fatal(keys, err)
+	}
+	for name, bad := range map[string]string{
+		"count":          head + "\x02\x01",
+		"twice":          head + "\x02\x01\x00",
+		"needless byte":  head + "\x01\x85\x00",
+		"cut short":      head + "\x01\x85",
+		"too long a key": head + "\x01\xff\xff\xff\xff\xff\xff\xff\xff\x7f",
+		"no date":        "CMSH\x01\x00\x00\x00\x00\x00\x00\x00\x01\x01",
+	} {
+		if _, err := headerKeys([]byte(bad)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

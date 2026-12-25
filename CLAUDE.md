@@ -12,12 +12,12 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **App releases:** `v0.1.1` is published as a beta pre-release, built and published by `app-release.yml` (its publish step has now run for a real tag). `v0.1.2` (`versionCode` 3) is in final review.
 
-**Specified, not built (D105, D106):** the data pack, one signed set of everything the phone downloads, and merchant category codes: [docs/specs/data-pack.md](docs/specs/data-pack.md). Until it is built, the rest of this file describes the code as it is.
+**Specified, being built (D105, D106):** the data pack, one signed set of everything the phone downloads, and merchant category codes: [docs/specs/data-pack.md](docs/specs/data-pack.md). Only its first piece exists, used by nothing yet: the bundle in `data/pack/` ([data/README.md](data/README.md)) and `scraper/scraper/pack/`, which checks, signs and verifies packs. Until it is built, the rest of this file describes the code as it is.
 
 **Last verified, 2026-12-25:**
 
 - App: 3,070 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
-- Server side: scraper 1,930 tests, end-to-end 64 of 64, contract checker 739 with a database (715 without), Compose smoke 115, deploy smoke 87.
+- Server side: scraper 2,035 tests, end-to-end 64 of 64, contract checker 739 with a database (715 without), Compose smoke 115, deploy smoke 87.
 - Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
@@ -56,6 +56,7 @@ The UI follows [docs/specs/ui-design.md](docs/specs/ui-design.md); change the sp
 - `scraper/scraper/publish/released.py` states what the released app accepts as a snapshot (P39). Never edit it to make a build pass: installed phones do not change.
 - Lint: `cd scraper && uv run ruff check . && uv run ruff format --check .`
 - Fetch does not enforce sites' `robots.txt` rules (owner's decision D100; `FETCH_OBEY_ROBOTS=false` is the default, `true` restores obeying). It still reads `robots.txt` for the Crawl-delay, and budgets, host delay and back-off are unchanged.
+- The bundled data pack: `uv run scraper pack-bundle` rewrites `data/pack/manifest.json` after any change in `data/pack/`, `--check` proves it is current, `pack-refresh --api URL --keys SPEC` takes the catalog and templates from the live pack (once there is one). No database, no key ([data/README.md](data/README.md)).
 - Extract chosen documents again: `uv run scraper requeue --source ID [--source ID ...] [--dry-run]` (needs only `DATABASE_URL`; the next run pays for them; scraper/README.md).
 - Test: `make scraper-test`. One test: `cd scraper && uv run pytest tests/fetch/test_stage.py -k <name>`.
 - Database tests start a throwaway Postgres through Docker, or use `SCRAPER_TEST_DATABASE_URL` (`EXTRACT_TEST_DATABASE_URL` for `tests/extract`).

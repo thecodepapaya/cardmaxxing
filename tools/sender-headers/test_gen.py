@@ -343,6 +343,33 @@ class EndToEndTest(unittest.TestCase):
         with self.assertRaises(gen.GenError):
             check()
 
+    def test_the_data_pack_parts_say_what_the_phone_files_say(self):
+        out = gen.derive(self.source, self.rules, self.aliases, seeded=(), as_on="2026-12-25", names=NAMES)
+        self.assertEqual(out[gen.PACK_HEADERS], out[gen.PHONE_ASSET])
+        self.assertEqual(out[gen.PACK_BANKS],
+                         b'{"as_on":"2026-12-25","format":1,"issuers":[{"headers":["NWBANK","NWCARD"],'
+                         b'"id":"northwind","name":"Northwind"}]}')
+
+        d = Path(self.dir.name)
+        pack = d / "pack"
+        pack.mkdir()
+        (d / "i.json").write_text(out[gen.ISSUER_HEADERS])
+        (d / "a.bin").write_bytes(out[gen.PHONE_ASSET])
+        (d / "b.bin").write_bytes(out[gen.BANK_ASSET])
+
+        def check():
+            gen.check_derived(d / "i.json", d / "a.bin", seeded=(), banks_at=d / "b.bin", names=NAMES, pack_dir=pack)
+
+        for name, content in ((gen.PACK_HEADERS.name, out[gen.PACK_HEADERS]), (gen.PACK_BANKS.name, out[gen.PACK_BANKS])):
+            with self.assertRaises(gen.GenError) as cm:
+                check()
+            self.assertIn(name, str(cm.exception))
+            (pack / name).write_bytes(content + b"\n")
+            with self.assertRaises(gen.GenError):
+                check()
+            (pack / name).write_bytes(content)
+        check()
+
     def test_a_business_header_registered_only_as_promotional_stops_the_build(self):
         pdf(self.source, ROWS + [("ACMEPR", "Acme Stores", P)])
         with self.assertRaises(gen.GenError) as cm:
@@ -378,6 +405,9 @@ class EndToEndTest(unittest.TestCase):
 class CheckedInFilesTest(unittest.TestCase):
     def test_the_derived_files_agree_with_each_other(self):
         gen.check_derived()
+
+    def test_the_data_pack_parts_are_current(self):
+        gen.check_derived(pack_dir=gen.PACK_DIR)
 
     def test_the_phone_file_is_within_its_budget(self):
         data = gen.PHONE_ASSET.read_bytes()

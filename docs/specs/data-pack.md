@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Specified, not built yet (D105, D106).** Until it is built, the app, the API and the scraper work as the other specs say: `/v1/catalog/*`, `GET /v1/templates`, files bundled one by one, no merchant codes. Section 13 lists what the build removes. Delete this note, and the "target" notes that point here, in the commits that build it.
+> **Specified, not built yet (D105, D106).** Until it is built, the app, the API and the scraper work as the other specs say: `/v1/catalog/*`, `GET /v1/templates`, files bundled one by one, no merchant codes. Section 13 lists what the build removes. Built so far: the bundle in `data/pack/` with `pack-bundle` and `pack-refresh` (section 7), the code that checks, signs and verifies a pack (sections 2 to 4), and spec-check's part (section 11). Nothing uses them yet. Delete this note, and the "target" notes that point here, in the commits that build it.
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names seven **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -37,6 +37,9 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 - `merchant_rules.json` gets `format` in place of `version`.
 - **Each part states its own format**, and a reader refuses a part whose number is not the manifest entry's: `format`; in `catalog` `schema_version`; in `scrub_rules` `format_version`; in `sender_headers` the version byte.
 
+- **In every schema, `^` and `$` mean the start and the end of the text.** Python's `re` and `java.util.regex` also let `$` match before a last line break, so a check there puts `\Z` (Python) or `\z` (Java) for a `$` that ends a pattern. A pattern without them is searched for anywhere in the text. The patterns use only what Go's `regexp`, `java.util.regex` and Python's `re` read alike: no lookaround, no backreference. `format: date` is not asserted by a validator; code checks that `as_on` is a day.
+- **`sender_headers`:** the writer also refuses a list date that is no day, a number with a needless zero byte at its end, and a key above twelve `Z`.
+
 **Rules across parts.** The writer checks them and does not sign a pack that breaks one. The phone does not check them, so its readers must stand a miss (an unknown category or code is simply not used).
 
 1. Every category in `merchant_rules` and `mcc` is a spend category of `catalog`.
@@ -50,16 +53,17 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 - Object keys are ASCII, unique and sorted by byte. Arrays keep their order.
 - Numbers are integers from −(2^53 − 1) to 2^53 − 1. A fraction or an exponent is an error.
 - Strings escape only `"`, `\` and U+0000 to U+001F: `\b \t \n \f \r`, else `\u00xx` in lower case. No unpaired surrogates.
+- At most 32 arrays and objects inside one another.
 
-In Python: `json.dumps(o, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()`, after checking keys (ASCII) and numbers (`int`, not `bool` or `float`, in range); `.encode()` itself fails on an unpaired surrogate.
+In Python: `json.dumps(o, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()`, after checking keys (ASCII), numbers (`int`, not `bool` or `float`, in range) and depth; `.encode()` itself fails on an unpaired surrogate.
 
 - **Canonical:** the manifest, the signed file, `bank_senders`, `catalog`, `templates`. The same input therefore gives the same bytes and hash.
-- **As committed:** `mcc`, `merchant_rules`, `scrub_rules`. The file people edit *is* the part; nothing rewrites it.
+- **As committed:** `mcc`, `merchant_rules`, `scrub_rules`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
 - **Only Python writes.** `tools/sender-headers/gen.py` writes `bank_senders` in the same form, with the line above. Go and Kotlin hash the bytes they receive. No reader re-serialises, and none checks that a file is canonical.
 
 **Manifest:** `format`, `version`, `created_at`, and per part `name`, `format`, `sha256`, `size` (the schema has the detail). A part's own content date, where it has one, is inside the part.
 
-`version = max(previous version + 1, created_at in Unix seconds)`. So a server that starts from an empty or restored database still goes forward, and a pack from the dev stack is newer than the bundled one.
+`version = max(previous version + 1, created_at in Unix seconds)`. So a server that starts from an empty or restored database still goes forward, and a pack from the dev stack is newer than the bundled one. This is the rule of the packs a server makes, and no reader checks it. The bundle's version is copied from the production pack, or is 1 before there is one (section 7).
 
 **Signed file.** One JSON object holds the manifest *as a string*, so what is verified, stored and served is one file:
 
@@ -84,7 +88,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 **Baseline.** The first release that ships the pack, 0.1.3, is the first protected app; v0.1.0 to v0.1.2 are not (D105).
 
 - **While this is built** nothing is frozen: the formats may change freely, and `publish/released.py` with its test is deleted together with the first change it would refuse (section 9).
-- **The freeze is one commit, made when the app for `v0.1.3` is final and before its tag.** It adds `scraper/scraper/pack/released/`: a copy of each JSON part's schema as `<name>.<format>.schema.json`, and `catalog.py`, the rules of that app's catalog reader that a schema cannot state, transcribed from the app as `released.py` was.
+- **The freeze is one commit, made when the app for `v0.1.3` is final and before its tag.** It adds `scraper/scraper/pack/released/`: a copy of each JSON part's schema as `<name>.<format>.schema.json`, and `catalog.py`, the rules of that app's catalog reader that a schema cannot state, transcribed from the app as `released.py` was. The same commit makes the writer's check (`check_pack`) run them; until then there is nothing to run.
 - **From then on** no file there is edited, a new format adds new files, and the writer refuses to sign a pack that fails them. The release workflow refuses a tag from `v0.1.3` on while the directory is missing.
 
 ## 5. Server: assembling
@@ -168,7 +172,7 @@ One generator, `scraper/scraper/pack/`, the same code that assembles on the serv
 
 | Command | Does |
 |---|---|
-| `scraper pack-bundle [--check]` | Writes `data/pack/manifest.json` from the files beside it. `version` and `created_at` come from `data/production-pack.json`; without that file, 1 and `2026-01-01T00:00:00Z`. `--check` fails if the manifest is stale or a part breaks its rules. Needs no database and no key. CI runs it |
+| `scraper pack-bundle [--check]` | Writes `data/pack/manifest.json` from the files beside it. `version` and `created_at` come from `data/production-pack.json`; without that file, 1 and `2026-01-01T00:00:00Z`. `--check` fails if the manifest is stale or a part breaks its rules. It takes no more than version and time from `production-pack.json`: between an edit and its deploy a part rightly differs from production's, and `checkReleasePack` below is what refuses that in a release. Needs no database and no key. CI runs it |
 | `scraper pack-refresh --api URL --keys SPEC` | Downloads the live pack, verifies it with `SPEC` (`ccCatalogKeys` syntax), writes `catalog.json`, `templates.json` and `data/production-pack.json` (the signed file as served), then runs `pack-bundle`. `make pack-refresh` |
 
 `production-pack.json` is not packaged. It proves where the committed catalog and templates come from.
@@ -271,7 +275,7 @@ A merchant category code (MCC, ISO 18245) is the four-digit kind of business a c
 - **Sourced** from the card networks' public merchant manuals and the code lists in issuers' own terms (catalog-schema.md, Spend category). Which manual, its edition and the day it was read go in `data/README.md`. Numbers are facts; `name` is **our own short wording**, never the manual's text, and no licensed table is copied.
 - **`category`** is one of our spend categories, by what the category covers in catalog-schema.md; `null` where none fits. Never a guess.
 - **`main`** is true when a document that names this code *alone* can be read as naming the category: 5541 for fuel, 6513 for rent. It is false for a corner of one: 7523 (parking) is `transport`, but "no points on 7523" does not exclude cabs.
-- **Deterministic:** one entry a line, `codes` ascending by `code`, `ranges` by `from`, each once, no overlap of ranges. `pack-bundle --check` fails otherwise.
+- **Deterministic:** one entry a line, `codes` ascending by `code`, `ranges` by `from`, each once, no overlap of ranges. `pack-bundle --check` fails otherwise. "One entry a line" is a rule for the committed file `data/pack/mcc.json`, so that a diff names what changed; it is no rule of the part, no reader looks at it, and the golden pack does not follow it.
 - **Lookup of a code:** its entry in `codes`, else the range it is in, else unknown.
 - **Lookup of a printed range** (`5811-5814`): every entry of `codes` and `ranges` that it overlaps; none is unknown. It is *main* for a category only when every entry found is main and has that one category.
 
@@ -342,7 +346,7 @@ Documents read before this is built give the fact when they are read again (`scr
 
 [fixtures/pack/](fixtures/pack/): a signed pack with invented data, a tampered manifest, and the parts. Every reader and writer tests against it, so scraper, API and app can be built apart. Its README lists the assertions.
 
-`tools/spec-check` (when built) checks: the golden pack and the bundle against the schemas, hashes and sizes; the golden signature, and that the tampered one fails; the scrub rules against the regex dialect (as now); `example-manifest.json` equal to the golden manifest string; the catalog rules and the personal-data scan over `data/pack/` (SHA-256 values left out, they contain runs that look like phone numbers).
+`tools/spec-check` checks: the golden pack and the bundle against the schemas, hashes and sizes; the golden signature, and that the tampered one fails; the scrub rules against the regex dialect (as now); `example-manifest.json` equal to the golden manifest string; the catalog against its schema, and the rules across parts of section 2; and the personal-data scan over `data/pack/` (SHA-256 values left out, they contain runs that look like phone numbers). The catalog's cross-reference rules (catalog-schema.md section 3) are written once, in the scraper: `pack-bundle --check` and the scraper's tests run them on the bundle.
 
 ## 12. Moving production
 

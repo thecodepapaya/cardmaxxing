@@ -20,6 +20,7 @@ func Run(root, dbURL string) *Report {
 	CheckScrub(rep, root)
 	CheckGeneric(rep, root)
 	CheckSenderHeaders(rep, root)
+	CheckPack(rep, root)
 	CheckOpenAPI(rep, root)
 	CheckPII(rep, root)
 	if dbURL != "" {

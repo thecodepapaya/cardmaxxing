@@ -9,7 +9,7 @@ The headers the access providers' header list registers to issuers of the regist
 | File | What it is |
 |---|---|
 | `aliases.json` | Hand-edited and reviewed: for each issuer of `issuers/registry.json`, the principal entity (or entities) of the list that is that issuer, by its name exactly as the list prints it; or, under `unmatched`, why there is none. `not_the_issuers`: headers such an entity holds that are another company's. Nothing is matched by similarity, here or when the seed loads. |
-| `issuer_headers.json` | Derived by `tools/sender-headers/gen.py`: those entities' headers, and which list they came from (date, SHA-256). Not edited by hand. The app's `bank-senders.bin` is made from it (D104). |
+| `issuer_headers.json` | Derived by `tools/sender-headers/gen.py`: those entities' headers, and which list they came from (date, SHA-256). Not edited by hand. The app's `bank-senders.bin` and the data pack's `data/pack/bank_senders.json` are made from it (D104, D105). |
 | `seed.py` | Checks both against the issuer registry and writes the SQL. Run through `python3 db/seeds/build.py`. |
 
 Generated: `0313_header_list_senders.sql`. Tests: `db/seeds/tests/test_senders.py`; `db/seeds/verify.sh` loads it twice and proves it changes no row that exists.
@@ -36,5 +36,5 @@ Generated: `0313_header_list_senders.sql`. Tests: `db/seeds/tests/test_senders.p
 ## Changing it
 
 1. Edit `aliases.json`. Take the entity's name from the list, upper case with single spaces.
-2. `python3 tools/sender-headers/gen.py` (needs the list; see its README), then `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
+2. `python3 tools/sender-headers/gen.py` (needs the list; see its README), then `uv run scraper pack-bundle` in `scraper/`, `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
 3. Once `0313` has been applied somewhere, a later change reaches that database only through `db/seeds/load.sh` or a new numbered seed file (next free: `0315`).

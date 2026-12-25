@@ -14,6 +14,9 @@ Commands (server-interfaces.md 4.3):
                        sources' current documents (one or more calls each)
   keygen --key-id LABEL
                        print a fresh Ed25519 key pair as JSON
+  pack-bundle [--check] | pack-refresh --api URL --keys SPEC
+                       the data pack the app ships (scraper.pack.cli); need no
+                       database and no setting
 
 Stage packages are imported lazily inside each command, so a broken or
 missing stage only breaks the commands that need it.
@@ -293,6 +296,15 @@ def build_parser() -> argparse.ArgumentParser:
     rq.add_argument("--dry-run", action="store_true", help="only show which documents these are")
     kg = sub.add_parser("keygen", help="print a fresh Ed25519 signing key pair as JSON")
     kg.add_argument("--key-id", required=True, metavar="LABEL")
+    pb = sub.add_parser(
+        "pack-bundle", help="write data/pack/manifest.json from the files beside it"
+    )
+    pb.add_argument("--check", action="store_true", help="fail if it is stale or a part is bad")
+    pr = sub.add_parser("pack-refresh", help="take catalog and templates from the live pack")
+    pr.add_argument("--api", required=True, metavar="URL", help="the API's base URL")
+    pr.add_argument("--keys", required=True, metavar="SPEC", help="keyId=base64, as ccCatalogKeys")
+    for p in (pb, pr):
+        p.add_argument("--dir", metavar="DIR", help="default: PACK_DIR, else data/pack")
     return parser
 
 
@@ -320,6 +332,9 @@ def main(
             return 2
         print(json.dumps(pair.as_dict(), indent=2), file=out)
         return 0
+
+    if args.command in ("pack-bundle", "pack-refresh"):
+        return importlib.import_module("scraper.pack.cli").run_command(args, env, out)
 
     command = "run" if args.command == "nightly" else args.command
     names = PIPELINE if command == "run" else (command,) if command in PIPELINE else ()

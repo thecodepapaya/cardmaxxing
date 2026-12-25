@@ -1,0 +1,232 @@
+"""What each of the seven parts may hold (data-pack.md section 2), and the rules
+across them. This is the writer's check: it refuses what must not be signed.
+
+The schemas in `schemas/` are copies of the ones in docs/specs (the scraper image has
+no docs tree); a test keeps them identical. The catalog is checked by the scraper's
+own schema copy and cross-reference rules (`scraper.publish.validate`).
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+from collections.abc import Iterator, Mapping
+from datetime import date
+from functools import cache
+from importlib import resources
+from typing import Any
+
+from jsonschema import Draft202012Validator, ValidationError, validators
+from referencing import Registry, Resource
+
+from scraper.pack.canonical import PackError, canonical, load
+from scraper.pack.manifest import FORMATS, HEADERS_MAGIC, PARTS, check_sizes, part_format
+from scraper.publish.validate import catalog_schema, crossref_problems
+
+# The parts a generator writes: their bytes are canonical JSON. The other JSON parts
+# are shipped as committed.
+CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "templates"})
+# Above the packed key of twelve Z, the longest header.
+KEY_LIMIT = 37**12
+
+
+def _pattern(_: Any, pattern: str, value: Any, schema: Any) -> Iterator[ValidationError]:
+    """JSON Schema's `$` is the end of the text; Python's also matches before a last
+    newline, which Go and Kotlin readers would then refuse."""
+    if isinstance(value, str) and not re.search(re.sub(r"(?<!\\)\$\Z", r"\\Z", pattern), value):
+        yield ValidationError(f"{value[:80]!r} does not match {pattern!r}")
+
+
+_Validator = validators.extend(Draft202012Validator, {"pattern": _pattern})
+
+
+def _schema(name: str) -> dict[str, Any]:
+    return load(resources.files("scraper.pack").joinpath("schemas", name).read_bytes())
+
+
+@cache
+def _validator(part: str) -> Any:
+    if part == "catalog":
+        return _Validator(catalog_schema())
+    if part == "scrub_rules":
+        return _Validator(_schema("scrub-check.schema.json"))
+    manifest, template = _schema("manifest.schema.json"), _schema("template.schema.json")
+    registry = Registry().with_resources(
+        (s["$id"], Resource.from_contents(s)) for s in (manifest, template)
+    )
+    return _Validator({"$ref": f"{manifest['$id']}#/$defs/{part}"}, registry=registry)
+
+
+def _schema_problems(part: str, doc: Any) -> list[str]:
+    out = []
+    for err in _validator(part).iter_errors(doc):
+        path = "/".join(str(p) for p in err.absolute_path) or "(root)"
+        out.append(f"schema: {path}: {err.message[:200]}")
+        if len(out) == 20:
+            break
+    return out
+
+
+def _ascending(values: list[str], what: str) -> list[str]:
+    for a, b in itertools.pairwise(values):
+        if a >= b:
+            return [f"{what} are not ascending and unique at {b!r}"]
+    return []
+
+
+def _bank_senders(doc: dict[str, Any]) -> list[str]:
+    problems = _ascending([i["id"] for i in doc["issuers"]], "issuer ids")
+    try:
+        date.fromisoformat(doc["as_on"])
+    except ValueError:
+        problems.append(f"as_on {doc['as_on']} is not a day")
+    seen: set[str] = set()
+    for issuer in doc["issuers"]:
+        problems += _ascending(issuer["headers"], f"headers of {issuer['id']}")
+        both = seen & set(issuer["headers"])
+        if both:
+            problems.append(f"headers {sorted(both)[:5]} are in two issuers")
+        seen |= set(issuer["headers"])
+    return problems
+
+
+def _templates(doc: dict[str, Any]) -> list[str]:
+    ids = [t["id"] for t in doc["active"]]
+    problems = _ascending(ids, "active ids") + _ascending(doc["withdrawn"], "withdrawn ids")
+    both = set(ids) & set(doc["withdrawn"])
+    if both:
+        problems.append(f"both active and withdrawn: {sorted(both)[:5]}")
+    return problems
+
+
+def _mcc(doc: dict[str, Any]) -> list[str]:
+    problems = _ascending([c["code"] for c in doc["codes"]], "codes")
+    problems += _ascending([r["from"] for r in doc["ranges"]], "ranges")
+    end = ""
+    for r in doc["ranges"]:
+        if r["to"] < r["from"]:
+            problems.append(f"range {r['from']}-{r['to']} runs backwards")
+        if r["from"] <= end:
+            problems.append(f"range {r['from']}-{r['to']} overlaps the one before")
+        end = max(end, r["to"])
+    for entry in (*doc["codes"], *doc["ranges"]):
+        if entry["main"] and entry["category"] is None:
+            problems.append(f"{entry.get('code', entry.get('from'))} is main without a category")
+    return problems
+
+
+def _scrub_rules(doc: dict[str, Any]) -> list[str]:
+    problems = []
+    ids = [r["id"] for r in doc["rules"]]
+    if len(ids) != len(set(ids)):
+        problems.append("a rule id is used twice")
+    for rule in doc["rules"]:
+        if "pattern" in rule:
+            try:
+                re.compile(rule["pattern"])
+            except re.error as exc:
+                problems.append(f"rule {rule['id']}: pattern does not compile: {exc}")
+    return problems
+
+
+def read_header_keys(content: bytes) -> list[int]:
+    """The packed keys of a header-class file (phone-data-model.md 8.5), ascending."""
+    head = len(HEADERS_MAGIC) + 9
+    if len(content) < head or not content.startswith(HEADERS_MAGIC) or content[4] != 1:
+        raise PackError("part", "sender_headers: not a header-class file of format 1")
+    day, count = int.from_bytes(content[5:9], "big"), int.from_bytes(content[9:13], "big")
+    try:
+        if date(day // 10000, day // 100 % 100, day % 100).year < 2000:
+            raise ValueError
+    except (ValueError, OverflowError) as exc:
+        raise PackError("part", f"sender_headers: {day} is not a list date") from exc
+    keys: list[int] = []
+    value = delta = shift = 0
+    for byte in content[head:]:
+        delta |= (byte & 127) << shift
+        if byte & 128:
+            shift += 7
+            if shift > 63:
+                raise PackError("part", "sender_headers: a number is too long")
+            continue
+        if byte == 0:
+            why = "a number has a needless last byte" if shift else "keys are not ascending"
+            raise PackError("part", f"sender_headers: {why}")
+        value += delta
+        if value >= KEY_LIMIT:
+            raise PackError("part", "sender_headers: a key is longer than 12 characters")
+        keys.append(value)
+        delta = shift = 0
+    if shift or delta or len(keys) != count:
+        raise PackError("part", "sender_headers: cut short, or the count does not match")
+    return keys
+
+
+def pack_key(key: str) -> int:
+    """A header as the header-class file holds it: 37 values a character."""
+    value = 0
+    for c in key:
+        value = value * 37 + (ord(c) - 47 if c <= "9" else ord(c) - 54)
+    return value
+
+
+_RULES = {
+    "bank_senders": _bank_senders,
+    "catalog": crossref_problems,
+    "mcc": _mcc,
+    "scrub_rules": _scrub_rules,
+    "templates": _templates,
+}
+
+
+def check_part(name: str, content: bytes) -> Any:
+    """Check one part alone; returns it parsed (`sender_headers`: the packed keys)."""
+    if len(content) > PARTS[name][2]:
+        raise PackError("too_large", f"{name}: {len(content)} bytes, limit {PARTS[name][2]}")
+    if part_format(name, content) not in FORMATS[name]:
+        raise PackError("part", f"{name}: unknown format")
+    if name == "sender_headers":
+        return read_header_keys(content)
+    doc = load(content)
+    problems = _schema_problems(name, doc)
+    if not problems and name in _RULES:
+        problems = _RULES[name](doc)
+    if not problems and name in CANONICAL_PARTS and canonical(doc) != content:
+        problems = ["not in canonical form"]
+    if problems:
+        raise PackError("part", f"{name}: " + "; ".join(problems[:20]))
+    return doc
+
+
+def _cross_problems(docs: Mapping[str, Any]) -> list[str]:
+    problems = []
+    categories = {c["id"] for c in docs["catalog"]["spend_categories"]}
+    rules = docs["merchant_rules"]
+    used = {
+        "merchant_rules": {e["category"] for e in (*rules["merchants"], *rules["keywords"])},
+        "mcc": {e["category"] for e in (*docs["mcc"]["codes"], *docs["mcc"]["ranges"])},
+    }
+    for name, values in used.items():
+        unknown = sorted(values - categories - {None})
+        if unknown:
+            problems.append(f"{name}: categories the catalog lacks: {unknown[:10]}")
+    others = set(docs["sender_headers"])
+    both = sorted(
+        h
+        for issuer in docs["bank_senders"]["issuers"]
+        for h in issuer["headers"]
+        if pack_key(h) in others
+    )
+    if both:
+        problems.append(f"headers in both sender parts: {both[:5]}")
+    return problems
+
+
+def check_pack(parts: Mapping[str, bytes]) -> None:
+    """Every part and the rules across them. `parts` maps the seven names to their
+    bytes. Raises PackError."""
+    check_sizes(parts)
+    docs = {name: check_part(name, parts[name]) for name in sorted(parts)}
+    problems = _cross_problems(docs)
+    if problems:
+        raise PackError("part", "; ".join(problems))

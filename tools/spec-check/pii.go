@@ -150,9 +150,12 @@ func mask(d string) string {
 
 var textExts = map[string]bool{".json": true, ".sql": true, ".csv": true, ".txt": true, ".yaml": true, ".yml": true, ".md": true, ".tsv": true}
 
-// CheckPII scans fixture and seed directories.
+// The data pack's hashes hold digit runs that look like phone numbers.
+var sha256Re = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
+
+// CheckPII scans fixture, seed and data pack directories.
 func CheckPII(rep *Report, root string) {
-	dirs := []string{templateFixtures, catalogFixtures, benefitsFixtures, scrubFixtures, seedsDir}
+	dirs := []string{templateFixtures, catalogFixtures, benefitsFixtures, scrubFixtures, seedsDir, packFixtureDir, "data"}
 	for _, d := range dirs {
 		dir := filepath.Join(root, d)
 		if !dirExists(dir) {
@@ -169,7 +172,11 @@ func CheckPII(rep *Report, root string) {
 				rep.Fail("pii", rel(root, p), "%v", rerr)
 				return nil
 			}
-			finds := ScanPII(string(b))
+			text := string(b)
+			if d == "data" || d == packFixtureDir {
+				text = sha256Re.ReplaceAllString(text, "")
+			}
+			finds := ScanPII(text)
 			for _, f := range finds {
 				rep.Fail("pii", rel(root, p), "%s", f)
 			}

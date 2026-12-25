@@ -59,6 +59,7 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 | `scraper/core/log.py` | JSON logging to stderr |
 | `scraper/core/cli.py` | The `scraper` command |
 | `scraper/fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges` | The stages |
+| `scraper/pack` | The data pack (docs/specs/data-pack.md): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. No stage uses it yet |
 | `scraper/publish/released.py` | A mirror of the checks the released app v0.1.0 runs on a snapshot. Never edit it to make a build pass; the fixture `docs/specs/fixtures/catalog/known-product-snapshot.json` (a card known by name only) must keep passing it |
 
 ## Commands
@@ -70,6 +71,7 @@ uv run scraper fetch              # one stage: fetch | discover | extract | reco
 uv run scraper requeue --source 12 --source 31 --dry-run   # which documents; drop --dry-run to do it
 uv run scraper rollback --to 3 --reason "bad lounge list"
 uv run scraper keygen --key-id prod-2027-01
+uv run scraper pack-bundle --check   # the data pack the app ships (../data/README.md); drop --check to rewrite its manifest
 uv run python -m scraper --help   # same CLI
 ```
 
@@ -90,7 +92,7 @@ The rules are in server-interfaces.md 4.4.
 
 | Variable | Needed for | Default |
 |---|---|---|
-| `DATABASE_URL` | everything except `keygen` | |
+| `DATABASE_URL` | everything except `keygen`, `pack-bundle` and `pack-refresh` | |
 | `OPENROUTER_API_KEY` | `run`, `discover`, `extract` | |
 | `OPENROUTER_BASE_URL` | | `https://openrouter.ai/api/v1` |
 | `OPENROUTER_MODEL` | | `openai/gpt-6-luna` |
