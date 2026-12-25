@@ -22,7 +22,6 @@ import androidx.work.workDataOf
 import dev.thecodepapaya.cardmaxxing.appContainer
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,9 +33,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  * failure it retries, and ends as failed when they still are after [MAX_ATTEMPTS] retries; the daily batch then goes
  * on trying ([result]). A run that could not start because the database did not open, or that the system stopped, is
  * tried again and not counted.
- *
- * It needs no card list (phone-data-model.md 8.5). While the app is on screen it gives the download up to 2 minutes
- * first, so cards of listed banks get their bank's name at once, and then reads without it.
  *
  * It runs as a foreground service with a progress notification ([ImportForeground], [ImportNotification]): swiping the app
  * away ends the process of an ordinary job, but not of one with a foreground service.
@@ -59,7 +55,6 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
             store = store,
             source = { applicationContext.appContainer.sms },
             foreground = foreground,
-            setPhase = { notification.phase = it },
             publish = { setProgress(it) },
             isStopped = { isStopped },
             enqueueBatch = { SmsWork.enqueueBatch(applicationContext) },
@@ -72,20 +67,6 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
 
         /** Progress is shown at most twice a second. */
         const val PROGRESS_MS = 500L
-
-        /** The card list is usually still downloading when SMS access is allowed; a foreground run waits this long for it, then reads without it. */
-        internal const val READY_TRIES = 60
-        internal const val READY_POLL_MS = 2_000L
-
-        /** Calls [run] until it gives something, for as long as [mayWait] and at most 2 minutes; else null. */
-        internal suspend fun <T : Any> whenReady(mayWait: () -> Boolean, run: suspend () -> T?): T? {
-            repeat(READY_TRIES) {
-                run()?.let { return it }
-                if (!mayWait()) return null
-                delay(READY_POLL_MS)
-            }
-            return run()
-        }
 
         /** Success once everything is read; else [MAX_ATTEMPTS] retries (1, 2 and 3 minutes apart), then failure. */
         internal fun result(run: BackfillStats, attempt: Int): Result = when {
@@ -100,9 +81,7 @@ class InboxBackfillWorker(context: Context, params: WorkerParameters) : Coroutin
 }
 
 /** What the import's job needs of the sms graph ([SmsModule]). */
-internal interface ImportSource {
-    suspend fun hasCardList(): Boolean
-
+internal fun interface ImportSource {
     suspend fun runBackfill(
         shouldStop: () -> Boolean,
         onProgress: suspend (ImportProgress?) -> Unit,
@@ -118,7 +97,6 @@ internal class ImportJob(
     private val store: PrefsBackfillCursorStore,
     private val source: () -> ImportSource?,
     private val foreground: ImportForeground,
-    private val setPhase: (ImportPhase) -> Unit,
     private val publish: suspend (Data) -> Unit,
     private val isStopped: () -> Boolean,
     private val enqueueBatch: () -> Unit,
@@ -134,7 +112,6 @@ internal class ImportJob(
                 store.setWaited(runAttempt)
                 return ListenableWorker.Result.retry()
             }
-            awaitCardList(module)
             val display = ProgressDisplay(Throttle(InboxBackfillWorker.PROGRESS_MS, now)) { p ->
                 publish(store.stats().toData(p))
                 foreground.show(p)
@@ -152,22 +129,6 @@ internal class ImportJob(
             // Stopped by the system (its time limits, memory): WorkManager runs it again, from the cursor.
             if (isStopped()) store.setWaited(runAttempt)
         }
-    }
-
-    /**
-     * Gives the card list its 2 minutes while the import is in the foreground, so cards of listed banks get their bank
-     * at once; then the inbox is read without it. Meanwhile the notification does not claim to be reading.
-     */
-    private suspend fun awaitCardList(module: ImportSource) {
-        if (module.hasCardList() || !foreground.active) return
-        setPhase(ImportPhase.GETTING_READY)
-        try {
-            foreground.show(null)
-            InboxBackfillWorker.whenReady(mayWait = { foreground.active && !isStopped() }) { Unit.takeIf { module.hasCardList() } }
-        } finally {
-            setPhase(ImportPhase.READING)
-        }
-        foreground.show(store.progress())
     }
 
     private companion object {
@@ -234,7 +195,7 @@ class SmsBatchWorker(context: Context, params: WorkerParameters) : CoroutineWork
     companion object {
         const val KEY_REPARSE = "reparse"
 
-        /** Sender keys the added or changed templates name (public template data); absent when they are not known. */
+        /** Sender keys the active templates name (public template data); absent when they are not known. */
         const val KEY_REPARSE_SENDERS = "reparse_senders"
         private const val TAG = "SmsBatch"
         private const val MAX_ATTEMPTS = 3
@@ -311,8 +272,7 @@ object SmsWork {
     /**
      * D54: templates were added or changed. Re-parse PENDING and IN_REVIEW messages, those parsed by a template now
      * withdrawn, and those the structural extractor parsed from one of [senders], the keys the added or changed
-     * templates name (null or very many: from any sender), on the next charge. The daily template sync calls this from
-     * its onTemplatesChanged hook.
+     * templates name (null or very many: from any sender), on the next charge.
      */
     fun enqueueReparse(context: Context, senders: Collection<String>? = null) {
         val request = OneTimeWorkRequestBuilder<SmsBatchWorker>()

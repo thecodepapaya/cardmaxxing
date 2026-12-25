@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.settings.CycleRow
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
@@ -40,6 +41,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.MccTable
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.EarnUnit
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
@@ -215,7 +218,7 @@ data class CardDetailUiState(
     /** What [monthSpend] leaves out, as [CycleSection.foreignNote]. */
     val monthForeignNote: String? = null,
     val benefits: List<BenefitRow> = emptyList(),
-    /** "Doesn't earn on: Fuel · Rent", under the last benefit; null when nothing is known to be left out or no benefit is listed. */
+    /** "Doesn't earn on: Fuel · Rent (6513)", last in the benefits section; null when nothing is known to be left out. */
     val notEarnedOn: String? = null,
     val recent: List<TxnRow> = emptyList(),
     /** One-off feedback for a snackbar, such as a logged visit or a failed write. */
@@ -233,14 +236,12 @@ data class CardDetailUiState(
     val monthWindow: String? = null,
     /** Last four digits, drawn on the card glyph beside the title. */
     val last4: String = "",
-    /** The card catalog has not downloaded yet, so product names and benefits are not known. */
-    val catalogMissing: Boolean = false,
     /** [subtitle]'s parts, drawn stacked beside the card plate: the kind ("Credit card", null when the title already says it) and the issuer. */
     val kindLabel: String? = null,
     val issuer: String? = null,
     /** The card as the "Which card is this?" sheet needs it; null when there is nothing to pick from. */
     val picker: InstrumentRow? = null,
-    /** What each card in the catalog gives, shown when the user says which one this is; null without a catalog. */
+    /** What each card in the catalog gives, shown when the user says which one this is. */
     val perks: CardPerks? = null,
     /** This card for the bill-date sheet; null for anything but a credit card. */
     val billDate: CycleRow? = null,
@@ -262,14 +263,8 @@ data class CardDetailUiState(
     /** Bank accounts have no benefits section. */
     val showsBenefits: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
 
-    /**
-     * Connecting would show this card's benefits: it was chosen from the list of cards, which this phone does not have
-     * now. Never for a card the user has still to name or said is not listed, nor for an account.
-     */
-    fun awaitsBenefits(online: Boolean): Boolean = catalogMissing && !online && showsBenefits && !needsMapping && !unlisted
-
-    /** "Is it listed now? Choose your card": for a card that is not listed, once there is a list to look in. */
-    val canLookAgain: Boolean get() = unlisted && !catalogMissing && picker != null
+    /** "Is it listed now? Choose your card": for a card that is not listed. */
+    val canLookAgain: Boolean get() = unlisted && picker != null
 }
 
 /**
@@ -454,21 +449,25 @@ object CardDetailPresenter {
             Delivery.REWARD_POINTS -> "It's paid as reward points."
             Delivery.ON_REQUEST -> "You have to ask for it."
         }
+        fun words(categories: List<String>, codes: List<String>) = MerchantCodes.list(categories, codes, CurrentPack.shared.pack.mcc, worded = true) {
+            Format.spendCategory(it, it.replace('_', ' ')).replaceFirstChar(Char::lowercase)
+        }
         val leftOut = if (rule.spendGate == null && rule.earn == null) emptyList() else
-            listOfNotNull("UPI payments".takeIf { !rule.upiSpendCounts }) +
-                rule.excludedCategories.map { Format.spendCategory(it, it.replace('_', ' ')).replaceFirstChar(Char::lowercase) }
+            listOfNotNull("UPI payments".takeIf { !rule.upiSpendCounts }) + words(rule.excludedCategories, rule.mccExclude)
         return listOfNotNull(
             reward?.takeIf { it != shownTitle }?.let { "You get: $it." },
             claim,
+            // The title says what counts; only the codes the bank names add to it.
+            rule.mccInclude.takeIf { it.isNotEmpty() }?.let { "Counts: ${words(rule.eligibleCategories, it).joinToString(", ")}." },
             leftOut.takeIf { it.isNotEmpty() }?.let { "Doesn't count: ${it.joinToString(", ")}." },
         ).joinToString(" ").ifEmpty { null }
     }
 
-    /** The quiet line under a card's benefits, A to Z; null when the card earns on everything we know of. */
-    private fun notEarnedOn(catalog: CatalogSnapshot, productId: String, today: LocalDate): String? {
+    /** The quiet line under a card's benefits; null when the card earns on everything we know of. */
+    private fun notEarnedOn(catalog: CatalogSnapshot, product: Product, mcc: MccTable, today: LocalDate): String? {
         val categoryNames = catalog.spendCategories.associate { it.id to it.name }
-        return CardBenefits.notEarnedOn(catalog.benefitRules.filter { it.productId == productId }, today)
-            .map { Format.spendCategory(it, categoryNames[it]) }.sorted()
+        val on = CardBenefits.notEarnedOn(catalog.benefitRules.filter { it.productId == product.id }, product.notEarned, today)
+        return MerchantCodes.list(on.categories, on.codes, mcc, counted = on.countedCodes) { Format.spendCategory(it, categoryNames[it]) }
             .takeIf { it.isNotEmpty() }?.joinToString("\u00A0· ", prefix = "Doesn't earn on: ")
     }
 
@@ -571,7 +570,7 @@ object CardDetailPresenter {
 
     fun build(
         id: InstrumentId,
-        catalog: CatalogSnapshot?,
+        catalog: CatalogSnapshot,
         instruments: List<Instrument>,
         events: List<Event>,
         balances: List<BalanceEstimate>,
@@ -582,11 +581,12 @@ object CardDetailPresenter {
         reporters: List<CardReporter> = emptyList(),
         /** The network the card's messages state (UiSource.statedNetworks). */
         network: Network? = null,
+        mcc: MccTable = CurrentPack.shared.pack.mcc,
     ): CardDetailUiState {
         val names = Names(catalog, instruments)
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
         val product = names.product(i.productId)
-        val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
+        val rules = catalog.benefitRules.associateBy { it.id }
         val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays)
 
         var cycle: CycleSection? = null
@@ -666,7 +666,7 @@ object CardDetailPresenter {
             id = id,
             name = name,
             title = title,
-            // Without a catalog the title falls back to the kind ("Credit card"); do not say it twice.
+            // For a card with no name the title falls back to the kind ("Credit card"); do not say it twice.
             subtitle = listOfNotNull(kindLabel, issuerLine).joinToString(" · "),
             kindLabel = kindLabel,
             issuer = issuer,
@@ -680,10 +680,9 @@ object CardDetailPresenter {
             monthForeignNote = monthNote,
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
             benefits = benefits,
-            notEarnedOn = if (catalog != null && product != null && benefits.isNotEmpty()) notEarnedOn(catalog, product.id, today) else null,
+            notEarnedOn = product?.let { notEarnedOn(catalog, it, mcc, today) },
             recent = recent,
             kind = i.kind,
-            catalogMissing = catalog == null,
             last4 = names.ending(i),
             // The cards the list has since gained that could be this one come first, as on the "Now listed" row.
             picker = CardsPresenter.pickerRow(
@@ -696,7 +695,7 @@ object CardDetailPresenter {
             details = detailsForm(i, names, name).takeIf { i.isCard && i.unlisted && !listed },
             creditLimit = typedLimit?.let(Format::money),
             senders = senders(reporters),
-            perks = catalog?.let { CardPerks(it, today) },
+            perks = CardPerks(catalog, today),
             billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),
         )
     }

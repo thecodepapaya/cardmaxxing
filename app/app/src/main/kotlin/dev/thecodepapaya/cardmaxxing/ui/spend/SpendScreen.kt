@@ -80,7 +80,6 @@ import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.design.AmountTone
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
-import dev.thecodepapaya.cardmaxxing.ui.design.Banner
 import dev.thecodepapaya.cardmaxxing.ui.design.BreakdownRow
 import dev.thecodepapaya.cardmaxxing.ui.design.LeadNameDigits
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
@@ -302,18 +301,6 @@ private fun LazyListScope.populated(
     }
     item(key = "filters", contentType = "filters") {
         FilterRow(state, openSheet, onClearFilters, reflowItem())
-    }
-    // Only while it is true of the list below: spends sorted before keep their categories.
-    if (state.uncategorised) {
-        item(key = "catalog-missing", contentType = "banner") {
-            Banner(
-                title = "Your spends aren't sorted yet",
-                body = "Connect to the internet to see what they went\u00A0on.",
-                tone = Tone.Neutral,
-                icon = CcIcons.Info,
-                modifier = reflowItem().gutter().padding(top = Spacing.md),
-            )
-        }
     }
 
     if (state.transactions.isEmpty()) {

@@ -1,7 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import android.app.Application
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -17,11 +16,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,6 +40,8 @@ class AccountEndingsWiringTest {
 
     private val app: Application = RuntimeEnvironment.getApplication()
 
+    private val pack = TestPacks.pack(parts = TestPacks.parts(TestPacks.catalogOf(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))))
+
     private fun module(data: DataModule) = SmsModule(
         context = app,
         data = data,
@@ -51,16 +51,10 @@ class AccountEndingsWiringTest {
         guard = LiteralExtractionGuard(),
         scrubber = RuleScrubber(),
         consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
-        backend = object : TemplateBackend {
-            override suspend fun requestTemplate(request: TemplateRequest) = TemplateBackendResult.Unavailable(null)
-            override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync = error("not used")
-        },
-        factory = DefaultEventFactory(CatalogMerchants().normaliser),
-        installedCatalogVersion = { 1L },
-        loadSenders = { listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)) },
+        backend = TemplateBackend { TemplateBackendResult.Unavailable(null) },
+        factory = DefaultEventFactory(CatalogMerchants { pack }.normaliser),
+        pack = { pack },
         live = ImportLive(intervalMs = 0, now = { 0L }),
-        headerClasses = { null },
-        bankSenders = { BankSenderList.EMPTY },
     )
 
     private fun onPhone(block: suspend (Phone) -> Unit) {

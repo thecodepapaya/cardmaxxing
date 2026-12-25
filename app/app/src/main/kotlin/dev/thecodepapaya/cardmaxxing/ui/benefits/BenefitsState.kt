@@ -138,8 +138,6 @@ data class BenefitsUiState(
     val loungeGroups: List<LoungeGroup> = emptyList(),
     /** Lounges reachable before the search filter; decides whether the search field shows. */
     val loungeTotal: Int = 0,
-    /** False until the list of cards has been downloaded once. */
-    val catalogReady: Boolean = true,
     /** Cards are matched but the benefits engine has not produced a result yet. */
     val entitlementsPending: Boolean = false,
     /**
@@ -175,7 +173,7 @@ data class BenefitsUiState(
      * answered this is "No benefits to show yet", not a prompt.
      */
     val isEmpty: Boolean
-        get() = !loading && !error && catalogReady && !entitlementsPending &&
+        get() = !loading && !error && !entitlementsPending &&
             loungeEntitlements.isEmpty() && otherBenefits.isEmpty() && loungeTotal == 0
 }
 
@@ -242,14 +240,14 @@ object BenefitsPresenter {
     }
 
     fun build(
-        catalog: CatalogSnapshot?,
+        catalog: CatalogSnapshot,
         instruments: List<Instrument>,
         entitlements: EntitlementState?,
         query: String,
         today: LocalDate,
     ): BenefitsUiState {
         val names = Names(catalog, instruments)
-        val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
+        val rules = catalog.benefitRules.associateBy { it.id }
         val ents = entitlements?.entitlements.orEmpty()
         val statusOrder = listOf(EntitlementStatus.UNLOCKED, EntitlementStatus.EARNING, EntitlementStatus.IN_PROGRESS,
             EntitlementStatus.ACHIEVED, EntitlementStatus.LOCKED, EntitlementStatus.CAPPED, EntitlementStatus.EXHAUSTED,
@@ -270,14 +268,14 @@ object BenefitsPresenter {
         // Lounges reachable through a programme one of the user's mapped cards is linked to on today's date.
         val activeCards = instruments.filter { it.isCard && !it.archived }
         val cards = activeCards.filter { it.productId != null }
-        val withBenefits = catalog?.let { CardBenefits.productsWithBenefits(it.benefitRules) }.orEmpty()
-        val programmes = catalog?.loungeProgrammes?.associateBy { it.id }.orEmpty()
-        val links = catalog?.cardProgrammes.orEmpty().filter {
+        val withBenefits = CardBenefits.productsWithBenefits(catalog.benefitRules)
+        val programmes = catalog.loungeProgrammes.associateBy { it.id }
+        val links = catalog.cardProgrammes.filter {
             !today.isBefore(it.effectiveFrom) && (it.effectiveTo == null || !today.isAfter(it.effectiveTo))
         }
         val q = query.trim().lowercase()
         var total = 0
-        val lounges = catalog?.lounges.orEmpty().mapNotNull { l ->
+        val lounges = catalog.lounges.mapNotNull { l ->
             val type = benefitTypeFor(l.kind, l.zone)
             val access = cards.flatMap { c ->
                 links.filter { it.productId == c.productId && it.programmeId in l.programmeIds }.map { link ->
@@ -323,9 +321,8 @@ object BenefitsPresenter {
             summary = summary,
             loungeGroups = groups,
             loungeTotal = total,
-            catalogReady = catalog != null,
             // Only a card with benefits on the list has a result to wait for.
-            entitlementsPending = catalog != null && entitlements == null && cards.any { it.productId in withBenefits },
+            entitlementsPending = entitlements == null && cards.any { it.productId in withBenefits },
             // The one rule behind every "Which card is this?" prompt.
             unmappedCards = activeCards.count(names::needsAnswer),
             hasCards = activeCards.isNotEmpty(),

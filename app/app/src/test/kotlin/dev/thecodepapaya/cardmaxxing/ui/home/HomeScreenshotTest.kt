@@ -10,9 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -98,8 +96,6 @@ class HomeScreenshotTest : ScreenshotTest() {
 
     @Test fun error() = captureVariants("home_error") { HomeScreen(HomePreviewStates.error()) }
 
-    @Test fun catalogPending() = captureVariants("home_catalog_pending") { HomeScreen(HomePreviewStates.catalogPending()) }
-
     @Test fun noBenefits() = captureVariants("home_no_benefits") { HomeScreen(HomePreviewStates.noBenefits()) }
 
     /** Every card answered, none on the list of cards: spending, no benefits section, nothing asked. */
@@ -136,26 +132,9 @@ class HomeScreenshotTest : ScreenshotTest() {
         HomeScreen(HomePreviewStates.unknownBanks(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
     }
 
-    /** No list of cards on the phone, only cards of banks nobody listed: spending shows, benefits wait, and that is said once. */
-    @Test fun withoutCatalog() {
-        captureVariants("home_without_catalog") { HomeScreen(HomePreviewStates.withoutCatalog()) }
-        composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(1)
-        // The question waits for the list: there is nothing to choose from yet.
-        for (gone in listOf("Which card is this?", "Finish setting up", "once you're")) composeRule.onAllNodesWithText(gone, substring = true).assertCountEquals(0)
-    }
-
-    /** The same phone, connected: it is not told to connect. */
-    @Test fun withoutCatalogOnline() {
-        captureVariants("home_without_catalog_online") { CompositionLocalProvider(LocalOnline provides true) { HomeScreen(HomePreviewStates.withoutCatalog()) } }
-        composeRule.onAllNodesWithText("We don't have benefits for your cards yet.").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Connect to the internet", substring = true).assertCountEquals(0)
-    }
-
     @Test fun tightNowListed() = captureTight("home_now_listed") {
         HomeScreen(HomePreviewStates.nowListed(), listState = rememberLazyListState(initialFirstVisibleItemIndex = ATTENTION_HEADER_SETTLED))
     }
-
-    @Test fun tightWithoutCatalog() = captureTight("home_without_catalog") { HomeScreen(HomePreviewStates.withoutCatalog()) }
 
     /** The same phone with SMS access off: no ₹0 hero, the banner leads. */
     @Test fun unlistedOnlySmsOff() = captureVariants("home_unlisted_only_sms_off") {

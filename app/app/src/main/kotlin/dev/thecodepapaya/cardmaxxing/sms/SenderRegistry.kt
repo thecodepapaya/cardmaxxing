@@ -4,39 +4,32 @@ import android.util.Log
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentHeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.ports.LearnedSenders
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderHeader
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
+import dev.thecodepapaya.cardmaxxing.pack.Pack
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * The phone's sender directory (phone-data-model.md 8.5, P34), held in memory: the installed catalog's sender
- * registry, the senders named by stored templates that are not withdrawn, the senders this phone learned and, under
- * them, the banks' headers the app ships ([bankSenders], D104). It is rebuilt when a catalog is installed, when the stored templates change and when a sender is learned.
- *
- * It works with none of the first three: a phone with no catalog, no templates and nothing learned knows the bundled
- * banks' headers, and every other business header is `Unknown` and the admission gate decides. So reading messages never waits for the
- * card list.
+ * The phone's sender directory (phone-data-model.md 8.5, P34), held in memory: the sender registry of the active pack's
+ * catalog, the senders named by stored templates that are not withdrawn, the senders this phone learned and, under them,
+ * the pack's list of banks' headers (D104). It is rebuilt when the pack changes, when the stored templates change and
+ * when a sender is learned. A header in none of them is `Unknown` and the admission gate decides.
  *
  * [filter] is a stable [SenderFilter] that always answers from the latest directory, so the parse pipeline can be built
  * once. [learned] is the [LearnedSenders] to give the pipeline: it stores through [learnedStore] and puts a new key in
  * the directory at once, so the next message from that sender is known.
  *
- * [installedVersion] and [templateSetVersion] must be cheap (a `sync_state` read each); [loadSenders] and
- * [loadTemplateKeys] are called only when their version moved, or after [templatesChanged]. A load that fails keeps
- * what was loaded before and is tried again at the next [refresh].
+ * [templateSetVersion] must be cheap (a `sync_state` read); [loadTemplateKeys] is called only when it moved, or after
+ * [templatesChanged]. A load that fails keeps what was loaded before and is tried again at the next [refresh].
  */
 class SenderRegistry(
-    private val installedVersion: suspend () -> Long?,
-    private val loadSenders: suspend () -> List<Sender>?,
+    private val pack: () -> Pack,
     private val templateSetVersion: suspend () -> Long = { 0L },
     /** Keys named in `senders` of the stored templates that are not withdrawn. */
     private val loadTemplateKeys: suspend () -> Set<String> = { emptySet() },
@@ -44,65 +37,54 @@ class SenderRegistry(
     /** The senders the user refused by hiding their cards (8.5): read at every [refresh], so it follows what is hidden. */
     private val loadRefused: suspend () -> Set<String> = { emptySet() },
     /**
-     * A catalog was loaded that the directory did not have, or what the bank-sender list adds to it changed (always at
-     * the first [refresh] of a process): cards found under `sender:<KEY>` take the issuer now named for KEY (8.7,
-     * "Merge"). Given the catalog's senders and the list's header to issuer id. When it throws, neither counts as
-     * loaded and the next [refresh] tries again.
+     * Another pack is active, or what its bank-sender list adds to its catalog changed (always at the first [refresh] of a
+     * process): cards found under `sender:<KEY>` take the issuer now named for KEY (8.7, "Merge"). Given the pack and the
+     * list's header to issuer id. When it throws, the change does not count as loaded and the next [refresh] tries again.
      */
-    private val onListed: suspend (List<Sender>, Map<String, String>) -> Unit = { _, _ -> },
+    private val onListed: suspend (Pack, Map<String, String>) -> Unit = { _, _ -> },
     /**
      * The directory knows a key it did not know: the inbox has to be read once more for it (8.1). `learned`: it was only
      * learned by this phone, so that read can wait for others like it.
      */
     private val onGrew: (learned: Boolean) -> Unit = {},
-    /**
-     * The operators' header list by class (8.5): a header it gives to a business that is no bank is never read as an
-     * unknown sender. The packaged list is read on first use, not here.
-     */
-    private val headerClasses: HeaderClasses = CurrentHeaderClasses.shared,
-    /** The banks' headers the app ships (8.5, D104), asked for at every [refresh]: the packaged file is read at the first one. */
-    private val bankSenders: () -> BankSenderList = { CurrentBankSenders.shared.list },
 ) {
+    /** What one pack gives the directory; [without] are the refused learned senders its bank list was taken without. */
+    private class Listed(val pack: Pack?, val banks: Map<String, String>, val without: Set<String>) {
+        val senders: List<Sender> = pack?.catalog?.senders.orEmpty()
+        val keys: Set<String> = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
+        val classes: HeaderClasses = pack?.senderHeaders ?: HeaderClasses { null }
+    }
+
     /** Everything the directory was built from, swapped as one so readers never see a mix of two states. */
-    private inner class Loaded(
-        val catalogVersion: Long?,
-        val senders: List<Sender>,
+    private data class Loaded(
+        val listed: Listed,
         /** Null until the template senders were read once. */
         val templateVersion: Long?,
         val templateKeys: Set<String>,
         val learnedKeys: Set<String>,
-        val refusedKeys: Set<String> = emptySet(),
-        /** What the bank-sender list adds: header to issuer id. */
-        val bankIssuers: Map<String, String> = emptyMap(),
-        /** The list [bankIssuers] came from, and the refused learned senders it was made without. */
-        val bankList: BankSenderList = BankSenderList.EMPTY,
-        val bankWithout: Set<String> = emptySet(),
+        val refusedKeys: Set<String>,
     ) {
-        val filter = DirectorySenderFilter.of(senders, templateKeys, learnedKeys, headerClasses, bankIssuers)
-        val listedKeys: Set<String> = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
+        val filter = DirectorySenderFilter.of(listed.senders, templateKeys, learnedKeys, listed.classes, listed.banks)
     }
 
     @Volatile
-    private var loaded = Loaded(null, emptyList(), null, emptySet(), emptySet())
+    private var loaded = Loaded(Listed(null, emptyMap(), emptySet()), null, emptySet(), emptySet(), emptySet())
 
     @Volatile
     private var templatesDirty = false
     private val mutex = Mutex()
 
-    /** True once a catalog's sender registry is in the directory. Reading messages does not need it. */
-    val hasCatalog: Boolean get() = loaded.catalogVersion != null
-
     /** Every key the directory answers `Known` for. When it grows, the inbox is read once more (8.1). */
     fun knownKeys(): Set<String> = loaded.filter.knownKeys
 
-    /** True when the installed catalog lists [key] as a transactional or service sender, or the bank-sender list names its bank (EventOrigin.listed). */
-    fun isListed(key: String): Boolean = loaded.let { key in it.listedKeys || key in it.bankIssuers }
+    /** True when the catalog lists [key] as a transactional or service sender, or the bank-sender list names its bank (EventOrigin.listed). */
+    fun isListed(key: String): Boolean = loaded.listed.let { key in it.keys || key in it.banks }
 
     /** True when [key] is known only because this phone learned it. */
-    fun isLearned(key: String): Boolean = loaded.let { key in it.learnedKeys && key !in it.listedKeys && key !in it.templateKeys }
+    fun isLearned(key: String): Boolean = loaded.let { key in it.learnedKeys && key !in it.listed.keys && key !in it.templateKeys }
 
     /** True when no catalog or template names [key], only this phone or the bank-sender list: its messages are tested (8.5). */
-    fun isTested(key: String): Boolean = isLearned(key) || loaded.let { key in it.bankIssuers && key !in it.templateKeys }
+    fun isTested(key: String): Boolean = isLearned(key) || loaded.let { key in it.listed.banks && key !in it.templateKeys }
 
     /** Answers from the directory as of the last [refresh] or learned sender. */
     val filter: SenderFilter = object : SenderFilter {
@@ -128,7 +110,7 @@ class SenderRegistry(
             val grew = mutex.withLock {
                 val now = loaded
                 if (key in now.learnedKeys || key in now.refusedKeys || key !in store.keys()) return@withLock false
-                val next = Loaded(now.catalogVersion, now.senders, now.templateVersion, now.templateKeys, now.learnedKeys + key, now.refusedKeys, now.bankIssuers, now.bankList, now.bankWithout)
+                val next = now.copy(learnedKeys = now.learnedKeys + key)
                 loaded = next
                 !now.filter.knownKeys.containsAll(next.filter.knownKeys)
             }
@@ -143,40 +125,26 @@ class SenderRegistry(
     }
 
     /**
-     * Brings the directory up to date with the installed catalog, the stored templates and the learned senders. Cheap
+     * Brings the directory up to date with the active pack, the stored templates and the learned senders. Cheap
      * when nothing changed. Call it before any message is handled.
      */
     suspend fun refresh() {
         var learnedOnly = false
         val grew = mutex.withLock {
             val before = loaded
-            var catalogVersion = before.catalogVersion
-            var senders = before.senders
-            var bankIssuers = before.bankIssuers
-            var bankList = before.bankList
-            var bankWithout = before.bankWithout
-            val version = guarded { installedVersion() }
-            val newVersion = version != null && version != before.catalogVersion
-            val fresh = if (newVersion) guarded { loadSenders() } else null
+            var listed = before.listed
             // Read every time: hiding a card refuses its sender, and showing it again takes the sender back (8.5).
             var refused = guarded { loadRefused() }
             val everLearned = learnedStore?.let { store -> guarded { store.keys() } }
 
-            // A learned sender the user refused stays refused: the file does not take it back (8.5). While a catalog waits
-            // to be read nobody knows what it says about a bank, so the list says nothing new either.
+            // A learned sender the user refused stays refused: the bank list does not take it back (8.5). While that cannot
+            // be read, nothing new is taken from the pack.
             val without = if (learnedStore == null) emptySet() else everLearned?.let { keys -> refused?.let(keys::intersect) }
-            val unread = without == null || (newVersion && fresh == null)
-            val list = if (unread) before.bankList else bankSenders()
-            val leftOut = if (unread) before.bankWithout else without.orEmpty()
-            if (fresh != null || list !== before.bankList || leftOut != before.bankWithout) {
-                val catalog = fresh ?: senders
-                val banks = list.under(catalog, leftOut)
-                if (guarded { onListed(catalog, banks).let { true } } == true) {
-                    if (fresh != null) catalogVersion = version
-                    senders = catalog
-                    bankIssuers = banks
-                    bankList = list
-                    bankWithout = leftOut
+            val now = pack()
+            if (without != null && (now !== listed.pack || without != listed.without)) {
+                val banks = now.bankSenders.under(now.catalog.senders, without)
+                if (guarded { onListed(now, banks).let { true } } == true) {
+                    listed = Listed(now, banks, without)
                     // Which senders count may have changed with it.
                     refused = guarded { loadRefused() } ?: refused
                 }
@@ -200,14 +168,11 @@ class SenderRegistry(
             val refusedKeys = refused ?: before.refusedKeys
             val learnedKeys = everLearned?.minus(refusedKeys) ?: before.learnedKeys
 
-            val unchanged = catalogVersion == before.catalogVersion && senders === before.senders &&
-                templateVersion == before.templateVersion && templateKeys == before.templateKeys &&
-                learnedKeys == before.learnedKeys && refusedKeys == before.refusedKeys &&
-                bankIssuers === before.bankIssuers && bankList === before.bankList && bankWithout == before.bankWithout
-            if (unchanged) return@withLock false
-            val next = Loaded(catalogVersion, senders, templateVersion, templateKeys, learnedKeys, refusedKeys, bankIssuers, bankList, bankWithout)
+            val next = Loaded(listed, templateVersion, templateKeys, learnedKeys, refusedKeys)
+            if (next == before) return@withLock false
             loaded = next
-            learnedOnly = senders === before.senders && templateKeys == before.templateKeys && before.bankIssuers.keys.containsAll(bankIssuers.keys)
+            learnedOnly = listed.senders === before.listed.senders && templateKeys == before.templateKeys &&
+                before.listed.banks.keys.containsAll(listed.banks.keys)
             !before.filter.knownKeys.containsAll(next.filter.knownKeys)
         }
         if (grew) notifyGrew(learnedOnly)

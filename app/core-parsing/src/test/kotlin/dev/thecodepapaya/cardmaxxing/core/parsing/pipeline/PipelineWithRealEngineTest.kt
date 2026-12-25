@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
@@ -52,6 +53,7 @@ class PipelineWithRealEngineTest {
         val backend = FakeBackend { TemplateBackendResult.Success(template) }
         val repo = FakeTemplateRepository()
         val pipeline = DefaultParsePipeline(
+            scrubRules = { bundledScrubRules },
             senderFilter = RegistrySenderFilter(listOf(Sender(key, "sample-issuer", SenderKind.TRANSACTIONAL))),
             templateEngine = DefaultTemplateEngine(),
             templateRepository = repo,

@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-25 (amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-25 (what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -47,14 +47,13 @@ or can get, it does not belong on a main screen.
 | rule source, citation | "From Northwind's terms, checked 13 Dec. Confirm before you travel." (not a lounge: "Confirm with your bank."; a source other than the bank: "From published card terms") and "Read the full terms" |
 | needs setup | "Add bill date" for bill-cycle benefits, with "Set this card's bill date and we'll start counting." (no mention of Settings: Card detail has "Set bill date" itself); "Needs a detail" for the rest |
 | information-only benefit | no status label |
-| no catalog yet | One of two lines, never both (`Format.noCardList(online)`). Offline: "Connect to the internet to see your cards' benefits." Online: "We don't have benefits for your cards yet.", because connecting is not what is missing. The phone's own connection decides (`LocalOnline`), and the line changes with it. It never blocks adding a card, naming one or reading messages: only benefits wait. Said at most once per screen, and not on Card detail while that screen asks which card it is, nor for a card the user said is not listed |
 | bill forecast without a baseline | "Your actual bill may be higher." |
 | a foreign payment with no rupee value | "Not in rupees yet"; beside a total "+ USD 25.00 not in rupees yet". Never "unconverted", "forex" or "pending" (the bank has not said that) |
 | rupee value the user typed | "Amount in rupees", "Set by you" |
 | rail | "How you paid", "Any payment" |
 | no category | "Other" |
 | catalog | never named ("the list" means nothing to someone who has not seen one); in Settings "Update card info" |
-| sync | "Update card info", "Checked 2 hours ago"; a failure is "Couldn't check. Tap to try again." (onboarding: "Can't connect right now"); offline, "You're offline. We'll check when you're connected." |
+| sync | "Update card info", "Checked 2 hours ago"; a failure is "Couldn't check. Tap to try again."; offline, "You're offline. We'll check when you're connected." |
 | statement-day override | "Set by you" |
 | inbox backfill | "Finding your spending", "past spending" |
 | import progress | "Read 1,240 of 3,800 messages", the same words in the app and in the notification |
@@ -657,7 +656,7 @@ card the user said is not listed is never counted here); "Ready to use", grouped
 visit used" (spinner and no second tap while it saves); "Spend to unlock", closest first; "Earned from your spending";
 "N other benefits", folded. When the user has cards and none of them has benefits on the list (not listed, or listed
 by name only): an `EmptyState`, "No benefits to show yet", "We don't have benefits for your cards yet. Their spending and
-bills are still tracked." The same state stands when there is no list and the phone is online. With some cards listed and some not, the unlisted ones simply add nothing; they are not an
+bills are still tracked." With some cards listed and some not, the unlisted ones simply add nothing; they are not an
 error and get no row.
 
 **Lounge finder** (`ui/benefits/LoungeFinder.kt`, P19). "Find a lounge" opens a sheet with a search ("City, airport or
@@ -714,8 +713,8 @@ hidden (`Instrument.needsAnswer`; a product the installed list no longer holds c
 under "New card found" and draw the "Which card is this?" hero; Home's "Finish setting up", Home's and Benefits' "Choose
 your card" and Card detail's prompt all read the same rule, so answering once, either way, ends all four. Every other
 card, listed or not, sits under its kind with the same `CardGlance` lines: bill, spending, limit, benefit. A card that
-is not listed shows the first three and no benefit line. "Add a card" is always there, with or without the list of
-cards and offline; with no cards at all the empty state is "No cards yet", "Add one yourself, or turn on SMS access and
+is not listed shows the first three and no benefit line. "Add a card" is always there, also
+offline; with no cards at all the empty state is "No cards yet", "Add one yourself, or turn on SMS access and
 we'll find them.", "Add a card".
 
 **Now listed** (P36). When the list of cards gains something that could be one of the user's unlisted cards, one quiet
@@ -729,12 +728,12 @@ name, digits, history, bill date and everything typed. "None of these" (the shee
 remembered for those cards, and the row comes back only when the list gains another. Never more than one such row on
 screen; the card found most recently first. Nothing is ever matched without the user.
 
-**Add a card** (`AddCardSheet`, P14 as revised by P36). From Cards. It works for any bank and any card, with no list of
-cards downloaded and offline. Steps, each a picker with rows and a chevron, and a tap moves on:
+**Add a card** (`AddCardSheet`, P14 as revised by P36). From Cards. It works for any bank and any card, also offline: the app
+brings its list of cards. Steps, each a picker with rows and a chevron, and a tap moves on:
 
 1. *"Which bank is it from?"* Every bank on the list, A to Z, with a `SearchField` once there are more than 6 ("Search
    banks"). "My bank isn't here" is always in view, pinned under the list ("Pinned way out" below): it opens one field, "Bank name" (required, 60 characters at
-   most), and "Next". With no list yet this field is the whole step. One line under the list: "Bank accounts show up on
+   most), and "Next". With no banks on the list this field is the whole step. One line under the list: "Bank accounts show up on
    their own from your bank's messages."
 2. *"Which card is it?"* That bank's cards on the list, with search past 6, credit first. "My card
    isn't listed" is pinned under the list; with no cards for that bank it is the only row, under "Not here? Add it anyway. We'll track its
@@ -766,7 +765,7 @@ card? Change it") and the "Now listed" row. When the bank is known it opens on t
 other banks', with search, and "My card isn't listed" pinned below. When the bank is not known it asks "Which bank is it
 from?" first (step 1 above, "My bank isn't here" included), then shows only that bank's cards of that kind; a bank with
 none, or one the user typed, goes straight to "Name on the card". With no banks to pick from, the bank's name is the
-first field. So the sheet has an answer with no cards to pick from and with no list at all. "My card isn't listed" asks
+first field. So the sheet has an answer with no cards to pick from. "My card isn't listed" asks
 "Name on the card" (optional), then the reveal; when the bank is known it first shows "Bank name", filled in, to
 change if it is wrong. For a card the user has already said is not listed, the row asks nothing
 more and closes the sheet, unless the bank was only now given; cards offered by a "Now listed" row come first, without
@@ -786,7 +785,6 @@ that network first; then "Cards from other banks". The second line:
 | The bank has several cards that fit | None: its cards follow |
 | Exactly one card fits (kind, and network when stated) | "Is it this one? Check the name on your card." The card is already picked; the user still taps "This is my card" |
 | The list has none of that bank's cards of this kind | "We don't list its credit cards yet. Tap “My card isn't listed” below to add yours." |
-| No list of cards on the phone | "Tap “My card isn't listed” below to add it." |
 
 With large text or a short window the sheet leaves out "Pick the name printed on your card." here, so that the bank's first card
 is in view under the block.
@@ -810,9 +808,7 @@ nothing can set a card year yet (decisions.md Q9). The benefits section is alway
 benefits on the list it is one line, "We don't have benefits for this card yet.", and, when the card is not
 listed, a text action "Is it listed now? Choose your card" (the "Which card is this?" sheet). The "Which Northwind card
 is this?" prompt shows only while the card needs an answer ("Cards layout"), and always opens the sheet, never the
-Cards tab. It is there with no list of cards too, as "Which card is this?", "Add its bank and name.", "Add", and is
-then the only notice. A card already chosen from the list, on a phone that has none now, says "Connect to the internet to
-see your cards' benefits." while offline. For a card that is not on the list (added that way,
+Cards tab. For a card that is not on the list (added that way,
 or answered "My card isn't listed"), "Card details" opens a sheet to change what the user typed: bank name (only when
 the bank is not one on the list), name on the card, network, credit limit. A card from the list has no "Card details":
 the list supplies all of it, and "Wrong card? Change it" is its way to change. Every field is optional, and one left
@@ -827,11 +823,13 @@ expected bill can have a date; without it an expected bill shows no pay-by date,
 
 Under the last benefit, one quiet line when it applies: "Doesn't earn on: Fuel · Rent · Taxes" (bodySmall, muted, on the
 canvas, like the senders note), the categories the card earns nothing on (catalog-schema.md 4.2, "Not earned on"), A to Z.
-There is no line for a card with no benefits listed, and none on Home or Benefits.
-Target, not built yet (D106, D107): the line also has what the bank says for the whole card (`product.not_earned`), and is then there for a
-card with no benefits listed too, under "We don't have benefits for this card yet.". The merchant codes the bank names follow their category in brackets, and codes of no listed
-category come last by name: "Doesn't earn on: Rent (6513) · Parking (7523)" (data-pack.md section 9). Codes are plain text,
-never a chip or a link. At most five a category and five after the categories, then "and 3 more".
+What the bank says for the whole card (`product.not_earned`, D107) is on the same line, so a card with no benefits listed
+can have it too, under "We don't have benefits for this card yet.". There is none on Home or Benefits. The merchant
+codes the bank names follow their category in brackets, and codes of no category on the line come last by name:
+"Doesn't earn on: Rent (6513) · Parking (7523)" (data-pack.md section 9). In a benefit's own details they are in words,
+"Counts: Fuel (codes 5541, 5542)." and "Doesn't count: Rent (code 6513)."; "Counts" is there only when the bank names codes,
+because the benefit's title already says what counts. Codes are plain text, never a chip or a link. At most five a
+category and five after the categories, then "and 3 more".
 
 "Who tells us about this card" (`SendersSection`, phone-data-model.md 8.7, "Own reports") follows recent activity, and only
 when some sender's messages are left out or more than one counts because the user said so. One row per sender, the counted
@@ -862,10 +860,9 @@ give you.
    level meter, label and summary, then up to two other benefits as rows. With several cards the per-card rows fold under a
    "Which cards" row (`CardGlyphRow`, `AnimatedReveal`, toggle haptic; items below follow through `ListFold`). With no
    known card it asks "See your cards' benefits", with "Choose your card", but only while a card still needs an answer
-   ("Cards layout"). With no list of cards it is the one line for that ("Voice and wording"). When every card is answered and none has benefits on the list, the section is left out: Home does
+   ("Cards layout"). When every card is answered and none has benefits on the list, the section is left out: Home does
    not ask again and does not explain.
-5. "Finish setting up": at most one row, the first that applies: which card is this (a card that needs an answer;
-   not while there is no list of cards, when "Ready to use" already has its one line), a
+5. "Finish setting up": at most one row, the first that applies: which card is this (a card that needs an answer), a
    card the list has since gained ("Now listed"), or add your bill date. "Spend to unlock": at most one card
    (what to spend and by when, what it gives, the card, a bar), shown only from 80% of the spend needed.
 
@@ -923,7 +920,7 @@ never "Up to date": later checks may have failed unseen. A failure says what to 
 When the app's data can't be read, the whole screen is an `ErrorState`: "Couldn't open your settings", "Give it another try."
 In debug builds only, seven taps on the version row (snackbar "Diagnostics on"; kept until the app's process ends) add a
 "Diagnostics" disclosure at the bottom (`SettingsUiState.showDiagnostics`, P15):
-billing-cycle confidence (nowhere else, D23), versions and the on-device model. `AnimatedReveal` springs it open and
+billing-cycle confidence (nowhere else, D23), "Data version" (the data pack's version and date, and how many SMS formats it has) and the on-device model. `AnimatedReveal` springs it open and
 the entrance burst reopens. Items below the reveal follow its height through the scaffold's `ListFold`.
 
 **Review** (screen title "Messages we couldn't read"; opened from Settings or from Home's "not counted" note, with a back
@@ -971,9 +968,8 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
    given up after several tries are named under "You're all set": "We couldn't read 2 past messages, so some spending may
    be missing." If the app's own data can't be opened, the title is "Almost there" and the hero says "Couldn't open your
    spending", "Your messages are safe. Give it another try." with "Try again"; the intro pages, which need no data, are not
-   affected and "Start now" still works. None of this waits for the list of cards or for a connection: with neither,
-   messages are read all the same and the page still ends on "You're all set", under a `Banner`, "Can't connect right
-   now", "Connect to the internet to see your cards' benefits. The app keeps trying on its own too.", "Try again". Cards
+   affected and "Start now" still works. None of this waits for a connection: the app brings its
+   list of cards, so there is no word about downloads here. Cards
    of banks the list does not have show in the rows like any other. Notifications are an optional card here, with
    their reason.
 

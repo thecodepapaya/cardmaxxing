@@ -32,8 +32,8 @@ import org.junit.Test
 class AnyCardPresenterTest {
     private val f = FakeData
 
-    private fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>): CardsUiState =
-        CardsPresenter.build(catalog, instruments, emptyList(), f.NOW, f.TODAY, events = f.events, cycles = f.cycles, entitlements = f.entitlements.takeIf { catalog != null })
+    private fun build(catalog: CatalogSnapshot, instruments: List<Instrument>): CardsUiState =
+        CardsPresenter.build(catalog, instruments, emptyList(), f.NOW, f.TODAY, events = f.events, cycles = f.cycles, entitlements = f.entitlements)
 
     private fun card(n: Int, kind: InstrumentKind, issuer: String?, edit: (Instrument) -> Instrument = { it }): Instrument = edit(
         f.instruments.first().copy(
@@ -43,7 +43,6 @@ class AnyCardPresenterTest {
     )
 
     @Test fun everyBankOfTheListIsOfferedWhateverItsSize() {
-        assertTrue(CardsPresenter.banks(null).isEmpty())
         for (n in listOf(0, 1, 60)) {
             val catalog = CardsPreviewStates.generatedCatalog(n, cardsEach = 9)
             val banks = CardsPresenter.banks(catalog)
@@ -101,20 +100,6 @@ class AnyCardPresenterTest {
         s.allRows().forEach { assertFalse(it.name, it.name.contains("Unknown") || it.title.contains("Unknown") || it.detail.contains("Unknown")) }
     }
 
-    @Test fun withNoListEveryCardStillHasItsPlace() {
-        val s = CardsPreviewStates.withoutList
-        assertFalse(s.catalogReady)
-        assertTrue(s.banks.isEmpty())
-        assertEquals(listOf(FakeUiSource.FROM_MESSAGES), s.newlyDetected.map { it.id })
-        assertEquals(listOf(FakeUiSource.TYPED_BANK), s.debitCards.map { it.id })
-        assertNull(s.nowListed)
-        // The found card can be answered for with nothing to pick from.
-        val asking = s.asking(FakeUiSource.FROM_MESSAGES.value)!!
-        assertTrue(asking.mappingOptions.isEmpty())
-        assertTrue(asking.askBank && asking.banks.isEmpty())
-        assertTrue(CardsPreviewStates.emptyWithoutList.isEmpty)
-    }
-
     @Test fun onlyACardThatNeedsAnAnswerIsNew() {
         val catalog = CardsPreviewStates.generatedCatalog(8)
         val cards = listOf(
@@ -129,9 +114,9 @@ class AnyCardPresenterTest {
             card(8, InstrumentKind.CREDIT_CARD, "gen003") { it.copy(archived = true) },
             card(9, InstrumentKind.CREDIT_CARD, "not-on-the-list") { it.copy(unlisted = true) },
         )
-        for (list in listOf(catalog, CardsPreviewStates.generatedCatalog(0), null)) {
+        for (list in listOf(catalog, CardsPreviewStates.generatedCatalog(0))) {
             val s = build(list, cards)
-            val expectNew = if (list === catalog) setOf("gen-1", "gen-3", "gen-6", "gen-7") else if (list == null) setOf("gen-1", "gen-3", "gen-7") else setOf("gen-1", "gen-3", "gen-5", "gen-6", "gen-7")
+            val expectNew = if (list === catalog) setOf("gen-1", "gen-3", "gen-6", "gen-7") else setOf("gen-1", "gen-3", "gen-5", "gen-6", "gen-7")
             assertEquals(expectNew, s.newlyDetected.map { it.id.value }.toSet())
             assertEquals(setOf("gen-8"), s.archived.map { it.id.value }.toSet())
             val held = (s.creditCards + s.debitCards)
@@ -163,7 +148,6 @@ class AnyCardPresenterTest {
         val after = build(catalog, cards.map { if (it.id.value == "gen-5") it.copy(declinedProductIds = listOf("gen005-0")) else it })
         assertEquals(InstrumentId("gen-4"), after.nowListed?.id)
         assertNull(build(catalog, cards.map { it.copy(declinedProductIds = catalog.products.map { p -> p.id }) }).nowListed)
-        assertNull(build(null, cards).nowListed)
     }
 
     @Test fun aTypedBankTheListNowHasIsOfferedByName() {
@@ -197,8 +181,8 @@ class AnyCardViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    @Test fun aCardIsAddedWithNoListOfCards() = runTest(dispatcher) {
-        val source = FakeUiSource.withoutCatalog()
+    @Test fun aCardIsAddedWithAnEmptyListOfCards() = runTest(dispatcher) {
+        val source = FakeUiSource.withEmptyCatalog()
         val vm = CardsViewModel(UiEnv(source, clock))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         assertTrue(vm.state.value.banks.isEmpty())

@@ -3,7 +3,14 @@ package dev.thecodepapaya.cardmaxxing.core.benefits
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import java.time.LocalDate
+
+/**
+ * What a card earns nothing on: spend categories, and the merchant category codes the bank names (`"6513"`, or a range
+ * `"3000-3299"`), ascending. [countedCodes] are the codes an earning rule names as counting.
+ */
+data class NotEarnedOn(val categories: Set<String>, val codes: Set<String>, val countedCodes: Set<String>)
 
 /**
  * Which rules of a catalog are benefits of a card (catalog-schema.md 4.2). The one place that decides it, for the engine
@@ -27,14 +34,20 @@ object CardBenefits {
             .fold(emptyList<BenefitRule>()) { kept, rule -> if (kept.any { isRepeat(it, rule) }) kept else kept + rule }
             .sortedBy { it.series }
 
-    /** The categories the card whose rules are [productRules] earns nothing on, on [asOf]. For display; no figure uses it. */
-    fun notEarnedOn(productRules: List<BenefitRule>, asOf: LocalDate): Set<String> {
-        val effective = effective(productRules, asOf)
+    /**
+     * What a card earns nothing on, on [asOf] (catalog-schema.md 4.2, "Not earned on"): what its earning rules leave out and
+     * no other one counts, and what the bank says for the whole card ([stated]). For display; no figure uses it.
+     */
+    fun notEarnedOn(productRules: List<BenefitRule>, stated: NotEarned?, asOf: LocalDate): NotEarnedOn {
         // A surcharge waiver pays a charge back; it earns nothing on the fuel itself.
-        val earning = effective.filter { it.earn != null && it.benefitType != BenefitType.FUEL_SURCHARGE_WAIVER }
+        val earning = effective(productRules, asOf).filter { it.earn != null && it.benefitType != BenefitType.FUEL_SURCHARGE_WAIVER }
         val leftOut = earning.flatMap { it.excludedCategories }.filter { c -> earning.none { it.countsCategory(c) } }
-        val stated = effective.filterNot(::gives).flatMap { it.excludedCategories }.filter { c -> earning.none { c in it.eligibleCategories } }
-        return (leftOut + stated).toSet()
+        val forTheCard = stated?.categories.orEmpty().filter { c -> earning.none { c in it.eligibleCategories } }
+        return NotEarnedOn(
+            categories = (leftOut + forTheCard).toSet(),
+            codes = (earning.flatMap { it.mccExclude } + stated?.mcc.orEmpty()).toSortedSet(),
+            countedCodes = earning.flatMapTo(HashSet()) { it.mccInclude },
+        )
     }
 
     /** One rule per series: its version in force on [asOf], the latest when a broken catalog has more than one. */

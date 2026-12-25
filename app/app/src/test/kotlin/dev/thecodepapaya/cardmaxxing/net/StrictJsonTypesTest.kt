@@ -4,19 +4,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.JsonTypeCheck
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
-import dev.thecodepapaya.cardmaxxing.core.ports.SnapshotVerification
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.io.File
-import java.security.KeyFactory
-import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.EdECPrivateKeySpec
-import java.security.spec.NamedParameterSpec
-import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
@@ -27,7 +22,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -35,26 +29,10 @@ import org.junit.Test
  * not a quoted one (the decoder alone accepts "7" for 7). Every contract fixture still passes.
  */
 class StrictJsonTypesTest {
-    private val testPrivateKey = KeyFactory.getInstance("Ed25519").generatePrivate(
-        EdECPrivateKeySpec(NamedParameterSpec.ED25519, Base64.getDecoder().decode("6znYwnJCF3qOklbfqgPPRZ3tb8Lf2c1OZuTWEHaHj0c=")),
-    )
     private val server = MockApiServer()
 
     @After
     fun tearDown() = server.close()
-
-    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
-
-    /** Signs [bytes] with the published test key, as the scraper would, so only the content can be refused. */
-    private fun signed(bytes: ByteArray, version: Long): SignatureEnvelope {
-        val sig = Signature.getInstance("Ed25519").run { initSign(testPrivateKey); update(sha(bytes)); sign() }
-        return Fixtures.envelope.copy(
-            snapshotVersion = version,
-            sizeBytes = bytes.size.toLong(),
-            sha256 = SignedSnapshotVerifier.hex(sha(bytes)),
-            signature = Base64.getEncoder().encodeToString(sig),
-        )
-    }
 
     private fun snapshotWith(edit: (MutableMap<String, kotlinx.serialization.json.JsonElement>) -> Unit): ByteArray {
         val root = CoreJson.parseToJsonElement(Fixtures.snapshotBytes.toString(Charsets.UTF_8)).jsonObject.toMutableMap()
@@ -63,16 +41,13 @@ class StrictJsonTypesTest {
     }
 
     @Test
-    fun aSignedSnapshotWithAQuotedSnapshotVersionIsRefused() {
-        val version = Fixtures.envelope.snapshotVersion
-        val bytes = snapshotWith { it["snapshot_version"] = JsonPrimitive(version.toString()) }
-        val result = SignedSnapshotVerifier(Fixtures.testKeys).verify(bytes, signed(bytes, version), installedVersion = null)
-        val reason = (result as SnapshotVerification.Invalid).reason
-        assertTrue(reason, reason.contains("$.snapshot_version must be a JSON number"))
-
-        // The same document with the number unquoted, signed the same way, is accepted: only the type was wrong.
-        val plain = snapshotWith { it["snapshot_version"] = JsonPrimitive(version) }
-        assertTrue(SignedSnapshotVerifier(Fixtures.testKeys).verify(plain, signed(plain, version), null) is SnapshotVerification.Valid)
+    fun aCatalogWithAQuotedSnapshotVersionIsRefused() {
+        val version = Fixtures.snapshot.snapshotVersion
+        val quoted = snapshotWith { it["snapshot_version"] = JsonPrimitive(version.toString()) }
+        val reason = runCatching { readCatalog(quoted) }.exceptionOrNull()?.message.orEmpty()
+        assertTrue(reason, "$.snapshot_version must be a JSON number" in reason)
+        // The same document with the number unquoted is accepted: only the type was wrong.
+        assertEquals(version, readCatalog(snapshotWith { it["snapshot_version"] = JsonPrimitive(version) }).snapshotVersion)
     }
 
     @Test
@@ -105,8 +80,6 @@ class StrictJsonTypesTest {
     @Test
     fun everyContractFixtureHasTheDeclaredTypes() {
         assertNull(JsonTypeCheck.firstProblem(CatalogSnapshot.serializer().descriptor, CoreJson.parseToJsonElement(Fixtures.snapshotBytes.toString(Charsets.UTF_8))))
-        assertNull(JsonTypeCheck.firstProblem(CatalogSnapshot.serializer().descriptor, CoreJson.parseToJsonElement(Fixtures.tamperedBytes.toString(Charsets.UTF_8))))
-        assertNull(JsonTypeCheck.firstProblem(SignatureEnvelope.serializer().descriptor, CoreJson.parseToJsonElement(Fixtures.envelopeJson)))
 
         val root = Fixtures.dir
         val templates = File(root, "templates").listFiles { f -> f.name.endsWith(".json") }!!.sorted()
@@ -142,22 +115,8 @@ class StrictJsonTypesTest {
         val quoted = Templates.json("tst-generated-1", 77, status = "candidate").replace("\"version\":77", "\"version\":\"77\"")
         assertTrue(quoted.contains("\"version\":\"77\""))
         server.on("POST", "/v1/templates/generate") { MockApiServer.Reply.json(200, """{"template":$quoted,"cached":false}""") }
-        val backend = HttpTemplateBackend(server.client())
+        val backend = HttpTemplateBackend(server.client(), CurrentPack(TestPacks.pack())) {}
         val result = runBlocking { backend.requestTemplate(TemplateRequest("TSTBNK", "Paid Rs.{AMT} on card XX{CARD4} at {MERCHANT}", null)) }
         assertEquals(TemplateBackendResult.Refused("malformed_response"), result)
-
-        server.on("GET", "/v1/templates") { MockApiServer.Reply.json(200, Templates.page(5, 5, false, quoted)) }
-        try {
-            runBlocking { backend.fetchTemplates(0) }
-            fail("a quoted template version was accepted")
-        } catch (expected: ApiProtocolException) {
-        }
-
-        server.on("GET", "/v1/templates") { MockApiServer.Reply.json(200, """{"max_version":"5","next_since_version":5,"has_more":false,"templates":[]}""") }
-        try {
-            runBlocking { backend.fetchTemplates(0) }
-            fail("a quoted page version was accepted")
-        } catch (expected: ApiProtocolException) {
-        }
     }
 }

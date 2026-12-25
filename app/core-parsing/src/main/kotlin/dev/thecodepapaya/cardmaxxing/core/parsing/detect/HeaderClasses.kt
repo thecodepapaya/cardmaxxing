@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import java.time.LocalDate
+
 /** What the header list says about the business a header is registered to (phone-data-model.md 8.5). */
 enum class HeaderClass {
     /** A bank, card issuer, lender or payment-account provider by its name. Treated like a header the list lacks. */
@@ -17,9 +19,9 @@ fun interface HeaderClasses {
 /**
  * One copy of the header-class file (phone-data-model.md 8.5, "The header-class file"): the headers the operators'
  * list registers to businesses whose name says that they are no bank, card issuer or payment-account provider, and
- * nothing else, no business name. `tools/sender-headers/gen.py` writes it; the same bytes may be packaged in the app or handed over
- * later. The bytes are kept as they are (under 1 MB) with one index entry for every [STRIDE] keys, so a lookup is a
- * binary search and at most [STRIDE] small reads.
+ * nothing else, no business name. It is the pack's `sender_headers` part; `tools/sender-headers/gen.py` writes it. The
+ * bytes are kept as they are (under 1 MB) with one index entry for every [STRIDE] keys, so a lookup is a binary search
+ * and at most [STRIDE] small reads.
  */
 class PackedHeaderClasses private constructor(
     /** The date the list is "as on", as the number YYYYMMDD. */
@@ -64,23 +66,14 @@ class PackedHeaderClasses private constructor(
     }
 
     companion object {
-        const val RESOURCE = "sender-headers.bin"
         const val FORMAT = 1
         private val MAGIC = byteArrayOf('C'.code.toByte(), 'M'.code.toByte(), 'S'.code.toByte(), 'H'.code.toByte())
         private const val HEAD = 13
         private const val STRIDE = 64
         private const val MAX_KEY = 12
 
-        /**
-         * The packaged copy, read once, on first use: the first message of a sender in no directory. Nothing is read
-         * at start-up. A build without the file, or with one this version cannot read, classes nothing, which is the
-         * behaviour without a list.
-         */
-        val bundled: HeaderClasses by lazy {
-            val stream = PackedHeaderClasses::class.java.classLoader?.getResourceAsStream(RESOURCE)
-            val read = stream?.use { runCatching { read(it.readBytes()) }.getOrNull() }
-            read ?: HeaderClasses { null }
-        }
+        /** Above the packed key of twelve Z, the longest header: 37^12. */
+        private const val KEY_LIMIT = 6_582_952_005_840_035_281L
 
         /**
          * Reads a file: `CMSH`, the format version (one byte), the list date as the number YYYYMMDD and the key count
@@ -91,7 +84,7 @@ class PackedHeaderClasses private constructor(
             require(bytes[MAGIC.size].toInt() == FORMAT) { "sender-headers file of format ${bytes[MAGIC.size]}, not $FORMAT" }
             val date = int(bytes, MAGIC.size + 1)
             val count = int(bytes, MAGIC.size + 5)
-            require(date in 2000_01_01..9999_12_31) { "sender-headers file: no list date" }
+            require(date in 2000_01_01..9999_12_31 && runCatching { LocalDate.of(date / 10000, date / 100 % 100, date % 100) }.isSuccess) { "sender-headers file: no list date" }
             require(count >= 0 && count <= bytes.size - HEAD) { "sender-headers file: the count does not match" }
             val indexValues = LongArray((count + STRIDE - 1) / STRIDE)
             val indexOffsets = IntArray(indexValues.size)
@@ -106,11 +99,13 @@ class PackedHeaderClasses private constructor(
                     val b = bytes[at++].toInt()
                     delta = delta or ((b and 127).toLong() shl shift)
                     shift += 7
-                    if (b >= 0) break
+                    if (b >= 0) {
+                        require(b != 0) { "sender-headers file: keys out of order, or a needless last byte" }
+                        break
+                    }
                 }
-                require(delta > 0) { "sender-headers file: keys out of order" }
+                require(delta < KEY_LIMIT - value) { "sender-headers file: a key too long" }
                 value += delta
-                require(value > 0) { "sender-headers file: a key too long" }
                 if (n % STRIDE == 0) {
                     indexValues[n / STRIDE] = value
                     indexOffsets[n / STRIDE] = start
@@ -157,37 +152,5 @@ class PackedHeaderClasses private constructor(
             }
             return v
         }
-    }
-}
-
-/**
- * The header classes in use: the packaged copy until [offer] is handed a newer one. Everything that asks about a
- * header asks this, so a copy that arrives while the app runs (a later release may download one) takes effect at the
- * next message without a restart. Nothing is read until the first question.
- */
-class CurrentHeaderClasses(private val packaged: () -> HeaderClasses = { PackedHeaderClasses.bundled }) : HeaderClasses {
-    @Volatile
-    private var newer: PackedHeaderClasses? = null
-
-    /** The list date of the copy handed over, or null while the packaged copy is in use. */
-    val offeredDate: Int? get() = newer?.listDate
-
-    override fun classOf(key: String): HeaderClass? = (newer ?: packaged()).classOf(key)
-
-    /**
-     * Takes [copy] when its list is later than the one in use (the packaged copy's date counts when it has one).
-     * Returns whether it was taken. The caller has already checked where the bytes came from.
-     */
-    @Synchronized
-    fun offer(copy: PackedHeaderClasses): Boolean {
-        val inUse = newer?.listDate ?: (packaged() as? PackedHeaderClasses)?.listDate ?: 0
-        if (copy.listDate <= inUse) return false
-        newer = copy
-        return true
-    }
-
-    companion object {
-        /** The one the app uses. */
-        val shared = CurrentHeaderClasses()
     }
 }

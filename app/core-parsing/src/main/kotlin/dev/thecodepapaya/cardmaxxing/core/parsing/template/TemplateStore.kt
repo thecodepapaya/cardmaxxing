@@ -5,7 +5,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import java.time.Instant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -27,7 +26,7 @@ sealed interface TemplateRejection {
     data class ImmutableConflict(override val id: String, val properties: List<String>) : TemplateRejection
 }
 
-/** What one sync or load changed. */
+/** What one pack or load changed. */
 data class TemplateApplyResult(
     /** Ids inserted or whose record changed. */
     val changedIds: Set<String>,
@@ -41,7 +40,7 @@ data class TemplateApplyResult(
 /**
  * The phone's in-memory template set with its local state (template-format.md sections 10 and 11).
  * Pure: every operation takes the current instant from the caller. Not thread-safe; the caller serialises writes.
- * The Room tables (templates, template_state, sync_state) persist [all] and [datasetVersion]; [restore] reloads them.
+ * The Room tables (templates, template_state) persist [all]; [restore] reloads them.
  * Nothing is ever deleted: retired and withdrawn templates stay, newer templates never replace older ones.
  */
 class TemplateStore(
@@ -49,35 +48,28 @@ class TemplateStore(
 ) {
     private val records = LinkedHashMap<String, StoredTemplate>()
 
-    /** The template dataset version fully applied (section 11), starting at 0. */
-    var datasetVersion: Long = 0
-        private set
-
     val all: List<StoredTemplate> get() = records.values.toList()
 
     operator fun get(id: String): StoredTemplate? = records[id]
 
     /** Reloads persisted records and state without validation or side effects. */
-    fun restore(stored: List<StoredTemplate>, datasetVersion: Long) {
+    fun restore(stored: List<StoredTemplate>) {
         records.clear()
         for (s in stored) records[s.template.id] = s
-        this.datasetVersion = datasetVersion
     }
 
-    /**
-     * Applies a delta-sync response: records in ascending version order, upserted by id, local state kept;
-     * then the dataset version becomes the server's. Candidates never come through the feed (section 11).
-     */
-    fun applySync(sync: TemplateSync, now: Instant): TemplateApplyResult {
-        val result = upsertAll(sync.templates.sortedBy { it.version }, now)
-        if (sync.templateSetVersion > datasetVersion) datasetVersion = sync.templateSetVersion
-        return result
+    /** Applies a pack's templates ([TemplatesPart.changesTo]); local state is kept. */
+    fun apply(part: TemplatesPart, now: Instant): TemplateApplyResult {
+        val held = records.mapValues { it.value.template }
+        val changes = part.changesTo(held)
+        val result = upsertAll(changes.upserts, now)
+        val conflicts = changes.conflicts.map { id -> TemplateRejection.ImmutableConflict(id, immutableDiff(held.getValue(id), part.active.first { it.id == id })) }
+        return result.copy(rejected = conflicts + result.rejected)
     }
 
     /**
      * Stores a template the backend returned directly to this phone (D55), with the status it arrived with
-     * (normally candidate, active when the same pattern was already reviewed; template-format.md 11). Storing it does
-     * not advance [datasetVersion]. The caller has already run TemplateEngine.test against the original SMS (D43).
+     * (normally candidate, active when the same pattern was already reviewed; template-format.md 11). The caller has already run TemplateEngine.test against the original SMS (D43).
      */
     fun storeCandidate(template: SmsTemplate, now: Instant): TemplateApplyResult = upsertAll(listOf(template), now)
 
@@ -174,7 +166,10 @@ class TemplateStore(
     }
 
     companion object {
-        /** Properties that must never change under one id (section 2): the names that differ. */
+        /**
+         * Properties that must never change under one id (section 2): the names that differ. `scrubbed_sample` is left out,
+         * because a pack does not carry it.
+         */
         fun immutableDiff(a: SmsTemplate, b: SmsTemplate): List<String> = buildList {
             if (a.formatVersion != b.formatVersion) add("format_version")
             if (a.eventType != b.eventType) add("event_type")
@@ -183,7 +178,6 @@ class TemplateStore(
             if (a.pattern != b.pattern) add("pattern")
             if (a.fields != b.fields) add("fields")
             if (a.origin != b.origin) add("origin")
-            if (a.scrubbedSample != b.scrubbedSample) add("scrubbed_sample")
         }
     }
 }

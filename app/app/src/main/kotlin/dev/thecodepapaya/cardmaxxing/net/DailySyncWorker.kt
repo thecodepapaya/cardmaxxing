@@ -22,10 +22,10 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 interface SyncGraphProvider {
     /** Null while the database does not open (try again later). Throws when this build has no usable API configuration. */
-    fun syncCoordinator(): SyncCoordinator?
+    fun packSync(): PackSync?
 }
 
-/** The once-a-day job (D49, D53) and the first-launch run, which is the same work from version 0. */
+/** The once-a-day job (D49, D53) and the first-launch run, which is the same work: bring the data pack up to date. */
 class DailySyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -48,32 +48,23 @@ class DailySyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
          * during the sync, is tried again up to [MAX_ATTEMPTS] times.
          */
         internal suspend fun run(provider: SyncGraphProvider, attempt: Int): Result {
-            val coordinator = try {
-                provider.syncCoordinator()
+            val sync = try {
+                provider.packSync()
             } catch (e: Exception) {
                 Log.e(TAG, "sync disabled: ${e.javaClass.simpleName}")
                 return Result.failure()
             }
             val outcome = try {
-                coordinator?.runOnce()
+                sync?.run()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "sync failed: ${e.javaClass.simpleName}")
                 null
             } ?: return if (attempt < MAX_ATTEMPTS) Result.retry() else Result.failure()
-            report(outcome)
-            return if (outcome.shouldRetry && attempt < MAX_ATTEMPTS) Result.retry() else Result.success()
-        }
-
-        private fun report(outcome: DailySyncOutcome) {
-            // Ids and versions only: nothing personal is ever logged here.
-            (outcome.templates as? TemplateSyncResult.Applied)?.conflicts?.takeIf { it.isNotEmpty() }?.let {
-                Log.w(TAG, "template records with changed immutable properties ignored: $it")
-            }
-            (outcome.catalog as? CatalogSyncResult.Rejected)?.let {
-                Log.w(TAG, "catalog snapshot ${it.version} rejected: ${it.reason}")
-            }
+            // A reason from data-pack.md and versions only: nothing personal is ever logged here.
+            if (outcome is PackSyncResult.Refused) Log.w(TAG, "data pack refused: ${outcome.reason}")
+            return if (outcome is PackSyncResult.Failed && attempt < MAX_ATTEMPTS) Result.retry() else Result.success()
         }
 
         private val networkConstraint = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -88,15 +79,14 @@ class DailySyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
 
         /**
-         * First launch: a full download now (templates from version 0, the latest snapshot) instead of waiting for
-         * the daily slot. Runs only while no daily sync has ever completed. It may overlap the periodic request's
-         * first run; [SyncCoordinator.runOnce] serialises them and the second finds everything up to date.
+         * First launch: a sync now instead of waiting for the daily slot, while none has ever completed ([synced]). It may
+         * overlap the periodic request's first run; [PackSync.run] serialises them and the second finds nothing new.
          */
-        suspend fun onAppStart(context: Context, state: SyncStateStore) {
+        fun onAppStart(context: Context, synced: Boolean) {
             scheduleDaily(context)
             // Gemini Nano weights, unmetered network only; a no-op where the model is present or unsupported.
             ModelDownloadWorker.schedule(context)
-            if (state.lastDailySyncAt() == null) {
+            if (!synced) {
                 val request = OneTimeWorkRequestBuilder<DailySyncWorker>()
                     .setConstraints(networkConstraint)
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)

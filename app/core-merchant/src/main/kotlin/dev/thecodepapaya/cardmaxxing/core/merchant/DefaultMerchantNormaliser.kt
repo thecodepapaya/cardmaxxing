@@ -9,19 +9,19 @@ import dev.thecodepapaya.cardmaxxing.core.ports.MerchantNormaliser
  * - [key] cleans SMS merchant text into a stable key with [MerchantKeyCleaner].
  * - [category] returns a catalog `spend_categories` id or null, deciding in this order:
  *   1. a user override for the key ([CategoryOverrideStore]), if its category is still in the catalog;
- *   2. [RuleBasedCategoriser] over the bundled dictionary and keywords;
+ *   2. [RuleBasedCategoriser] over the dictionary and keywords;
  *   3. each assistant in [assistants], in order (for example a small on-device model), only when the rules are
  *      unsure.
  *   A result counts only if its category is in [allowedCategories] and its confidence is at least
  *   [minConfidence]; otherwise the merchant is unknown (null).
  *
- * @param allowedCategories the installed catalog's `spend_categories` ids. Results outside it are discarded, so
+ * @param allowedCategories the active catalog's `spend_categories` ids. Results outside it are discarded, so
  *   the phone never stores a category key the catalog does not define (catalog-schema.md cross-reference rule 2).
  */
 class DefaultMerchantNormaliser(
     allowedCategories: Set<String>,
+    rules: MerchantRules,
     private val overrides: CategoryOverrideStore = InMemoryCategoryOverrideStore(),
-    rules: MerchantRules = MerchantRules.bundled(),
     private val assistants: List<MerchantCategoriser> = emptyList(),
     private val minConfidence: Double = DEFAULT_MIN_CONFIDENCE,
 ) : MerchantNormaliser {
@@ -83,13 +83,15 @@ class DefaultMerchantNormaliser(
     companion object {
         const val DEFAULT_MIN_CONFIDENCE = 0.6
 
-        /** A normaliser limited to the categories the installed snapshot defines. */
+        /** A normaliser limited to the categories [snapshot] defines. */
         fun forCatalog(
             snapshot: CatalogSnapshot,
+            rules: MerchantRules,
             overrides: CategoryOverrideStore = InMemoryCategoryOverrideStore(),
             assistants: List<MerchantCategoriser> = emptyList(),
         ): DefaultMerchantNormaliser = DefaultMerchantNormaliser(
             allowedCategories = snapshot.spendCategories.map { it.id }.toSet(),
+            rules = rules,
             overrides = overrides,
             assistants = assistants,
         )

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Instant
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
@@ -34,7 +35,6 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
 import dev.thecodepapaya.cardmaxxing.llm.ModelStatus
 import dev.thecodepapaya.cardmaxxing.llm.PromptModel
@@ -91,7 +91,6 @@ class PipelineWiringTest {
             requests += request
             return TemplateBackendResult.Success(generatedTemplate())
         }
-        override suspend fun fetchTemplates(sinceVersion: Long) = TemplateSync(0, emptyList())
     }
 
     private val llm = FakeLlm()
@@ -103,6 +102,8 @@ class PipelineWiringTest {
     private val consent = GatedConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }
     private val engine = DefaultTemplateEngine()
     private val scrubber = RuleScrubber()
+
+    private val scrubRules = TestPacks.pack().scrubRules
 
     private val core = DefaultParsePipeline(
         senderFilter = senderFilter(),
@@ -117,7 +118,7 @@ class PipelineWiringTest {
         instrumentResolver = StoreInstrumentResolver(instruments, notifier),
         eventFactory = spendFactory,
         store = raws,
-        clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+        clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
     )
     private val pipeline = CoreSmsPipeline(core)
     private val derivedStore = MemoryDerivedStore()
@@ -156,7 +157,7 @@ class PipelineWiringTest {
         fun pipeline(store: RawSmsStore) = DefaultParsePipeline(
             senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
             llm = null, guard = guard, scrubber = scrubber, consent = consent, backend = backend, instrumentResolver = resolver,
-            eventFactory = spendFactory, store = store, clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+            eventFactory = spendFactory, store = store, clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
         )
         val mode = dev.thecodepapaya.cardmaxxing.core.ports.ParseMode.ON_ARRIVAL
         assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline(refusing).process(incoming(MATCHING_BODY), mode))
@@ -229,7 +230,7 @@ class PipelineWiringTest {
             instrumentResolver = StoreInstrumentResolver(instruments, notifier),
             eventFactory = spendFactory,
             store = raws,
-            clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+            clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
         )
         val ing = SmsIngestion(senderFilter(), CoreSmsPipeline(noLlmCore), derived, consent) { id ->
             raws.raws[id]?.let { scrubber.scrub(engine.canonicalText(it.body)).scrubbedText }
@@ -275,7 +276,7 @@ class PipelineWiringTest {
                 senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
                 llm = gated, guard = guard, scrubber = scrubber, consent = consent, backend = backend,
                 instrumentResolver = StoreInstrumentResolver(instruments, notifier), eventFactory = spendFactory, store = raws,
-                clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+                clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
             ),
         )
         val ingestion = SmsIngestion(senderFilter(), pipeline, derived, consent) { id ->

@@ -1,8 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.ui.cards.AddOutcome
-import dev.thecodepapaya.cardmaxxing.ui.cards.CardsViewModel
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
@@ -40,7 +38,7 @@ class FailedReadTest {
 
     private class FlakySource(private val fake: FakeUiSource) : UiSource by fake {
         var failing = true
-        override val catalog: Flow<CatalogSnapshot?> = flow {
+        override val catalog: Flow<CatalogSnapshot> = flow {
             if (failing) throw IOException("database unavailable")
             emitAll(fake.catalog)
         }
@@ -74,13 +72,4 @@ class FailedReadTest {
         assertEquals("1 past message is missing", SettingsPresenter.missedTitle(1))
     }
 
-    @Test fun addingACardThatIsThereSaysSoWithoutTheCatalog() = runTest(dispatcher) {
-        val card = FakeData.instruments.first { it.isCard && it.productId != null && !it.archived }
-        val vm = CardsViewModel(env)
-        backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        assertTrue(vm.state.value.error)
-        vm.addCard(card.productId!!, card.last4)
-        val outcome = vm.state.value.added
-        assertTrue("$outcome", outcome is AddOutcome.Already && outcome.id == card.id)
-    }
 }

@@ -1,7 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.ui.platform.LocalDensity
-import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -58,7 +57,6 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.common.OnLeave
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
 import dev.thecodepapaya.cardmaxxing.ui.design.CardBalanceRow
@@ -231,7 +229,6 @@ fun CardsScreen(
         RowActions(setUp = { mappingId = it.id.value }, open = { latestOpen(it.id) }, restore = { latestRestore(it.id) })
     }
 
-    val online = LocalOnline.current
     ScreenScaffold(title = "Cards", snackbarHostState = snackbarHostState) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { CardsSkeleton(Modifier.animateItem()) }
@@ -255,7 +252,7 @@ fun CardsScreen(
             }
             else -> {
                 state.nowListed?.let { nowListedRow(it) { mappingId = it.id.value } }
-                newCardsSection(state, online, actions)
+                newCardsSection(state, actions)
                 instrumentSection("credit", "Credit cards", state.creditCards, actions)
                 instrumentSection("debit", "Debit cards", state.debitCards, actions)
                 instrumentSection("accounts", "Bank accounts", state.bankAccounts, actions)
@@ -270,7 +267,6 @@ fun CardsScreen(
     // Both sheets stay composed, so they slide away instead of vanishing when their reason goes.
     MappingSheet(
         row = mapping,
-        catalogReady = state.catalogReady,
         onDismiss = { settle() },
         onConfirm = { productId -> chosenProduct = productId },
         onHide = { hideChosen = true },
@@ -341,22 +337,11 @@ private fun LazyListScope.nowListedRow(row: NowListedRow, onClick: () -> Unit) {
 /** Enough lines for a one-sentence row at font scale 2 on a 320dp phone. */
 private const val SENTENCE_LINES = 6
 
-private fun LazyListScope.newCardsSection(state: CardsUiState, online: Boolean, actions: RowActions) {
+private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActions) {
     val rows = state.newlyDetected
     if (rows.isEmpty()) return
     sectionHeader("new", if (rows.size == 1) "New card found" else "${rows.size} new cards found")
     rows.forEach { row -> instrumentItem(row, Slot(Form.New, GroupPosition.Only), actions) }
-    // Only while connecting is what is missing; Cards is not where missing benefits are explained.
-    if (!state.catalogReady && !online) {
-        item(key = "new-note", contentType = "note") {
-            Text(
-                Format.noCardList(online = false),
-                Modifier.animateItem().gutter(),
-                style = MaterialTheme.typography.bodySmall,
-                color = CcTheme.colors.inkFaint,
-            )
-        }
-    }
 }
 
 private fun LazyListScope.instrumentSection(key: String, title: String, rows: List<InstrumentRow>, actions: RowActions) {

@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.MethodSource
 
 /** All merchant strings are synthetic: invented merchants, references, VPAs and digits. */
 class MerchantKeyCleanerTest {
-    private val cleaner = MerchantKeyCleaner()
+    private val cleaner = MerchantKeyCleaner(bundledRules)
 
     @ParameterizedTest(name = "[{index}] {0} -> {1}")
     @MethodSource("cases")

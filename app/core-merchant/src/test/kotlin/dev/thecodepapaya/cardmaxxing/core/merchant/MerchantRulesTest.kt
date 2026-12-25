@@ -9,8 +9,8 @@ import org.junit.jupiter.api.Test
 class MerchantRulesTest {
     @Test
     fun `bundled rules load and validate`() {
-        val rules = MerchantRules.bundled()
-        assertTrue(rules.version >= 1)
+        val rules = bundledRules
+        assertEquals(1, rules.format)
         assertTrue(rules.merchants.sumOf { it.names.size } > 300)
         assertTrue(rules.keywords.sumOf { it.terms.size } > 200)
     }
@@ -19,14 +19,14 @@ class MerchantRulesTest {
     fun `bundled rules produce exactly the seed catalog's spend categories`() {
         // catalog-schema.md: category keys are the closed list in spend_categories. The rules may not invent a key
         // outside the real seed, and must be able to produce every key it defines (jewellery, pharmacy, ...).
-        assertEquals(CatalogSeed.spendCategories, MerchantRules.bundled().categories)
+        assertEquals(CatalogSeed.spendCategories, bundledRules.categories)
         assertTrue(CatalogSeed.spendCategories.containsAll(CatalogSeed.categoriesUsedByRules))
         assertTrue(CatalogSeed.spendCategories.containsAll(CategorisationTest.sampleCategories))
     }
 
     @Test
     fun `every seed spend category is reachable by a dictionary name and by a keyword`() {
-        val rules = MerchantRules.bundled()
+        val rules = bundledRules
         val n = RuleBasedCategoriser(rules)
         val byName = rules.merchants.flatMap { g -> g.names.mapNotNull { n.categorise(it, null).category } }.toSet()
         val byKeyword = rules.keywords.flatMap { g -> g.terms.mapNotNull { n.categorise(it, null).category } }.toSet()
@@ -39,14 +39,14 @@ class MerchantRulesTest {
     @Test
     fun `seed eligible_merchants keys are what the cleaner produces`() {
         // catalog-schema.md section 5 compares merchant keys exactly, so each catalog key must be a fixed point.
-        val cleaner = MerchantKeyCleaner()
+        val cleaner = MerchantKeyCleaner(bundledRules)
         assertTrue(CatalogSeed.eligibleMerchants.isNotEmpty())
         for (m in CatalogSeed.eligibleMerchants) assertEquals(m, cleaner.clean(m), "eligible merchant '$m'")
     }
 
     @Test
     fun `every alias of a seed eligible merchant cleans to the seed key`() {
-        val rules = MerchantRules.bundled()
+        val rules = bundledRules
         val cleaner = MerchantKeyCleaner(rules)
         val covered = HashSet<String>()
         for ((canon, aliases) in rules.canonical) {
@@ -62,7 +62,7 @@ class MerchantRulesTest {
 
     @Test
     fun `every bundled dictionary name categorises to its own category`() {
-        val rules = MerchantRules.bundled()
+        val rules = bundledRules
         val n = RuleBasedCategoriser(rules)
         for (g in rules.merchants) for (name in g.names) {
             val key = MerchantText.basicKey(name)!!
@@ -73,7 +73,7 @@ class MerchantRulesTest {
 
     @Test
     fun `every bundled dictionary name cleans to a key of the same category`() {
-        val rules = MerchantRules.bundled()
+        val rules = bundledRules
         val cleaner = MerchantKeyCleaner(rules)
         val n = RuleBasedCategoriser(rules)
         val aliases = rules.canonical.flatMap { (c, a) -> a.map { MerchantText.basicKey(it)!! to c } }.toMap()
@@ -120,13 +120,13 @@ class MerchantRulesTest {
     @Test
     fun `custom rules drive the categoriser`() {
         val rules = MerchantRules.parse(minimal("""{"category":"fuel","names":["acme oil"]},{"category":null,"names":["acme"]}"""))
-        val n = DefaultMerchantNormaliser(setOf("fuel"), rules = rules)
+        val n = DefaultMerchantNormaliser(setOf("fuel"), rules)
         assertEquals("fuel", n.category(n.key("ACME OIL PVT LTD"), null))
         assertNull(n.category(n.key("ACME"), null))
     }
 
     private fun minimal(merchants: String, canonical: String = "{}") = """
-        {"version":1,"gateway_prefixes":["raz"],"gateway_words":["razorpay"],"leading_noise":["pos"],
+        {"format":1,"gateway_prefixes":["raz"],"gateway_words":["razorpay"],"leading_noise":["pos"],
          "legal_suffixes":["pvt ltd"],"places":["mumbai"],"canonical":$canonical,"merchants":[$merchants],"keywords":[]}
-    """.trimIndent()
+    """.trimIndent().toByteArray()
 }

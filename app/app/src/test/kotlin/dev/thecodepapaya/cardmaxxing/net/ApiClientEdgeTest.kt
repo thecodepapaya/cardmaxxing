@@ -2,6 +2,8 @@ package dev.thecodepapaya.cardmaxxing.net
 
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -16,7 +18,8 @@ class ApiClientEdgeTest {
 
     private val server = MockApiServer()
     private val token = "test-app-token-0123456789abcdef0123"
-    private val backend = HttpTemplateBackend(server.client(token))
+    private val backend = backend(server.client(token))
+    private fun backend(client: ApiClient) = HttpTemplateBackend(client, CurrentPack(TestPacks.pack())) {}
     private val scrubbed = "Rs.{AMT} spent on card XX{CARD4} at {MERCHANT}"
 
     @After
@@ -58,24 +61,24 @@ class ApiClientEdgeTest {
 
     @Test
     fun theAppTokenGoesOnlyToTheGenerateEndpoint() {
-        server.on("GET", "/v1/catalog/latest") { MockApiServer.Reply.json(404, """{"error":{"code":"not_found","message":"none"}}""") }
-        server.on("GET", "/v1/templates") { MockApiServer.Reply.json(200, Templates.page(0, 0, false)) }
+        val part = "/v1/pack/parts/${"a".repeat(64)}"
+        server.on("GET", part) { MockApiServer.Reply(200, "x".toByteArray()) }
         server.on("POST", "/v1/templates/generate") { MockApiServer.Reply.json(503, """{"error":{"code":"llm_unavailable","message":"x"}}""") }
         val client = server.client(token)
         runBlocking {
-            assertNull(client.latestCatalog())
-            HttpTemplateBackend(client).fetchTemplates(0)
-            HttpTemplateBackend(client).requestTemplate(TemplateRequest("TSTBNK", scrubbed, null))
+            assertNull("no pack on the server yet", client.packManifest(1))
+            assertEquals("x", client.packPart("a".repeat(64), 1).toString(Charsets.UTF_8))
+            backend(client).requestTemplate(TemplateRequest("TSTBNK", scrubbed, null))
         }
         val byPath = server.requests.associate { it.path to it.headers["x-app-token"] }
-        assertEquals(mapOf("/v1/catalog/latest" to null, "/v1/templates" to null, "/v1/templates/generate" to token), byPath)
+        assertEquals(mapOf("/v1/pack/manifest" to null, part to null, "/v1/templates/generate" to token), byPath)
         assertTrue(server.requests.all { it.headers["user-agent"] == ApiClient.USER_AGENT })
     }
 
     @Test
     fun anOversizedAnswerIsUnavailableNotReadIntoMemory() {
         server.on("POST", "/v1/templates/generate") { MockApiServer.Reply(200, ByteArray(4096) { 'x'.code.toByte() }) }
-        val small = HttpTemplateBackend(ApiClient(ApiConfig(server.baseUrl, token, allowCleartext = true, maxJsonBytes = 1024)))
+        val small = backend(ApiClient(ApiConfig(server.baseUrl, token, allowCleartext = true, maxJsonBytes = 1024)))
         val r = runBlocking { small.requestTemplate(TemplateRequest("TSTBNK", scrubbed, null)) }
         assertTrue(r.toString(), r is TemplateBackendResult.Unavailable)
     }
@@ -103,19 +106,6 @@ class ApiClientEdgeTest {
     }
 
     @Test
-    fun snapshotPathsMustStayOnTheApiHost() {
-        val client = server.client(token)
-        for (path in listOf("//evil.example/s.json", "https://evil.example/s.json", "s.json", "")) {
-            try {
-                runBlocking { client.snapshotBytes(path) }
-                fail("accepted snapshot path '$path'")
-            } catch (expected: IllegalArgumentException) {
-            }
-        }
-        assertTrue(server.requests.isEmpty())
-    }
-
-    @Test
     fun baseUrlMustBeHttpsUnlessCleartextIsAllowed() {
         for (url in listOf("http://api.example.test", "ftp://api.example.test", "https://", "api.example.test")) {
             try {
@@ -127,15 +117,5 @@ class ApiClientEdgeTest {
         }
         ApiConfig("https://api.example.test", token)
         ApiConfig("http://10.0.2.2:8080", token, allowCleartext = true)
-    }
-
-    @Test
-    fun templatePageRefusesANegativeVersionBeforeAnyRequest() {
-        try {
-            runBlocking { server.client(token).templatePage(-1, 10) }
-            fail("negative since_version sent")
-        } catch (expected: IllegalArgumentException) {
-        }
-        assertTrue(server.requests.isEmpty())
     }
 }

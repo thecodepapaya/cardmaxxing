@@ -34,7 +34,6 @@ const (
 	packTestKeyPath = "docs/specs/fixtures/catalog/test-signing-key.json"
 	packBundleDir   = "data/pack"
 	productionPath  = "data/production-pack.json"
-	merchantSource  = "app/core-merchant/src/main/resources/dev/thecodepapaya/cardmaxxing/core/merchant/merchant-rules.json"
 
 	maxSignedPack = 64 << 10
 	maxAllParts   = 10 << 20
@@ -651,7 +650,7 @@ func checkBundle(rep *Report, root string, schemas *packSchemas) {
 		return
 	}
 	entries := checkPackParts(rep, root, packBundleDir, schemas)
-	checkBundleSources(rep, root)
+	checkBundleTable(rep, root)
 
 	// The version and time of the bundle are production's, once it has signed one.
 	want := packManifest{CreatedAt: "2026-01-01T00:00:00Z", Format: 1, Parts: entries, Version: 1}
@@ -698,30 +697,8 @@ func checkBundle(rep *Report, root string, schemas *packSchemas) {
 	rep.Pass()
 }
 
-// checkBundleSources: while the app still bundles the files the pack's parts were copied
-// from, the two must say the same, and the committed table has one entry a line.
-func checkBundleSources(rep *Report, root string) {
-	compare := func(part, source string, convert func([]byte) []byte) {
-		original, err := os.ReadFile(filepath.Join(root, source))
-		if errors.Is(err, fs.ErrNotExist) {
-			return
-		}
-		copied, err2 := os.ReadFile(filepath.Join(root, packBundleDir, part))
-		if err := errors.Join(err, err2); err != nil {
-			rep.Fail("pack", packBundleDir+"/"+part, "%v", err)
-			return
-		}
-		if !bytes.Equal(convert(original), copied) {
-			rep.Fail("pack", packBundleDir+"/"+part, "differs from %s: change both", source)
-			return
-		}
-		rep.Pass()
-	}
-	compare("scrub_rules.json", scrubRulesPath, func(b []byte) []byte { return b })
-	compare("merchant_rules.json", merchantSource, func(b []byte) []byte {
-		return bytes.Replace(b, []byte(`"version": 1,`), []byte(`"format": 1,`), 1)
-	})
-
+// checkBundleTable: the committed code table has one entry a line.
+func checkBundleTable(rep *Report, root string) {
 	raw, err := os.ReadFile(filepath.Join(root, packBundleDir, "mcc.json"))
 	if err != nil {
 		return // reported by checkPackParts

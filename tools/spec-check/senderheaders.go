@@ -8,14 +8,14 @@ import (
 )
 
 // The files derived from the operators' list of SMS headers (decisions.md D102):
-// the phone's header-class file and bank-sender file (D104), and the issuers'
-// headers the seeds load. They are what tools/sender-headers/gen.py writes from the
+// the data pack's parts `sender_headers` and `bank_senders` (D104), and the
+// issuers' headers the seeds load. They are what tools/sender-headers/gen.py writes from the
 // list, so nobody edits one by hand. The list is not in the repository; without it
 // the generator checks the files against each other, says so and passes.
 
 const (
 	senderHeadersGenerator = "tools/sender-headers/gen.py"
-	senderHeadersAsset     = "app/core-parsing/src/main/resources/sender-headers.bin"
+	senderHeadersAsset     = "data/pack/sender_headers.bin"
 )
 
 // CheckSenderHeaders runs the generator in --check mode.

@@ -24,7 +24,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import java.time.Instant
 import java.time.LocalDate
@@ -327,15 +326,9 @@ sealed interface TemplateBackendResult {
     data class Unavailable(val cause: Throwable?) : TemplateBackendResult
 }
 
-data class TemplateSync(val templateSetVersion: Long, val templates: List<SmsTemplate>)
-
-/** The Go API's template endpoints. Wire format: the API spec and template-format.md. */
-interface TemplateBackend {
-    /** D32: get a template for a scrubbed, unmatched message. */
+/** The Go API's template endpoint (D32): a template for a scrubbed, unmatched message. Wire format: the API spec and template-format.md. */
+fun interface TemplateBackend {
     suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult
-
-    /** D49, D52: templates newer than sinceVersion (0 on first launch). */
-    suspend fun fetchTemplates(sinceVersion: Long): TemplateSync
 }
 
 // ---------------------------------------------------------------- parse pipeline
@@ -562,18 +555,6 @@ fun interface BenefitsEngine {
         events: List<Event>,
         asOf: LocalDate,
     ): EntitlementState
-}
-
-// ---------------------------------------------------------------- catalog verification
-
-sealed interface SnapshotVerification {
-    data class Valid(val snapshot: CatalogSnapshot) : SnapshotVerification
-    data class Invalid(val reason: String) : SnapshotVerification
-}
-
-/** catalog-schema.md section 6, steps 1 to 7, in order. Holds the app's public keys by key id. */
-fun interface SnapshotVerifier {
-    fun verify(bytes: ByteArray, envelope: SignatureEnvelope, installedVersion: Long?): SnapshotVerification
 }
 
 /** Instrument kind for a template's funding source and captured fields (template-format.md section 4). Null: no instrument field. */

@@ -2,8 +2,6 @@ package dev.thecodepapaya.cardmaxxing.ui.benefits
 
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
-import androidx.compose.runtime.CompositionLocalProvider
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
@@ -59,16 +57,6 @@ class BenefitsScreenshotTest : ScreenshotTest() {
 
     @Test fun loading() = captureVariants("benefits_loading") { BenefitsScreen(BenefitsPreviewData.loading) }
 
-    @Test fun noCatalog() = captureVariants("benefits_no_catalog") { BenefitsScreen(BenefitsPreviewData.noCatalog) }
-
-    /** The same phone, connected: nothing to connect for, and nothing to choose from either. */
-    @Test fun noCatalogOnline() {
-        captureVariants("benefits_no_catalog_online") { CompositionLocalProvider(LocalOnline provides true) { BenefitsScreen(BenefitsSamples.withoutCatalog) } }
-        composeRule.onNodeWithText("We don't have benefits for your cards yet.", substring = true).assertExists()
-        composeRule.onNodeWithText("Connect to the internet", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithText("Choose").assertDoesNotExist()
-    }
-
     @Test fun noCards() = captureVariants("benefits_no_cards") { BenefitsScreen(BenefitsPreviewData.noCards) }
 
     @Test fun unmatched() = captureVariants("benefits_unmatched") { BenefitsScreen(BenefitsPreviewData.unmatched, onOpenCards = {}) }
@@ -92,9 +80,6 @@ class BenefitsScreenshotTest : ScreenshotTest() {
         captureVariants("benefits_one_to_answer") { BenefitsScreen(BenefitsSamples.oneToAnswer) }
         composeRule.onNodeWithText("Which card do you have?").assertExists()
     }
-
-    /** No list of cards on the phone, cards of banks nobody listed. */
-    @Test fun withoutCatalogUnknownBanks() = captureVariants("benefits_without_catalog_unknown_banks") { BenefitsScreen(BenefitsSamples.withoutCatalog) }
 
     @Test fun tightAllUnlisted() = captureTight("benefits_all_unlisted") { BenefitsScreen(BenefitsSamples.allUnlisted) }
 

@@ -9,8 +9,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import java.time.LocalDate
 
 /**
- * Cross-reference rules of catalog-schema.md section 3, checked by the phone on load (verification step 7).
- * The phone rejects a snapshot that breaks any of them, exactly as it rejects a bad signature.
+ * Cross-reference rules of catalog-schema.md section 3, checked by the phone before a pack is used.
+ * A catalog that breaks any of them refuses its pack, exactly as a bad signature does.
  * Returns the first problem found, or null when the snapshot is consistent.
  */
 object CatalogCrossCheck {
@@ -31,6 +31,9 @@ object CatalogCrossCheck {
         val categories = s.spendCategories.map { it.id }.toSet()
         val programmes = s.loungeProgrammes.map { it.id }.toSet()
         s.products.firstOrNull { it.issuerId !in issuers }?.let { return "product ${it.id} names unknown issuer ${it.issuerId}" }
+        for (product in s.products) {
+            product.notEarned?.categories?.firstOrNull { it !in categories }?.let { return "product ${product.id} not_earned names unknown category $it" }
+        }
         s.senders.firstOrNull { it.issuerId !in issuers }?.let { return "sender ${it.key} names unknown issuer ${it.issuerId}" }
         for (rule in s.benefitRules) {
             if (rule.productId !in products) return "rule ${rule.id} names unknown product ${rule.productId}"
@@ -69,9 +72,12 @@ object CatalogCrossCheck {
         s.benefitRules.firstOrNull { it.period == PeriodType.STATEMENT_CYCLE && products[it.productId]?.kind == ProductKind.DEBIT }
             ?.let { return "rule ${it.id} uses statement_cycle on a debit product" }
 
-        // 6. A category is not both eligible and excluded.
+        // 6. A category is not both eligible and excluded, and neither is a merchant code.
         s.benefitRules.firstOrNull { r -> r.eligibleCategories.any { it in r.excludedCategories } }
             ?.let { return "rule ${it.id} both includes and excludes a category" }
+
+        s.benefitRules.firstOrNull { r -> r.mccInclude.any { it in r.mccExclude } }
+            ?.let { return "rule ${it.id} both includes and excludes a merchant code" }
 
         // 7. upi_capable only on RuPay credit products.
         s.products.firstOrNull { it.upiCapable && (it.kind != ProductKind.CREDIT || it.network != Network.RUPAY) }
@@ -94,6 +100,8 @@ object CatalogCrossCheck {
         // Inclusive date ranges must not run backwards.
         s.benefitRules.firstOrNull { r -> r.effectiveTo?.isBefore(r.effectiveFrom) == true }
             ?.let { return "rule ${it.id} ends before it starts" }
+        s.cardProgrammes.firstOrNull { cp -> cp.effectiveTo?.isBefore(cp.effectiveFrom) == true }
+            ?.let { return "card programme ${it.productId}/${it.programmeId} ends before it starts" }
         return null
     }
 

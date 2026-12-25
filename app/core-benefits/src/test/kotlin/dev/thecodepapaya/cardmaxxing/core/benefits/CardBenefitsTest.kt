@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.benefits
 
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
@@ -37,7 +38,8 @@ class CardBenefitsTest {
         return forward.map { it.series }
     }
 
-    private fun notEarned(vararg rules: BenefitRule) = CardBenefits.notEarnedOn(rules.toList(), today)
+    private fun notEarnedOn(vararg rules: BenefitRule, stated: NotEarned? = null) = CardBenefits.notEarnedOn(rules.toList(), stated, today)
+    private fun notEarned(vararg rules: BenefitRule, stated: NotEarned? = null) = notEarnedOn(*rules, stated = stated).categories
 
     @Test
     fun `a rule that only excludes or only describes is not a benefit`() {
@@ -139,11 +141,22 @@ class CardBenefitsTest {
     }
 
     @Test
-    fun `an exclusion stated on its own counts unless a rule earns on that category by name`() {
-        val noRent = rule("x").copy(excludedCategories = listOf("rent"))
-        assertEquals(setOf("rent"), notEarned(cashback("a"), noRent))
-        assertEquals(emptySet<String>(), notEarned(cashback("a").copy(eligibleCategories = listOf("rent")), noRent))
-        assertEquals(emptySet<String>(), notEarned(noRent.copy(effectiveTo = LocalDate.parse("2026-12-22"))))
+    fun `what the bank says for the whole card counts unless a rule earns on that category by name`() {
+        val stated = NotEarned(listOf("rent"), listOf("6513"), emptyList())
+        assertEquals(setOf("rent"), notEarned(cashback("a"), stated = stated), "a rate on everything does not take it away")
+        assertEquals(setOf("rent"), notEarned(stated = stated), "also with no rule at all")
+        assertEquals(emptySet<String>(), notEarned(cashback("a").copy(eligibleCategories = listOf("rent")), stated = stated))
+        assertEquals(setOf("fuel", "rent"), notEarned(cashback("a").copy(excludedCategories = listOf("fuel")), stated = stated))
+    }
+
+    @Test
+    fun `its codes are those the earning rules and the card leave out, each once`() {
+        val a = cashback("a").copy(mccExclude = listOf("5541", "6513"))
+        val b = cashback("b", bp = 200).copy(eligibleCategories = listOf("travel"), mccInclude = listOf("3000-3299"))
+        val gate = milestone("m").copy(mccExclude = listOf("7995"), mccInclude = listOf("5411"))
+        val on = notEarnedOn(a, b, gate, stated = NotEarned(emptyList(), listOf("6513", "8999"), emptyList()))
+        assertEquals(listOf("5541", "6513", "8999"), on.codes.toList())
+        assertEquals(setOf("3000-3299"), on.countedCodes)
     }
 
     @Test

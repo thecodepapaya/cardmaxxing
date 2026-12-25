@@ -27,10 +27,10 @@ object CardsPreviewStates {
     private val now = FakeData.NOW
     private val today = FakeData.TODAY
 
-    private fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances, bankSenders: BankSenderList = BankSenderList.EMPTY): CardsUiState =
+    private fun build(catalog: CatalogSnapshot, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances, bankSenders: BankSenderList = BankSenderList.EMPTY): CardsUiState =
         CardsPresenter.build(
             catalog, instruments, balances, now, today,
-            events = FakeData.events, cycles = FakeData.cycles, entitlements = FakeData.entitlements.takeIf { catalog != null }, bankSenders = { bankSenders },
+            events = FakeData.events, cycles = FakeData.cycles, entitlements = FakeData.entitlements, bankSenders = { bankSenders },
         )
 
     val loading = CardsUiState()
@@ -41,9 +41,6 @@ object CardsPreviewStates {
 
     /** Nothing detected yet (fresh install, no bank SMS). */
     val empty: CardsUiState = build(FakeData.catalog, emptyList(), emptyList())
-
-    /** The catalog has not downloaded yet: names fall back to the kind; a new card can still be answered for. */
-    val noCatalog: CardsUiState = build(null, FakeData.instruments)
 
     /** First SMS read, nothing mapped yet: only the found card. */
     val onlyNew: CardsUiState = build(FakeData.catalog, FakeData.instruments.filter { it.id == FakeData.NEW_CARD }, emptyList())
@@ -103,9 +100,6 @@ object CardsPreviewStates {
     /** The new credit card of [busy], with a long list to choose from. */
     val newCard: InstrumentRow get() = busy.newlyDetected.first { it.id == FakeData.NEW_CARD }
 
-    /** The new card of [noCatalog]: nothing to choose from yet. */
-    val newCardNoCatalog: InstrumentRow get() = noCatalog.newlyDetected.first()
-
     // ----- Any bank, any card (P36) ---------------------------------------------------------------------------------
 
     /**
@@ -126,22 +120,13 @@ object CardsPreviewStates {
      */
     val unknownBanks: CardsUiState = build(FakeData.catalog, FakeData.instruments + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard)
 
-    /** No list of cards on the phone, and only cards of banks nobody listed. Everything but benefits works. */
-    val withoutList: CardsUiState = build(null, listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard), emptyList())
-
-    /** A fresh install with no list of cards and no cards: "Add a card" is still there. */
-    val emptyWithoutList: CardsUiState = build(null, emptyList(), emptyList())
-
     /** The card found in "TDWTRB" messages, as "Which card is this?" opens for it. */
     val cardFromMessages: InstrumentRow get() = unknownBanks.newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
-
-    /** That card with no list of cards on the phone. */
-    val cardFromMessagesWithoutList: InstrumentRow get() = withoutList.newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
 
     // ----- The suggested bank (P76) ---------------------------------------------------------------------------------
 
     /** What the app ships about banks' headers, with one invented bank the list of cards does not have. */
-    private val bankSenders = BankSenderList.read(BankSenderList.write(mapOf("tidewater-bank" to ("Tidewater" to listOf("TDWTRB"))), 2026_12_25))
+    private val bankSenders = BankSenderList.of("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")))
 
     private fun foundIn(issuerId: String): InstrumentRow {
         val card = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(issuerId = issuerId)

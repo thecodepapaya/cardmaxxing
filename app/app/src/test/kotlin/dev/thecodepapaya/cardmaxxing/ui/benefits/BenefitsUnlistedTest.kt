@@ -23,7 +23,7 @@ class BenefitsUnlistedTest {
     private val typed = FakeUiSource.typedBankCard
     private val fromMessages = FakeUiSource.cardFromMessages
 
-    private fun build(cards: List<Instrument>, entitlements: EntitlementState? = null, catalog: CatalogSnapshot? = this.catalog) =
+    private fun build(cards: List<Instrument>, entitlements: EntitlementState? = null, catalog: CatalogSnapshot = this.catalog) =
         BenefitsPresenter.build(catalog, cards, entitlements, "", f.TODAY)
 
     @Test fun allUnlistedIsNoBenefitsListedYetWithNothingToAnswer() {
@@ -70,8 +70,6 @@ class BenefitsUnlistedTest {
         val s = build(listOf(gone))
         assertEquals(1, s.unmappedCards)
         assertFalse(s.entitlementsPending)
-        // With no list on the phone a stored product stands.
-        assertEquals(0, build(listOf(gone), catalog = null).unmappedCards)
         assertEquals(0, build(listOf(gone.copy(archived = true))).unmappedCards)
         assertEquals(0, build(f.instruments.filterNot { it.isCard }).unmappedCards)
     }
@@ -86,11 +84,4 @@ class BenefitsUnlistedTest {
         assertTrue(s.hasCards)
     }
 
-    @Test fun withNoListOfCardsTheScreenWaitsForItAndNothingElse() {
-        val s = BenefitsSamples.withoutCatalog
-        assertFalse(s.catalogReady)
-        assertFalse(s.isEmpty)
-        assertFalse(s.entitlementsPending)
-        assertTrue(s.hasCards)
-    }
 }

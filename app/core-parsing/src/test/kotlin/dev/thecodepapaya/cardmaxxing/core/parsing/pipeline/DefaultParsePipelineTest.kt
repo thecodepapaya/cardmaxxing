@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
+import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -38,6 +41,13 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -61,6 +71,7 @@ class DefaultParsePipelineTest {
     private val resolver = FakeResolver()
     private val store = FakeRawStore()
     private var scrubber: Scrubber = RuleScrubber()
+    private var scrubRules: () -> ScrubRules = { bundledScrubRules }
 
     private val senders = RegistrySenderFilter(
         listOf(
@@ -70,6 +81,7 @@ class DefaultParsePipelineTest {
     )
 
     private fun pipeline(withLlm: Boolean = true, filter: SenderFilter = senders, at: Instant = now) = DefaultParsePipeline(
+        scrubRules = { scrubRules() },
         senderFilter = filter,
         templateEngine = engine,
         templateRepository = templates,
@@ -544,6 +556,7 @@ class DefaultParsePipelineTest {
         val promo = sms.copy(senderHeader = "VM-SMPLAD-P")
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), pipeline(filter = plain).process(promo, ParseMode.ON_ARRIVAL))
         val withLookup = DefaultParsePipeline(
+            scrubRules = { bundledScrubRules },
             senderFilter = plain, templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
             llm = null, guard = guard, scrubber = scrubber, consent = consent, backend = backend,
             instrumentResolver = resolver, eventFactory = FakeEventFactory(), store = store,
@@ -608,13 +621,39 @@ class DefaultParsePipelineTest {
         assertEquals(64, expected.length)
     }
 
+    // -------------------------------------------------------------------------------------------- the pack's scrub rules
+
+    /** The bundled rules with [edit] on their list of rules. */
+    private fun rules(edit: (List<JsonElement>) -> List<JsonElement>): ScrubRules {
+        val file = Json.parseToJsonElement(BundledPack.read("scrub_rules.json").toString(Charsets.UTF_8)).jsonObject
+        return ScrubRules.parse(JsonObject(file + ("rules" to JsonArray(edit(file.getValue("rules").jsonArray)))).toString().toByteArray())
+    }
+
+    private suspend fun uploads(scrubbed: String): Boolean {
+        scrubber = Scrubber { ScrubResult(scrubbed, emptyList()) }
+        store.raws.clear()
+        backend.requests.clear()
+        pipeline(withLlm = false).process(sms, ParseMode.ON_ARRIVAL)
+        return backend.requests.isNotEmpty()
+    }
+
     @Test
-    fun `upload guard`() {
-        assertTrue(DefaultParsePipeline.safeToUpload(ScrubResult("Rs.{AMT} on card {CARD4} at 123", emptyList())))
-        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("card 4821", emptyList())))
-        // The shared rules (docs/specs/scrub-check.md), not just ASCII digit runs.
-        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("card XX४८२१", emptyList())))
-        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("Rs.500 sent to x@ybl", emptyList())))
-        assertFalse(DefaultParsePipeline.safeToUpload(ScrubResult("Rs.{AMT}\u00A0spent", emptyList())))
+    fun `the rules in use decide what may be uploaded, looser or stricter`() = runTest {
+        assertTrue(uploads("Rs.{AMT} on card {CARD4} at 123"))
+        for (text in listOf("card 4821", "card XX४८२१", "Rs.500 sent to x@ybl", "Rs.{AMT}\u00A0spent")) assertFalse(uploads(text), text)
+
+        scrubRules = { rules { all -> all.filterNot { it.jsonObject.getValue("id").jsonPrimitive.content == "digit_run" } } }
+        assertTrue(uploads("card 4821"), "one rule fewer accepts it")
+
+        val noCard = Json.parseToJsonElement("""{"id":"no_card","kind":"reject_match","reason":"unscrubbed_text","message":"names a card","pattern":"card"}""")
+        scrubRules = { rules { it + noCard } }
+        assertFalse(uploads("Rs.{AMT} on card {CARD4} at 123"), "one rule more refuses it")
+    }
+
+    @Test
+    fun `with rules that cannot be read nothing is uploaded and the message waits`() = runTest {
+        scrubRules = { throw IllegalArgumentException("no rules") }
+        assertFalse(uploads("Rs.{AMT} on card {CARD4} at 123"))
+        assertEquals(ParseStatus.IN_REVIEW, store.raws.getValue(id).status)
     }
 }

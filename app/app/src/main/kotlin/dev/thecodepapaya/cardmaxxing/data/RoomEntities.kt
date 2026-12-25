@@ -195,21 +195,26 @@ data class BillingCycleEstimateEntity(
     @ColumnInfo(name = "computed_at") val computedAt: Long,
 )
 
-/** Verified catalog snapshots: the active one and the one before it (catalog-schema.md section 6, step 8). */
-@Entity(tableName = "catalog_snapshots", indices = [Index("active")])
-data class CatalogSnapshotEntity(
+/** The active data pack and the one before it (data-pack.md section 8); none while the bundled pack is active. */
+@Entity(tableName = "packs")
+data class PackEntity(
     @PrimaryKey val version: Long,
-    /** The exact downloaded bytes; re-verified against the envelope on every load. */
-    val content: ByteArray,
-    @ColumnInfo(name = "envelope_json") val envelopeJson: String,
+    /** The signed file as downloaded: checked again whenever the pack is loaded. */
+    val signed: ByteArray,
     @ColumnInfo(name = "installed_at") val installedAt: Long,
-    val active: Boolean,
 ) {
-    override fun equals(other: Any?): Boolean = other is CatalogSnapshotEntity && other.version == version
+    override fun equals(other: Any?): Boolean = other is PackEntity && other.version == version
     override fun hashCode(): Int = version.hashCode()
 }
 
-/** Small key/value state: "template_set_version", "catalog_version", "last_daily_sync_at", "storage_check" (8.1). */
+/** The parts the stored packs name, by hash. Up to 8 MiB each, so they are read in pieces ([PackDao.partPiece]). */
+@Entity(tableName = "pack_parts")
+data class PackPartEntity(@PrimaryKey val sha256: String, val content: ByteArray) {
+    override fun equals(other: Any?): Boolean = other is PackPartEntity && other.sha256 == sha256
+    override fun hashCode(): Int = sha256.hashCode()
+}
+
+/** Small key/value state: "pack_version", "pack_applied", "last_daily_sync_at", "storage_check" (8.1). */
 @Entity(tableName = "sync_state")
 data class SyncStateEntity(
     @PrimaryKey val key: String,

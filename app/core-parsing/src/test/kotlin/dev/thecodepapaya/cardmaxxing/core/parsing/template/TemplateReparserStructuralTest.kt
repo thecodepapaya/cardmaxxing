@@ -11,7 +11,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -69,7 +68,7 @@ class TemplateReparserStructuralTest {
     fun `after a sync a new template replaces the structural parse of its sender's messages`() {
         val store = TemplateStore()
         val reparser = TemplateReparser(engine, store)
-        val applied = store.applySync(TemplateSync(10, listOf(template("tdwtrb-spend-v1", "TDWTRB", 10))), day)
+        val applied = store.apply(TemplatesPart(listOf(template("tdwtrb-spend-v1", "TDWTRB", 10)), emptySet()), day)
         assertEquals(setOf("TDWTRB"), reparser.changedSenders(applied))
 
         val results = reparser.afterSync(applied, messages)
@@ -77,8 +76,8 @@ class TemplateReparserStructuralTest {
         assertEquals("tdwtrb-spend-v1", results.single { it.rawSmsId.value == "structural-tdwtrb" }.report.match?.template?.id)
 
         // A sync that changes nothing selects nothing, and one for another sender leaves these parses alone.
-        assertTrue(reparser.afterSync(store.applySync(TemplateSync(10, emptyList()), day), messages).isEmpty())
-        val other = store.applySync(TemplateSync(20, listOf(template("nwbank-spend-v1", "NWBANK", 20))), day)
+        assertTrue(reparser.afterSync(store.apply(TemplatesPart(emptyList(), emptySet()), day), messages).isEmpty())
+        val other = store.apply(TemplatesPart(listOf(template("nwbank-spend-v1", "NWBANK", 20)), emptySet()), day)
         assertEquals(listOf("pending-lkshor"), reparser.afterSync(other, messages).map { it.rawSmsId.value })
     }
 }

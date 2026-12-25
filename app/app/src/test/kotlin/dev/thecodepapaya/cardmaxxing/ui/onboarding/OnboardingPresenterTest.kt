@@ -21,12 +21,9 @@ class OnboardingPresenterTest {
 
     private fun build(
         permission: PermissionStatus,
-        catalog: Boolean = true,
-        templates: Boolean = true,
         backfill: BackfillProgress = BackfillProgress.NotStarted,
-        syncError: String? = null,
         found: Found = Found(),
-    ) = OnboardingPresenter.build(permission, SetupProgress(catalog, templates, backfill), syncError, found)
+    ) = OnboardingPresenter.build(permission, SetupProgress(backfill), found)
 
     private fun card(n: Int) = FoundCard(InstrumentId("c$n"), "000$n", "Card $n")
     private val thisMonth = FoundSpend("₹42,310", "Spent this month", thisMonth = true)
@@ -45,14 +42,10 @@ class OnboardingPresenterTest {
         val denied = build(PermissionStatus.NOT_GRANTED)
         assertEquals(Tone.Warning, denied.notice?.tone)
         assertEquals(OnboardingAction.RequestPermission, denied.primary.action)
-        // One thing to do: the button asks again. If Android has stopped asking, that tap leads to the state below.
-        assertNull(denied.notice?.action)
         val blocked = build(PermissionStatus.PERMANENTLY_DENIED)
         assertEquals(Tone.Warning, blocked.notice?.tone)
         assertEquals(OnboardingAction.OpenSettings, blocked.primary.action)
         assertEquals("Open settings", blocked.primary.label)
-        // The primary button already opens settings; a second banner action would only repeat it.
-        assertNull(blocked.notice?.action)
     }
 
     @Test fun setupShowsTheUsersMoneyNotMessageCounts() {
@@ -105,11 +98,8 @@ class OnboardingPresenterTest {
         assertFalse(build(PermissionStatus.GRANTED, backfill = BackfillProgress.Running(400, null)).inbox.body!!.contains("battery"))
         // Reading needs no list of cards and no connection, so neither is given as what it waits for.
         for (b in listOf(BackfillProgress.NotStarted, BackfillProgress.Running(0, null))) {
-            for (err in listOf(null, "offline")) {
-                val s = build(PermissionStatus.GRANTED, catalog = false, templates = false, backfill = b, syncError = err)
-                assertEquals(build(PermissionStatus.GRANTED, backfill = b).inbox, s.inbox)
-                assertFalse(s.inbox.body!!, Regex("online|connect|internet", RegexOption.IGNORE_CASE).containsMatchIn(s.inbox.body!!))
-            }
+            val body = build(PermissionStatus.GRANTED, backfill = b).inbox.body!!
+            assertFalse(body, Regex("online|connect|internet", RegexOption.IGNORE_CASE).containsMatchIn(body))
         }
     }
 
@@ -168,27 +158,11 @@ class OnboardingPresenterTest {
         assertEquals("Almost there", s.title)
     }
 
-    @Test fun syncErrorFailsOnlyMissingDownloadsAndShowsRetryBanner() {
-        val s = build(PermissionStatus.GRANTED, catalog = false, templates = true, backfill = BackfillProgress.Running(0, null), syncError = "offline")
-        assertEquals(StepState.FAILED, s.steps[0].state)
-        assertEquals(StepState.DONE, s.steps[1].state)
-        assertEquals(OnboardingAction.Retry, s.notice?.action?.action)
-        // Nothing on the page waits for the connection, so it is a note, not an error, and reading goes on.
-        assertEquals(Tone.Warning, s.notice?.tone)
-        assertEquals("Can't connect right now", s.notice?.title)
-        assertTrue(s.notice!!.body.startsWith("Connect to the internet to see your cards' benefits."))
-        assertTrue(s.inbox.busy)
-        assertFalse(s.canFinish)
-        // An error with everything installed changes nothing.
-        assertNull(build(PermissionStatus.GRANTED, syncError = "offline").notice)
-    }
-
     @Test fun receiveOnlySkipsHistoryAndOffersIt() {
         val s = build(PermissionStatus.RECEIVE_ONLY)
         assertEquals(OnboardingPhase.Setup, s.phase)
         assertEquals(InboxKind.Skipped, s.inbox.kind)
         assertEquals(OnboardingAction.RequestPermission, s.inbox.action?.action)
-        assertEquals(StepState.SKIPPED, s.steps[2].state)
         assertTrue(s.canFinish)
     }
 
@@ -205,10 +179,10 @@ class OnboardingPresenterTest {
         assertEquals(FakeData.instruments.count { it.isCard }, f.cards.size)
         assertEquals(FakeData.instruments.count { !it.isCard }, f.accounts)
         // Before this month's messages are read, the latest month found stands in, by name.
-        val later = Found.of(emptyList(), FakeData.events, null, LocalDate.of(2027, 1, 10))
+        val later = Found.of(emptyList(), FakeData.events, FakeData.catalog, LocalDate.of(2027, 1, 10))
         assertEquals("Spent in December 2026", later.spend?.label)
         assertEquals(false, later.spend?.thisMonth)
-        assertNull(Found.of(emptyList(), emptyList(), null, FakeData.TODAY).spend)
+        assertNull(Found.of(emptyList(), emptyList(), FakeData.catalog, FakeData.TODAY).spend)
     }
 
     @Test fun hiddenCardsAreNotPartOfWhatWasFound() {
@@ -216,7 +190,7 @@ class OnboardingPresenterTest {
         val f = Found.of(hidden, FakeData.events, FakeData.catalog, FakeData.TODAY)
         assertEquals("₹5,398", f.spend?.amount)
         assertTrue(f.cards.none { it.id == FakeData.HARBOR })
-        assertNull(Found.of(FakeData.instruments.map { it.copy(archived = true) }, FakeData.events, null, FakeData.TODAY).spend)
+        assertNull(Found.of(FakeData.instruments.map { it.copy(archived = true) }, FakeData.events, FakeData.catalog, FakeData.TODAY).spend)
     }
 
     @Test fun sampleCardsHaveDifferentFaces() {
@@ -259,7 +233,7 @@ class OnboardingPresenterTest {
         }
         val states = OnboardingSamples.all.flatMap { (_, s) ->
             listOf(
-                s.title, s.subtitle, s.primary.label, s.secondary?.label, s.notice?.title, s.notice?.body, s.notice?.action?.label,
+                s.title, s.subtitle, s.primary.label, s.secondary?.label, s.notice?.title, s.notice?.body,
                 s.inbox.label, s.inbox.caption, s.inbox.title, s.inbox.body, s.inbox.action?.label, s.moreCards,
             )
         }
@@ -282,34 +256,7 @@ class OnboardingPresenterTest {
         assertEquals(OnboardingPhase.entries.toSet(), OnboardingSamples.all.map { it.second.phase }.toSet())
     }
 
-    // ----- Any bank, any card: no list of cards, or one without the user's banks -----------------------------------
-
-    @Test fun withNoListOfCardsSetupStillFinishesOnceMessagesAreRead() {
-        val found = OnboardingSamples.doneWithoutList
-        assertTrue(found.canFinish)
-        assertEquals("You're all set", found.title)
-        assertEquals("See my spending", found.primary.label)
-        assertTrue(found.primaryEmphasis)
-        assertEquals(InboxKind.Done, found.inbox.kind)
-        assertEquals("₹42,310", found.inbox.amount)
-        // What is missing is said once, as what the user gets by connecting.
-        assertEquals("Can't connect right now", found.notice?.title)
-        assertEquals(OnboardingAction.Retry, found.notice?.action?.action)
-        // While a download is still on its way the page waits for it.
-        val downloading = build(PermissionStatus.GRANTED, catalog = false, templates = false, backfill = BackfillProgress.Done(10, 2, 0))
-        assertFalse(downloading.canFinish)
-        assertEquals("Finding your spending", downloading.title)
-        assertNull(downloading.notice)
-        // A failed read of the messages still never says it is done.
-        val failed = build(PermissionStatus.GRANTED, catalog = false, backfill = BackfillProgress.Failed("x"), syncError = "offline")
-        assertEquals("Almost there", failed.title)
-    }
-
-    @Test fun onlyTheMessageFormatsMissingDoesNotMentionBenefits() {
-        val s = build(PermissionStatus.GRANTED, catalog = true, templates = false, backfill = BackfillProgress.Done(10, 2, 0), syncError = "offline")
-        assertTrue(s.canFinish)
-        assertFalse(s.notice!!.body.contains("benefits"))
-    }
+    // ----- Any bank, any card: a list of cards without the user's banks -----------------------------------
 
     @Test fun cardsOfBanksNobodyListedShowLikeAnyOther() {
         val listed = OnboardingSamples.done
@@ -323,7 +270,7 @@ class OnboardingPresenterTest {
 
     @Test fun foundNamesCardsWithNoListAndNoKnownBankWithoutSayingUnknown() {
         val cards = listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard, FakeUiSource.unlistedCard)
-        for (catalog in listOf(null, FakeData.catalog, FakeData.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()))) {
+        for (catalog in listOf(FakeData.catalog, FakeData.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()))) {
             val found = Found.of(cards, FakeData.events, catalog, FakeData.TODAY)
             assertEquals(3, found.cards.size)
             for (c in found.cards) {

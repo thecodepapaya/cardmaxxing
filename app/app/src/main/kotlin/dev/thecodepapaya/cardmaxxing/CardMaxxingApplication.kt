@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.Context
 import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
 import dev.thecodepapaya.cardmaxxing.llm.OnDeviceLlmProvider
-import dev.thecodepapaya.cardmaxxing.net.SyncCoordinator
+import dev.thecodepapaya.cardmaxxing.net.PackSync
 import dev.thecodepapaya.cardmaxxing.net.SyncGraphProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -17,12 +17,12 @@ class CardMaxxingApplication : Application(), SyncGraphProvider, OnDeviceLlmProv
         super.onCreate()
         container = AppContainer(this)
         // Open the encrypted database and build the SMS graph off the main thread, before a receiver or worker needs it.
-        // After an update the accounts stored twice become one now, not with the next message.
-        container.appScope.launch(Dispatchers.IO) { container.sms?.settleAccounts() }
+        // A new pack or accounts stored twice are dealt with now, not with the next message.
+        container.appScope.launch(Dispatchers.IO) { container.warmUp() }
     }
 
     /** For DailySyncWorker. */
-    override fun syncCoordinator(): SyncCoordinator? = container.syncCoordinator()
+    override fun packSync(): PackSync? = container.packSync()
 
     /** For ModelDownloadWorker. */
     override fun geminiNanoLlm(): GeminiNanoLlm = container.geminiNano

@@ -223,14 +223,13 @@ fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
 fun screenProblems(screens: Screens, world: GenWorld, kept: List<GenMessage>): List<String> {
     val problems = mutableListOf<String>()
     val active = screens.instruments.filterNot { it.archived }
-    val listed = screens.catalog?.senders.orEmpty().mapTo(HashSet()) { it.key }
+    val listed = screens.catalog.senders.mapTo(HashSet()) { it.key }
     val wantSpent = Format.money(spentThisMonth(kept, screens.instruments, listed))
     if (screens.home.spent?.amount != wantSpent) problems += "Home says ${screens.home.spent?.amount} spent this month, the messages add up to $wantSpent"
     if (screens.home.loading || screens.home.error != null) problems += "Home did not load: ${screens.home.error}"
     if (screens.cards.loading || screens.cards.error) problems += "Cards did not load"
     if (screens.benefits.loading || screens.benefits.error) problems += "Benefits did not load"
     if (screens.home.hasInstruments != active.isNotEmpty()) problems += "Home hasInstruments=${screens.home.hasInstruments} with ${active.size} cards"
-    if (screens.home.catalogReady != (screens.catalog != null) || screens.benefits.catalogReady != (screens.catalog != null)) problems += "catalogReady is wrong"
 
     // The one count behind every "Which card is this?".
     val unanswered = active.count { screens.names.needsAnswer(it) }

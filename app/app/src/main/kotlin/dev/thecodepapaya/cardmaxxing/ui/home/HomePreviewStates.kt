@@ -79,10 +79,6 @@ object HomePreviewStates {
     fun empty(): HomeUiState =
         HomePresenter.build(f.catalog, emptyList(), emptyList(), emptyList(), null, 0, f.TODAY)
 
-    /** Cards known from SMS, but the catalog has not downloaded yet, so no benefits can be counted. */
-    fun catalogPending(): HomeUiState =
-        HomePresenter.build(null, f.instruments, f.events, f.cycles, null, 0, f.TODAY)
-
     /** Catalog installed and cards seen, but none matched to a product, so there are no benefit totals. */
     fun noBenefits(): HomeUiState =
         HomePresenter.build(f.catalog, f.instruments.map { it.copy(productId = null) }, f.events, f.cycles, null, 0, f.TODAY)
@@ -113,12 +109,6 @@ object HomePreviewStates {
         val cards = settledCards + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard
         return HomePresenter.build(f.catalog, cards, f.events, f.cycles, f.entitlements, 0, f.TODAY)
     }
-
-    /** No list of cards on the phone and only cards of banks nobody listed: spending shows, benefits wait. */
-    fun withoutCatalog(): HomeUiState = HomePresenter.build(
-        null, listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard),
-        unlistedSpends.map { it.copy(instrumentId = FakeUiSource.FROM_MESSAGES) }, emptyList(), null, 0, f.TODAY,
-    )
 
     /** First launch while past messages are still being read and no card has been found yet. */
     fun reading(): HomeUiState = empty().copy(readingMessages = true)

@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.data
 
 import dev.thecodepapaya.cardmaxxing.data.repository.CategoryOverrideRepository
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.CatalogMerchantCategories
@@ -37,8 +38,10 @@ class CategoryOverrideRepositoryTest {
     private val scope = CoroutineScope(Dispatchers.IO)
     private val pv = ParserVersion(1, 120)
 
+    private val pack = TestPacks.pack(parts = TestPacks.parts(TestPacks.noCatalog.copy(spendCategories = FakeData.catalog.spendCategories)))
+
     /** The categoriser keys merchants the way the event factory does. */
-    private val keyer = CatalogMerchants().apply { update(FakeData.catalog) }
+    private val keyer = CatalogMerchants { pack }
     private val kettle = keyer.keyFor("BLUE KETTLE CAFE")!!
     private val mart = keyer.keyFor("CORNER MART")!!
 
@@ -102,9 +105,9 @@ class CategoryOverrideRepositoryTest {
         reopened.load()
         assertEquals(CategoryOverride(kettle, "travel"), reopened.get(kettle))
 
-        val merchants = CatalogMerchants(reopened).apply { update(FakeData.catalog) }
+        val merchants = CatalogMerchants(reopened) { pack }
         assertEquals("travel", merchants.normaliser.category(merchants.keyFor("Blue Kettle Cafe"), null))
-        assertEquals(merchants.normaliser.category(mart, null), CatalogMerchants().apply { update(FakeData.catalog) }.normaliser.category(mart, null))
+        assertEquals(merchants.normaliser.category(mart, null), CatalogMerchants { pack }.normaliser.category(mart, null))
     }
 
     @Test
@@ -135,8 +138,8 @@ class CategoryOverrideRepositoryTest {
     fun theUiCorrectionChecksTheCategoryAgainstTheInstalledCatalog() = runBlocking {
         store(listOf(spend("sms:k1:0", 1, kettle, null)))
         val repo = CategoryOverrideRepository(db, scope, clock)
-        val merchants = CatalogMerchants(repo)
-        val ui = CatalogMerchantCategories(merchants, repo) { FakeData.catalog }
+        val merchants = CatalogMerchants(repo) { pack }
+        val ui = CatalogMerchantCategories(merchants, repo)
 
         try {
             ui.setCategory(kettle, "not-a-category")
@@ -147,13 +150,7 @@ class CategoryOverrideRepositoryTest {
 
         assertEquals(1, ui.setCategory("BLUE KETTLE CAFE", "dining"))
         assertEquals("dining", (data.events.getAll().single() as Spend).category)
-        // The categoriser was moved onto the catalog, so the next message of the merchant gets the correction.
+        // The next message of the merchant gets the correction.
         assertEquals("dining", merchants.normaliser.category(kettle, null))
-
-        try {
-            CatalogMerchantCategories(merchants, repo) { null }.setCategory(kettle, "dining")
-            fail("accepted without a catalog")
-        } catch (expected: IllegalStateException) {
-        }
     }
 }

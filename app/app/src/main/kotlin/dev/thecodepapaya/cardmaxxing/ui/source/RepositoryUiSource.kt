@@ -26,7 +26,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedNetwork
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
@@ -42,6 +41,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.StoreInstrumentResolver
 import java.time.Clock
@@ -70,8 +70,8 @@ import kotlinx.coroutines.flow.map
  * [RepositoryUiSource].
  */
 interface UiHooks {
-    /** The active catalog snapshot, verified and decoded (catalog-schema.md 6); null before the first install. */
-    val catalog: Flow<CatalogSnapshot?>
+    /** The active data pack's catalog, decoded. */
+    val catalog: Flow<CatalogSnapshot>
     val setupProgress: Flow<SetupProgress>
     val onboardingDone: Flow<Boolean>
     val syncRunning: Flow<Boolean> get() = flowOf(false)
@@ -135,7 +135,7 @@ class RepositoryUiSource(
     /** Removes a payment a second sender also reported (P34); null leaves such pairs in. */
     crossSenderDeduplicator: CrossSenderDeduplicator? = null,
     /** The banks' headers and names the app ships (D104), for a bank the installed list does not have. */
-    private val bankSenders: () -> BankSenderList = { CurrentBankSenders.shared.list },
+    private val bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -146,7 +146,7 @@ class RepositoryUiSource(
     override val instruments: Flow<List<Instrument>> = store.observeInstruments().shared(scope)
     override val movedCards: Flow<Map<InstrumentId, InstrumentId>> =
         combine(store.observeMerges(), instruments) { merges, cards -> movedCards(merges, cards) }.distinctUntilChanged()
-    override val catalog: Flow<CatalogSnapshot?> = hooks.catalog.shared(scope)
+    override val catalog: Flow<CatalogSnapshot> = hooks.catalog.shared(scope)
 
     override val banks: Flow<List<BankChoice>> = catalog.map { bankChoices(it) }.distinctUntilChanged()
 
@@ -177,8 +177,8 @@ class RepositoryUiSource(
         listedKeys(list, once)
     }.distinctUntilChanged()
 
-    private fun listedKeys(list: CatalogSnapshot?, once: Set<String>): Set<String> =
-        list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key } + once
+    private fun listedKeys(list: CatalogSnapshot, once: Set<String>): Set<String> =
+        list.senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key } + once
 
     /** Sender key and arrival time of a stored message; neither ever changes, so they are read once. */
     private val arrivals = ConcurrentHashMap<RawSmsId, Pair<String, Instant>>()
@@ -230,7 +230,7 @@ class RepositoryUiSource(
 
     override val entitlements: Flow<EntitlementState?> =
         combine(catalog, instruments, events, billingCycles, this.today) { cat, inst, ev, cycles, day ->
-            cat?.let { benefitsEngine.evaluate(it, inst, statementDays(inst, cycles), ev, day) }
+            benefitsEngine.evaluate(cat, inst, statementDays(inst, cycles), ev, day)
         }.shared(scope)
 
     override val reviewQueue: Flow<List<ReviewEntry>> = store.observeOpenReview().map { items ->
@@ -248,9 +248,9 @@ class RepositoryUiSource(
         store.observeLastDailySyncAt(), hooks.syncRunning, hooks.lastSyncError, catalog, templatesTouched,
     ) { last, running, error, _, _ ->
         SyncStatus(
-            templateSetVersion = store.templateSetVersion(),
+            packVersion = store.packVersion(),
+            packCreatedAt = store.packCreatedAt(),
             templateCount = store.templateCount(),
-            catalogVersion = store.catalogVersion(),
             lastSyncAt = last,
             lastError = error,
             running = running,
@@ -258,7 +258,7 @@ class RepositoryUiSource(
     }
 
     override val spendCategories: Flow<List<SpendCategory>> =
-        catalog.map { it?.spendCategories.orEmpty() }.distinctUntilChanged()
+        catalog.map { it.spendCategories }.distinctUntilChanged()
 
     override suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean {
         val corrections = merchantCategories
@@ -341,7 +341,7 @@ class RepositoryUiSource(
      * messages suggested (8.7, "The user names another bank"). Returns the id that holds the card now and whether two
      * cards became one.
      */
-    private suspend fun takeBank(card: Instrument, issuerKey: String, list: CatalogSnapshot?): Pair<InstrumentId, Boolean> {
+    private suspend fun takeBank(card: Instrument, issuerKey: String, list: CatalogSnapshot): Pair<InstrumentId, Boolean> {
         if (card.issuerId == issuerKey) return card.id to false
         val result = store.rekey(card.id, issuerKey, byUser = true, remember = card.issuerId in messageBanks(card, list))
         return (result.id ?: card.id) to (result is RekeyResult.Merged)
@@ -351,17 +351,17 @@ class RepositoryUiSource(
      * The issuers whose senders wrote about [card]. Only such a bank is remembered when the user names another: one picked by
      * mistake, or for a card added by hand, never wrote about it, and its messages are about other cards.
      */
-    private suspend fun messageBanks(card: Instrument, list: CatalogSnapshot?): Set<String> {
+    private suspend fun messageBanks(card: Instrument, list: CatalogSnapshot): Set<String> {
         val messages = store.events().filter { it.instrumentId == card.id }.mapNotNullTo(HashSet()) { (it.source as? EventSource.Sms)?.rawSmsId }
         card.discoveredFrom?.let(messages::add)
-        val senders = list?.senders.orEmpty()
+        val senders = list.senders
         val issuers = bankSenders().under(senders) + senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
         return store.arrivals(messages.toList()).values.mapNotNullTo(HashSet()) { (sender, _) -> issuers[sender] }
     }
 
     override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId {
         val list = hooks.catalog.first()
-        val product = requireNotNull(list?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        val product = requireNotNull(list.products.firstOrNull { it.id == productId }) { "unknown product" }
         var merged = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
@@ -378,7 +378,7 @@ class RepositoryUiSource(
     @Deprecated("Use chooseProduct(id, productId), which returns the card's id after a merge; markUnlisted for a card that is not listed.")
     override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
         // A product the installed list does not hold is stored as given, as before: only the list can say whose it is.
-        if (productId != null && hooks.catalog.first()?.products?.any { it.id == productId } == true) {
+        if (productId != null && hooks.catalog.first().products.any { it.id == productId }) {
             chooseProduct(id, productId)
         } else {
             store.setProduct(id, productId)
@@ -386,9 +386,9 @@ class RepositoryUiSource(
     }
 
     /** The issuer key a card gets from the bank name [typed], or null when it keeps the one it has. */
-    private fun keyForTyped(card: Instrument, typed: String, list: CatalogSnapshot?): String? {
+    private fun keyForTyped(card: Instrument, typed: String, list: CatalogSnapshot): String? {
         fun isNamed(issuerId: String): Boolean {
-            val listed = list?.issuers?.firstOrNull { it.id == issuerId }
+            val listed = list.issuers.firstOrNull { it.id == issuerId }
             return namesBank(typed, listOfNotNull(listed?.shortName, listed?.name, bankSenders().names[issuerId]))
         }
         val now = card.issuerId ?: return null
@@ -400,7 +400,7 @@ class RepositoryUiSource(
     /** The parts of [markUnlisted] and [setCardDetails] that say which bank a card is from. [noBank]: the typed name is taken away. */
     private suspend fun describe(id: InstrumentId, bank: BankRef?, noBank: Boolean = false, change: (Instrument, merged: Boolean) -> Instrument): InstrumentId {
         val typedBank = (bank as? BankRef.Typed)?.let(::typedBankName)
-        val list = if (bank == null && !noBank) null else hooks.catalog.first()
+        val list = hooks.catalog.first()
         val listedBank = (bank as? BankRef.Listed)?.let { requireListedBank(it, list) }
         var merged = false
         val now = store.transaction {
@@ -516,10 +516,10 @@ class RepositoryUiSource(
             estimator: BillingCycleEstimator,
             instruments: List<Instrument>,
             events: List<Event>,
-            catalog: CatalogSnapshot?,
+            catalog: CatalogSnapshot,
             today: LocalDate,
         ): List<BillingCycleEstimate> {
-            val issuers = catalog?.issuers?.associateBy { it.id }.orEmpty()
+            val issuers = catalog.issuers.associateBy { it.id }
             return instruments.filterNot { it.archived }.map { i -> estimator.estimate(i, events, i.issuerId?.let(issuers::get), today) }
         }
 

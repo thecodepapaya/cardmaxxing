@@ -5,8 +5,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.BenefitRule
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Cap
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Citation
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendGate
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import org.junit.Assert.assertNotNull
@@ -116,6 +118,32 @@ class CatalogSchemaCheckTest {
         assertProblem(sample.copy(issuers = listOf(issuer.copy(typicalGraceDays = 61)) + sample.issuers.drop(1)), "grace")
         val lounge = sample.lounges.first()
         assertProblem(sample.copy(lounges = listOf(lounge.copy(programmeIds = emptyList())) + sample.lounges.drop(1)), "no programme_ids")
+    }
+
+    private fun notEarned(categories: List<String> = emptyList(), mcc: List<String> = emptyList(), citations: List<Citation> = sample.issuers.first().citations) =
+        sample.copy(products = listOf(sample.products.first().copy(notEarned = NotEarned(categories, mcc, citations))) + sample.products.drop(1))
+
+    @Test
+    fun merchantCodes() {
+        val r = ruleOf(BenefitType.CASHBACK)
+        for (good in listOf(listOf("5541"), listOf("3000-3350", "5541"))) assertNull(CatalogSchemaCheck.firstProblem(withRule(r, r.copy(mccInclude = good))))
+        for (bad in listOf(listOf("541"), listOf("fuel"), listOf("5542", "5541"), listOf("5541", "5541"), listOf("5542-5541"))) {
+            assertProblem(withRule(r, r.copy(mccInclude = bad)), "mcc_include")
+            assertProblem(withRule(r, r.copy(mccExclude = bad)), "mcc_exclude")
+            assertProblem(notEarned(mcc = bad), "not_earned mcc")
+        }
+        val text = Fixtures.snapshotBytes.toString(Charsets.UTF_8)
+        val empty = CoreJson.parseToJsonElement(text.replaceFirst("\"benefit_type\"", "\"mcc_include\": [], \"benefit_type\""))
+        assertTrue(CatalogSchemaCheck.rawProblem(empty)!!.contains("mcc_include"))
+    }
+
+    @Test
+    fun whatACardEarnsNothingOn() {
+        assertNull(CatalogSchemaCheck.firstProblem(notEarned(listOf("fuel"), listOf("5541"))))
+        assertProblem(notEarned(), "not_earned is empty")
+        assertProblem(notEarned(listOf("Fuel")), "key pattern")
+        assertProblem(notEarned(listOf("rent", "fuel")), "not_earned categories")
+        assertProblem(notEarned(listOf("fuel"), citations = emptyList()), "no citations")
     }
 
     @Test

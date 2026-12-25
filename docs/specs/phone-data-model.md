@@ -16,12 +16,12 @@ Related specs:
 | `:core-model` | `app/core-model` | Kotlin/JVM library, no Android dependency | Everything in sections 2 to 9 |
 | `:app` | `app/app` | Android application | Room entities (section 10), DAOs, WorkManager jobs, UI, and implementations of the interfaces that need Android (`OnDeviceLlm`, `TemplateBackend`) |
 
-Implementations of the pure interfaces (`TemplateEngine`, `Scrubber`, `EventDetector`, `ExtractionGuard`, `SpendAggregator`, `BalanceTracker`, `BillingCycleEstimator`, `UpiDeduplicator`, `BenefitsEngine`, `SnapshotVerifier`) live in JVM modules too, so they run in plain unit tests. Which module holds which implementation is the app scaffold's choice; the interfaces live in `:core-model`.
+Implementations of the pure interfaces (`TemplateEngine`, `Scrubber`, `EventDetector`, `ExtractionGuard`, `SpendAggregator`, `BalanceTracker`, `BillingCycleEstimator`, `UpiDeduplicator`, `BenefitsEngine`) live in JVM modules too, so they run in plain unit tests. Which module holds which implementation is the app scaffold's choice; the interfaces live in `:core-model`.
 
 | Package | Contents |
 |---|---|
 | `dev.thecodepapaya.cardmaxxing.core.model` | Ids, money, instruments, events, raw SMS, template state, review queue, balances, billing cycle, entitlements |
-| `dev.thecodepapaya.cardmaxxing.core.model.catalog` | Catalog snapshot types, signature envelope |
+| `dev.thecodepapaya.cardmaxxing.core.model.catalog` | Catalog snapshot types, the merchant code table |
 | `dev.thecodepapaya.cardmaxxing.core.model.template` | `SmsTemplate`, mirror of template.schema.json |
 | `dev.thecodepapaya.cardmaxxing.core.model.serialization` | Date and instant serializers, `CoreJson`, India time zone |
 | `dev.thecodepapaya.cardmaxxing.core.ports` | Interfaces between modules |
@@ -978,7 +978,7 @@ data class EntitlementState(
 
 ## 7. Catalog types
 
-One-to-one with [catalog.schema.json](catalog.schema.json). The app decodes a snapshot only after `SnapshotVerifier` has checked its bytes.
+One-to-one with [catalog.schema.json](catalog.schema.json). It is the `catalog` part of the data pack: the app decodes it only after the pack's signature and hashes hold, and then checks the schema and the cross-reference rules ([data-pack.md](data-pack.md) sections 2 and 8).
 
 `Catalog.kt`:
 
@@ -1092,10 +1092,16 @@ data class Product(
     @SerialName("upi_capable") val upiCapable: Boolean,
     @SerialName("co_brand") val coBrand: String?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val fees: Fees? = null,
+    /** What the bank says the whole card earns nothing on (D107). For display. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("not_earned") val notEarned: NotEarned? = null,
     val status: ProductStatus,
     val aliases: List<String>,
     val citations: List<Citation>,
 )
+
+/** [mcc] holds codes and ranges as on [BenefitRule.mccInclude]. At least one of the two lists has an item. */
+@Serializable
+data class NotEarned(val categories: List<String>, val mcc: List<String>, val citations: List<Citation>)
 
 @Serializable
 data class SpendCategory(val id: String, val name: String)
@@ -1177,6 +1183,10 @@ data class BenefitRule(
     @SerialName("eligible_categories") val eligibleCategories: List<String>,
     @SerialName("eligible_merchants") val eligibleMerchants: List<String>,
     @SerialName("excluded_categories") val excludedCategories: List<String>,
+    /** Merchant category codes the cited document names as counting: `"6513"`, or a range `"3000-3299"` (D106). For display. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("mcc_include") val mccInclude: List<String> = emptyList(),
+    /** The codes it names as not counting. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("mcc_exclude") val mccExclude: List<String> = emptyList(),
     @SerialName("upi_spend_counts") val upiSpendCounts: Boolean,
     val delivery: Delivery,
     @SerialName("reward_description") val rewardDescription: String?,
@@ -1289,18 +1299,6 @@ data class ChangelogEntry(
     val reason: ChangeReason,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val citation: Citation? = null,
 )
-
-/** Detached signature envelope served next to the snapshot bytes (catalog-schema.md 6). */
-@Serializable
-data class SignatureEnvelope(
-    val format: Int,
-    val algorithm: String,
-    @SerialName("key_id") val keyId: String,
-    @SerialName("snapshot_version") val snapshotVersion: Long,
-    @SerialName("size_bytes") val sizeBytes: Long,
-    val sha256: String,
-    val signature: String,
-)
 ```
 
 ### SmsTemplate
@@ -1394,7 +1392,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import java.time.Instant
 import java.time.LocalDate
@@ -1670,15 +1667,10 @@ sealed interface TemplateBackendResult {
     data class Unavailable(val cause: Throwable?) : TemplateBackendResult
 }
 
-data class TemplateSync(val templateSetVersion: Long, val templates: List<SmsTemplate>)
-
-/** The Go API's template endpoints. Wire format: the API spec and template-format.md. */
-interface TemplateBackend {
+/** The Go API's template endpoint. Wire format: the API spec and template-format.md. */
+fun interface TemplateBackend {
     /** D32: get a template for a scrubbed, unmatched message. */
     suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult
-
-    /** D49, D52: templates newer than sinceVersion (0 on first launch). */
-    suspend fun fetchTemplates(sinceVersion: Long): TemplateSync
 }
 
 // ---------------------------------------------------------------- parse pipeline
@@ -1908,18 +1900,6 @@ fun interface BenefitsEngine {
     ): EntitlementState
 }
 
-// ---------------------------------------------------------------- catalog verification
-
-sealed interface SnapshotVerification {
-    data class Valid(val snapshot: CatalogSnapshot) : SnapshotVerification
-    data class Invalid(val reason: String) : SnapshotVerification
-}
-
-/** catalog-schema.md section 6, steps 1 to 7, in order. Holds the app's public keys by key id. */
-fun interface SnapshotVerifier {
-    fun verify(bytes: ByteArray, envelope: SignatureEnvelope, installedVersion: Long?): SnapshotVerification
-}
-
 /** Instrument kind for a template's funding source and captured fields (template-format.md section 4). Null: no instrument field. */
 fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): InstrumentKind? = when {
     fundingSource == FundingSource.CREDIT_CARD && fields.cardLast4 != null -> InstrumentKind.CREDIT_CARD
@@ -1929,7 +1909,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 }
 ```
 
-> **Target, not built yet (D105, D106):** templates, bank senders, header classes, merchant rules, merchant codes, scrub rules and the catalog all come from one holder, `CurrentPack`. [data-pack.md](data-pack.md) section 8 owns storage, sync, what a changed part sets off, and the floor. It replaces `TemplateSync`, `SnapshotVerifier`'s envelope and the separate bundled files of 8.5.
+**One data pack** (D105). Templates, bank senders, header classes, merchant rules, merchant codes, scrub rules and the catalog are the parts of one `Pack`, held by `CurrentPack`. Code that needs several parts for one message or one screen takes the pack once and uses it to the end. [data-pack.md](data-pack.md) section 8 says how a pack is stored, synced and chosen, and what a changed part sets off.
 
 ### 8.1 Parse order
 
@@ -1969,11 +1949,11 @@ The reason is only ever a first one: a message that has moved on does not go bac
 - An inbox that cannot be read (the provider gives no cursor) is a failed run, tried again later. A waiting row is dropped as deleted only when the inbox was read and the row is not in it.
 - The import's worker retries 3 times with growing delays (1, 2 and 3 minutes), then leaves the rest to the daily batch. Runs that only waited for the database to open, or that the system stopped, are not counted. It starts a charging batch only when something was stored or nothing is waiting.
 - While a failed message waits, the backfill is not finished and setup does not show it as done.
-- The inbox is read again whenever the set of keys the directory knows has grown since the last complete read: a catalog or a template sync that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). That read starts at the first row one of the new keys sent, found from the headers alone; there is none when all their messages are newer than the last read. When rows were given up it starts at the first row, so they are tried again.
+- The inbox is read again whenever the set of keys the directory knows has grown since the last complete read: a pack that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). That read starts at the first row one of the new keys sent, found from the headers alone; there is none when all their messages are newer than the last read. When rows were given up it starts at the first row, so they are tried again.
 - Keys the phone only learned share a read (P41): once the import is done, at most one read in 6 hours is for learned keys alone. Learning a sender on arrival schedules one charging batch 6 hours later (`sms.batch.read_again`, `KEEP`), which reads for every key learned until then. A catalog or template key does not wait. A message already stored is skipped (`ALREADY_STORED`). Several additions while a read runs cause one more read, not one each: a read in progress goes on to the end of the inbox first and is never started over. Rows are not counted as read a second time. An install from before P34 saved no such set of keys and is read again once, at the next app start, so the banks it ignored show up.
 - One backfill runs at a time.
 
-**A sender the server has not verified stays with its template (N6).** `POST /v1/templates/generate` answers with a template whose `senders` include the sender that asked, also an unverified one; the daily sync names verified senders only. So the phone remembers, per directly fetched template, the keys it was fetched for (`sync_state`, `template_asked_by:<template id>`), and a synced version that does not name such a key does not take it off. Once a synced version names it, the mark is dropped, and from then on the server alone decides, removal included.
+**A sender the server has not verified stays with its template (N6).** `POST /v1/templates/generate` answers with a template whose `senders` include the sender that asked, also an unverified one; the data pack names verified senders only. So the phone remembers, per directly fetched template, the keys it was fetched for (`sync_state`, `template_asked_by:<template id>`), and a synced version that does not name such a key does not take it off. Once a synced version names it, the mark is dropped, and from then on the server alone decides, removal included.
 
 **New rules see old messages once (P41).** When `ParserVersion.pipeline` is higher than the one the review queue was last offered to (`sync_state`, `review_offered_to_pipeline`), the next import or charging batch re-parses every open review item once, whatever its reason or number of attempts: declined, rejected by the guard, failed template test, card unknown, out of attempts. It runs in mode `REPARSE`, so it sends nothing and asks nothing, and an item that is still not understood keeps its reason ("Not now" stands). A run that is stopped, or in which every message failed, is repeated.
 
@@ -1987,7 +1967,6 @@ The reason is only ever a first one: a message that has moved on does not go bac
 
 - The import runs as a foreground service of type `dataSync` with a notification (ui-design.md, "Reading past messages"). Android ends an ordinary job's process when the app is swiped away; it leaves a foreground service running. The slow stages stay in the charging batch.
 - Foreground is asked for only while the app is on screen: Android 12+ refuses it otherwise, and a refused request would leave WorkManager holding a wake lock and ignoring stops. In the background, or if Android still refuses, the import runs as an ordinary job, and moves to the foreground when the app is next on screen.
-- With no card list yet, a foreground run waits up to 2 minutes for the download, so cards of listed banks get their bank at once, and then reads the inbox without it (8.5). A run in the background does not wait. Meanwhile the notification says "Getting ready to read your bank messages", with no count.
 - When Android stops it (6 hours of `dataSync` in 24 hours on Android 15+, a job time limit, memory) the job is queued again and goes on from the cursor. A stop does not count as one of the 3 retries.
 - Progress is inbox rows up to the cursor out of all inbox rows. The total is counted once, when a run starts. It is published at most twice a second, as WorkManager progress and in the notification, and saved with the cursor so a reopened app or restarted job shows the right place at once. A batch that was cut short is read again, so the count may go back by up to one batch (200). It never goes back further: while the inbox is read once more for new senders, and while only failed rows are left to try, there is no count (the moving bar), and a finished import ends on the full count. Whichever job reads the inbox publishes its place (`ImportLive`), so the screen and an import waiting for the charging batch keep moving.
 
@@ -2000,7 +1979,7 @@ Dismissing a message ("Skip") resolves its review item, sets `DISMISSED` and del
 
 After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN`), then `EventFactory`. A new card is stored before the parse, because its events refer to it, but only if the user has not settled the message by then; it is announced (`onSaved`) only once the parse is saved. If the save is refused (`onRefused`), a card created for that message is removed again, unless another message is using it, it has events, or the user has changed it. Every parsed `RawSms` records the `ParserVersion` (`pipeline` = the app's parser code version, `templateSet` = the template dataset version held at the time) and `parsedBy`, and template matches update `TemplateLocalState.matched(receivedAt)`.
 
-When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of the added or changed templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
+When a new pack's `templates` part differs (D54), a charging batch calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of its templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
 
 The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41), 5 with names, offers, payments told without a plain verb and amounts due (P41), 6 with accounts known by several endings (P42; a message that names no account can now find the issuer's only one), 7 with the bank-sender list (D104; a message that names no card can now find the bank's only one), 8 with other currencies (P62, 8.8). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
 
@@ -2076,9 +2055,9 @@ Revises D18. The aim: a card from any bank shows up, whether or not anyone has l
 | Else, key in the header-class file (the header list, below) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
 | Else | `Unknown(key, category)` |
 
-Any other suffix letter, or none, is treated as a service or transactional header: the set of letters operators use is not fixed, so only the two that mean "not a transaction" are named. The directory is held in memory and rebuilt when a catalog is installed, a template sync changes `template_senders`, a sender is learned, or a newer bank-sender list is handed over. It works with no catalog at all: then every sender is `TEMPLATE`, `LEARNED`, `BANK_LIST` or `Unknown`. So the inbox import does not need the card list: it still waits up to 2 minutes for it when the app is on screen (8.1), so that listed banks get their names at once, and then reads the inbox without it instead of giving up its turn. Cards found that way carry their bank's issuer id when the bank-sender list has the header, else a `sender:` key until a catalog names their bank (8.7).
+Any other suffix letter, or none, is treated as a service or transactional header: the set of letters operators use is not fixed, so only the two that mean "not a transaction" are named. The directory is held in memory and rebuilt when a new data pack changes the catalog, the templates or the bank-sender list, when a template is stored directly, and when a sender is learned. The catalog may lack a bank: its senders are then `TEMPLATE`, `LEARNED`, `BANK_LIST` or `Unknown`. Cards found that way carry their bank's issuer id when the bank-sender list has the header, else a `sender:` key until a catalog names their bank (8.7).
 
-**The header list** (D102; `HeaderClasses`, `PackedHeaderClasses`, `CurrentHeaderClasses`). Every business header is registered with an access provider to a named business (the "principal entity") for a purpose. The providers publish the whole register as one list, "List of Headers associated with Principal Entities Registered in DLT", linked from each provider's header site; TRAI's header portal lists those sites (`tools/sender-headers/source/README.md`). The list as on 25 December 2026 has 968,169 rows: header, entity name, purpose. The list itself is in neither the repository nor the app, because it names every registered business, sole traders under their own names among them. The app ships one file `tools/sender-headers/gen.py` derives from it: the headers of businesses whose name says that they are no bank, card issuer or payment-account provider, and nothing else. No name, no purpose.
+**The header list** (D102; `HeaderClasses`, `PackedHeaderClasses`, the pack's `sender_headers`). Every business header is registered with an access provider to a named business (the "principal entity") for a purpose. The providers publish the whole register as one list, "List of Headers associated with Principal Entities Registered in DLT", linked from each provider's header site; TRAI's header portal lists those sites (`tools/sender-headers/source/README.md`). The list as on 25 December 2026 has 968,169 rows: header, entity name, purpose. The list itself is in neither the repository nor the app, because it names every registered business, sole traders under their own names among them. The data pack has one file `tools/sender-headers/gen.py` derives from it: the headers of businesses whose name says that they are no bank, card issuer or payment-account provider, and nothing else. No name, no purpose.
 
 The class of a business comes from its name alone, by reviewed lists of words that name no company, with a table for corrections of single names, empty at present (`tools/sender-headers/entity_rules.json`). A refusal by this file cannot be seen or undone on the phone, so a header is in it only when the name says what the business is, never because the name says nothing:
 
@@ -2088,9 +2067,9 @@ The class of a business comes from its name alone, by reviewed lists of words th
 
 *Purpose.* A header registered only as `Promotional` must never found a card or make an event, the same standing as suffix `P`. In the list every such header is a number (93,181 rows), which the first row of the table already refuses, so no business key needs a rule of its own. The generator fails if a list ever registers a header with a letter as promotional only; that is the day this paragraph needs a rule.
 
-The file is asked only about a key that is in no directory. A key the catalog lists, a template names or this phone has already learned keeps its standing whatever the file says: that is how a wrong or outdated entry is put right, by the server listing the sender. With no file, or one this version cannot read, every such sender is `Unknown`, as before.
+The file is asked only about a key that is in no directory. A key the catalog lists, a template names or this phone has already learned keeps its standing whatever the file says: that is how a wrong or outdated entry is put right, by the server listing the sender. A pack whose file cannot be read is refused whole.
 
-**The header-class file** (`sender-headers.bin`, format 1). It describes itself, so the bytes packaged in the app and bytes a server may later publish are the same thing:
+**The header-class file** (`data/pack/sender_headers.bin`, format 1). It describes itself:
 
 | Bytes | Content |
 |---|---|
@@ -2102,32 +2081,19 @@ The file is asked only about a key that is in no directory. A key the catalog li
 
 A key (2 to 12 characters of `0-9A-Z`, normalised as in template-format.md 5.1) is one number: start at 0 and, for each character, multiply by 37 and add 1 to 10 for `0` to `9` or 11 to 36 for `A` to `Z`. No character is 0, so keys of different lengths never share a number, and the largest fits in 63 bits. A reader refuses a file with another magic or version, no date, a difference of 0 (a key twice, or out of order), a count that does not match, or bytes left over. Example: the keys `0` and `A` as on 25 December 2026 are `43 4D 53 48 01 01 35 29 69 00 00 00 02 01 0A`.
 
-The packaged file has 168,409 keys in 287,528 bytes (about 260 KB compressed in the APK). It is read on the first message of a sender in no directory, never at start-up; the bytes are kept as they are with one index entry for every 64 keys (about 32 KB more), and a lookup is a binary search and at most 64 small reads. Everything asks through `CurrentHeaderClasses.shared`, which answers from the packaged copy until it is handed a copy with a later list date (`offer`); a copy that arrives while the app runs takes effect at the next message. Nothing downloads one yet (D102).
+The bundled file has 168,409 keys in 287,528 bytes (about 260 KB compressed in the APK). It is read on the first message of a sender in no directory, or when a downloaded pack is checked, never at start-up of a phone on the bundled pack; the bytes are kept as they are with one index entry for every 64 keys (about 32 KB more), and a lookup is a binary search and at most 64 small reads. A newer pack's copy counts from the next message.
 
-**The bank-sender list** (D104; `BankSenderList`, `CurrentBankSenders`). The app also ships the headers the operators' list registers to card-issuing banks, each under the issuer id the catalog and the seeds use, with the bank's name: what `db/seeds/senders/issuer_headers.json` holds (`db/seeds/senders/README.md` says how it is matched and checked), less the headers the seeds call promotional, because only a catalog can say that. So a bank is known from its first message on a phone with no catalog, or whose catalog does not have that bank yet. It is the floor of the directory:
+**The bank-sender list** (D104; `BankSenderList`, the pack's `bank_senders`). The data pack also has the headers the operators' list registers to card-issuing banks, each under the issuer id the catalog and the seeds use, with the bank's name: what `db/seeds/senders/issuer_headers.json` holds (`db/seeds/senders/README.md` says how it is matched and checked), less the headers the seeds call promotional, because only a catalog can say that. So a bank is known from its first message on a phone whose catalog does not have that bank yet. It is the floor of the directory:
 
-- **The catalog decides first.** A key the catalog lists, under any issuer or as promotional, is the catalog's. A bank the catalog gives any `transactional` or `service` sender for is the catalog's alone: the list adds no header to it, so a header the owner retired is not brought back by a file that ships with the app. Such a header is `Unknown` again, as before D104.
+- **The catalog decides first.** A key the catalog lists, under any issuer or as promotional, is the catalog's. A bank the catalog gives any `transactional` or `service` sender for is the catalog's alone: the list adds no header to it, so a header the owner retired is not brought back by the list. Such a header is `Unknown` again, as before D104.
 - **A template or learned sender keeps its standing** and the rules that go with it, the body test of a learned sender included. Neither says which bank it is, so there the list gives the issuer id.
 - **`BANK_LIST` is read from its first message, and every message is tested.** No second message is needed: the header is the bank's. But a registration says who sends, not what: from the same headers a bank writes about loans, deposits, policies, funds, lockers and KYC, and the detector alone takes many of those for a due reminder, a statement or a change of terms. So each message has to pass the body test of a learned sender (`admitsFromLearned`, below), and one that fails is not stored, queued or offered for sending. The structural extractor loses nothing by it. A message only a template or the phone's model could read (points without an amount, a spend in another currency, a statement notice that names no card) is passed over until the catalog or a template names the sender. "Third parties" (below) holds too: while the sender counts on no card, what nothing could read is deleted, not queued. After that it is queued and offered as a listed sender's is, only with the user's consent. A `-P` message is refused as ever, and a personal number is no business key.
 - **It counts as listed in "Own reports"** (8.7).
 - **A refused sender stays refused.** A learned sender the user refused by hiding its card is left out of the list while the card is hidden. A sender never learned is not refused by hiding, like a listed one.
 
-**The bank-sender file** (`bank-senders.bin`, format 1, written by `tools/sender-headers/gen.py`). Numbers of fixed size are big-endian; LEB128 numbers and packed keys are as in the header-class file:
+**The bank-sender part** (`data/pack/bank_senders.json`, format 1, written by `tools/sender-headers/gen.py`): its shape and what a reader refuses are in [data-pack.md](data-pack.md) section 2. The bundled one has 1,413 headers of 56 issuers. The generator fails when a header is in this part and in the header-class file, or when the seeds give a header to another issuer.
 
-| Bytes | Content |
-|---|---|
-| 0 to 3 | `CMBS` |
-| 4 | Format version, `1`. A reader refuses any other. |
-| 5 to 8 | The date the list is "as on", as the number `YYYYMMDD` |
-| 9 to 10 | The number of issuers |
-| 11 to 14 | The number of headers in all |
-| 15 on | Per issuer, by id: the id and then the name, each as one length byte and that many bytes of UTF-8; its number of headers (LEB128); its packed headers, ascending, each as the LEB128 difference from the one before, the first of each issuer from 0 |
-
-A reader refuses the whole file for another magic or version, no date, an empty id or name, an id with a `:` (a local key), an issuer or a header twice, a key that is no business sender key, a count that does not match, or bytes left over. A phone with a file it cannot read has no list, and works as it did before D104. Example: issuer `ab`, named `A&B`, with the headers `A` and `B`, as on 25 December 2026, is `43 4D 42 53 01 01 35 29 69 00 01 00 00 00 02 02 61 62 03 41 26 42 02 0B 01`.
-
-The packaged file has 1,413 headers of 56 issuers in 3,677 bytes. It is read when the directory is first built, which is before the first message, or when a screen first names a bank the catalog does not have; never at start-up. The generator fails when a header is in this file and in the header-class file, or when the seeds give a header to another issuer. Everything asks `CurrentBankSenders.shared`, which takes a copy with a later list date (`offer`), in effect from the next message; nothing downloads one yet.
-
-**When the list changes what is stored** (an update from an app without it, a newer copy, or a catalog that takes a bank over). At the first use in each process, and whenever what the list adds to the catalog changes, the same step runs as when a catalog arrives (8.7, "Merge"): cards under `sender:<KEY>`, and typed-bank cards its senders reached, take the bank's issuer id and keep their id, history and everything typed. The directory has grown, so the inbox is read once more at the next charging batch (8.1), which finds the banks that had written only once and the bills passed over; held messages of those senders are read in the same batch, and what waits in review is offered to the new rules once (`pipeline` 7). Where a catalog gives a header to another issuer than the list did, a card found under the list's issuer moves to the catalog's, if all its messages came from such headers and the user chose no product for it.
+**When the list changes what is stored** (a newer pack, or an app update that brought one). Whenever the `catalog`, `bank_senders` or `templates` part changes, the same step runs as for a new catalog (8.7, "Merge"): cards under `sender:<KEY>`, and typed-bank cards its senders reached, take the bank's issuer id and keep their id, history and everything typed. The directory has grown, so the inbox is read once more at the next charging batch (8.1), which finds the banks that had written only once and the bills passed over; held messages of those senders are read in the same batch, and what waits in review is offered to the new rules once (`pipeline` 7). Where a catalog gives a header to another issuer than the list did, a card found under the list's issuer moves to the catalog's, if all its messages came from such headers and the user chose no product for it.
 
 **Admission gate** (`AdmissionGate`, for `Unknown` only). The canonical text is tested in memory, lower-cased. It passes when all of these hold:
 
@@ -2249,7 +2215,7 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 
 **Own reports** (`OwnReports`, P41). Any business can write about the user's card; only its bank knows what moved on it. Per card, every event from a message (spend, refund, payment received, fee, balance, bill, reminder) counts only when its sender is one of:
 
-1. where a listed sender has reported on the card: the listed senders, and nobody else. Listed means named by the installed catalog, or by an earlier one installed here (`sync_state`, `listed_senders`), unless the installed one now calls it promotional; or named by the bank-sender list where the catalog leaves the bank to it (8.5, D104), kept in the same set. It has to count so: the card is under the bank's issuer id, so no `sender:` key says whose report is the bank's, and rule 3 would let a shop that wrote first stand in for it. And nothing changes when a catalog later lists the same headers;
+1. where a listed sender has reported on the card: the listed senders, and nobody else. Listed means named by the active pack's catalog, or by an earlier one used here (`sync_state`, `listed_senders`), unless the active one now calls it promotional; or named by the bank-sender list where the catalog leaves the bank to it (8.5, D104), kept in the same set. It has to count so: the card is under the bank's issuer id, so no `sender:` key says whose report is the bank's, and rule 3 would let a shop that wrote first stand in for it. And nothing changes when a catalog later lists the same headers;
 2. where none has: the senders in the card's `countedSenders`; when that is empty, the sender the card was found from (`sender:<KEY>`);
 3. else, on a card added by hand, the sender of the earliest message about it.
 
@@ -2283,7 +2249,7 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 
 | Trigger | What changes |
 |---|---|
-| A catalog is installed, or the bank-sender list is first used or replaced (8.5), that maps sender `KEY` to issuer Y | every `sender:KEY` instrument takes issuer Y, and so does every other card with a local issuer key (a bank the user typed, another sender) that messages from listed senders of exactly one issuer, Y, have reached |
+| A new pack's catalog or bank-sender list (8.5) maps sender `KEY` to issuer Y | every `sender:KEY` instrument takes issuer Y, and so does every other card with a local issuer key (a bank the user typed, another sender) that messages from listed senders of exactly one issuer, Y, have reached |
 | The user picks a product of another bank than the card's | the card takes the product's issuer; a catalog issuer it had goes into `movedFrom` when its senders wrote about the card |
 | The user says which listed bank a card is from | the same, with that issuer |
 | The user types a bank for a `sender:` card | `bankName` only; the key stays, so later messages still find it |
@@ -2367,8 +2333,6 @@ The test is: `engine.evaluate(f.catalog, f.instruments, f.statementDays, f.event
 
 ## 10. Room entities
 
-> **Target (D105):** version 4 adds `packs` and `pack_parts` and drops `catalog_snapshots` ([data-pack.md](data-pack.md) section 8). No user data changes.
-
 Room 3 (`androidx.room3`, 3.0.3) with KSP, on SQLCipher for Android (`net.zetetic:sqlcipher-android` 4.22.0) through its `SQLCipherDriver` passed to `setDriver`, per D33. Room 3 has no SupportSQLite API, so the SQLCipher driver is the integration point. The passphrase is random, generated on first run, wrapped by an Android Keystore key, and Android auto-backup is off for the app (`android:allowBackup="false"`). If SQLCipher's Room 3 driver turns out unusable, fall back to Room 2.8.5 (`androidx.room`) with SQLCipher's `SupportOpenHelperFactory`; the entities stay the same apart from the import package.
 
 Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text, money as paise in INTEGER columns, enums as their `@SerialName` strings, JSON columns as `CoreJson` text.
@@ -2384,13 +2348,13 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `review_queue` | `ReviewItem` | Derived from parsing; resolution is user data. |
 | `balance_anchors` | `BalanceAnchor` | Cache; recomputable from `events`. |
 | `billing_cycle_estimates` | `BillingCycleEstimate` | Cache; recomputable from `events`. |
-| `catalog_snapshots` | Verified snapshot bytes and envelope | The active snapshot and the one before it. |
-| `sync_state` | Template dataset version, catalog version, last sync time; the parser version the review queue was offered to (`review_offered_to_pipeline`), senders a direct template is kept for (`template_asked_by:<id>`), the catalog version the stored categories follow (`categories_of_catalog`), every sender a catalog installed here or the bank-sender list has named (`listed_senders`, 8.7); for a moment, the storage check's row (8.1) | Phone state. |
+| `packs`, `pack_parts` | Signed manifests as downloaded, and the parts they name, by SHA-256 ([data-pack.md](data-pack.md) section 8) | The active pack and the one before it; none while the bundled pack is active. |
+| `sync_state` | The active pack's version (`pack_version`), the part hashes whose follow-up work is done (`pack_applied`), last sync time; the parser version the review queue was offered to (`review_offered_to_pipeline`), senders a direct template is kept for (`template_asked_by:<id>`), every sender a catalog installed here or the bank-sender list has named (`listed_senders`, 8.7); for a moment, the storage check's row (8.1) | Phone state. |
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. |
 | `rupee_amounts` | What the user typed as the rupee value of a payment in another currency (8.8), by event id | User data. Never rebuilt, never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 4, made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 5, made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -2594,21 +2558,26 @@ data class BillingCycleEstimateEntity(
     @ColumnInfo(name = "computed_at") val computedAt: Long,
 )
 
-/** Verified catalog snapshots: the active one and the one before it (catalog-schema.md section 6, step 8). */
-@Entity(tableName = "catalog_snapshots", indices = [Index("active")])
-data class CatalogSnapshotEntity(
+/** The active data pack and the one before it (data-pack.md section 8); none while the bundled pack is active. */
+@Entity(tableName = "packs")
+data class PackEntity(
     @PrimaryKey val version: Long,
-    /** The exact downloaded bytes; re-verified against the envelope on every load. */
-    val content: ByteArray,
-    @ColumnInfo(name = "envelope_json") val envelopeJson: String,
+    /** The signed file as downloaded: checked again whenever the pack is loaded. */
+    val signed: ByteArray,
     @ColumnInfo(name = "installed_at") val installedAt: Long,
-    val active: Boolean,
 ) {
-    override fun equals(other: Any?): Boolean = other is CatalogSnapshotEntity && other.version == version
+    override fun equals(other: Any?): Boolean = other is PackEntity && other.version == version
     override fun hashCode(): Int = version.hashCode()
 }
 
-/** Small key/value state: "template_set_version", "catalog_version", "last_daily_sync_at", "storage_check" (8.1). */
+/** The parts the stored packs name, by hash. Up to 8 MiB each, so they are read in pieces ([PackDao.partPiece]). */
+@Entity(tableName = "pack_parts")
+data class PackPartEntity(@PrimaryKey val sha256: String, val content: ByteArray) {
+    override fun equals(other: Any?): Boolean = other is PackPartEntity && other.sha256 == sha256
+    override fun hashCode(): Int = sha256.hashCode()
+}
+
+/** Small key/value state: "pack_version", "pack_applied", "last_daily_sync_at", "storage_check" (8.1). */
 @Entity(tableName = "sync_state")
 data class SyncStateEntity(
     @PrimaryKey val key: String,

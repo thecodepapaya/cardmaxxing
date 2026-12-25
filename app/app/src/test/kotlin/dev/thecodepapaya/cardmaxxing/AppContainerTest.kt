@@ -1,7 +1,13 @@
 package dev.thecodepapaya.cardmaxxing
 
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
+import dev.thecodepapaya.cardmaxxing.sms.spendTemplate
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -17,7 +23,9 @@ import org.robolectric.annotation.Config
 class AppContainerTest {
     private var failures = 0
     private var opened = 0
-    private val container = AppContainer(RuntimeEnvironment.getApplication()) {
+    private val template = spendTemplate(id = "nwb-cc-spend-v9")
+    private val packs = CurrentPack(TestPacks.pack(3, TestPacks.parts(templates = listOf(template), banks = mapOf("nwb" to listOf("NWBALT")))))
+    private val container = AppContainer(RuntimeEnvironment.getApplication(), packs) {
         if (failures-- > 0) error("keystore busy")
         opened++
         TestDatabase.open(it)
@@ -56,49 +64,18 @@ class AppContainerTest {
     }
 
     @Test
-    fun `the sync coordinator is null while the database does not open, not an error`() {
+    fun `the sync is null while the database does not open, not an error`() {
         failures = 1
-        assertNull(container.syncCoordinator())
-        assertNotNull(container.syncCoordinator())
+        assertNull(container.packSync())
+        assertNotNull(container.packSync())
     }
 
     @Test
-    fun `an installed catalog is announced once it is stored`() = kotlinx.coroutines.runBlocking {
-        val order = mutableListOf<String>()
-        val stored = object : dev.thecodepapaya.cardmaxxing.net.CatalogStore {
-            override suspend fun installedVersion(): Long? = 7
-            override suspend fun install(
-                bytes: ByteArray,
-                envelope: dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope,
-                snapshot: dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot,
-                installedAt: java.time.Instant,
-            ) {
-                order += "stored"
-            }
-        }
-        val store = DirectoryCatalogStore(stored) { order += "announced" }
-        assertEquals(7L, store.installedVersion())
-        assertEquals(emptyList<String>(), order)
-        val snapshot = dev.thecodepapaya.cardmaxxing.ui.preview.FakeData.catalog
-        store.install(ByteArray(0), dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope(1, "ed25519", "k", 7, 0, "", ""), snapshot, java.time.Instant.EPOCH)
-        assertEquals(listOf("stored", "announced"), order)
-    }
-
-    @Test
-    fun `the sms graph reads messages with no catalog installed`() = kotlinx.coroutines.runBlocking {
+    fun `the sms graph reads messages of the pack's banks from the start`() = runBlocking {
         val sms = container.sms!!
-        assertEquals(false, sms.hasCardList())
-        // Only the banks' headers the app ships (D104), wired from the packaged file.
-        val shipped = dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList.bundled.issuers
-        assertEquals(shipped.keys, sms.senders.knownKeys())
-        val (key, bank) = shipped.entries.first()
-        assertEquals(
-            dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict.Known(key, dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding.BANK_LIST, bank),
-            sms.senders.filter.classify("AD-$key-S"),
-        )
-        assertEquals(
-            dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict.Unknown("TDWTRB", 'S'),
-            sms.senders.filter.classify("AD-TDWTRB-S"),
-        )
+        assertEquals("nothing is read before it is asked for", emptySet<String>(), sms.senders.knownKeys())
+        sms.senders.refresh()
+        assertEquals(SenderVerdict.Known("NWBALT", SenderStanding.BANK_LIST, "nwb"), sms.senders.filter.classify("AD-NWBALT-S"))
+        assertEquals(SenderVerdict.Unknown("TDWTRB", 'S'), sms.senders.filter.classify("AD-TDWTRB-S"))
     }
 }

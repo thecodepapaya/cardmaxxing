@@ -7,7 +7,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
-import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.ui.home.HomePresenter
 import java.time.LocalDate
@@ -178,22 +177,6 @@ class SpendPresenterTest {
         // Home and Spend say the same.
         assertEquals(s.total, HomePresenter.build(f.catalog, hidden, f.events, f.cycles, f.entitlements, 0, f.TODAY).spent!!.amount)
         assertFalse(SpendPresenter.build(f.catalog, f.instruments.map { it.copy(archived = true) }, f.events, SpendFilters(), f.TODAY).hasAnyActivity)
-    }
-
-    @Test fun missingCatalogIsOnlyMentionedWhenNothingIsSorted() {
-        assertFalse(SpendPresenter.build(null, f.instruments, f.events, SpendFilters(), f.TODAY).uncategorised)
-        val bare = f.events.map { if (it is Spend) it.copy(category = null) else if (it is Refund) it.copy(category = null) else it }
-        assertTrue(SpendPresenter.build(null, f.instruments, bare, SpendFilters(), f.TODAY).uncategorised)
-        assertFalse(SpendPresenter.build(f.catalog, f.instruments, bare, SpendFilters(), f.TODAY).uncategorised)
-        assertFalse(SpendPresenter.build(null, f.instruments, emptyList(), SpendFilters(), f.TODAY).uncategorised)
-    }
-
-    @Test fun noCatalogIsAPartialStateAndBlocksCorrections() {
-        val s = SpendPresenter.build(null, f.instruments, f.events, SpendFilters(), f.TODAY)
-        assertTrue(s.catalogMissing)
-        assertEquals("₹9,898", s.total)
-        assertTrue(s.categoryChoices.isEmpty())
-        assertTrue(s.transactions.none { it.canRecategorise })
     }
 
     @Test fun firstRunHasNoActivityButAQuietPeriodDoes() {

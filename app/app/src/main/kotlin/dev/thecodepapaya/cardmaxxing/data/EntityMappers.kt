@@ -29,7 +29,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
@@ -310,7 +309,3 @@ fun BillingCycleEstimateEntity.toModel(): BillingCycleEstimate = BillingCycleEst
     nextStatementDate = nextStatementDate?.toLocalDate(),
     nextDueDate = nextDueDate?.toLocalDate(),
 )
-
-fun SignatureEnvelope.toJson(): String = CoreJson.encodeToString(SignatureEnvelope.serializer(), this)
-
-fun signatureEnvelopeFromJson(json: String): SignatureEnvelope = CoreJson.decodeFromString(SignatureEnvelope.serializer(), json)

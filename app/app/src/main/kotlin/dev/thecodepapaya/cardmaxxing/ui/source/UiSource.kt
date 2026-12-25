@@ -30,10 +30,8 @@ import kotlinx.coroutines.flow.map
 /** An open review queue item with its message. The body never leaves the phone; only a scrub preview is shown for upload. */
 data class ReviewEntry(val item: ReviewItem, val sms: RawSms)
 
-/** First-launch progress: catalog and template download, then inbox backfill. */
+/** First-launch progress: the inbox backfill. */
 data class SetupProgress(
-    val catalogInstalled: Boolean,
-    val templatesInstalled: Boolean,
     val backfill: BackfillProgress,
     /** Past messages given up so far, whatever [backfill] is doing now; Settings names them. */
     val missedMessages: Int = 0,
@@ -157,9 +155,11 @@ internal fun requireLast4(last4: String) =
 
 /** What the settings screen shows about the daily sync (D49, D52, D53). */
 data class SyncStatus(
-    val templateSetVersion: Long,
+    /** The active data pack. */
+    val packVersion: Long,
+    /** When the server made that pack (data-pack.md section 10). */
+    val packCreatedAt: Instant,
     val templateCount: Int,
-    val catalogVersion: Long?,
     val lastSyncAt: Instant?,
     val lastError: String?,
     val running: Boolean,
@@ -180,7 +180,7 @@ interface UiSource {
      * user's own answer): the id that is gone to the id the card has now. Since the app started.
      */
     val movedCards: Flow<Map<InstrumentId, InstrumentId>> get() = flowOf(emptyMap())
-    val catalog: Flow<CatalogSnapshot?>
+    val catalog: Flow<CatalogSnapshot>
     val events: Flow<List<Event>>
     val balances: Flow<List<BalanceEstimate>>
     val billingCycles: Flow<List<BillingCycleEstimate>>
@@ -328,7 +328,7 @@ interface UiSource {
      * Empty before a catalog is installed.
      */
     val spendCategories: Flow<List<SpendCategory>>
-        get() = catalog.map { it?.spendCategories.orEmpty() }
+        get() = catalog.map { it.spendCategories }
 
     /**
      * Corrects the spend category of the merchant of transaction [eventId] (a spend or refund) to [categoryId], one

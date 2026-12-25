@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.core.ports.Placeholder
 import java.time.LocalDate
 
@@ -133,9 +134,10 @@ object ReviewPresenter {
 
     /**
      * The shared scrubbed-text check (docs/specs/scrub-check.md), the same one the pipeline and the last check before
-     * upload apply, so Send is offered only for a copy they would let through.
+     * upload apply, so Send is offered only for a copy they would let through. No copy is safe while [rules] cannot be read.
      */
-    fun isUploadSafe(scrubbed: String): Boolean = ScrubRules.shared.check(scrubbed) == null
+    fun isUploadSafe(scrubbed: String, rules: () -> ScrubRules = { CurrentPack.shared.pack.scrubRules }): Boolean =
+        runCatching { rules().check(scrubbed) == null }.getOrDefault(false)
 
     const val CANNOT_SEND = "We couldn't hide everything personal in this one, so we won't send it."
 

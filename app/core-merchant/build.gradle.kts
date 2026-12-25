@@ -4,7 +4,7 @@ plugins {
 }
 
 // Merchant normalisation and spend categorisation. Pure JVM, deterministic, no network.
-// The bundled dictionary is src/main/resources/dev/thecodepapaya/cardmaxxing/core/merchant/merchant-rules.json.
+// The dictionary is the data pack's merchant_rules part (data/pack/merchant_rules.json, packaged by core-model).
 // Tests read the shared contract fixtures through System.getProperty("fixtures.dir"),
 // set for every core-* module in the root build.gradle.kts.
 

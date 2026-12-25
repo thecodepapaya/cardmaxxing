@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -96,6 +97,7 @@ class AnySenderPipelineTest {
         at: Instant = now,
         extractor: StructuralExtractor = structural,
     ) = DefaultParsePipeline(
+        scrubRules = { bundledScrubRules },
         senderFilter = filter,
         templateEngine = engine,
         templateRepository = templates,

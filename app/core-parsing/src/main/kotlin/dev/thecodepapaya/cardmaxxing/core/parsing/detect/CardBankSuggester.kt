@@ -33,12 +33,12 @@ object CardBankSuggester {
      * Null when the bank is not known: a card of an unknown sender, or one whose bank the user typed. [network] is what
      * the card's messages state ([PrintedNetwork]). [banks] is asked only when the catalog does not name the bank.
      */
-    fun of(card: Instrument, catalog: CatalogSnapshot?, banks: () -> BankSenderList, network: Network? = null): CardSuggestion? {
+    fun of(card: Instrument, catalog: CatalogSnapshot, banks: () -> BankSenderList, network: Network? = null): CardSuggestion? {
         if (!card.isCard) return null
         val issuerId = issuerOf(card.issuerId ?: return null, catalog, banks) ?: return null
-        val name = catalog?.issuers?.firstOrNull { it.id == issuerId }?.shortName ?: banks().names[issuerId] ?: return null
+        val name = catalog.issuers.firstOrNull { it.id == issuerId }?.shortName ?: banks().names[issuerId] ?: return null
         val kind = if (card.kind == InstrumentKind.CREDIT_CARD) ProductKind.CREDIT else ProductKind.DEBIT
-        val (fits, others) = catalog?.products.orEmpty().filter { it.issuerId == issuerId && it.kind == kind }
+        val (fits, others) = catalog.products.filter { it.issuerId == issuerId && it.kind == kind }
             .sortedWith(compareBy({ it.status != ProductStatus.ACTIVE }, { it.name }, { it.id }))
             .partition { network == null || it.network == network }
         return CardSuggestion(
@@ -53,10 +53,10 @@ object CardBankSuggester {
         )
     }
 
-    private fun issuerOf(key: String, catalog: CatalogSnapshot?, banks: () -> BankSenderList): String? {
+    private fun issuerOf(key: String, catalog: CatalogSnapshot, banks: () -> BankSenderList): String? {
         if (!IssuerKeys.isLocal(key)) return key
         val sender = IssuerKeys.senderOf(key) ?: return null
-        val listed = catalog?.senders.orEmpty()
+        val listed = catalog.senders
         // A key the catalog lists is the catalog's to name, also when it is only its offers.
         listed.firstOrNull { it.key == sender }?.let { return if (it.kind == SenderKind.PROMOTIONAL) null else it.issuerId }
         return banks().under(listed)[sender]

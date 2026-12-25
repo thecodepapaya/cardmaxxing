@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The parts of catalog.schema.json that a strict decode into the core-model classes does not already enforce
- * (catalog-schema.md section 6, step 7, first half). The decode covers required properties, no unknown properties,
+ * (catalog-schema.md section 5). The decode covers required properties, no unknown properties,
  * types and enums; this covers patterns, minimum/maximum, minLength/maxLength, minItems, uniqueItems and the five
  * if/then rules on benefit rules. The cross-reference rules of section 3 are [CatalogCrossCheck].
  *
@@ -29,8 +29,8 @@ object CatalogSchemaCheck {
     private val NORMALISED_NAME = Regex("^[a-z0-9 ]+$")
     private val LOCATION_CODE = Regex("^[A-Z]{2,5}$")
     private val SENDER_KEY = Regex("^[A-Z0-9]{2,20}$")
-    private val DATE = Regex("^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
-    private val INSTANT = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$")
+    private val DATE = Regex("^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+    private val INSTANT = Regex("^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$")
 
     private val LOUNGE_TYPES = setOf(
         BenefitType.DOMESTIC_AIRPORT_LOUNGE,
@@ -40,12 +40,20 @@ object CatalogSchemaCheck {
     private val EARN_TYPES = setOf(BenefitType.REWARD_RATE, BenefitType.CASHBACK, BenefitType.FUEL_SURCHARGE_WAIVER)
     private val GATE_TYPES = setOf(BenefitType.MILESTONE_REWARD, BenefitType.FEE_WAIVER)
 
+    private val MCC = Regex("[0-9]{4}(-[0-9]{4})?")
+
+    /** Optional properties: left out when absent, never null. */
+    private val OPTIONAL_KEYS = setOf(
+        "previous_version", "rollback_of", "website", "fees", "not_earned", "mcc_include", "mcc_exclude", "page", "fields", "citation",
+    )
+
     /** Property names whose values are `$defs/instant` or `$defs/date` in the schema. */
     private val INSTANT_KEYS = setOf("generated_at", "updated_at", "retrieved_at")
     private val DATE_KEYS = setOf("effective_from", "effective_to")
 
     /**
-     * Checks the date and instant string formats on the raw JSON tree. The typed model has already parsed them
+     * Checks on the raw JSON tree what the typed model no longer shows: date and instant formats, a null or an empty code
+     * list where the property must be left out. The typed model has already parsed them
      * into java.time values, which would also accept forms the schema forbids (an offset instead of Z, a five-digit
      * year). Changelog `before`/`after` values are free-form and are not walked.
      */
@@ -53,7 +61,12 @@ object CatalogSchemaCheck {
 
     private fun walk(e: JsonElement, key: String?): String? = when (e) {
         is JsonObject -> e.entries.firstNotNullOfOrNull { (k, v) ->
-            if (k == "before" || k == "after") null else walk(v, k)
+            when {
+                k == "before" || k == "after" -> null
+                k in OPTIONAL_KEYS && v is JsonNull -> "$k is null"
+                (k == "mcc_include" || k == "mcc_exclude") && v is JsonArray && v.isEmpty() -> "$k is empty"
+                else -> walk(v, k)
+            }
         }
         is JsonArray -> e.firstNotNullOfOrNull { walk(it, key) }
         is JsonNull -> null
@@ -86,6 +99,13 @@ object CatalogSchemaCheck {
             if (cp(p.shortName) !in 1..40) return "product ${p.id} short_name length out of range"
             p.fees?.let {
                 if (it.joiningPaise.value < 0 || it.annualPaise.value < 0) return "product ${p.id} has a negative fee"
+            }
+            p.notEarned?.let { n ->
+                if (n.categories.isEmpty() && n.mcc.isEmpty()) return "product ${p.id} not_earned is empty"
+                if (n.categories.any { !KEY.matches(it) }) return "product ${p.id} not_earned category breaks the key pattern"
+                ascending(n.categories, "product ${p.id} not_earned categories")?.let { return it }
+                codes(n.mcc, "product ${p.id} not_earned mcc")?.let { return it }
+                citations(n.citations, "product ${p.id} not_earned")?.let { return it }
             }
             if (p.aliases.any { it.isEmpty() }) return "product ${p.id} has an empty alias"
             citations(p.citations, "product ${p.id}")?.let { return it }
@@ -153,6 +173,7 @@ object CatalogSchemaCheck {
         if (r.eligibleCategories.toSet().size != r.eligibleCategories.size) return "$label repeats an eligible category"
         if (r.excludedCategories.toSet().size != r.excludedCategories.size) return "$label repeats an excluded category"
         if (r.eligibleMerchants.toSet().size != r.eligibleMerchants.size) return "$label repeats an eligible merchant"
+        (codes(r.mccInclude, "$label mcc_include") ?: codes(r.mccExclude, "$label mcc_exclude"))?.let { return it }
         r.rewardDescription?.let { if (cp(it) > 200) return "$label reward_description longer than 200" }
         date(r.effectiveFrom, "$label effective_from")?.let { return it }
         r.effectiveTo?.let { d -> date(d, "$label effective_to")?.let { return it } }
@@ -178,6 +199,15 @@ object CatalogSchemaCheck {
         return null
     }
 
+    /** `$defs/mcc_list`: codes and ranges, the lower end first, ascending as text. */
+    private fun codes(list: List<String>, what: String): String? = when {
+        list.any { !MCC.matches(it) || it.substringBefore('-') > it.substringAfter('-') } -> "$what has a bad code or range"
+        else -> ascending(list, what)
+    }
+
+    private fun ascending(list: List<String>, what: String): String? =
+        if (list.zipWithNext().all { (a, b) -> a < b }) null else "$what is not ascending and unique"
+
     private fun citations(list: List<Citation>, owner: String): String? {
         if (list.isEmpty()) return "$owner has no citations"
         return list.firstNotNullOfOrNull { citation(it, owner) }
@@ -201,5 +231,5 @@ object CatalogSchemaCheck {
 
     /** The date pattern allows four-digit years only. */
     private fun date(d: LocalDate, what: String): String? =
-        if (d.year in 0..9999) null else "$what is outside four-digit years"
+        if (d.year in 1..9999) null else "$what is outside four-digit years"
 }

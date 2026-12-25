@@ -27,7 +27,7 @@ package dev.thecodepapaya.cardmaxxing.core.merchant
  * Deterministic and idempotent: `clean(clean(x)) == clean(x)`.
  */
 class MerchantKeyCleaner internal constructor(private val c: CompiledRules) {
-    constructor(rules: MerchantRules = MerchantRules.bundled()) : this(CompiledRules(rules))
+    constructor(rules: MerchantRules) : this(CompiledRules(rules))
 
     fun clean(raw: String?): String? {
         val basic = MerchantText.basicKey(raw) ?: return null

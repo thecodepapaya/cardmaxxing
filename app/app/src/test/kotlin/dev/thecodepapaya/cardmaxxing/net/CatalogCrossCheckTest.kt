@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.net
 
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,5 +50,17 @@ class CatalogCrossCheckTest {
         val rules = sample.benefitRules.toMutableList()
         rules[0] = rules[0].copy(eligibleCategories = listOf(cat), excludedCategories = listOf(cat))
         assertTrue(CatalogCrossCheck.firstProblem(sample.copy(benefitRules = rules))!!.contains("includes and excludes"))
+    }
+
+    @Test
+    fun aCodeBothCountedAndLeftOutIsRejected() {
+        val rules = listOf(sample.benefitRules.first().copy(mccInclude = listOf("5541"), mccExclude = listOf("5541"))) + sample.benefitRules.drop(1)
+        assertTrue(CatalogCrossCheck.firstProblem(sample.copy(benefitRules = rules)) != null)
+    }
+
+    @Test
+    fun notEarnedNamesOnlyListedCategories() {
+        val product = sample.products.first().copy(notEarned = NotEarned(listOf("no_such_category"), emptyList(), sample.issuers.first().citations))
+        assertTrue(CatalogCrossCheck.firstProblem(sample.copy(products = listOf(product) + sample.products.drop(1)))!!.contains("unknown category"))
     }
 }

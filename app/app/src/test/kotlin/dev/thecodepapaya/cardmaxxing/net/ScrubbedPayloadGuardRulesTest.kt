@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.net
 
+import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
@@ -19,25 +20,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The last check before text leaves the phone applies the same rule file as the server (docs/specs/scrub-check.md,
+ * The last check before text leaves the phone applies the pack's rule file, as the server does (docs/specs/scrub-check.md,
  * D68): the shared fixtures prove both reach the same verdict, rule and reason. All messages here are synthetic.
  */
 class ScrubbedPayloadGuardRulesTest {
 
-    private fun refused(text: String) = !ScrubbedPayloadGuard.isSendable("TSTBNK", text)
+    private val rules = ScrubRules.parse(BundledPack.read("scrub_rules.json"))
+    private fun problem(text: String) = ScrubbedPayloadGuard.problem("TSTBNK", text, rules)
+    private fun refused(text: String) = problem(text) != null
 
     // ------------------------------------------------------------------- the shared fixtures (docs/specs/fixtures/scrub)
 
-    private val specs: File = generateSequence(File("").absoluteFile) { it.parentFile }
-        .map { File(it, "docs/specs") }
-        .first { File(it, "scrub-check/scrub-check.json").isFile }
-
-    @Test
-    fun theRulesComeFromTheSpecFile() {
-        val packaged = ScrubbedPayloadGuard::class.java.classLoader!!.getResourceAsStream("scrub-check.json")!!.use { it.readBytes() }
-        assertTrue("the packaged scrub-check.json is not docs/specs/scrub-check/scrub-check.json",
-            packaged.contentEquals(File(specs, "scrub-check/scrub-check.json").readBytes()))
-    }
+    private val specs: File = Fixtures.dir.parentFile
 
     /** Every shared fixture; the Go check (api/internal/scrubcheck) runs the same files and must agree. */
     @Test
@@ -51,7 +45,7 @@ class ScrubbedPayloadGuardRulesTest {
                 val c = el.jsonObject
                 val base = c["text"]!!.jsonPrimitive.content
                 val text = c["repeat"]?.jsonPrimitive?.int?.let { base.repeat(it) } ?: base
-                val v = ScrubbedPayloadGuard.check(text)
+                val v = rules.check(text)
                 val where = "${f.name}[$i] ${text.take(60)}"
                 when (c["expect"]!!.jsonPrimitive.content) {
                     "accept" -> assertNull("$where: want accept, got $v", v)
@@ -64,14 +58,14 @@ class ScrubbedPayloadGuardRulesTest {
                 n++
             }
         }
-        assertEquals("every rule has a fixture it refuses", ScrubbedPayloadGuard.rules.ruleIds.toSet(), seen)
+        assertEquals("every rule has a fixture it refuses", rules.ruleIds.toSet(), seen)
         assertTrue(n > 100)
     }
 
     @Test
     fun reasonNeverQuotesTheText() {
         for (t in listOf("Rs.500 debited", "card 4821 used", "pay x@ybl", "go https://e.example/abcd", "a\u00A0b")) {
-            val reason = ScrubbedPayloadGuard.problem("TSTBNK", t)!!
+            val reason = problem(t)!!
             assertFalse(reason, reason.contains("500") || reason.contains("4821") || reason.contains("x@ybl") || reason.contains("e.example"))
         }
     }
@@ -79,13 +73,16 @@ class ScrubbedPayloadGuardRulesTest {
     @Test
     fun badRuleFilesAreRefusedNotSkipped() {
         val rule = """{"id":"a","kind":"reject_match","pattern":"x","reason":"unscrubbed_text","message":"m"}"""
+        ScrubRules.parse("""{"format_version":1,"description":"d","pattern_input":[],"rules":[$rule]}""".toByteArray())
         for (bad in listOf(
-            """{"format_version":2,"pattern_input":[],"rules":[$rule]}""",
-            """{"format_version":1,"pattern_input":["lowercase"],"rules":[$rule]}""",
-            """{"format_version":1,"pattern_input":[],"rules":[{"id":"a","kind":"fuzzy","reason":"r","message":"m"}]}""",
-            """{"format_version":1,"pattern_input":[],"rules":[]}""",
+            """{"format_version":2,"description":"d","pattern_input":[],"rules":[$rule]}""",
+            """{"format_version":1,"description":"d","pattern_input":["lowercase"],"rules":[$rule]}""",
+            """{"format_version":1,"description":"d","pattern_input":[],"rules":[{"id":"a","kind":"fuzzy","reason":"r","message":"m"}]}""",
+            """{"format_version":1,"description":"d","pattern_input":[],"rules":[]}""",
+            """{"format_version":1,"description":"d","pattern_input":[],"rules":[${rule.replace("\"x\"", "\"[x\"")}]}""",
+            """{"format_version":1,"description":"d","pattern_input":[],"rules":[$rule,$rule]}""",
         )) {
-            assertTrue(bad, runCatching { ScrubRules.parse(bad) }.isFailure)
+            assertTrue(bad, runCatching { ScrubRules.parse(bad.toByteArray()) }.isFailure)
         }
     }
 
@@ -107,7 +104,7 @@ class ScrubbedPayloadGuardRulesTest {
             val canonical = Normalization.canonicalText(sms)
             if (canonical.isEmpty()) continue
             val scrubbed = scrubber.scrub(canonical).scrubbedText
-            assertNull("${f.name}: $scrubbed", ScrubbedPayloadGuard.problem("TSTBNK", scrubbed))
+            assertNull("${f.name}: $scrubbed", problem(scrubbed))
             if (Regex("[0-9]{4}").containsMatchIn(canonical)) assertTrue(f.name, refused(canonical))
             checked++
         }
@@ -120,7 +117,7 @@ class ScrubbedPayloadGuardRulesTest {
         repeat(3000) { i ->
             val sms = Generated.message(rnd, i)
             val scrubbed = scrubber.scrub(sms).scrubbedText
-            assertNull("$sms -> $scrubbed", ScrubbedPayloadGuard.problem("TSTBNK", scrubbed))
+            assertNull("$sms -> $scrubbed", problem(scrubbed))
             assertTrue(sms, refused(sms))
         }
     }
@@ -138,7 +135,7 @@ class ScrubbedPayloadGuardRulesTest {
         for (i in 0 until CORPUS) {
             val sms = Generated.message(rnd, i)
             val scrubbed = scrubber.scrub(sms).scrubbedText
-            val v = ScrubbedPayloadGuard.check(sms)!!
+            val v = rules.check(sms)!!
             cases += caseJson(sms, v.ruleId, v.reason)
             cases += caseJson(scrubbed, null, null)
         }

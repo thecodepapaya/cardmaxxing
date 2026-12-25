@@ -73,7 +73,7 @@ class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
 class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateRepository {
     override suspend fun templates(): List<StoredTemplate> = data.templates.all()
 
-    override suspend fun templateSetVersion(): Long = data.syncState.templateSetVersion()
+    override suspend fun templateSetVersion(): Long = data.syncState.packVersion()
 
     override suspend fun saveState(state: TemplateLocalState) {
         // The pipeline only ever moves lastMatchedAt forward (TemplateLocalState.matched); recordMatch does the same.
@@ -91,8 +91,8 @@ class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateRe
 /**
  * D54 for the direct path: the backend wrote a template for one message (D55, after the user approved its scrubbed
  * preview, or a batch retry) and it passed the local test, so it was stored. Other stored messages that are
- * unparsed or in review may be in the same format, so [onDirectTemplateStored] starts the same re-parse the daily
- * template sync starts. Every other call goes straight to [delegate]. A failing hook never undoes the stored template.
+ * unparsed or in review may be in the same format, so [onDirectTemplateStored] starts the same re-parse a new
+ * pack's templates start. Every other call goes straight to [delegate]. A failing hook never undoes the stored template.
  */
 class DirectTemplateReparseTrigger(
     private val delegate: TemplateRepository,
@@ -105,7 +105,7 @@ class DirectTemplateReparseTrigger(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // The next daily template sync or charging batch still re-parses; the message itself is already parsed.
+            // The next pack with other templates or charging batch still re-parses; the message itself is already parsed.
         }
     }
 }

@@ -12,9 +12,6 @@ import dev.thecodepapaya.cardmaxxing.anycard.of
 import dev.thecodepapaya.cardmaxxing.anycard.report
 import dev.thecodepapaya.cardmaxxing.anycard.screenProblems
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
-import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
-import dev.thecodepapaya.cardmaxxing.core.ports.SnapshotVerification
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,8 +26,8 @@ import org.robolectric.annotation.Config
 
 /**
  * The shared snapshot whose cards are known by name only (P37, `catalog/known-product-snapshot.json`): two cards
- * with no benefit rule, one bank with no card at all, beside one card that has a rule. The app must accept it as
- * signed, and a card matched to a name-only product must show no benefit and say so.
+ * with no benefit rule, one bank with no card at all, beside one card that has a rule. The app must accept it
+ * as it is, and a card matched to a name-only product must show no benefit and say so.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -38,7 +35,6 @@ class KnownProductSnapshotTest {
     @get:Rule val seeds = WorldSeeds()
     private val app: Application = RuntimeEnvironment.getApplication()
     private val bytes = Fixtures.bytes("catalog/known-product-snapshot.json")
-    private val envelope = CoreJson.decodeFromString(SignatureEnvelope.serializer(), Fixtures.bytes("catalog/known-product-snapshot.sig.json").toString(Charsets.UTF_8))
     private val phones = mutableListOf<AnyCardPhone>()
 
     @After
@@ -47,23 +43,18 @@ class KnownProductSnapshotTest {
     private fun ok(problems: List<String>, what: String) = assertTrue("$what: ${problems.report()}", problems.isEmpty())
 
     @Test
-    fun `the app's verifier accepts it, with its name-only cards and its bank without cards`() {
-        val verified = SignedSnapshotVerifier(Fixtures.testKeys).verify(bytes, envelope, null)
-
-        assertTrue("$verified", verified is SnapshotVerification.Valid)
-        val snapshot = (verified as SnapshotVerification.Valid).snapshot
+    fun `the app accepts it, with its name-only cards and its bank without cards`() {
+        val snapshot = readCatalog(bytes)
         val withRules = snapshot.benefitRules.mapTo(HashSet()) { it.productId }
         assertEquals(setOf("nwb-aurora-credit"), withRules)
         assertEquals(setOf("mrd-compass-debit", "nwb-zenith-credit"), snapshot.products.map { it.id }.toSet() - withRules)
         assertTrue("a bank with no card", snapshot.issuers.any { issuer -> snapshot.products.none { it.issuerId == issuer.id } })
-        // An older list never replaces a newer one.
-        assertTrue(SignedSnapshotVerifier(Fixtures.testKeys).verify(bytes, envelope, snapshot.snapshotVersion) !is SnapshotVerification.Valid)
     }
 
     @Test
     fun `a card matched to a name-only product shows no benefit and no prompt, and the bank without cards still files its card`() = runBlocking {
         val phone = AnyCardPhone(app).also { phones += it }
-        val catalog = phone.installSigned(bytes, envelope)
+        val catalog = phone.install(bytes)
         val g = WorldGenerator(seeds.use(ANY_CARD_SEED + 60), catalog.senders.mapTo(HashSet()) { it.key })
         val northwind = g.listedBank(0, "Northwind Bank", "Northwind", "nwb", listOf("NWBANK", "NWBTDX"), listOf(InstrumentKind.CREDIT_CARD, InstrumentKind.CREDIT_CARD))
         val meridian = g.listedBank(1, "Meridian Bank", "Meridian", "mrd", listOf("MRDNBK"), listOf(InstrumentKind.DEBIT_CARD))
@@ -117,7 +108,7 @@ class KnownProductSnapshotTest {
     @Test
     fun `with only name-only cards matched, Benefits says no benefits listed yet`() = runBlocking {
         val phone = AnyCardPhone(app).also { phones += it }
-        val catalog = phone.installSigned(bytes, envelope)
+        val catalog = phone.install(bytes)
         val g = WorldGenerator(seeds.use(ANY_CARD_SEED + 61), catalog.senders.mapTo(HashSet()) { it.key })
         val northwind = g.listedBank(0, "Northwind Bank", "Northwind", "nwb", listOf("NWBANK"), listOf(InstrumentKind.CREDIT_CARD))
         val meridian = g.listedBank(1, "Meridian Bank", "Meridian", "mrd", listOf("MRDNBK"), listOf(InstrumentKind.DEBIT_CARD))
@@ -132,7 +123,7 @@ class KnownProductSnapshotTest {
 
         val screens = phone.screens()
         ok(screenProblems(screens, world, world.keptOnImport(listed = world.keys)), "the screens")
-        assertTrue("\"No benefits listed yet\", not a prompt", screens.benefits.catalogReady && screens.benefits.isEmpty && screens.benefits.hasCards && screens.benefits.unmappedCards == 0)
+        assertTrue("\"No benefits listed yet\", not a prompt", screens.benefits.isEmpty && screens.benefits.hasCards && screens.benefits.unmappedCards == 0)
         assertTrue(screens.home.benefitTotals.all { it.byCard.isEmpty() })
     }
 }

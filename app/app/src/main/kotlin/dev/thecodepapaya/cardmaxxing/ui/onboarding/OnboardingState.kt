@@ -35,11 +35,6 @@ enum class PermissionStatus {
     PERMANENTLY_DENIED,
 }
 
-enum class StepState { TODO, RUNNING, DONE, FAILED, SKIPPED }
-
-/** One piece of background setup. Never shown: it decides when setup is finished and what "Try again" restarts. */
-data class ProgressStep(val state: StepState)
-
 /**
  * The two halves of first launch. [Intro] shows what the app gives the user and asks for SMS access; [Setup] shows
  * their cards and payments turning up once SMS access is settled.
@@ -75,9 +70,9 @@ data class ExampleUi(
     val marks: List<IntRange> = emptyList(),
 )
 
-/** A notice above the setup content (no connection) or on the intro (permission refused). */
+/** A notice on the intro: SMS access was refused. */
 @Immutable
-data class NoticeUi(val title: String, val body: String, val tone: Tone, val action: ActionUi?)
+data class NoticeUi(val title: String, val body: String, val tone: Tone)
 
 /** A card already found in the user's messages. */
 @Immutable
@@ -91,7 +86,7 @@ data class FoundSpend(val amount: String, val label: String, val thisMonth: Bool
 @Immutable
 data class Found(val spend: FoundSpend? = null, val cards: List<FoundCard> = emptyList(), val accounts: Int = 0) {
     companion object {
-        fun of(instruments: List<Instrument>, events: List<Event>, catalog: CatalogSnapshot?, today: LocalDate): Found {
+        fun of(instruments: List<Instrument>, events: List<Event>, catalog: CatalogSnapshot, today: LocalDate): Found {
             val shown = instruments.filterNot { it.archived }
             val names = Names(catalog, shown)
             return Found(
@@ -158,12 +153,7 @@ data class InboxUi(
 
 data class OnboardingUiState(
     val permission: PermissionStatus,
-    /** Card data, message formats, past messages, in that order. */
-    val steps: List<ProgressStep>,
-    /**
-     * True once past messages are read (or cannot be) and no download is still on its way. A download that failed
-     * does not hold it back: spending and bills need neither, only benefits wait for the list of cards.
-     */
+    /** True once past messages are read, or cannot be. */
     val canFinish: Boolean,
     val phase: OnboardingPhase,
     val title: String,
@@ -259,46 +249,24 @@ object OnboardingPresenter {
     const val MAX_CARDS = 4
 
     /**
-     * @param syncError the last first-launch download error, if no download is running; what is not yet installed
-     * then counts as failed, with a retry. Its text is never shown.
      * @param found what has turned up in the user's messages so far.
      * @param loadFailed the app's data could not be read, so [progress] and [found] are not known. The intro needs neither.
      */
     fun build(
         permission: PermissionStatus,
         progress: SetupProgress?,
-        syncError: String? = null,
         found: Found = Found(),
         loadFailed: Boolean = false,
     ): OnboardingUiState {
-        fun download(installed: Boolean?) = ProgressStep(
-            when {
-                installed == null -> StepState.TODO
-                installed -> StepState.DONE
-                syncError != null -> StepState.FAILED
-                else -> StepState.RUNNING
-            },
-        )
-        val catalog = download(progress?.catalogInstalled)
-        val formats = download(progress?.templatesInstalled)
-        val history = when (progress?.backfill) {
-            null, BackfillProgress.NotStarted -> when (permission) {
-                PermissionStatus.RECEIVE_ONLY, PermissionStatus.PERMANENTLY_DENIED -> ProgressStep(StepState.SKIPPED)
-                else -> ProgressStep(StepState.TODO)
-            }
-            is BackfillProgress.Running -> ProgressStep(StepState.RUNNING)
-            is BackfillProgress.Done -> ProgressStep(StepState.DONE)
-            is BackfillProgress.Failed -> ProgressStep(StepState.FAILED)
+        val canFinish = when (progress?.backfill) {
+            null, BackfillProgress.NotStarted -> permission == PermissionStatus.RECEIVE_ONLY || permission == PermissionStatus.PERMANENTLY_DENIED
+            is BackfillProgress.Running -> false
+            is BackfillProgress.Done, is BackfillProgress.Failed -> true
         }
-        val historySettled = history.state in setOf(StepState.DONE, StepState.FAILED, StepState.SKIPPED)
-        // A failed download is not waited for: reading messages needs no list of cards, and the app keeps trying.
-        val downloadsSettled = listOf(catalog, formats).all { it.state == StepState.DONE || it.state == StepState.FAILED }
-        val canFinish = downloadsSettled && historySettled
-        val steps = listOf(catalog, formats, history)
 
         val state = when (permission) {
-            PermissionStatus.GRANTED, PermissionStatus.RECEIVE_ONLY -> setupState(permission, steps, canFinish, progress, found)
-            else -> introState(permission, steps, canFinish)
+            PermissionStatus.GRANTED, PermissionStatus.RECEIVE_ONLY -> setupState(permission, canFinish, progress, found)
+            else -> introState(permission, canFinish)
         }
         return when {
             !loadFailed -> state
@@ -314,20 +282,20 @@ object OnboardingPresenter {
         action = ActionUi("Try again", OnboardingAction.Retry),
     )
 
-    private fun introState(permission: PermissionStatus, steps: List<ProgressStep>, canFinish: Boolean): OnboardingUiState {
+    private fun introState(permission: PermissionStatus, canFinish: Boolean): OnboardingUiState {
         val notice = when (permission) {
             // Android can still show its dialog, so the primary button asks again and is the only way on. Should the
             // phone have quietly stopped asking, that tap turns this into the state below.
             PermissionStatus.NOT_GRANTED -> NoticeUi(
                 "Your spending can't show up yet",
                 "The app needs SMS access to find your cards and payments.",
-                Tone.Warning, null,
+                Tone.Warning,
             )
             // Android won't show its dialog again: the primary button opens settings, so the banner needs no action.
             PermissionStatus.PERMANENTLY_DENIED -> NoticeUi(
                 "Your spending can't show up yet",
                 "Open settings, tap Permissions, then SMS, and choose Allow.",
-                Tone.Warning, null,
+                Tone.Warning,
             )
             else -> null
         }
@@ -338,7 +306,6 @@ object OnboardingPresenter {
         }
         return OnboardingUiState(
             permission = permission,
-            steps = steps,
             canFinish = canFinish,
             phase = OnboardingPhase.Intro,
             title = WELCOME_TITLE,
@@ -351,27 +318,14 @@ object OnboardingPresenter {
 
     private fun setupState(
         permission: PermissionStatus,
-        steps: List<ProgressStep>,
         canFinish: Boolean,
         progress: SetupProgress?,
         found: Found,
     ): OnboardingUiState {
-        val offline = steps.take(2).any { it.state == StepState.FAILED }
-        // Not an error: nothing the user sees on this page waits for the connection, only their cards' benefits.
-        val notice = if (offline) {
-            NoticeUi(
-                "Can't connect right now",
-                if (steps[0].state == StepState.FAILED) "Connect to the internet to see your cards' benefits. The app keeps trying on its own\u00A0too."
-                else "Check your internet. The app keeps trying on its own\u00A0too.",
-                Tone.Warning,
-                ActionUi("Try again", OnboardingAction.Retry),
-            )
-        } else null
         val inbox = inbox(permission, progress, found)
         val missed = (progress?.backfill as? BackfillProgress.Done)?.missed ?: 0
         return OnboardingUiState(
             permission = permission,
-            steps = steps,
             canFinish = canFinish,
             phase = OnboardingPhase.Setup,
             title = when {
@@ -393,7 +347,6 @@ object OnboardingPresenter {
                 OnboardingAction.Finish,
             ),
             primaryEmphasis = canFinish,
-            notice = notice,
             inbox = inbox,
             cards = found.cards.take(MAX_CARDS),
             moreCards = (found.cards.size - MAX_CARDS).takeIf { it > 0 }?.let { "and " + counted(it, "more card") },

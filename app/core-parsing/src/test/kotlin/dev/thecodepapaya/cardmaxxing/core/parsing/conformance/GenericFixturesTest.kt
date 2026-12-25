@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.conformance
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
@@ -249,6 +250,7 @@ class GenericFixturesTest {
         val detectorSeen = CountingDetector(detector)
         val templates = FakeTemplateRepository(if (standing == "template" && key != null) listOf(namingTemplate(key)) else emptyList())
         val pipeline = DefaultParsePipeline(
+            scrubRules = { bundledScrubRules },
             senderFilter = directory(standing, key),
             templateEngine = engine,
             templateRepository = templates,

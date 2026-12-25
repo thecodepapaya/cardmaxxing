@@ -1,84 +1,60 @@
 package dev.thecodepapaya.cardmaxxing.net
 
-import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.JsonTypeCheck
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.StrictJson
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import java.io.IOException
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.JsonElement
 
-/** [TemplateBackend] over the Go API's template endpoints (api/openapi.yaml, tag templates). */
+/**
+ * [TemplateBackend] over POST /v1/templates/generate (D32). Sends exactly the sender id, the scrubbed text, the detected
+ * type and the hash of the scrub rules the text was checked with. Text those rules refuse is never sent:
+ * [ApiClient.generateTemplate] throws [UnscrubbedPayloadError], which is not turned into a result.
+ */
 class HttpTemplateBackend(
     private val client: ApiClient,
-    private val pageSize: Int = 500,
+    private val current: CurrentPack,
+    /** Runs the daily sync now, for a server whose scrub rules are not this phone's. */
+    private val syncNow: suspend () -> Unit,
 ) : TemplateBackend {
 
-    /**
-     * D32. Sends exactly sender id, scrubbed text and the detected type. The scrubbed-text check runs first and
-     * throws [UnscrubbedPayloadError] (never turned into a result) if the text could carry personal data.
-     */
-    override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult {
-        ScrubbedPayloadGuard.preload()
-        ScrubbedPayloadGuard.assertSendable(request.senderKey, request.scrubbedText)
-        val body = GenerateTemplateRequest(request.senderKey, request.scrubbedText, request.detectedType)
-        val r = try {
-            client.generateTemplate(body)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: UnscrubbedPayloadError) {
-            throw e
-        } catch (e: IOException) {
-            return TemplateBackendResult.Unavailable(e)
-        }
-        return when (r.status) {
-            200 -> try {
-                val response = ApiClient.decode(r) { JsonTypeCheck.decodeStrict(ApiJson, GenerateTemplateResponse.serializer(), it) }
-                TemplateBackendResult.Success(decodeTemplate(response.template))
-            } catch (e: ApiProtocolException) {
-                TemplateBackendResult.Refused("malformed_response")
-            }
-            429 -> TemplateBackendResult.RateLimited(r.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.seconds)
-            in 500..599 -> if (r.status == 502) {
-                TemplateBackendResult.Refused(ApiClient.errorCode(r) ?: "invalid_model_output")
-            } else {
-                TemplateBackendResult.Unavailable(ApiHttpException(r.status, ApiClient.errorCode(r), null))
-            }
-            else -> TemplateBackendResult.Refused(ApiClient.errorCode(r) ?: "http_${r.status}")
-        }
+    override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult = try {
+        result(send(request))
+    } catch (e: IOException) {
+        TemplateBackendResult.Unavailable(e)
     }
 
     /**
-     * D49, D52: every active or withdrawn record newer than [sinceVersion], all pages, ascending by version.
-     * Throws [IOException] on any network or protocol failure, so a partial result is never applied.
+     * On 409 `scrub_rules_outdated` the pack is synced once. If that brought other rules and the same text passes them, it
+     * is sent once more; otherwise the 409 stands and the message stays in review (data-pack.md section 8, D107).
      */
-    override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync {
-        val templates = ArrayList<SmsTemplate>()
-        var since = sinceVersion
-        var maxVersion = sinceVersion
-        while (true) {
-            val page = client.templatePage(since, pageSize)
-            page.templates.mapTo(templates) { decodeTemplate(it) }
-            maxVersion = maxOf(maxVersion, page.maxVersion)
-            if (!page.hasMore) break
-            if (page.nextSinceVersion <= since) throw ApiProtocolException("template paging did not advance")
-            since = page.nextSinceVersion
-        }
-        return TemplateSync(templateSetVersion = maxVersion, templates = templates)
+    private suspend fun send(request: TemplateRequest): HttpResult {
+        val pack = current.pack
+        val first = client.generateTemplate(request, pack)
+        if (first.status != 409 || ApiClient.errorCode(first) != "scrub_rules_outdated") return first
+        syncNow()
+        val newer = current.pack
+        val again = newer.sha256(PackPart.SCRUB_RULES) != pack.sha256(PackPart.SCRUB_RULES) &&
+            ScrubbedPayloadGuard.problem(request.senderKey, request.scrubbedText, newer.scrubRules) == null
+        return if (again) client.generateTemplate(request, newer) else first
     }
 
-    /** Strict decode: an unknown property or bad value fails (template rule T01). */
-    private fun decodeTemplate(element: JsonElement): SmsTemplate = try {
-        // template.schema.json integers must be JSON numbers; the decoder alone would accept "version": "3".
-        JsonTypeCheck.firstProblem(SmsTemplate.serializer().descriptor, element)?.let { throw IllegalArgumentException(it) }
-        CoreJson.decodeFromJsonElement(SmsTemplate.serializer(), element)
-    } catch (e: SerializationException) {
-        throw ApiProtocolException("template does not match template.schema.json", e)
-    } catch (e: IllegalArgumentException) {
-        throw ApiProtocolException("template does not match template.schema.json", e)
+    private fun result(r: HttpResult): TemplateBackendResult = when (r.status) {
+        200 -> try {
+            val response = ApiClient.decode(r) { JsonTypeCheck.decodeStrict(ApiJson, GenerateTemplateResponse.serializer(), it) }
+            // Strict: an unknown property, a number in quotes or a bad value fails (template rule T01).
+            TemplateBackendResult.Success(ApiClient.shaped { StrictJson.decode(SmsTemplate.serializer(), response.template) })
+        } catch (e: ApiProtocolException) {
+            TemplateBackendResult.Refused("malformed_response")
+        }
+        429 -> TemplateBackendResult.RateLimited(r.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { it > 0 }?.seconds)
+        502 -> TemplateBackendResult.Refused(ApiClient.errorCode(r) ?: "invalid_model_output")
+        in 500..599 -> TemplateBackendResult.Unavailable(ApiHttpException(r.status, ApiClient.errorCode(r), null))
+        else -> TemplateBackendResult.Refused(ApiClient.errorCode(r) ?: "http_${r.status}")
     }
 }

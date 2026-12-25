@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFace
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.ChoiceRow
@@ -59,7 +58,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.namesBank
  * A choice is confirmed with the button, never on first tap, so a mis-tap in a long list costs nothing; the sheet then
  * shows the card and what it gives ([CardReveal]). A card whose bank nobody has named is asked its bank first, then shown
  * that bank's cards only. "My bank isn't here" and "My card isn't listed" are always in view, so there is an answer with no
- * cards to pick from and with no list of cards at all. A card found in a known bank's messages opens with that bank
+ * cards to pick from. A card found in a known bank's messages opens with that bank
  * suggested ([SuggestedBank], P76): its cards first, the only one that fits already picked, and "Bank name" filled in.
  * "Not my card" hides it instead: that is for a card that is not the user's, never the way out for one that is not listed.
  *
@@ -71,7 +70,6 @@ import dev.thecodepapaya.cardmaxxing.ui.source.namesBank
 @Composable
 fun MappingSheet(
     row: InstrumentRow?,
-    catalogReady: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (productId: String) -> Unit,
     onHide: () -> Unit,
@@ -82,7 +80,7 @@ fun MappingSheet(
 ) {
     CcBottomSheet(item = row, onDismiss = onDismiss) { shown ->
         MappingSheetContent(
-            shown, catalogReady, onConfirm, onHide, onDone = onDismiss, perks = perks,
+            shown, onConfirm, onHide, onDone = onDismiss, perks = perks,
             onUnlisted = onUnlisted, onNoneOfThese = onNoneOfThese,
         )
     }
@@ -115,7 +113,6 @@ enum class MappingStage {
 @Composable
 fun MappingSheetContent(
     row: InstrumentRow,
-    catalogReady: Boolean,
     onConfirm: (productId: String) -> Unit,
     onHide: () -> Unit,
     modifier: Modifier = Modifier,
@@ -186,7 +183,6 @@ fun MappingSheetContent(
                 row,
                 bankCards ?: row.mappingOptions,
                 bank?.name ?: row.issuer,
-                catalogReady,
                 initialSelection,
                 initialQuery,
                 onUse = { productId ->
@@ -288,7 +284,6 @@ private fun MappingPicker(
     options: List<ProductOption>,
     /** The bank the first group is from. */
     bank: String?,
-    catalogReady: Boolean,
     initialSelection: String?,
     initialQuery: String,
     onUse: (String) -> Unit,
@@ -317,7 +312,6 @@ private fun MappingPicker(
     val searchable = options.size > SEARCH_THRESHOLD
     val selectedName = remember(selected, options) { options.firstOrNull { it.productId == selected }?.name }
 
-    val online = LocalOnline.current
     PickerSheetContent(
         title = "Which card is this?",
         // With large text the suggested bank needs the room, or the first of its cards starts out of view.
@@ -352,13 +346,10 @@ private fun MappingPicker(
         if (suggested != null) {
             item(key = "suggested-bank", contentType = "suggested-bank") {
                 val picked = row.suggestedProduct != null && row.suggestedProduct == opened
-                SuggestedBank(Format.fromBankMessages(suggested), Format.suggestedBank(kindWord, options.count { it.sameIssuer }, picked, catalogReady), reflowItem())
+                SuggestedBank(Format.fromBankMessages(suggested), Format.suggestedBank(kindWord, options.count { it.sameIssuer }, picked), reflowItem())
             }
         }
         when {
-            !catalogReady && !online -> item(key = "no-catalog", contentType = "notice") {
-                Notice(Format.noCardList(online = false), reflowItem())
-            }
             options.isEmpty() && suggested == null -> item(key = "no-options", contentType = "notice") {
                 Notice("We don't have any $kindWord cards to pick from yet.", reflowItem())
             }

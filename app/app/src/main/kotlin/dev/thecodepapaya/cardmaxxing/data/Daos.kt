@@ -319,24 +319,35 @@ interface BillingCycleEstimateDao {
 }
 
 @Dao
-interface CatalogSnapshotDao {
-    @Query("SELECT * FROM catalog_snapshots WHERE active = 1 LIMIT 1")
-    suspend fun active(): CatalogSnapshotEntity?
+interface PackDao {
+    /** Newest first. */
+    @Query("SELECT version FROM packs ORDER BY version DESC")
+    suspend fun versions(): List<Long>
 
-    @Query("SELECT * FROM catalog_snapshots ORDER BY version DESC")
-    suspend fun getAll(): List<CatalogSnapshotEntity>
+    @Query("SELECT * FROM packs WHERE version = :version")
+    suspend fun get(version: Long): PackEntity?
 
     @Upsert
-    suspend fun upsert(entity: CatalogSnapshotEntity)
+    suspend fun put(entity: PackEntity)
 
-    @Query("UPDATE catalog_snapshots SET active = 0 WHERE version != :version")
-    suspend fun deactivateAllExcept(version: Long)
+    @Query("DELETE FROM packs WHERE version = :version")
+    suspend fun delete(version: Long): Int
 
-    @Query("UPDATE catalog_snapshots SET active = 1 WHERE version = :version")
-    suspend fun activate(version: Long): Int
-
-    @Query("DELETE FROM catalog_snapshots WHERE version NOT IN (:keep)")
+    @Query("DELETE FROM packs WHERE version NOT IN (:keep)")
     suspend fun deleteAllExcept(keep: List<Long>): Int
+
+    @Upsert
+    suspend fun putPart(entity: PackPartEntity)
+
+    @Query("SELECT length(content) FROM pack_parts WHERE sha256 = :sha256")
+    suspend fun partSize(sha256: String): Int?
+
+    /** [length] bytes from [from], counted from 1. */
+    @Query("SELECT substr(content, :from, :length) FROM pack_parts WHERE sha256 = :sha256")
+    suspend fun partPiece(sha256: String, from: Int, length: Int): ByteArray?
+
+    @Query("DELETE FROM pack_parts WHERE sha256 NOT IN (:keep)")
+    suspend fun deletePartsExcept(keep: Set<String>): Int
 }
 
 @Dao

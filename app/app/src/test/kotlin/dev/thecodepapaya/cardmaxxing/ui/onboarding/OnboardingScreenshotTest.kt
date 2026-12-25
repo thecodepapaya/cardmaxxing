@@ -83,7 +83,7 @@ class OnboardingScreenshotTest : ScreenshotTest() {
     }
 
     private fun spent(amount: String) = OnboardingPresenter.build(
-        PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Running(900, null)),
+        PermissionStatus.GRANTED, SetupProgress(BackfillProgress.Running(900, null)),
         found = OnboardingSamples.foundSoFar.copy(spend = FoundSpend(amount, "Spent this month", thisMonth = true)),
     )
 }

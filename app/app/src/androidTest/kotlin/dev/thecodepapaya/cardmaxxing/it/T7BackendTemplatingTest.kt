@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.net.ApiClient
 import dev.thecodepapaya.cardmaxxing.net.ApiConfig
 import dev.thecodepapaya.cardmaxxing.net.HttpTemplateBackend
 import dev.thecodepapaya.cardmaxxing.net.ScrubbedPayloadGuard
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -61,10 +62,9 @@ class T7BackendTemplatingTest {
             guard = c.guard,
             scrubber = c.scrubber,
             consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER }, // as the app: ask on the review screen
-            backend = HttpTemplateBackend(ApiClient(ApiConfig(api.baseUrl, "it-token", allowCleartext = true))),
+            backend = HttpTemplateBackend(ApiClient(ApiConfig(api.baseUrl, "it-token", allowCleartext = true)), c.packs, syncNow = {}),
             factory = c.eventFactory,
-            installedCatalogVersion = { c.data.syncState.catalogVersion() },
-            loadSenders = { c.activeCatalog()?.senders },
+            pack = { c.packs.pack },
             onDirectTemplateStored = { stored += it },
         )
     }
@@ -106,13 +106,14 @@ class T7BackendTemplatingTest {
         assertEquals("/v1/templates/generate", request.url.encodedPath)
         assertEquals("it-token", request.headers["X-App-Token"])
         val sent = Json.parseToJsonElement(request.body!!.utf8()).jsonObject
-        assertTrue("unexpected fields ${sent.keys}", sent.keys.all { it in setOf("sender_id", "scrubbed_text", "event_type_hint") })
+        assertTrue("unexpected fields ${sent.keys}", sent.keys.all { it in setOf("sender_id", "scrubbed_text", "event_type_hint", "scrub_rules") })
         assertEquals(It.CARD_SENDER_KEY, sent["sender_id"]!!.jsonPrimitive.content)
+        assertEquals(It.container.packs.pack.sha256(PackPart.SCRUB_RULES), sent["scrub_rules"]!!.jsonPrimitive.content)
         val scrubbed = sent["scrubbed_text"]!!.jsonPrimitive.content
         android.util.Log.i(It.TAG, "scrubbed text sent: $scrubbed")
         val c = It.container
         assertEquals(c.scrubber.scrub(c.templateEngine.canonicalText(body)).scrubbedText, scrubbed)
-        assertNull("scrubbed-text guard: ${ScrubbedPayloadGuard.problem(It.CARD_SENDER_KEY, scrubbed)}", ScrubbedPayloadGuard.problem(It.CARD_SENDER_KEY, scrubbed))
+        assertNull("scrubbed-text guard", ScrubbedPayloadGuard.problem(It.CARD_SENDER_KEY, scrubbed, c.packs.pack.scrubRules))
         for (secret in listOf("4821", "3,210.75", "3210", "19-12-2026")) assertFalse("'$secret' left the phone", scrubbed.contains(secret))
 
         // 3. The returned template parsed the original message on the phone, was stored, and produced the event.

@@ -119,19 +119,6 @@ class CardsPresenterTest {
         assertEquals(listOf("Lakeshore", "Meridian", "Northwind"), banks.map { it.name })
         assertEquals(listOf("nwb-aurora-credit", "nwb-pulse-upi-credit"), banks.last().cards.map { it.productId })
         assertEquals("Credit card · RuPay · works with UPI", banks.last().cards.last().detail)
-        assertTrue(CardsPreviewStates.noCatalog.banks.isEmpty())
-    }
-
-    @Test fun missingCatalogIsAPartialStateNotAnEmptyPicker() {
-        val s = CardsPreviewStates.noCatalog
-        assertFalse(s.catalogReady)
-        // Nothing to pick from, and still a card that can be answered for: the sheet has "My card isn't listed".
-        assertTrue(s.newlyDetected.single().mappingOptions.isEmpty())
-        assertTrue(s.newlyDetected.single().needsMapping)
-        assertEquals(s.newlyDetected.single(), s.asking(f.NEW_CARD.value))
-        assertTrue(CardsPreviewStates.populated.catalogReady)
-        // No "Credit card / Credit card": without a catalog there is no second line to repeat the kind.
-        assertEquals("", s.creditCards.first().detail)
     }
 
     @Test fun findLooksAcrossSections() {

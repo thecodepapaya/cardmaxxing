@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -63,12 +64,12 @@ data class CycleRow(
 )
 
 /** How the last check for new card details went, which decides the colour and words of its row in About. */
-enum class SyncHealth { UpToDate, Checking, Failed, NoCatalog, NeverChecked }
+enum class SyncHealth { UpToDate, Checking, Failed, NeverChecked }
 
 @Immutable
 data class SyncRow(
+    val pack: String,
     val templates: String,
-    val catalog: String,
     val lastSync: String,
     val error: String?,
     val running: Boolean,
@@ -77,7 +78,6 @@ data class SyncRow(
     val headline: String = SettingsPresenter.UPDATES_TITLE,
     /** The line under it: when it was last checked, or what the user can do. */
     val detail: String? = null,
-    val catalogInstalled: Boolean = true,
 )
 
 /** On-device LLM availability, as the screen shows it. */
@@ -123,7 +123,7 @@ data class LicenceRow(val id: String, val name: String, val summary: String, val
 
 object SettingsPresenter {
 
-    fun cycleRows(catalog: CatalogSnapshot?, instruments: List<Instrument>, cycles: List<BillingCycleEstimate>, today: LocalDate): List<CycleRow> {
+    fun cycleRows(catalog: CatalogSnapshot, instruments: List<Instrument>, cycles: List<BillingCycleEstimate>, today: LocalDate): List<CycleRow> {
         val names = Names(catalog, instruments)
         val by = cycles.associateBy { it.instrumentId }
         return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived }.sortedBy { names.of(it) }.map { i ->
@@ -209,17 +209,16 @@ object SettingsPresenter {
     private val DAY_MONTH: DateTimeFormatter get() = Format.dayMonth
     private val DAY_MONTH_YEAR: DateTimeFormatter get() = Format.dayMonthYear
 
-    fun syncRow(s: SyncStatus, now: Instant, @Suppress("UNUSED_PARAMETER") today: LocalDate): SyncRow {
+    fun syncRow(s: SyncStatus, now: Instant, today: LocalDate): SyncRow {
         val health = when {
             s.running -> SyncHealth.Checking
             s.lastError != null -> SyncHealth.Failed
-            s.catalogVersion == null -> SyncHealth.NoCatalog
             s.lastSyncAt == null -> SyncHealth.NeverChecked
             else -> SyncHealth.UpToDate
         }
         return SyncRow(
-            templates = "${s.templateCount} formats · v${s.templateSetVersion}",
-            catalog = s.catalogVersion?.let { "v$it" } ?: "Not downloaded",
+            pack = "v${s.packVersion} · ${Format.date(s.packCreatedAt.atZone(INDIA).toLocalDate(), today)}",
+            templates = "${s.templateCount} formats",
             lastSync = s.lastSyncAt?.let { "Last checked ${Format.ago(it, now)}" } ?: "Never checked",
             error = s.lastError,
             running = s.running,
@@ -228,11 +227,9 @@ object SettingsPresenter {
             detail = when (health) {
                 SyncHealth.Checking -> "Checking…"
                 SyncHealth.Failed -> "Couldn't check. Tap to try again."
-                SyncHealth.NoCatalog -> "Not downloaded yet. Connect to the internet, then tap here."
                 SyncHealth.NeverChecked -> "Not checked yet"
                 SyncHealth.UpToDate -> s.lastSyncAt?.let { "Checked ${Format.ago(it, now)}" }
             },
-            catalogInstalled = s.catalogVersion != null,
         )
     }
 

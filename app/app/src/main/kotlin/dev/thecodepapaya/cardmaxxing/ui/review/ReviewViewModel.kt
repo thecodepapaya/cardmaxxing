@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
-import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,7 +59,7 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
 
     init {
         // Reads the rule file off the main thread, so opening the first copy does not wait for it.
-        viewModelScope.launch(Dispatchers.IO) { runCatching { ScrubRules.shared } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { CurrentPack.shared.pack.scrubRules } }
     }
 
     private fun say(text: String, failed: Boolean) = local.update { it.copy(message = text, messageFailed = failed, messageId = it.messageId + 1) }

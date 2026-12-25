@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Being built (D105, D106).** Built: the bundle in `data/pack/` with `pack-bundle` and `pack-refresh` (section 7), the code that checks, signs and verifies a pack (sections 2 to 4), spec-check's part (section 11), the server (the `pack` stage and when it runs, section 5; the routes, section 6; `scrub_rules` and its 409, section 8), and merchant codes in the scraper (section 9). Not built: the app (sections 7 to 9) and what a release checks (sections 4 and 7). Until it is, the app works as phone-data-model.md says and gets 404 from the routes it still asks (section 13). Delete this note, and the "target" notes that point here, in the commits that build the rest.
+> **Built (D105 to D107):** everything in sections 1 to 13. Section 14 is a target. Nothing is frozen until the commit before app 0.1.3 (section 4), and a release build waits for the first `make pack-refresh` against production (section 7).
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names seven **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -39,6 +39,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 - **Each part states its own format**, and a reader refuses a part whose number is not the manifest entry's: `format`; in `catalog` `schema_version`; in `scrub_rules` `format_version`; in `sender_headers` the version byte.
 
 - **In every schema, `^` and `$` mean the start and the end of the text.** Python's `re` and `java.util.regex` also let `$` match before a last line break, so a check there puts `\Z` (Python) or `\z` (Java) for a `$` that ends a pattern. A pattern without them is searched for anywhere in the text. The patterns use only what Go's `regexp`, `java.util.regex` and Python's `re` read alike: no lookaround, no backreference. `format: date` is not asserted by a validator; code checks that `as_on` is a day.
+- **What a schema cannot say, writer and reader both check:** a day or time that does not exist or is before year 1, a whole number that does not fit 32 bits, a range that ends before it starts, and code lists in `catalog` (`mcc`, `not_earned`) that are not ascending without repeats. `mutations.json` (section 11) has a case for each.
 - **`sender_headers`:** the writer also refuses a list date that is no day, a number with a needless zero byte at its end, and a key above twelve `Z`.
 
 **Rules across parts.** The writer checks them and does not sign a pack that breaks one. The phone does not check them, so its readers must stand a miss (an unknown category or code is simply not used).
@@ -191,7 +192,7 @@ No test may assert what `catalog.json` or `templates.json` contain; a refresh ch
 
 One type, `Pack` (a manifest and its parts' bytes, verified when loaded, each part decoded on first use), and one holder, `CurrentPack`. Everything that needs a part asks the holder: the sender directory, header classes, templates, merchant rules, merchant codes, scrub rules, catalog. Work on one message, or one drawing of a screen, takes the `Pack` once and uses it to the end, so a switch in between mixes nothing.
 
-**Storage** (the next Room version, in the encrypted database): `packs(version, signed, installed_at)`, the active pack and the one before it, and `pack_parts(sha256, content)`, the parts those two name. A part may be 8 MiB: a test on the emulator stores and reads one of that size, because Android's cursor window holds 2 MB. `sync_state` gets `pack_version` (the active version) and `pack_applied` (part name → sha256 whose follow-up work is done). The migration drops `catalog_snapshots` and touches no user data.
+**Storage** (Room version 5, in the encrypted database): `packs(version, signed, installed_at)`, the active pack and the one before it, and `pack_parts(sha256, content)`, the parts those two name. A part may be 8 MiB: a test on the emulator stores and reads one of that size, because Android's cursor window holds 2 MB. `sync_state` gets `pack_version` (the active version) and `pack_applied` (part name → sha256 whose follow-up work is done). The new version has no `catalog_snapshots` and no migration: a phone with an older build is installed afresh (P66).
 
 **Which pack is active.** At the first use in a process:
 
@@ -207,7 +208,7 @@ A pack that does not hold is deleted, and the next sync downloads the newest aga
 2. Signed file: at most 64 KiB, `format` 1, known algorithm, `key_id` built in, signature verifies.
 3. Decode the manifest. `version` not above the active one: done, nothing changes.
 4. Choose entries (section 4). Check the size limits before any download.
-5. Download the parts whose SHA-256 is in neither the stored parts nor the bundle, by a path built from the hash, never from a URL in an answer. Stop reading at `size` bytes, counted after any HTTP compression is undone. Check size, then hash.
+5. Download the parts whose SHA-256 is in neither the stored parts nor the bundle (a stored one that no longer matches its hash does not count), by a path built from the hash, never from a URL in an answer. Stop reading at `size` bytes, counted after any HTTP compression is undone. Check size, then hash.
 6. Decode and check **every** part with its own reader (section 2), unchanged ones too.
 7. **Activate** in one database transaction: store the signed file and **all** its parts (also those taken from the bundle, which an app update may change), set `pack_version`, apply `templates`, delete packs before the previous one and the parts neither of the two names. Then the holder switches.
 
@@ -351,27 +352,19 @@ Documents read before this is built give the fact when they are read again (`scr
 
 [fixtures/pack/](fixtures/pack/): a signed pack with invented data, a tampered manifest, and the parts. Every reader and writer tests against it, so scraper, API and app can be built apart. Its README lists the assertions.
 
+`mutations.json` beside it holds changed parts and whether each may be read. The scraper's check and the app's readers both run every case, so they cannot come to accept different files.
+
 `tools/spec-check` checks: the golden pack and the bundle against the schemas, hashes and sizes; the golden signature, and that the tampered one fails; the scrub rules against the regex dialect (as now); `example-manifest.json` equal to the golden manifest string; the catalog against its schema, and the rules across parts of section 2; and the personal-data scan over `data/pack/` (SHA-256 values left out, they contain runs that look like phone numbers). The catalog's cross-reference rules (catalog-schema.md section 3) are written once, in the scraper: `pack-bundle --check` and the scraper's tests run them on the bundle.
 
 ## 12. Moving production
 
 1. The deploy that brings the pack applies the migration, and the `scraper pack` after it (section 5, "When") makes the first pack from the latest snapshot in the database, whatever its version and whitespace (the part is its canonical form).
 2. The first bundle is made by hand, before the old routes go, from the public `GET /v1/catalog/{version}` and `GET /v1/templates`, with no `production-pack.json`. `make pack-refresh` replaces it after step 1; release builds fail until then.
-3. A phone with v0.1.1 or v0.1.2 gets 404 from the old routes and keeps the data it has until it is updated. The update keeps cards, messages and corrections.
+3. A phone with v0.1.1 or v0.1.2 gets 404 from the old routes and keeps the data it has until it is updated. Going to the app with the data pack means installing it afresh (P66).
 
-## 13. Removed when this is built
+## 13. What the pack replaced
 
-The text that describes these stays until then, marked, because it is what the code does today.
-
-| Where | Goes |
-|---|---|
-| API | `/v1/catalog/latest`, `/changelog`, `/{version}`, `/{version}/signature`; `GET /v1/templates`; package `internal/catalog`; `templates.Register`, `Store.Sync`, `SyncPage` |
-| openapi.yaml | those paths; `CatalogMeta`, `SignatureEnvelope`, `CatalogChangelog`, `ChangelogEntry`, `TemplateSync` |
-| Scraper | signing and envelope of a snapshot |
-| App | `CatalogSync`, `TemplateSyncer`, `SyncStores`, `RepositorySyncStores`, `CatalogMeta`, `TemplateSyncPage`, `TemplateBackend.fetchTemplates`; `SignedSnapshotVerifier`'s envelope steps (its schema and cross-reference checks become the catalog part's reader); `BankSenderList`'s binary reader and writer; `CurrentHeaderClasses`, `CurrentBankSenders`, `MerchantRules.bundled`, `ScrubRules.shared`; the 2-minute wait for the card list |
-| Files | `bank-senders.bin` and `sender-headers.bin` in `core-parsing`; `merchant-rules.json` in `core-merchant`; `docs/specs/scrub-check/` (its file moves to `data/pack/scrub_rules.json`); `*.sig.json` and the tampered copy in `fixtures/catalog/` |
-| Privacy policy | that the scrubbed copy goes with a template in the public download: it no longer does (the direct answer of `/generate` is unchanged) |
-| Specs | catalog-schema.md: `snapshot_version` as an install rule, the v0.1.0 freeze, section 6 but for the algorithm; template-format.md section 11's delta feed; phone-data-model.md: the bank-sender file, `catalog_snapshots`, `SnapshotVerifier`, `TemplateSync` |
+Gone from the API, the scraper, the app and the specs: the `/v1/catalog/*` routes and `GET /v1/templates`, a snapshot's own signature and envelope, the app's two separate syncs and its state for "no list of cards yet", and the files `bank-senders.bin`, `sender-headers.bin`, `merchant-rules.json` and `docs/specs/scrub-check/`. Nothing reads them, and nothing may bring back a second download beside the pack.
 
 ## 14. The part `lounges` (D108)
 

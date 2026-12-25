@@ -11,13 +11,15 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import dev.thecodepapaya.cardmaxxing.AppContainer
 import dev.thecodepapaya.cardmaxxing.CardMaxxingApplication
 import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
-import dev.thecodepapaya.cardmaxxing.net.RepositoryCatalogStore
-import dev.thecodepapaya.cardmaxxing.net.SignedSnapshotVerifier
+import dev.thecodepapaya.cardmaxxing.pack.Pack
+import dev.thecodepapaya.cardmaxxing.pack.PackManifest
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
+import dev.thecodepapaya.cardmaxxing.pack.PackStore
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
-import dev.thecodepapaya.cardmaxxing.core.ports.SnapshotVerification
+import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.TemplatesPart
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.time.Instant
@@ -29,7 +31,7 @@ import org.junit.Assert.assertTrue
 
 /**
  * Shared helpers for the instrumented tests. Every SMS text here is synthetic: fictional bank "NWB" from the published
- * catalog fixture (docs/specs/fixtures/catalog), made-up merchants, made-up card digits. Nothing talks to a real API.
+ * pack fixture (docs/specs/fixtures/pack), made-up merchants, made-up card digits. Nothing talks to a real API.
  */
 object It {
     const val TAG = "CcIt"
@@ -38,7 +40,7 @@ object It {
     val app: CardMaxxingApplication get() = ApplicationProvider.getApplicationContext()
     val container: AppContainer get() = app.container
 
-    /** Registered, transactional sender of issuer "nwb" in the sample catalog. */
+    /** Registered, transactional sender of issuer "nwb" in the golden pack. */
     const val CARD_SENDER_KEY = "NWBCRD"
     const val CARD_SENDER_HEADER = "AD-NWBCRD"
 
@@ -56,21 +58,35 @@ object It {
 
     val testKeys: CatalogKeys = CatalogKeys.of(mapOf(CatalogKeys.TEST_KEY_ID to CatalogKeys.TEST_PUBLIC_KEY_BASE64), allowTestKey = true)
 
-    /** The sample snapshot (version 128) and its envelope, exactly as published. */
-    fun sampleSnapshot(): Pair<ByteArray, SignatureEnvelope> {
-        val bytes = fixture("catalog/sample-snapshot.json")
-        val envelope = CoreJson.decodeFromString(SignatureEnvelope.serializer(), fixture("catalog/sample-snapshot.sig.json").toString(Charsets.UTF_8))
-        return bytes to envelope
+    /** The golden pack (docs/specs/fixtures/pack): its signed file, as served. */
+    val goldenSigned: ByteArray by lazy { fixture("pack/pack.json") }
+
+    fun goldenPart(part: PackPart): ByteArray = fixture("pack/parts/${part.file}")
+
+    /** Makes the golden pack the app's active one if it is not yet, so the sender registry knows NWBCRD. */
+    suspend fun ensureCatalog() {
+        container.warmUp()
+        val manifest = PackManifest.verify(goldenSigned, testKeys)
+        if (container.packs.pack.version == manifest.version) return
+        packStore().activate(goldenSigned, Pack.of(manifest) { part, _ -> goldenPart(part) }.check())
     }
 
-    /** Installs the verified sample catalog if no catalog is installed, so the sender registry knows NWBCRD. */
-    suspend fun ensureCatalog() {
-        val data = container.data
-        if (data.catalog.active() != null) return
-        val (bytes, envelope) = sampleSnapshot()
-        val verified = SignedSnapshotVerifier(testKeys).verify(bytes, envelope, null)
-        check(verified is SnapshotVerification.Valid) { "sample snapshot did not verify: $verified" }
-        RepositoryCatalogStore(data).install(bytes, envelope, verified.snapshot, Instant.now())
+    /** A store over the app's own database and active pack. */
+    fun packStore(): PackStore = PackStore(container.data, container.packs, testKeys)
+
+    /** The packs as if just installed: none stored, the bundled one active, the golden pack's template not in use. */
+    suspend fun forgetPacks() {
+        container.warmUp()
+        val bundled = Pack.bundled()
+        val golden = TemplatesPart.parse(goldenPart(PackPart.TEMPLATES)).active
+        container.data.templates.upsert(
+            golden.filter { container.data.templates.get(it.id) != null }.map { it.copy(status = TemplateStatus.WITHDRAWN) },
+            Instant.now(),
+        )
+        container.data.packs.keepOnly(emptyList(), emptySet())
+        container.data.syncState.setPackVersion(bundled.version)
+        container.data.syncState.setPackApplied(PackPart.entries.associate { it.id to bundled.sha256(it) })
+        container.packs.switchTo(bundled)
     }
 
     /** The curated test template for NWB credit card spends, used by the receiver, backfill and LLM tests. */
@@ -116,7 +132,7 @@ object It {
 
     fun templateJson(t: SmsTemplate): String = CoreJson.encodeToString(SmsTemplate.serializer(), t)
 
-    /** Stores the base template directly (not through the feed, so the dataset version is untouched). */
+    /** Stores the base template directly (not through a pack). */
     suspend fun ensureBaseTemplate() {
         val data = container.data
         if (data.templates.get(baseSpendTemplate.id) == null) data.templates.upsert(listOf(baseSpendTemplate), Instant.now())

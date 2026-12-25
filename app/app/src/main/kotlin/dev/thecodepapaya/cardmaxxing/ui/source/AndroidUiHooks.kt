@@ -13,7 +13,7 @@ import androidx.work.WorkManager
 import dev.thecodepapaya.cardmaxxing.AppContainer
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.net.DailySyncWorker
-import dev.thecodepapaya.cardmaxxing.net.SyncStateStore
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.sms.BackfillStatus
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
@@ -27,34 +27,31 @@ import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
-import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * [UiHooks] over the Android side of the app: the installed catalog from the data package, WorkManager for the
+ * [UiHooks] over the Android side of the app: the active data pack's catalog, WorkManager for the
  * first-launch and manual syncs and the inbox backfill (net and sms packages), a preference for onboarding, and the
  * sms package's consent retry. Nothing here calls the network directly; the workers do.
  */
 class AndroidUiHooks(
     context: Context,
+    packs: CurrentPack,
     /** The opened data package. Suspends while the encrypted database opens; never called on the main thread's behalf. */
     private val data: suspend () -> DataModule,
     /** The sms graph; null when it could not be built. */
@@ -66,41 +63,12 @@ class AndroidUiHooks(
     // Read lazily, and only from the IO dispatcher (see onboardingDone): loading the file is disk work.
     private val prefs: SharedPreferences by lazy { appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
-    /** Bumped when something here may have changed the installed catalog or templates. */
-    private val storeTouched = MutableStateFlow(0)
+    /** The active pack's catalog. What screens read of a pack is decoded here, before the main thread asks for it. */
+    override val catalog: Flow<CatalogSnapshot> = packs.flow
+        .onEach { listOf(it.mcc, it.bankSenders) }.map { it.catalog }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    private val syncStore = object : SyncStateStore {
-        override suspend fun lastDailySyncAt(): Instant? = data().syncState.lastDailySyncAt()
-        override suspend fun setLastDailySyncAt(at: Instant) = data().syncState.setLastDailySyncAt(at)
-    }
-
-    /**
-     * The active snapshot, re-read after every completed sync. Snapshots are verified (signature, schema, cross
-     * references) by the net package before they are installed, so the stored bytes are decoded as they are. Not
-     * shared here: [RepositoryUiSource] shares it, and passes a failure to its collectors.
-     */
-    private val lastDailySyncAt: Flow<Instant?> = flow { emitAll(data().syncState.observeLastDailySyncAt()) }
-
-    override val catalog: Flow<CatalogSnapshot?> =
-        combine(lastDailySyncAt, storeTouched) { _, _ -> loadCatalog() }
-            .distinctUntilChanged()
-            .flowOn(Dispatchers.Default)
-
-    private suspend fun loadCatalog(): CatalogSnapshot? {
-        val stored = data().catalog.active() ?: return null
-        return runCatching { CoreJson.decodeFromString(CatalogSnapshot.serializer(), stored.bytes.toString(Charsets.UTF_8)) }.getOrNull()
-    }
-
-    override val setupProgress: Flow<SetupProgress> = combine(
-        lastDailySyncAt, storeTouched, SmsWork.observeBackfill(appContext),
-    ) { _, _, backfill ->
-        SetupProgress(
-            catalogInstalled = data().syncState.catalogVersion() != null,
-            templatesInstalled = data().syncState.templateSetVersion() > 0,
-            backfill = backfill.toProgress(),
-            missedMessages = backfill.stats.missed,
-        )
-    }
+    override val setupProgress: Flow<SetupProgress> =
+        SmsWork.observeBackfill(appContext).map { SetupProgress(it.toProgress(), missedMessages = it.stats.missed) }
 
     override val onboardingDone: Flow<Boolean> = callbackFlow {
         trySend(prefs.getBoolean(KEY_ONBOARDED, false))
@@ -129,8 +97,8 @@ class AndroidUiHooks(
 
     override fun startFirstLaunchSync() {
         scope.launch {
-            // Separately: a database that does not open must not keep the daily batch from being scheduled.
-            attempt { DailySyncWorker.onAppStart(appContext, syncStore) }
+            // Separately: a database that does not open must not keep either from being scheduled.
+            attempt { DailySyncWorker.onAppStart(appContext, synced = attempt { data().syncState.lastDailySyncAt() }.getOrNull() != null) }
                 .onFailure { Log.w(TAG, "scheduling the first sync failed: ${it.javaClass.simpleName}") }
             attempt { SmsWork.onAppStart(appContext) }
                 .onFailure { Log.w(TAG, "scheduling the daily batch failed: ${it.javaClass.simpleName}") }
@@ -154,7 +122,7 @@ class AndroidUiHooks(
 
     override suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
         val module = sms() ?: throw IllegalStateException("SMS processing is not set up yet")
-        return module.retryWithConsent(id, previewedText).also { storeTouched.value++ }
+        return module.retryWithConsent(id, previewedText)
     }
 
     /** The stored duplicate marks and balance anchors, recomputed from the events as after any parse. */
@@ -206,7 +174,7 @@ fun AppContainer.uiEnv(): UiEnv = synchronized(uiEnvs) {
 fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv {
     val data: suspend () -> DataModule = { withContext(Dispatchers.IO) { container.data } }
     val sms: suspend () -> SmsModule? = { withContext(Dispatchers.IO) { container.sms } }
-    val hooks = AndroidUiHooks(container.appContext, data, sms, container.appScope)
+    val hooks = AndroidUiHooks(container.appContext, container.packs, data, sms, container.appScope)
     val source = RepositoryUiSource(
         store = RepositoryUiStore(data),
         hooks = hooks,
@@ -220,7 +188,7 @@ fun buildUiEnv(container: AppContainer, onDeviceLlm: OnDeviceLlm? = null): UiEnv
         onDeviceLlm = onDeviceLlm ?: NoOnDeviceLlm,
         scope = container.appScope,
         merchantCategories = DeferredMerchantCategories {
-            CatalogMerchantCategories(container.merchants, container.categoryOverrides, container::activeCatalog)
+            CatalogMerchantCategories(container.merchants, container.categoryOverrides)
         },
     )
     return UiEnv(source, appScope = container.appScope)

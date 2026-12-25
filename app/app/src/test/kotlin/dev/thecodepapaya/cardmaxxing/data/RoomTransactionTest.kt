@@ -13,8 +13,9 @@ import androidx.sqlite.driver.bundled.SQLITE_OPEN_FULLMUTEX
 import androidx.sqlite.driver.bundled.SQLITE_OPEN_READWRITE
 import androidx.sqlite.execSQL
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
-import dev.thecodepapaya.cardmaxxing.net.RepositoryCatalogStore
-import dev.thecodepapaya.cardmaxxing.net.RepositoryTemplateStore
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackStore
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.sms.RepositoryPipelineTemplateStore
 import dev.thecodepapaya.cardmaxxing.sms.RepositoryRawSmsStore
 import dev.thecodepapaya.cardmaxxing.sms.T0
@@ -22,7 +23,6 @@ import dev.thecodepapaya.cardmaxxing.sms.card
 import dev.thecodepapaya.cardmaxxing.sms.rawSms
 import dev.thecodepapaya.cardmaxxing.sms.reviewItem
 import dev.thecodepapaya.cardmaxxing.sms.spendTemplate
-import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.source.RepositoryUiStore
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
@@ -37,6 +37,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import java.io.File
+import java.time.Clock
+import java.time.ZoneOffset
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
@@ -103,10 +105,10 @@ class RoomTransactionTest(private val path: String) {
 
     @Test
     fun theStorageCheckWritesARowAndLeavesNothingAndThrowsWhenTheDatabaseCannotBeWritten() = run {
-        data.syncState.setCatalogVersion(7)
+        data.syncState.setPackVersion(7)
         data.syncState.checkWritable()
         assertNull(db.syncStateDao().get("storage_check"))
-        assertEquals(7L, data.syncState.catalogVersion())
+        assertEquals(7L, data.syncState.packVersion())
 
         db.withWriteTransaction {
             executeSQL("CREATE TRIGGER full BEFORE INSERT ON sync_state BEGIN SELECT RAISE(ABORT, 'disk full'); END")
@@ -290,21 +292,30 @@ class RoomTransactionTest(private val path: String) {
     }
 
     @Test
-    fun catalogInstallAndTemplateWritesCommitWithTheirVersions() = run {
-        val catalog = RepositoryCatalogStore(data)
-        catalog.install(Fixtures.snapshotBytes, Fixtures.envelope, FakeData.catalog.copy(snapshotVersion = 7), T0)
-        assertEquals(7L, data.syncState.catalogVersion())
-        assertEquals(Fixtures.envelope.snapshotVersion, data.catalog.active()?.version)
-
-        RepositoryTemplateStore(data).apply(listOf(spendTemplate()), datasetVersion = 11, now = T0)
-        assertEquals(11L, data.syncState.templateSetVersion())
+    fun aPackIsStoredWithItsTemplatesAndVersionOrNotAtAll() = run {
+        val bundled = TestPacks.pack(1)
+        val current = CurrentPack(bundled)
+        val store = PackStore(data, current, Fixtures.testKeys, Clock.fixed(T0, ZoneOffset.UTC))
+        store.load()
+        val parts = TestPacks.parts(templates = listOf(spendTemplate()))
+        store.activate(TestPacks.signed(7, parts), TestPacks.pack(7, parts))
+        assertEquals(7L, data.syncState.packVersion())
+        assertEquals(listOf(7L), data.packs.versions())
         assertEquals(1, data.templates.all().size)
+
+        // The write that records the version is the last but one: the pack and its templates written before it go too.
+        db.withWriteTransaction { executeSQL("CREATE TRIGGER full BEFORE INSERT ON sync_state BEGIN SELECT RAISE(ABORT, 'disk full'); END") }
+        val more = TestPacks.parts(templates = listOf(spendTemplate(), spendTemplate(id = "nwbank-more-v1")))
+        assertTrue(runCatching { store.activate(TestPacks.signed(8, more), TestPacks.pack(8, more)) }.isFailure)
+        assertEquals(listOf(7L), data.packs.versions())
+        assertEquals(1, data.templates.all().size)
+        assertEquals(7L, current.pack.version)
+        db.withWriteTransaction { executeSQL("DROP TRIGGER full") }
 
         val direct = spendTemplate(id = "gen-direct-1")
         RepositoryPipelineTemplateStore(data).saveDirect(direct, TemplateLocalState(direct.id, T0, T0.plusSeconds(5)), direct.senders.first())
-        val stored = data.templates.get(direct.id)!!
-        assertEquals(T0.plusSeconds(5), stored.state.lastMatchedAt)
-        assertEquals(11L, data.syncState.templateSetVersion())
+        assertEquals(T0.plusSeconds(5), data.templates.get(direct.id)!!.state.lastMatchedAt)
+        assertEquals(7L, data.syncState.packVersion())
     }
 
     /** What a choice on Card detail does: every read and the write on one connection, off the caller's (main) thread. */
@@ -342,7 +353,7 @@ class RoomTransactionTest(private val path: String) {
         val driver = SessionNestingDriver(BundledSQLiteDriver())
         val probe = Room.databaseBuilder(ContextWrapper(null), AppDatabase::class.java, probeFile.absolutePath)
             .setDriver(driver).setQueryCoroutineContext(Dispatchers.IO).build()
-        probe.withWriteTransaction { DataModule(probe).syncState.setCatalogVersion(1) }
+        probe.withWriteTransaction { DataModule(probe).syncState.setPackVersion(1) }
         assertTrue("Room sent a nested BEGIN for the DAO write", driver.maxDepth >= 2)
         probe.close()
         listOf("", "-wal", "-shm", "-journal").forEach { File(probeFile.absolutePath + it).delete() }

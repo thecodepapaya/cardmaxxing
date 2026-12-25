@@ -182,8 +182,6 @@ data class HomeUiState(
     val needsSetupCount: Int = 0,
     /** `Wednesday, 23 December`: the large title's subtitle. */
     val dateLine: String = "",
-    /** False until the first catalog snapshot is installed; benefits cannot be computed before that. */
-    val catalogReady: Boolean = true,
     /** At least one active card or account is known. False means the whole screen shows its empty state. */
     val hasInstruments: Boolean = false,
     /** The benefit type with the most to use now. Null when there is nothing to use. */
@@ -203,7 +201,7 @@ object HomePresenter {
     fun dateLine(today: LocalDate): String = today.format(dateLine)
 
     fun build(
-        catalog: CatalogSnapshot?,
+        catalog: CatalogSnapshot,
         instruments: List<Instrument>,
         events: List<Event>,
         cycles: List<BillingCycleEstimate>,
@@ -218,8 +216,8 @@ object HomePresenter {
         val names = Names(catalog, instruments)
         val counted = Ledger.counted(events, instruments)
         val ents = entitlements?.entitlements.orEmpty()
-        val ruleTitles = catalog?.benefitRules?.associate { it.id to it.title }.orEmpty()
-        val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
+        val ruleTitles = catalog.benefitRules.associate { it.id to it.title }
+        val rules = catalog.benefitRules.associateBy { it.id }
 
         val totals = entitlements?.totals.orEmpty().map { t ->
             val cards = t.contributions.map { c ->
@@ -296,10 +294,10 @@ object HomePresenter {
         val active = instruments.filterNot { it.archived }
         // The one rule behind every "Which card is this?" prompt: a card the user said is not listed has answered.
         val unmapped = active.filter(names::needsAnswer)
-        val withBenefits = catalog?.let { CardBenefits.productsWithBenefits(it.benefitRules) }.orEmpty()
+        val withBenefits = CardBenefits.productsWithBenefits(catalog.benefitRules)
         val cardsHaveBenefits = active.any { it.isCard && it.productId in withBenefits }
         // Only what the user can supply: the bill date is set in Settings; a card's anniversary cannot be entered yet.
-        val rulePeriods = catalog?.benefitRules?.associate { it.id to it.period }.orEmpty()
+        val rulePeriods = catalog.benefitRules.associate { it.id to it.period }
         val needsSetup = ents.count {
             it.status == EntitlementStatus.NEEDS_SETUP && it.shape != RuleShape.INFO && rulePeriods[it.ruleId] == PeriodType.STATEMENT_CYCLE
         }
@@ -307,9 +305,7 @@ object HomePresenter {
         val headline = ranked.firstOrNull()
         val (expected, stated) = upcomingDues(active, events, cycles, names, today).partition { it.predicted }
         // With nothing to use yet the benefits card itself asks which card it is, so the attention row would repeat it.
-        // With no list of cards that card says to connect, and that is the one message: there is nothing to choose
-        // from and no benefit to promise yet, so the question waits for the list.
-        val benefitsCardAsks = catalog == null || headline == null
+        val benefitsCardAsks = headline == null
         // An offer for a card that is hidden, or has a card from the list by now, has nothing left to ask.
         val offer = offers.firstOrNull { o -> active.any { it.id == o.card.id && it.unlisted } }
         return HomeUiState(
@@ -326,11 +322,10 @@ object HomePresenter {
             hasCards = active.any { it.isCard },
             readingMessages = readingMessages,
             unmappedCards = unmapped.size,
-            showBenefits = catalog == null || headline != null || unmapped.isNotEmpty() || cardsHaveBenefits,
+            showBenefits = headline != null || unmapped.isNotEmpty() || cardsHaveBenefits,
             reviewCount = reviewCount,
             needsSetupCount = needsSetup,
             dateLine = today.format(dateLine),
-            catalogReady = catalog != null,
             hasInstruments = active.isNotEmpty(),
             headline = headline,
             moreAvailable = ranked.drop(1).take(MAX_MORE_BENEFITS),

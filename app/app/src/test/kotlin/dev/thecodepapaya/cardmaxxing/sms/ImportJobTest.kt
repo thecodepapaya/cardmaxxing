@@ -3,9 +3,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 import android.app.Application
 import androidx.work.Data
 import androidx.work.ListenableWorker.Result
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,18 +27,14 @@ class ImportJobTest {
     private var stopped = false
     private var clock = 0L
     private val shown = mutableListOf<ImportProgress?>()
-    private val phases = mutableListOf<ImportPhase>()
     private val published = mutableListOf<Data>()
     private var publishFails = false
     private var batches = 0
 
     private class Source(
-        var cardListAfter: Int = 0,
         val read: suspend (onProgress: suspend (ImportProgress?) -> Unit) -> BackfillStats = { BackfillStats(finished = true) },
     ) : ImportSource {
-        var asked = 0
         var runs = 0
-        override suspend fun hasCardList(): Boolean = asked++ >= cardListAfter
         override suspend fun runBackfill(
             shouldStop: () -> Boolean,
             onProgress: suspend (ImportProgress?) -> Unit,
@@ -55,7 +49,6 @@ class ImportJobTest {
         store = store,
         source = { source },
         foreground = ImportForeground({ onScreen }, { shown += it }, { p, _ -> shown += p }),
-        setPhase = { phases += it },
         publish = {
             if (publishFails) error("the job was stopped")
             published += it
@@ -71,7 +64,6 @@ class ImportJobTest {
         assertTrue(job(source).run(0) is Result.Success)
         assertEquals(1, source.runs)
         assertEquals(1, batches)
-        assertTrue("the card list was there: no waiting", phases.isEmpty())
     }
 
     @Test
@@ -80,33 +72,6 @@ class ImportJobTest {
         assertEquals(Result.retry(), job(null).run(1))
         assertEquals("both runs only waited", 0, store.countedAttempt(2))
         assertEquals(0, batches)
-    }
-
-    @Test
-    fun `on screen it gives the card list two minutes, says so, and then reads without it`() = runTest {
-        val source = Source(cardListAfter = Int.MAX_VALUE)
-        assertTrue(job(source).run(0) is Result.Success)
-        assertEquals(120_000L, currentTime)
-        assertEquals(1, source.runs)
-        assertEquals(listOf(ImportPhase.GETTING_READY, ImportPhase.READING), phases)
-    }
-
-    @Test
-    fun `it starts reading as soon as the card list arrives`() = runTest {
-        val source = Source(cardListAfter = 3)
-        job(source).run(0)
-        assertEquals(2 * InboxBackfillWorker.READY_POLL_MS, currentTime)
-        assertEquals(1, source.runs)
-    }
-
-    @Test
-    fun `in the background it does not wait for the card list at all`() = runTest {
-        onScreen = false
-        val source = Source(cardListAfter = Int.MAX_VALUE)
-        assertTrue(job(source).run(0) is Result.Success)
-        assertEquals(0L, currentTime)
-        assertEquals(1, source.runs)
-        assertTrue(phases.isEmpty())
     }
 
     @Test
@@ -150,22 +115,6 @@ class ImportJobTest {
         assertEquals(Result.retry(), job(source).run(0))
         assertEquals(0, store.countedAttempt(1))
         assertEquals("nothing stored and not finished: the batch would only repeat it", 0, batches)
-    }
-
-    @Test
-    fun `a stop while it waits for the card list ends the wait and is not counted`() = runTest {
-        val source = Source(cardListAfter = Int.MAX_VALUE) { throw CancellationException("stopped") }
-        var polls = 0
-        val waiting = object : ImportSource by source {
-            override suspend fun hasCardList(): Boolean {
-                if (++polls == 3) stopped = true
-                return false
-            }
-        }
-        assertTrue(runCatching { job(waiting).run(0) }.exceptionOrNull() is CancellationException)
-        assertEquals(InboxBackfillWorker.READY_POLL_MS, currentTime)
-        assertEquals(0, store.countedAttempt(1))
-        assertEquals(ImportPhase.READING, phases.last())
     }
 
     @Test

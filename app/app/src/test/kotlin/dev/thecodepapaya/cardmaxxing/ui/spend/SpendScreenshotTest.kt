@@ -24,8 +24,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
 class SpendScreenshotTest : ScreenshotTest() {
-    private fun build(filters: SpendFilters = SpendFilters(), catalog: Boolean = true, events: List<dev.thecodepapaya.cardmaxxing.core.model.Event> = SpendFakeData.events) =
-        SpendPresenter.build(if (catalog) SpendFakeData.catalog else null, FakeData.instruments, events, filters, FakeData.TODAY)
+    private fun build(filters: SpendFilters = SpendFilters(), events: List<dev.thecodepapaya.cardmaxxing.core.model.Event> = SpendFakeData.events) =
+        SpendPresenter.build(SpendFakeData.catalog, FakeData.instruments, events, filters, FakeData.TODAY)
 
     /** The whole list on one tall phone, so every section can be checked at once. */
     @Config(qualifiers = "w360dp-h2400dp-xhdpi")
@@ -65,11 +65,6 @@ class SpendScreenshotTest : ScreenshotTest() {
 
     @Test fun emptyFiltered() = captureVariants("spend_empty_filtered") {
         SpendScreen(build(SpendFilters(instrumentId = FakeData.COMPASS, rail = Rail.UPI)))
-    }
-
-    @Config(qualifiers = "w360dp-h1400dp-xhdpi")
-    @Test fun catalogMissing() = captureVariants("spend_no_catalog", heightDp = 1400) {
-        SpendScreen(build(catalog = false, events = FakeData.events))
     }
 
     @Test fun categorySheet() = captureVariants("spend_sheet_category", heightDp = 640) {

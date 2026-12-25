@@ -239,23 +239,23 @@ class AddCardFlowTest {
         var confirmed: String? = null
     }
 
-    private fun ask(row: InstrumentRow, catalogReady: Boolean = true): Answers {
+    private fun ask(row: InstrumentRow): Answers {
         val a = Answers()
         compose.setContent {
             CardMaxxingTheme(reduceMotion = true) {
-                MappingSheetContent(row, catalogReady, onConfirm = { a.confirmed = it }, onHide = {}, onUnlisted = { a.unlisted += it }, onNoneOfThese = { a.none++ })
+                MappingSheetContent(row, onConfirm = { a.confirmed = it }, onHide = {}, onUnlisted = { a.unlisted += it }, onNoneOfThese = { a.none++ })
             }
         }
         return a
     }
 
-    @Test fun aFoundCardCanBeAnsweredForWithNoListAtAll() {
-        val a = ask(CardsPreviewStates.cardFromMessagesWithoutList, catalogReady = false)
+    @Test fun aFoundCardCanBeAnsweredForWithNoBankToPickFrom() {
+        val a = ask(CardsPreviewStates.cardFromMessages.copy(mappingOptions = emptyList(), banks = emptyList()))
         compose.onNodeWithText("First seen in an SMS on", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("TDWTRB", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("This is my card").assertCountEquals(0)
         compose.onNodeWithText("Not my card, hide it").assertIsDisplayed()
-        // The bank is not known, so it is asked first; with no list that is one field.
+        // The bank is not known, so it is asked first; with no banks listed that is one field.
         compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
         tap("Next")
         compose.onNodeWithText("Enter your bank's name").assertIsDisplayed()
@@ -340,7 +340,7 @@ class AddCardFlowTest {
         compose.setContent {
             CardMaxxingTheme(reduceMotion = true) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    Box(Modifier.requiredSize(320.dp, 730.dp)) { MappingSheetContent(CardsPreviewStates.newCard, true, onConfirm = {}, onHide = {}) }
+                    Box(Modifier.requiredSize(320.dp, 730.dp)) { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}) }
                 }
             }
         }
@@ -355,7 +355,7 @@ class AddCardFlowTest {
 
     @Test fun aSearchThatFindsNothingStillEndsInMyCardIsntListed() {
         compose.setContent {
-            CardMaxxingTheme(reduceMotion = true) { MappingSheetContent(CardsPreviewStates.newCard, true, onConfirm = {}, onHide = {}, initialQuery = "zzzz") }
+            CardMaxxingTheme(reduceMotion = true) { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialQuery = "zzzz") }
         }
         compose.onNodeWithText("We couldn't find “zzzz”. Try fewer letters, or add your card below.").assertIsDisplayed()
         pinnedIs(NOT_MY_CARD)
@@ -428,7 +428,7 @@ class AddCardFlowTest {
         val first = CardsPreviewStates.suggestedSeveral
         var row by mutableStateOf(first)
         var confirmed: String? = null
-        compose.setContentOnce { MappingSheetContent(row, true, onConfirm = { confirmed = it }, onHide = {}) }
+        compose.setContentOnce { MappingSheetContent(row, onConfirm = { confirmed = it }, onHide = {}) }
         row = first.copy(suggestedProduct = first.mappingOptions.first().productId)
         compose.waitForIdle()
         compose.onNodeWithText("This is my card").assertIsNotEnabled()
@@ -450,7 +450,7 @@ class AddCardFlowTest {
     @Test fun theUserCanNameAnotherBank() {
         for ((typed, said) in listOf("Corner Bank" to BankRef.Typed("Corner Bank"), "northwind bank" to BankRef.Listed("nwb"), "TIDEWATER" to null)) {
             val answers = mutableListOf<UnlistedAnswer>()
-            compose.setContentOnce { MappingSheetContent(CardsPreviewStates.suggestedNoCards, true, onConfirm = {}, onHide = {}, onUnlisted = { answers += it }) }
+            compose.setContentOnce { MappingSheetContent(CardsPreviewStates.suggestedNoCards, onConfirm = {}, onHide = {}, onUnlisted = { answers += it }) }
             tap(NOT_MY_CARD)
             compose.onNode(hasSetTextAction() and hasText("Bank name")).performTextReplacement("  ")
             tap("Save")

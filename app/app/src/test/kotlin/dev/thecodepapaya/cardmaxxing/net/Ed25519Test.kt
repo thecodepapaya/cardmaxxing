@@ -1,10 +1,14 @@
 package dev.thecodepapaya.cardmaxxing.net
 
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
 import kotlin.random.Random
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,6 +16,14 @@ import org.junit.Test
 class Ed25519Test {
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+
+    /** The golden pack's manifest and signature. */
+    private val signed = CoreJson.parseToJsonElement(TestPacks.goldenSigned.toString(Charsets.UTF_8)).jsonObject
+    private val manifest = signed.getValue("manifest").jsonPrimitive.content.toByteArray()
+    private val digest = sha(manifest)
+    private val sig = Base64.getDecoder().decode(signed.getValue("signature").jsonPrimitive.content)
 
     @Test
     fun rfc8032TestVectors() {
@@ -34,14 +46,11 @@ class Ed25519Test {
 
     @Test
     fun fixtureSignatureVerifiesOverDigest() {
-        val digest = MessageDigest.getInstance("SHA-256").digest(Fixtures.snapshotBytes)
-        val sig = Base64.getDecoder().decode(Fixtures.envelope.signature)
         val key = Fixtures.testKeys.publicKey(CatalogKeys.TEST_KEY_ID)!!
         assertTrue(Ed25519.verify(key, digest, sig))
         // Not over the file itself, not over the tampered digest.
-        assertFalse(Ed25519.verify(key, Fixtures.snapshotBytes, sig))
-        val tampered = MessageDigest.getInstance("SHA-256").digest(Fixtures.tamperedBytes)
-        assertFalse(Ed25519.verify(key, tampered, sig))
+        assertFalse(Ed25519.verify(key, manifest, sig))
+        assertFalse(Ed25519.verify(key, sha(manifest + 1), sig))
     }
 
     @Test
@@ -71,9 +80,7 @@ class Ed25519Test {
         val key = Fixtures.testKeys.publicKey(CatalogKeys.TEST_KEY_ID)!!
         assertFalse(Ed25519.verify(key.copyOf(31), ByteArray(32), ByteArray(64)))
         assertFalse(Ed25519.verify(key, ByteArray(32), ByteArray(63)))
-        val sig = Base64.getDecoder().decode(Fixtures.envelope.signature)
         val highS = sig.copyOf().also { for (i in 32 until 64) it[i] = 0xff.toByte() }
-        val digest = MessageDigest.getInstance("SHA-256").digest(Fixtures.snapshotBytes)
         assertFalse(Ed25519.verify(key, digest, highS))
     }
 }

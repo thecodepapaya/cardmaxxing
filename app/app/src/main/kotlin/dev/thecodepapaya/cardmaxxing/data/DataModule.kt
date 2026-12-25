@@ -1,6 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.data
 
-import dev.thecodepapaya.cardmaxxing.data.repository.CatalogRepository
+import dev.thecodepapaya.cardmaxxing.data.repository.PackRepository
 import dev.thecodepapaya.cardmaxxing.data.repository.DerivedCacheRepository
 import dev.thecodepapaya.cardmaxxing.data.repository.EventRepository
 import dev.thecodepapaya.cardmaxxing.data.repository.InstrumentMerger
@@ -21,6 +21,6 @@ class DataModule(val database: AppDatabase) {
     val templates = TemplateRepository(database)
     val reviewQueue = ReviewQueueRepository(database)
     val derivedCaches = DerivedCacheRepository(database)
-    val catalog = CatalogRepository(database)
+    val packs = PackRepository(database)
     val syncState = SyncStateRepository(database)
 }

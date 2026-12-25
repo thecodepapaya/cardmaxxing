@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource
  * invented shop names, references and VPAs around well-known public brand names.
  */
 class CategorisationTest {
-    private val normaliser = DefaultMerchantNormaliser(allowedCategories = seedCategories)
+    private val normaliser = DefaultMerchantNormaliser(seedCategories, bundledRules)
 
     @ParameterizedTest(name = "[{index}] {0} -> {1}")
     @MethodSource("cases")
@@ -92,7 +92,7 @@ class CategorisationTest {
 
     @Test
     fun `categories missing from the catalog are never returned`() {
-        val onlyFuel = DefaultMerchantNormaliser(allowedCategories = setOf("fuel"))
+        val onlyFuel = DefaultMerchantNormaliser(setOf("fuel"), bundledRules)
         assertEquals("fuel", onlyFuel.category("indian oil", null))
         assertNull(onlyFuel.category("swiggy", null))
         assertNull(onlyFuel.category("blue fern cafe", null))
@@ -100,14 +100,14 @@ class CategorisationTest {
 
     @Test
     fun `min confidence turns weak guesses into unknown`() {
-        val strict = DefaultMerchantNormaliser(allowedCategories = seedCategories, minConfidence = 0.9)
+        val strict = DefaultMerchantNormaliser(seedCategories, bundledRules, minConfidence = 0.9)
         assertEquals("dining", strict.category("swiggy", null))
         assertNull(strict.category("blue fern cafe", null))
     }
 
     @Test
     fun `deterministic across instances and repeated calls`() {
-        val other = DefaultMerchantNormaliser(allowedCategories = seedCategories)
+        val other = DefaultMerchantNormaliser(seedCategories, bundledRules)
         for (args in cases()) {
             val raw = args.get()[0] as String
             val a = normaliser.categorise(normaliser.key(raw), null)
@@ -118,7 +118,7 @@ class CategorisationTest {
 
     @Test
     fun `forCatalog takes the snapshot's categories`() {
-        val n = DefaultMerchantNormaliser.forCatalog(sampleSnapshot)
+        val n = DefaultMerchantNormaliser.forCatalog(sampleSnapshot, bundledRules)
         assertEquals(sampleCategories, n.allowedCategories)
         assertEquals("fuel", n.category(n.key("BPCL FUEL STATION MUMBAI"), null))
     }

@@ -60,7 +60,7 @@ class HomeViewModel(private val env: UiEnv) : ViewModel() {
         ) { a ->
             @Suppress("UNCHECKED_CAST")
             HomePresenter.build(
-                catalog = a[0] as dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot?,
+                catalog = a[0] as dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot,
                 instruments = a[1] as List<dev.thecodepapaya.cardmaxxing.core.model.Instrument>,
                 events = a[2] as List<dev.thecodepapaya.cardmaxxing.core.model.Event>,
                 cycles = a[3] as List<dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate>,

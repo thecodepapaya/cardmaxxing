@@ -100,7 +100,7 @@ class AddCardRestoreTest {
         val tester = StateRestorationTester(compose)
         tester.setContent {
             CardMaxxingTheme(reduceMotion = true) {
-                MappingSheetContent(CardsPreviewStates.suggestedOne, true, onConfirm = { confirmed = it }, onHide = {})
+                MappingSheetContent(CardsPreviewStates.suggestedOne, onConfirm = { confirmed = it }, onHide = {})
             }
         }
         tester.emulateSavedInstanceStateRestore()

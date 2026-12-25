@@ -37,8 +37,6 @@ import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsRoute
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailRoute
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsRoute
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
-import dev.thecodepapaya.cardmaxxing.ui.common.rememberOnline
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.design.LocalScreenBack
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenSkeleton
@@ -154,8 +152,7 @@ fun AppUi(env: UiEnv) {
                 false -> CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { OnboardingRoute(onDone = {}) }
                 true -> {
                     val question = rememberSaveable { mutableStateOf<String?>(null) }
-                    val online by rememberOnline()
-                    CompositionLocalProvider(LocalCardQuestion provides question, LocalOnline provides online) {
+                    CompositionLocalProvider(LocalCardQuestion provides question) {
                         AppShell(UiScreens, movedCards = remember(env) { env.source.movedCards.map { all -> all.entries.associate { it.key.value to it.value.value } } })
                     }
                 }

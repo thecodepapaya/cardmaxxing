@@ -39,7 +39,7 @@ The `lounges` dataset is `lounge_programmes`, `lounges` and `card_programmes`. E
 
 - **Money** is an integer number of paise (`*_paise`). Never a float.
 - **Dates** are ISO `YYYY-MM-DD` and mean India dates (Asia/Kolkata, UTC+05:30, no daylight saving).
-- **Date ranges** (`effective_from`, `effective_to`) are inclusive at both ends. `effective_to: null` means open-ended.
+- **Date ranges** (`effective_from`, `effective_to`) are inclusive at both ends. `effective_to: null` means open-ended; otherwise it is not before `effective_from`.
 - **Ids** match `^[a-z0-9][a-z0-9._-]{0,79}$` and are stable forever. Recommended forms: issuer `nwb`; product `<issuer>-<name>-<credit|debit>`; rule `<product>.<slug>.v<n>`; series `<product>.<slug>`.
 - **Category keys** are snake_case and must be listed in `spend_categories`.
 - **Every fact carries at least one citation** (D10). Tier 4 sources never appear as citations.
@@ -388,38 +388,10 @@ Example from fixture 14: `4 domestic airport lounge visits available: 1 on North
 
 ## 6. Signing
 
-The scraper signs every snapshot (D14). The app holds the public keys.
+A snapshot is not signed by itself. It is the `catalog` part of the data pack, whose manifest is signed ([data-pack.md](data-pack.md) sections 3 and 8). What applies to both is the algorithm, `ed25519-sha256`:
 
-> **The server no longer does this (D105);** it describes what the app still expects until it reads packs. A snapshot is not signed by itself any more. It is the `catalog` part of the data pack, whose manifest is signed with the same algorithm and key; it then has a canonical form ([data-pack.md](data-pack.md) section 3). The envelope below goes.
+1. `digest = SHA-256(bytes)`, the 32 raw bytes, over exactly the bytes that are served.
+2. `signature = Ed25519_sign(private_key, digest)`: Ed25519 (RFC 8032, pure, not Ed25519ph) over the 32-byte digest, not over the bytes and not over the hex string. In JSON it is standard base64 of the 64 bytes.
+3. `key_id` names the key. The app may ship more than one public key, to allow rotation.
 
-1. The scraper serialises the snapshot to bytes once (UTF-8 JSON). Those exact bytes are what is stored, served and hashed. Nobody re-serialises them; there is no canonical form.
-2. `digest = SHA-256(bytes)`, the 32 raw bytes.
-3. `signature = Ed25519_sign(private_key, digest)`: Ed25519 (RFC 8032, pure, not Ed25519ph) over the 32-byte digest.
-4. The signature travels in a detached envelope, served next to the snapshot:
-
-```json
-{
-  "format": 1,
-  "algorithm": "ed25519-sha256",
-  "key_id": "test-2026-01",
-  "snapshot_version": 128,
-  "size_bytes": 33704,
-  "sha256": "<64 lower-case hex chars of digest>",
-  "signature": "<standard base64 of the 64-byte signature>"
-}
-```
-
-Phone verification, in this order, rejecting at the first failure:
-
-1. `format` is 1 and `algorithm` is `ed25519-sha256`.
-2. `key_id` is one the app ships. The app may ship more than one key to allow rotation.
-3. The downloaded byte count equals `size_bytes`.
-4. SHA-256 of the downloaded bytes equals `sha256`.
-5. The signature verifies over the digest with that key.
-6. Only now parse the JSON. `snapshot_version` must equal the envelope's and be higher than the installed version.
-7. Validate against the schema and the cross-reference rules in section 3.
-8. Swap it in atomically. Keep the previous snapshot until the new one is in use.
-
-The private key lives only with the scraper (an environment secret on the VM). How the API exposes snapshot, envelope and changelog over HTTP is the API spec's business; it must serve the snapshot bytes unchanged.
-
-A test key pair, a signed sample and a tampered copy are in [fixtures/catalog/](fixtures/catalog/). The test key must never be accepted by a release build.
+The private key lives only with the scraper (an environment secret on the VM). A test key pair is in [fixtures/catalog/](fixtures/catalog/); a release build must never accept it.

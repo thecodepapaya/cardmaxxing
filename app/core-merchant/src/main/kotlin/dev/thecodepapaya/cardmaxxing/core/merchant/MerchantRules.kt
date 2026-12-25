@@ -1,19 +1,19 @@
 package dev.thecodepapaya.cardmaxxing.core.merchant
 
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.StrictJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /**
- * The rules-and-dictionary resource that drives merchant cleaning and categorisation. The bundled copy is
- * `merchant-rules.json` next to this class. Category keys are catalog `spend_categories` ids
+ * The rules and dictionary that drive merchant cleaning and categorisation: the data pack's `merchant_rules` part
+ * (data-pack.md section 2, data/pack/merchant_rules.json). Category keys are catalog `spend_categories` ids
  * (catalog-schema.md section 2); a merchant entry with category null is a blocker: the name is known to say
  * nothing reliable about the category (a payment app, a gateway, a conglomerate) and stops shorter names and
  * keywords from guessing.
  */
 @Serializable
 data class MerchantRules(
-    val version: Int,
+    val format: Int,
     /** Payment-gateway descriptors stripped from the front when followed by `*`, `#`, `:`, `/`, `\` or `-`. */
     @SerialName("gateway_prefixes") val gatewayPrefixes: List<String>,
     /** Gateway names also stripped when separated by a space only, at the front or the end. */
@@ -30,7 +30,7 @@ data class MerchantRules(
      * catalog's `eligible_merchants` (`AMAZON SELLER SERVICES` -> `amazon`). Every name here must be in [merchants],
      * all under one category.
      */
-    val canonical: Map<String, List<String>> = emptyMap(),
+    val canonical: Map<String, List<String>>,
     val merchants: List<MerchantGroup>,
     val keywords: List<KeywordGroup>,
 ) {
@@ -45,26 +45,16 @@ data class MerchantRules(
         get() = (merchants.mapNotNull { it.category } + keywords.map { it.category }).toSet()
 
     companion object {
-        const val RESOURCE = "merchant-rules.json"
         /** catalog.schema.json `$defs/key`, the pattern of spend category ids. */
         private val KEY = Regex("^[a-z][a-z0-9_]{0,63}$")
-        private val json = Json { ignoreUnknownKeys = false }
 
-        fun parse(text: String): MerchantRules = json.decodeFromString(serializer(), text).also { it.validate() }
-
-        /** The dictionary shipped with the module. Parsed once. */
-        fun bundled(): MerchantRules = BUNDLED
-
-        private val BUNDLED: MerchantRules by lazy {
-            val stream = MerchantRules::class.java.getResourceAsStream(RESOURCE)
-                ?: error("bundled $RESOURCE is missing from the classpath")
-            parse(stream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        }
+        /** Throws [IllegalArgumentException] for a part that breaks a rule of data-pack.md section 2 or [validate]. */
+        fun parse(bytes: ByteArray): MerchantRules = StrictJson.decode(serializer(), bytes).also { it.validate() }
     }
 
-    /** Throws [IllegalArgumentException] for a malformed resource. */
+    /** Throws [IllegalArgumentException] for rules that contradict themselves. */
     fun validate() {
-        require(version >= 1) { "version must be >= 1" }
+        require(format == 1) { "merchant rules: unknown format" }
         for (c in categories) require(KEY.matches(c) && c == c.lowercase()) { "bad category key '$c'" }
         val byCompact = HashMap<String, String?>()
         for (g in merchants) for (n in g.names) {

@@ -59,7 +59,6 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.cards.MappingSheet
 import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.BalanceLine
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
@@ -200,7 +199,6 @@ fun CardDetailScreen(
     // Product ids, one per line: a plain string survives a configuration change.
     var declined by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
-    val online = LocalOnline.current
     val settle by rememberUpdatedState {
         when {
             chosen != null -> chosen?.let(onChoose)
@@ -252,14 +250,13 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, online, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, paymentDetailsOpen, expanded, onToggle)
+                content(state, onLogUse, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
 
     MappingSheet(
         row = state.picker?.takeIf { choosing },
-        catalogReady = !state.catalogMissing,
         onDismiss = { settle() },
         onConfirm = { chosen = it },
         onHide = { hide = true },
@@ -295,7 +292,6 @@ fun CardDetailScreen(
 private fun LazyListScope.content(
     state: CardDetailUiState,
     onLogUse: (BenefitType) -> Unit,
-    online: Boolean,
     onPick: () -> Unit,
     onSetBillDay: () -> Unit,
     onEditDetails: () -> Unit,
@@ -304,7 +300,7 @@ private fun LazyListScope.content(
     expanded: List<String>,
     onToggle: (String) -> Unit,
 ) {
-    notices(state, online, onPick, onSetBillDay)
+    notices(state, onPick, onSetBillDay)
 
     val cycle = state.cycle
     if (cycle != null) {
@@ -371,7 +367,7 @@ private fun LazyListScope.content(
 
     // Always there for a card, except while something at the top already stands in for it: the notice asking which
     // card this is (an empty section would only ask again), or the one saying to connect.
-    if (state.showsBenefits && !state.needsMapping && !state.awaitsBenefits(online)) {
+    if (state.showsBenefits && !state.needsMapping) {
         sectionHeader("benefits", "Benefits")
         if (state.benefits.isEmpty()) {
             item(key = "benefits-empty", contentType = "inline-empty") {
@@ -397,15 +393,15 @@ private fun LazyListScope.content(
                     )
                 }
             }
-            state.notEarnedOn?.let { line ->
-                item(key = "benefits-not-earned", contentType = "note") {
-                    Text(
-                        line,
-                        Modifier.animateItem().gutter().padding(top = Spacing.md),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        }
+        state.notEarnedOn?.let { line ->
+            item(key = "benefits-not-earned", contentType = "note") {
+                Text(
+                    line,
+                    Modifier.animateItem().gutter().padding(top = Spacing.md),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -466,26 +462,15 @@ private fun LazyListScope.content(
 }
 
 /** What still needs the user, between the title and the figures. */
-private fun LazyListScope.notices(state: CardDetailUiState, online: Boolean, onPick: () -> Unit, onSetBillDay: () -> Unit) {
-    if (state.awaitsBenefits(online)) {
-        item(key = "notice-catalog", contentType = "banner") {
-            Banner(
-                body = Format.noCardList(online = false),
-                tone = Tone.Neutral,
-                icon = CcIcons.Info,
-                modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
-            )
-        }
-    }
-    // Shown only while the card needs an answer. With no list of cards there is nothing to choose from and no benefit to
-    // promise, but the bank and the name can still be typed (ui-design.md "Card detail").
+private fun LazyListScope.notices(state: CardDetailUiState, onPick: () -> Unit, onSetBillDay: () -> Unit) {
+    // Shown only while the card needs an answer (ui-design.md "Card detail").
     if (state.needsMapping) {
         item(key = "notice-mapping", contentType = "banner") {
             Banner(
                 title = state.issuer?.let { "Which $it card is this?" } ?: "Which card is this?",
-                body = if (state.catalogMissing) "Add its bank and name." else "Choose it to see its benefits.",
+                body = "Choose it to see its benefits.",
                 tone = Tone.Accent,
-                actionLabel = if (state.catalogMissing) "Add" else "Choose",
+                actionLabel = "Choose",
                 onAction = onPick,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )

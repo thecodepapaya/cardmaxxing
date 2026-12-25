@@ -1,0 +1,96 @@
+package dev.thecodepapaya.cardmaxxing.pack
+
+import dev.thecodepapaya.cardmaxxing.core.merchant.MerchantRules
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.MccTable
+import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PackedHeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.TemplatesPart
+import dev.thecodepapaya.cardmaxxing.net.readCatalog
+import java.security.MessageDigest
+import java.time.Instant
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * One data pack (data-pack.md section 8): its manifest and its parts' bytes, each part decoded on first use and then kept.
+ * Whoever needs several parts for one message or one drawing takes the pack once from [CurrentPack] and uses it to the end.
+ */
+class Pack private constructor(
+    val version: Long,
+    val createdAt: Instant,
+    val entries: Map<PackPart, PackEntry>,
+    private val content: (PackPart) -> ByteArray,
+) {
+    val catalog: CatalogSnapshot by part(PackPart.CATALOG, ::readCatalog)
+    val templates: TemplatesPart by part(PackPart.TEMPLATES, TemplatesPart::parse)
+    val merchantRules: MerchantRules by part(PackPart.MERCHANT_RULES, MerchantRules::parse)
+    val mcc: MccTable by part(PackPart.MCC, MccTable::parse)
+    val bankSenders: BankSenderList by part(PackPart.BANK_SENDERS, BankSenderList::parse)
+    val senderHeaders: PackedHeaderClasses by part(PackPart.SENDER_HEADERS, PackedHeaderClasses::read)
+
+    /** The only rules that apply while this pack is active (D107). Throws when they cannot be read, and then nothing is sent. */
+    val scrubRules: ScrubRules by part(PackPart.SCRUB_RULES, ScrubRules::parse)
+
+    fun sha256(part: PackPart): String = entries.getValue(part).sha256
+
+    fun bytes(part: PackPart): ByteArray = content(part)
+
+    /** Decodes every part, and throws [PackException] for the first that breaks its rules. */
+    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules).forEach { it.get() } }
+
+    private fun <T> part(part: PackPart, read: (ByteArray) -> T): Lazy<T> = lazy {
+        try {
+            read(content(part))
+        } catch (e: IllegalArgumentException) {
+            throw PackException("part", "${part.id}: ${e.message?.take(200)}", e)
+        }
+    }
+
+    companion object {
+        /** The pack of [manifest], once the size and hash of every part hold. [bytes] gives a part's bytes, or null when there are none. */
+        suspend fun of(manifest: PackManifest, bytes: suspend (PackPart, PackEntry) -> ByteArray?): Pack {
+            val entries = manifest.select()
+            val parts = entries.mapValues { (part, entry) ->
+                val content = bytes(part, entry) ?: throw PackException("missing_part", "no bytes for ${part.id}")
+                if (content.size.toLong() != entry.size) throw PackException("size", "${part.id}: ${content.size} bytes, not ${entry.size}")
+                if (sha256(content) != entry.sha256) throw PackException("sha256", "${part.id}: not the bytes that were signed")
+                content
+            }
+            return Pack(manifest.version, manifest.createdAt, entries, parts::getValue)
+        }
+
+        /** The pack in the app. Android's check of the app's own signature covers it, so it is unsigned and not hashed again. */
+        fun bundled(): Pack {
+            val manifest = PackManifest.read(BundledPack.read("manifest.json"))
+            return Pack(manifest.version, manifest.createdAt, manifest.select()) { BundledPack.read(it.file) }
+        }
+
+        fun sha256(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** The active pack: the bundled one until the stored ones have been looked at ([PackStore.load]), then whichever that chose or a sync installed. */
+class CurrentPack(
+    /** The pack in the app. One object for the whole process, so what one user of it decoded another does not decode again. */
+    val bundled: Pack,
+) {
+    private val state = MutableStateFlow(bundled)
+
+    /** For screens, which draw again when the pack changes. */
+    val flow: StateFlow<Pack> = state.asStateFlow()
+    val pack: Pack get() = state.value
+
+    fun switchTo(pack: Pack) {
+        state.value = pack
+    }
+
+    companion object {
+        /** The one the app uses. */
+        val shared: CurrentPack by lazy { CurrentPack(Pack.bundled()) }
+    }
+}

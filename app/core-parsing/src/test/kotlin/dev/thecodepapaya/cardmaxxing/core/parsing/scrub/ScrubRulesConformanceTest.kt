@@ -1,29 +1,22 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.scrub
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * The packaged rule file is docs/specs/scrub-check/scrub-check.json, and every shared fixture in
- * docs/specs/fixtures/scrub gets the verdict, rule and reason the Go check (api/internal/scrubcheck) also asserts.
+ * Under the rules the app ships (data/pack/scrub_rules.json), every shared fixture in docs/specs/fixtures/scrub gets the verdict, rule and reason the Go check (api/internal/scrubcheck) also asserts.
  */
 class ScrubRulesConformanceTest {
     private val fixtures = File(System.getProperty("fixtures.dir"))
-
-    @Test
-    fun `packaged rules are the spec file`() {
-        val packaged = ScrubRules::class.java.classLoader.getResourceAsStream("scrub-check.json")!!.use { it.readBytes() }
-        assertArrayEquals(File(fixtures, "../scrub-check/scrub-check.json").readBytes(), packaged)
-    }
 
     @Test
     fun `every shared fixture`() {
@@ -36,7 +29,7 @@ class ScrubRulesConformanceTest {
                 val c = el.jsonObject
                 val base = c["text"]!!.jsonPrimitive.content
                 val text = c["repeat"]?.jsonPrimitive?.int?.let { base.repeat(it) } ?: base
-                val v = ScrubRules.shared.check(text)
+                val v = bundledScrubRules.check(text)
                 val where = "${f.name}[$i] ${text.take(60)}"
                 if (c["expect"]!!.jsonPrimitive.content == "accept") {
                     assertNull(v, where)
@@ -48,7 +41,7 @@ class ScrubRulesConformanceTest {
                 n++
             }
         }
-        assertEquals(ScrubRules.shared.ruleIds.toSet(), seen, "every rule has a fixture it refuses")
+        assertEquals(bundledScrubRules.ruleIds.toSet(), seen, "every rule has a fixture it refuses")
         assertTrue(n > 100)
     }
 }

@@ -25,6 +25,7 @@ import dev.thecodepapaya.cardmaxxing.theme.ThemeMode
 import dev.thecodepapaya.cardmaxxing.ui.design.ThemeCrossfade
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberThemeCrossfadeState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Test
@@ -54,8 +55,12 @@ class SettingsScreenshotTest : ScreenshotTest() {
     @Config(qualifiers = TALL)
     @Test fun basic() = captureVariants("settings_basic", heightDp = 2200) { SettingsScreen(s.basic) }
 
-    @Config(qualifiers = TALL)
-    @Test fun advanced() = captureVariants("settings_advanced", heightDp = 2400) { SettingsScreen(s.advanced) }
+    @Config(qualifiers = "w360dp-h3400dp-xhdpi")
+    @Test fun advanced() {
+        captureVariants("settings_advanced", heightDp = 3400) { SettingsScreen(s.advanced) }
+        // The end of the screen, in the last variant (large text): cut off, the image would not show the pack's version.
+        composeRule.onNodeWithText("SMS formats").assertIsDisplayed()
+    }
 
     @Config(qualifiers = TALL)
     @Test fun firstRun() = captureVariants("settings_first_run", heightDp = 2400) { SettingsScreen(s.firstRun) }

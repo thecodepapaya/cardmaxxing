@@ -48,7 +48,7 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
         combine(s.catalog, s.instruments, s.balances, s.events, s.billingCycles, s.entitlements, s.statedNetworks) { a ->
             @Suppress("UNCHECKED_CAST")
             CardsPresenter.build(
-                catalog = a[0] as CatalogSnapshot?,
+                catalog = a[0] as CatalogSnapshot,
                 instruments = a[1] as List<Instrument>,
                 balances = a[2] as List<BalanceEstimate>,
                 now = env.now(),
@@ -104,9 +104,8 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
         added.value = Add(added.value.attempt)
     }
 
-    /** Without the catalog, when it cannot be read, the card is still named by its kind and digits. */
     private suspend fun nameOf(card: Instrument): String =
-        Names.keepEnding(Names(attempt { s.catalog.first() }.getOrNull(), listOf(card)).withEnding(card))
+        Names.keepEnding(Names(s.catalog.first(), listOf(card)).withEnding(card))
 
     fun messageShown() { message.value = null }
 

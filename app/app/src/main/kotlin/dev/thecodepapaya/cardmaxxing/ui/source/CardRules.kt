@@ -52,8 +52,7 @@ private fun bankWords(name: String): List<String> =
     name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filterNot { it.isEmpty() || it in setOf("bank", "ltd", "limited", "the") }
 
 /** Every issuer of the list, A to Z by short name, with how many cards the list has for it. */
-fun bankChoices(catalog: CatalogSnapshot?): List<BankChoice> {
-    if (catalog == null) return emptyList()
+fun bankChoices(catalog: CatalogSnapshot): List<BankChoice> {
     val cards = catalog.products.groupingBy { it.issuerId }.eachCount()
     return catalog.issuers
         .map { BankChoice(it.id, it.shortName, it.name, cards[it.id] ?: 0) }
@@ -66,8 +65,8 @@ fun bankChoices(catalog: CatalogSnapshot?): List<BankChoice> {
  * listed bank whose name or short name is the bank name the user typed), then those of its kind whose name, short
  * name or other names contain the card name the user typed. The card found most recently comes first.
  */
-fun nowListedOffers(instruments: List<Instrument>, catalog: CatalogSnapshot?): List<NowListedOffer> {
-    if (catalog == null || catalog.products.isEmpty()) return emptyList()
+fun nowListedOffers(instruments: List<Instrument>, catalog: CatalogSnapshot): List<NowListedOffer> {
+    if (catalog.products.isEmpty()) return emptyList()
     val issuers = catalog.issuers.associateBy { it.id }
     return instruments
         .filter { it.isCard && it.unlisted && it.productId == null && !it.archived }
@@ -121,11 +120,11 @@ internal data class CheckedCard(
 )
 
 /** Checks [spec] ([UiSource.addCard] lists what throws) and works out the issuer key, kind and typed names. */
-internal fun checkCard(spec: AddCardSpec, catalog: CatalogSnapshot?): CheckedCard {
+internal fun checkCard(spec: AddCardSpec, catalog: CatalogSnapshot): CheckedCard {
     requireLast4(spec.last4)
     return when (spec) {
         is AddCardSpec.Listed -> {
-            val product = requireNotNull(catalog?.products?.firstOrNull { it.id == spec.productId }) { "unknown product" }
+            val product = requireNotNull(catalog.products.firstOrNull { it.id == spec.productId }) { "unknown product" }
             CheckedCard(product.issuerId, product.instrumentKind(), spec.last4, product.id, null, null, null)
         }
         is AddCardSpec.Unlisted -> {
@@ -142,8 +141,8 @@ internal fun checkCard(spec: AddCardSpec, catalog: CatalogSnapshot?): CheckedCar
     }
 }
 
-internal fun requireListedBank(bank: BankRef.Listed, catalog: CatalogSnapshot?): String {
-    require(catalog?.issuers?.any { it.id == bank.issuerId } == true) { "unknown bank" }
+internal fun requireListedBank(bank: BankRef.Listed, catalog: CatalogSnapshot): String {
+    require(catalog.issuers.any { it.id == bank.issuerId }) { "unknown bank" }
     return bank.issuerId
 }
 

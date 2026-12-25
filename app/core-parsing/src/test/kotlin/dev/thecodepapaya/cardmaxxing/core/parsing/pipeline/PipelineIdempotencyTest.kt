@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -51,6 +52,7 @@ class PipelineIdempotencyTest {
     private val guard = FakeGuard { GuardVerdict.Rejected("amount") }
 
     private val pipeline = DefaultParsePipeline(
+        scrubRules = { bundledScrubRules },
         senderFilter = RegistrySenderFilter(listOf(Sender("SMPLBK", "sample-bank", SenderKind.TRANSACTIONAL))),
         templateEngine = engine,
         templateRepository = templates,

@@ -1,5 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.ui.preview
 
+import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailUiState
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
@@ -13,17 +17,18 @@ import java.time.LocalDate
 object CardDetailSamples {
     internal fun build(
         id: InstrumentId,
-        catalog: Boolean = true,
+        catalog: CatalogSnapshot = FakeData.catalog,
         events: List<dev.thecodepapaya.cardmaxxing.core.model.Event> = FakeData.events,
         today: LocalDate = FakeData.TODAY,
+        entitlements: EntitlementState = FakeData.entitlements,
     ): CardDetailUiState = CardDetailPresenter.build(
         id,
-        if (catalog) FakeData.catalog else null,
+        catalog,
         FakeData.instruments,
         events,
         FakeData.balances,
         FakeData.cycles,
-        if (catalog) FakeData.entitlements else null,
+        entitlements,
         today.atStartOfDay(java.time.ZoneOffset.ofHoursMinutes(5, 30)).toInstant().plusSeconds(12 * 3600),
         today,
     )
@@ -50,11 +55,25 @@ object CardDetailSamples {
     /** A newly found card: product not chosen, statement day unknown, no activity yet. */
     val unmapped: CardDetailUiState get() = build(FakeData.NEW_CARD)
 
-    /** First launch before the catalog has downloaded: names and benefits unknown, spend already tracked. */
-    val catalogMissing: CardDetailUiState get() = build(FakeData.AURORA, catalog = false)
-
     /** Payments in other currencies: one not in rupees yet, one whose rupees the user typed. */
     val abroad: CardDetailUiState get() = build(FakeData.HARBOR, events = FakeData.events + SpendFakeData.abroad)
+
+    /** What the bank says the whole card earns nothing on: categories, some with the codes it names, and codes of no category. */
+    val notEarned: CardDetailUiState get() = build(FakeData.HARBOR, catalog = earningNothingOn("lsb-harbor-credit"))
+
+    /** The same for a card with no benefit on the list. */
+    val notEarnedNoBenefits: CardDetailUiState get() = build(
+        FakeData.HARBOR,
+        catalog = earningNothingOn("lsb-harbor-credit").copy(benefitRules = emptyList()),
+        entitlements = FakeData.entitlements.copy(entitlements = emptyList(), totals = emptyList()),
+    )
+
+    private fun earningNothingOn(product: String): CatalogSnapshot = FakeData.catalog.copy(
+        spendCategories = FakeData.catalog.spendCategories + listOf(SpendCategory("fuel", "Fuel"), SpendCategory("rent", "Rent"), SpendCategory("wallet_load", "Wallet load")),
+        products = FakeData.catalog.products.map {
+            if (it.id == product) it.copy(notEarned = NotEarned(listOf("fuel", "rent", "wallet_load"), listOf("4829", "5541", "5542", "6513"), emptyList())) else it
+        },
+    )
 
     val loading = CardDetailUiState(id = FakeData.AURORA)
     val error = CardDetailUiState(loading = false, error = true, id = FakeData.AURORA)

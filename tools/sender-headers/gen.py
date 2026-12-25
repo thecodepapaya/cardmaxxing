@@ -3,7 +3,7 @@
 
     python3 tools/sender-headers/gen.py                  rewrite the derived files
     python3 tools/sender-headers/gen.py --check          exit 1 if a derived file is stale
-    python3 tools/sender-headers/gen.py --banks          rewrite the bank-sender files alone, without the list
+    python3 tools/sender-headers/gen.py --banks          rewrite the bank-sender part alone, without the list
     python3 tools/sender-headers/gen.py --stats          print the counts and write nothing
     python3 tools/sender-headers/gen.py --download       fetch the list first (76 MB)
     python3 tools/sender-headers/gen.py --as-on DATE     the list's date (YYYY-MM-DD), for a new list
@@ -20,38 +20,30 @@ Derived, all checked in, none with a name from the list:
     db/seeds/senders/issuer_headers.json
         the headers of the entities db/seeds/senders/aliases.json names as issuers of the
         registry; db/seeds/build.py turns it into 0313_header_list_senders.sql.
-    app/core-parsing/src/main/resources/sender-headers.bin
-        the headers of businesses whose name says that they are no bank, card issuer or
-        payment-account provider (a school, a shop, a hospital), for the phone's sender admission (phone-data-model.md 8.5, "The header-class file"): the bytes
-        `CMSH`, a format version, the list's date, the count, then the keys packed 37 values
-        a character, ascending, each as the LEB128 difference from the one before. The file
-        describes itself, so the same bytes can later come from a server.
-    app/core-parsing/src/main/resources/bank-senders.bin
-        the headers of issuer_headers.json for the phone's sender directory (D104;
-        phone-data-model.md 8.5, "The bank-sender file"), each under its issuer's id, with the
-        name db/seeds/issuers/registry.json gives that issuer: the bytes `CMBS`, a format
-        version, the list's date, the counts, then per issuer its id, name and packed keys.
-
-And the same two for the data pack (data-pack.md section 2; `scraper pack-bundle` then
-rewrites data/pack/manifest.json):
-
-    data/pack/bank_senders.json
-        part `bank_senders`: what bank-senders.bin holds, as canonical JSON.
     data/pack/sender_headers.bin
-        part `sender_headers`: the bytes of sender-headers.bin.
+        the data pack's part `sender_headers` (data-pack.md section 2): the headers of
+        businesses whose name says that they are no bank, card issuer or payment-account provider
+        (a school, a shop, a hospital), for the phone's sender admission (phone-data-model.md
+        8.5, "The header-class file"): the bytes `CMSH`, a format version, the list's date, the
+        count, then the keys packed 37 values a character, ascending, each as the LEB128
+        difference from the one before.
+    data/pack/bank_senders.json
+        its part `bank_senders`: the headers of issuer_headers.json for the phone's sender
+        directory (D104), each under its issuer's id, with the name
+        db/seeds/issuers/registry.json gives that issuer, as canonical JSON.
+
+`scraper pack-bundle` then rewrites data/pack/manifest.json.
 
 Everything here is importable (read_rows, by_key, Rules, other_keys, issuer_headers,
-render_phone_asset, read_phone_asset, bank_senders, render_bank_asset, read_bank_asset,
-render_bank_part): a scheduled job can reuse it unchanged.
+render_phone_asset, read_phone_asset, bank_senders, render_bank_part): a scheduled job can reuse it unchanged.
 
 The class of an entity comes from its name alone, by the reviewed rules in entity_rules.json.
 No bank or company is named in this script.
 
 Standard library only (re and zlib read the PDF). When the list is absent, --check says so,
 checks the derived files against each other (check_derived) and passes: the derived files
-are the inputs every build uses. The bank-sender files are made from issuer_headers.json alone,
-so they are compared byte for byte even then, and so are the two header-class files with each
-other.
+are the inputs every build uses. The bank-sender part is made from issuer_headers.json alone,
+so it is compared byte for byte even then.
 """
 from __future__ import annotations
 
@@ -72,8 +64,6 @@ SOURCE_URL = "https://www.ucc-bsnl.co.in/header_link_doc/"
 RULES = HERE / "entity_rules.json"
 ALIASES = REPO / "db" / "seeds" / "senders" / "aliases.json"
 ISSUER_HEADERS = REPO / "db" / "seeds" / "senders" / "issuer_headers.json"
-PHONE_ASSET = REPO / "app" / "core-parsing" / "src" / "main" / "resources" / "sender-headers.bin"
-BANK_ASSET = PHONE_ASSET.with_name("bank-senders.bin")
 PACK_DIR = REPO / "data" / "pack"
 PACK_HEADERS = PACK_DIR / "sender_headers.bin"
 PACK_BANKS = PACK_DIR / "bank_senders.json"
@@ -95,9 +85,6 @@ PHONE_KEY_MAX = 12
 PHONE_MAGIC = b"CMSH"
 PHONE_FORMAT = 1
 _PHONE_HEAD = len(PHONE_MAGIC) + 1 + 4 + 4
-BANK_MAGIC = b"CMBS"
-BANK_FORMAT = 1
-_BANK_HEAD = len(BANK_MAGIC) + 1 + 4 + 2 + 4
 
 
 class GenError(Exception):
@@ -378,17 +365,6 @@ def read_phone_asset(data: bytes) -> tuple[str, list[int]]:
     return f"{date[:4]}-{date[4:6]}-{date[6:]}", out
 
 
-def unpack(value: int) -> str:
-    """The key pack() made the number from."""
-    out = ""
-    while value:
-        value, d = divmod(value, 37)
-        if d == 0:
-            raise GenError("a packed key with an empty character")
-        out = (chr(d + 47) if d <= 10 else chr(d + 54)) + out
-    return out
-
-
 def seeded_senders(paths: Iterable[Path] = SEEDED_SENDERS) -> list[dict[str, Any]]:
     return [s for p in paths for s in json.loads(p.read_text(encoding="utf-8"))["senders"]]
 
@@ -400,7 +376,7 @@ def issuer_names(path: Path = ISSUER_REGISTRY) -> dict[str, str]:
 
 def bank_senders(issuers: dict[str, dict[str, list[str]]], names: dict[str, str],
                  seeded: Iterable[dict[str, Any]]) -> list[tuple[str, str, list[str]]]:
-    """(issuer id, name, headers) by issuer id: what the phone's bank-sender file holds. Left out:
+    """(issuer id, name, headers) by issuer id: what the bank-sender part holds. Left out:
     a header the seeds call promotional (the bank's offers: only a catalog can tell the phone to
     refuse it), one too long for the phone's packing, and an issuer with no header. Raises when an
     issuer has no name, a header is no business key, two issuers have it, or the seeds give it to
@@ -428,65 +404,6 @@ def bank_senders(issuers: dict[str, dict[str, list[str]]], names: dict[str, str]
     return out
 
 
-def render_bank_asset(banks: list[tuple[str, str, list[str]]], as_on: str) -> bytes:
-    """`CMBS`, format version (1 byte), list date as the number YYYYMMDD (4 bytes), issuer count (2)
-    and header count (4), big-endian. Then per issuer: its id and its name, each a length byte and
-    that many bytes of UTF-8, its number of headers as LEB128, and its packed keys as in the
-    header-class file, the first difference counted from 0 again."""
-    out = bytearray(BANK_MAGIC)
-    out.append(BANK_FORMAT)
-    out += int(as_on.replace("-", "")).to_bytes(4, "big")
-    out += len(banks).to_bytes(2, "big")
-    out += sum(len(headers) for _, _, headers in banks).to_bytes(4, "big")
-    for issuer, name, headers in banks:
-        for text in (issuer.encode("utf-8"), name.encode("utf-8")):
-            if not 0 < len(text) < 256:
-                raise GenError(f"{issuer}: an id or a name of {len(text)} bytes")
-            out.append(len(text))
-            out += text
-        out += _leb128(len(headers))
-        out += _differences(sorted(pack(k) for k in headers))
-    return bytes(out)
-
-
-def read_bank_asset(data: bytes) -> tuple[str, list[tuple[str, str, list[str]]]]:
-    """The list date and (issuer id, name, headers) of a file, for --check and the tests."""
-    if not data.startswith(BANK_MAGIC) or len(data) < _BANK_HEAD or data[len(BANK_MAGIC)] != BANK_FORMAT:
-        raise GenError("not a bank-senders file of format 1")
-    at = len(BANK_MAGIC) + 1
-    date = str(int.from_bytes(data[at:at + 4], "big"))
-    issuers, total = int.from_bytes(data[at + 4:at + 6], "big"), int.from_bytes(data[at + 6:at + 10], "big")
-    at = _BANK_HEAD
-
-    def take(n: int) -> bytes:
-        nonlocal at
-        if at + n > len(data):
-            raise GenError("bank-senders file: cut short")
-        at += n
-        return data[at - n:at]
-
-    def number() -> int:
-        n = shift = 0
-        while True:
-            b = take(1)[0]
-            n |= (b & 127) << shift
-            shift += 7
-            if b < 128:
-                return n
-
-    out = []
-    for _ in range(issuers):
-        issuer, name = take(take(1)[0]).decode("utf-8"), take(take(1)[0]).decode("utf-8")
-        headers, value = [], 0
-        for _ in range(number()):
-            value += number()
-            headers.append(unpack(value))
-        out.append((issuer, name, sorted(headers)))
-    if at != len(data) or sum(len(h) for _, _, h in out) != total:
-        raise GenError("bank-senders file: the count does not match")
-    return f"{date[:4]}-{date[4:6]}-{date[6:]}", out
-
-
 def render_bank_part(banks: list[tuple[str, str, list[str]]], as_on: str) -> bytes:
     """The data pack's part `bank_senders`, format 1 (data-pack.md 2): canonical JSON, so no
     white space, keys sorted and no newline at the end. Issuers by id, headers ascending."""
@@ -496,12 +413,12 @@ def render_bank_part(banks: list[tuple[str, str, list[str]]], as_on: str) -> byt
     return json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def check_disjoint(bank_asset: bytes, phone_asset: bytes) -> None:
-    """No header is in both of the phone's files: it would be a bank's and a business's that is none."""
+def check_disjoint(banks: list[tuple[str, str, list[str]]], phone_asset: bytes) -> None:
+    """No header is in both parts: it would be a bank's and a business's that is none."""
     other = set(read_phone_asset(phone_asset)[1])
-    both = sorted(k for _, _, headers in read_bank_asset(bank_asset)[1] for k in headers if pack(k) in other)
+    both = sorted(k for _, _, headers in banks for k in headers if pack(k) in other)
     if both:
-        raise GenError(f"{BANK_ASSET.name} and {PHONE_ASSET.name} both hold {both[:5]}")
+        raise GenError(f"{PACK_BANKS.name} and {PACK_HEADERS.name} both hold {both[:5]}")
 
 
 _DATE = re.compile(r"\d{4}-\d\d-\d\d\Z")
@@ -553,48 +470,36 @@ def derive(source: Path = SOURCE, rules_path: Path = RULES, aliases_path: Path =
     banks = {k for k, entities in keys.items() if entities & named} | set(seeded_keys() if seeded is None else seeded)
     phone_asset = render_phone_asset(other_keys(keys, rules, banks), as_on)
     banks_of = bank_senders(issuers, issuer_names() if names is None else names, seeded_senders())
-    bank_asset = render_bank_asset(banks_of, as_on)
-    check_disjoint(bank_asset, phone_asset)
+    check_disjoint(banks_of, phone_asset)
     return {
         ISSUER_HEADERS: render_issuer_headers(issuers, source_info(sha256, len(rows), as_on)),
-        PHONE_ASSET: phone_asset,
-        BANK_ASSET: bank_asset,
         PACK_HEADERS: phone_asset,
         PACK_BANKS: render_bank_part(banks_of, as_on),
     }
 
 
-def check_derived(issuers_at: Path = ISSUER_HEADERS, asset_at: Path = PHONE_ASSET,
-                  seeded: Iterable[str] | None = None, banks_at: Path = BANK_ASSET,
-                  names: dict[str, str] | None = None, pack_dir: Path | None = None) -> None:
+def check_derived(issuers_at: Path = ISSUER_HEADERS, asset_at: Path = PACK_HEADERS,
+                  seeded: Iterable[str] | None = None, banks_at: Path = PACK_BANKS,
+                  names: dict[str, str] | None = None) -> None:
     """What can be checked without the list: the derived files are readable, were made from the
     same list (one date), no header seeded for an issuer is in the header-class file, no header is
-    in both of the phone's files, and the bank-sender file is what issuer_headers.json gives. With
-    `pack_dir`, the data pack's two sender parts say the same as the app's two files."""
-    date, values = read_phone_asset(asset_at.read_bytes())
+    in both parts, and the bank-sender part is what issuer_headers.json gives."""
+    phone_asset = asset_at.read_bytes()
+    date, values = read_phone_asset(phone_asset)
     doc = json.loads(issuers_at.read_text(encoding="utf-8"))
     as_on = str(doc.get("source", {}).get("as_on", ""))
     if as_on != date:
         raise GenError(f"{asset_at.name} is of the list as on {date}, {issuers_at.name} of {as_on}")
     packed = set(values)
-    banks = {h for e in doc["issuers"].values() for h in e["headers"]} | set(seeded_keys() if seeded is None else seeded)
-    wrong = sorted(k for k in banks if len(k) <= PHONE_KEY_MAX and pack(k) in packed)
+    held = {h for e in doc["issuers"].values() for h in e["headers"]} | set(seeded_keys() if seeded is None else seeded)
+    wrong = sorted(k for k in held if len(k) <= PHONE_KEY_MAX and pack(k) in packed)
     if wrong:
         raise GenError(f"{asset_at.name} holds headers seeded for an issuer: {wrong[:5]}")
-    bank_asset = banks_at.read_bytes()
-    check_disjoint(bank_asset, asset_at.read_bytes())
-    want = bank_senders(doc["issuers"], issuer_names() if names is None else names, seeded_senders())
-    if bank_asset != render_bank_asset(want, as_on):
+    banks = bank_senders(doc["issuers"], issuer_names() if names is None else names, seeded_senders())
+    check_disjoint(banks, phone_asset)
+    if banks_at.read_bytes() != render_bank_part(banks, as_on):
         raise GenError(f"{banks_at.name} is not what {issuers_at.name}, the issuer registry and the seeded "
                        "senders give; run python3 tools/sender-headers/gen.py --banks")
-    if pack_dir is None:
-        return
-    headers_part, banks_part = pack_dir / PACK_HEADERS.name, pack_dir / PACK_BANKS.name
-    if not headers_part.exists() or headers_part.read_bytes() != asset_at.read_bytes():
-        raise GenError(f"{headers_part.name} of the data pack is not {asset_at.name}; "
-                       "run python3 tools/sender-headers/gen.py --banks")
-    if not banks_part.exists() or banks_part.read_bytes() != render_bank_part(want, as_on):
-        raise GenError(f"{banks_part.name} of the data pack is stale; run python3 tools/sender-headers/gen.py --banks")
 
 
 def stats(source: Path = SOURCE) -> str:
@@ -612,7 +517,7 @@ def stats(source: Path = SOURCE) -> str:
     other = other_keys(keys, rules, seeded_keys() | {k for k, entities in keys.items() if entities & named})
     asset = render_phone_asset(other, "2000-01-01")
     banks = bank_senders(seeded, issuer_names(), seeded_senders())
-    bank_asset = render_bank_asset(banks, "2000-01-01")
+    bank_part = render_bank_part(banks, "2000-01-01")
     return "\n".join([
         f"rows {len(rows)}, promotional {sum(1 for r in rows if r[2] == PROMOTIONAL)}, "
         f"business keys {len(keys)}, of them promotional only {len(promotional_only(rows))}",
@@ -620,7 +525,7 @@ def stats(source: Path = SOURCE) -> str:
         "keys: " + ", ".join(f"{c} {n}" for c, n in key_class.items()),
         f"phone file: {len(other)} keys, {len(asset)} bytes, {len(zlib.compress(asset, 9))} deflated",
         f"bank-sender file: {sum(len(h) for _, _, h in banks)} headers of {len(banks)} issuers, "
-        f"{len(bank_asset)} bytes, {len(zlib.compress(bank_asset, 9))} deflated",
+        f"{len(bank_part)} bytes, {len(zlib.compress(bank_part, 9))} deflated",
         f"issuers matched {len(seeded)}, headers {sum(len(v['headers']) for v in seeded.values())}",
     ])
 
@@ -633,32 +538,25 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="fail if a derived file is stale")
     ap.add_argument("--banks", action="store_true",
-                    help="rewrite the bank-sender files from issuer_headers.json, and the pack's copy of the "
-                         "header-class file; needs no list (an issuer's name changed)")
+                    help="rewrite the bank-sender part from issuer_headers.json; needs no list (an issuer's name changed)")
     ap.add_argument("--stats", action="store_true", help="print the counts and write nothing")
     ap.add_argument("--download", action="store_true", help=f"fetch the list from {SOURCE_URL} first")
     ap.add_argument("--as-on", help="the list's date, YYYY-MM-DD (needed once for a new list)")
     ap.add_argument("--source", type=Path, default=SOURCE, help="the list (default: source/header-list.pdf)")
     args = ap.parse_args(argv)
-    outputs_at = (ISSUER_HEADERS, PHONE_ASSET, BANK_ASSET, PACK_HEADERS, PACK_BANKS)
+    outputs_at = (ISSUER_HEADERS, PACK_HEADERS, PACK_BANKS)
     try:
         if args.banks:
             doc = json.loads(ISSUER_HEADERS.read_text(encoding="utf-8"))
             banks = bank_senders(doc["issuers"], issuer_names(), seeded_senders())
-            asset = render_bank_asset(banks, doc["source"]["as_on"])
-            check_disjoint(asset, PHONE_ASSET.read_bytes())
-            made = {BANK_ASSET: asset, PACK_BANKS: render_bank_part(banks, doc["source"]["as_on"]),
-                    PACK_HEADERS: PHONE_ASSET.read_bytes()}
-            old = [str(p.relative_to(REPO)) for p, content in made.items()
-                   if not p.exists() or p.read_bytes() != content]
-            if args.check and old:
-                raise GenError(f"stale: {', '.join(old)}; run python3 tools/sender-headers/gen.py --banks")
+            check_disjoint(banks, PACK_HEADERS.read_bytes())
+            content = render_bank_part(banks, doc["source"]["as_on"])
+            name = PACK_BANKS.relative_to(REPO)
             if not args.check:
-                for path, content in made.items():
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(content)
-            print(f"gen.py: {'checked' if args.check else 'wrote'} "
-                  + ", ".join(str(p.relative_to(REPO)) for p in made))
+                PACK_BANKS.write_bytes(content)
+            elif not PACK_BANKS.exists() or PACK_BANKS.read_bytes() != content:
+                raise GenError(f"stale: {name}; run python3 tools/sender-headers/gen.py --banks")
+            print(f"gen.py: {'checked' if args.check else 'wrote'} {name}")
             return 0
         as_on = args.as_on
         if args.download:
@@ -666,7 +564,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.source.exists():
             missing = [str(p.relative_to(REPO)) for p in outputs_at if not p.exists()]
             if args.check and not missing:
-                check_derived(pack_dir=PACK_DIR)
+                check_derived()
                 print(f"gen.py: {args.source.name} is absent (it is not in the repository); the derived "
                       "files agree with each other and were not compared with the list")
                 return 0

@@ -7,21 +7,21 @@ import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The container's wiring: spend categories on events come from core-merchant, limited to the installed catalog. */
+/** The container's wiring: spend categories on events come from core-merchant, limited to the active pack's catalog. */
 class CatalogMerchantsTest {
-    private val snapshot = CoreJson.decodeFromString(CatalogSnapshot.serializer(), Fixtures.snapshotBytes.toString(Charsets.UTF_8))
+    private var pack = TestPacks.pack(1, TestPacks.parts(TestPacks.noCatalog.copy(spendCategories = emptyList())))
+    private val listed = TestPacks.pack(2, TestPacks.parts(Fixtures.snapshot))
 
     @Test
-    fun categoriesComeFromCoreMerchantOnceACatalogIsInstalled() {
-        val merchants = CatalogMerchants()
+    fun categoriesComeFromCoreMerchantAndFollowThePack() {
+        val merchants = CatalogMerchants { pack }
         val factory = DefaultEventFactory { merchants.normaliser }
         fun build() = factory.build(
             rawSms("m1", ParseStatus.PENDING),
@@ -32,20 +32,20 @@ class CatalogMerchantsTest {
 
         val before = build()
         assertEquals("sample petrol pump", before.merchantKey)
-        assertEquals("no catalog installed: the bundled rules know it", "fuel", before.category)
+        assertNull("a category the catalog does not list is never given", before.category)
 
-        merchants.update(snapshot)
+        pack = listed
         assertEquals("fuel", build().category)
     }
 
     @Test
-    fun aStoredCategoryIsSettledByTheCatalogThatArrivesLater() {
+    fun aStoredCategoryIsSettledByThePackThatArrivesLater() {
         val corrections = InMemoryCategoryOverrideStore()
-        val merchants = CatalogMerchants(corrections)
-        merchants.update(snapshot)
-        val known = snapshot.spendCategories.first { it.id != "fuel" }.id
+        val merchants = CatalogMerchants(corrections) { listed }
+        val known = listed.catalog.spendCategories.first { it.id != "fuel" }.id
         assertEquals("one with none gets it", "fuel", merchants.recategorised("sample petrol pump", null))
-        assertEquals("one the catalog has is kept", known, merchants.recategorised("sample petrol pump", known))
+        assertEquals("the pack's rules decide", "fuel", merchants.recategorised("sample petrol pump", known))
+        assertEquals("one they do not know keeps its own (it may come from the UPI address)", known, merchants.recategorised("zzz unknown", known))
         assertEquals("one it does not have goes", "fuel", merchants.recategorised("sample petrol pump", "no_such_category"))
         assertNull(merchants.recategorised("zzz unknown", "no_such_category"))
         corrections.put(CategoryOverride("sample petrol pump", null))

@@ -29,11 +29,6 @@ class NamesTest {
         assertEquals("Card", tight(InstrumentId("nope")))
     }
 
-    @Test fun tightNamesWithoutACatalog() {
-        assertEquals("Card ··4401", tight(f.AURORA, Names(null, f.instruments)))
-        assertEquals("Account ··778", tight(f.SAVINGS, Names(null, f.instruments)))
-    }
-
     @Test fun aNicknameIsKeptWhole() {
         val named = f.instruments.map { if (it.id == f.AURORA) it.copy(nickname = "Travel credit") else it }
         assertEquals("Travel credit ··4401", tight(f.AURORA, Names(f.catalog, named)))
@@ -64,8 +59,8 @@ class NamesTest {
         unlisted = product == null && kind != InstrumentKind.BANK_ACCOUNT && cardName != null,
     )
 
-    private fun names(i: Instrument, catalog: CatalogSnapshot? = f.catalog) = Names(catalog, listOf(i))
-    private fun full(i: Instrument, catalog: CatalogSnapshot? = f.catalog) = names(i, catalog).full(i)
+    private fun names(i: Instrument, catalog: CatalogSnapshot = f.catalog) = Names(catalog, listOf(i))
+    private fun full(i: Instrument, catalog: CatalogSnapshot = f.catalog) = names(i, catalog).full(i)
 
     @Test fun theFullNameIsTheFirstThatExists() {
         // 1. The nickname, whatever else is known.
@@ -105,9 +100,6 @@ class NamesTest {
         for (text in listOf(names(found).full(found), names(found).withEnding(found), names(found).short(found), names(found).tight(found.id))) {
             assertFalse(text, text.contains("TDWTRB", ignoreCase = true))
         }
-        // With no list on the phone a listed bank has no name yet.
-        assertNull(Names(null, listOf(card())).bankName(card()))
-        assertEquals("Credit card", full(card(), catalog = null))
     }
 
     @Test fun aProductTheListDoesNotHoldCountsAsNone() {
@@ -116,16 +108,12 @@ class NamesTest {
         assertEquals("Northwind credit card", full(stale))
         assertEquals("Northwind ··7001", tight(stale.id, names(stale)))
         assertTrue("it is asked about again", names(stale).needsAnswer(stale))
-        // The stored id is kept: with no list on the phone the card is taken as it stands.
-        assertFalse(Names(null, listOf(stale)).needsAnswer(stale))
-        assertEquals("nwb-gone-credit", stale.productId)
     }
 
     @Test fun aCardNeedsAnAnswerUntilItHasOneEitherWay() {
-        fun needs(i: Instrument, catalog: CatalogSnapshot? = f.catalog) = names(i, catalog).needsAnswer(i)
+        fun needs(i: Instrument, catalog: CatalogSnapshot = f.catalog) = names(i, catalog).needsAnswer(i)
         assertTrue(needs(card()))
         assertTrue(needs(card(issuer = sender)))
-        assertTrue("the sheet has an answer with no list at all", needs(card(issuer = sender), catalog = null))
         assertFalse(needs(card(product = "nwb-aurora-credit")))
         assertFalse("the user said it is not listed", needs(card().copy(unlisted = true)))
         assertFalse(needs(card().copy(archived = true)))
@@ -133,13 +121,11 @@ class NamesTest {
     }
 
     @Test fun aBankOnlyTheAppsOwnListKnowsIsNamedByIt() {
-        fun named(i: Instrument, catalog: CatalogSnapshot? = f.catalog) = Names(catalog, listOf(i)) { id -> mapOf("tidewater" to "Tidewater", "nwb" to "Not this")[id] }
+        fun named(i: Instrument, catalog: CatalogSnapshot = f.catalog) = Names(catalog, listOf(i)) { id -> mapOf("tidewater" to "Tidewater", "nwb" to "Not this")[id] }
         val found = card(issuer = "tidewater")
-        for (list in listOf(f.catalog, null)) {
-            assertEquals("Tidewater", named(found, list).issuerLine(found))
-            assertEquals("Tidewater credit card", named(found, list).full(found))
-            assertNull(named(found, list).senderCaption(found))
-        }
+        assertEquals("Tidewater", named(found).issuerLine(found))
+        assertEquals("Tidewater credit card", named(found).full(found))
+        assertNull(named(found).senderCaption(found))
         assertTrue("the list of cards still does not have the bank", named(found).bankNotListed(found))
         // The catalog's name and the user's own word come first.
         assertEquals("Northwind", named(card()).bankName(card()))
@@ -227,7 +213,7 @@ class NamesTest {
      * an issuer key, or guesses a bank from the sender.
      */
     @Test fun noGeneratedInstrumentIsEverUnknown() {
-        val catalogs = listOf(f.catalog, f.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()), null)
+        val catalogs = listOf(f.catalog, f.catalog.copy(issuers = emptyList(), products = emptyList(), benefitRules = emptyList(), cardProgrammes = emptyList(), senders = emptyList()))
         val issuers = listOf("nwb", "zzz-dropped", sender, IssuerKeys.forSender("ZZTEST"), typed, null)
         val products = listOf(null, "nwb-aurora-credit", "zzz-dropped-card")
         val nicknames = listOf(null, "", "  ", "Travel card")
@@ -246,7 +232,7 @@ class NamesTest {
                 val texts = listOf(n.full(i), n.of(i), n.withEnding(i), n.short(i), n.shortWithDigits(i.id), n.tightName(i), n.tight(i.id)) +
                     listOfNotNull(n.issuerLine(i), n.bankName(i))
                 for (text in texts) {
-                    val where = "$kind issuer=$issuer product=$product nick=$nick bank=$bank name=$name catalog=${catalog != null}: '$text'"
+                    val where = "$kind issuer=$issuer product=$product nick=$nick bank=$bank name=$name banks=${catalog.issuers.size}: '$text'"
                     assertTrue(where, text.isNotBlank())
                     assertFalse(where, text.contains("unknown", ignoreCase = true))
                     assertFalse(where, text.contains("sender:") || text.contains("user:"))

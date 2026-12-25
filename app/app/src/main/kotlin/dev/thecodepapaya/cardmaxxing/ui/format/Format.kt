@@ -232,8 +232,7 @@ object Format {
     fun fromBankMessages(bank: String): String = "From $bank's messages"
 
     /** The line under [fromBankMessages], by how many of that bank's [kind] cards ("credit", "debit") the list has. Null: the cards under it say enough. */
-    fun suggestedBank(kind: String, cards: Int, picked: Boolean, listReady: Boolean): String? = when {
-        !listReady -> "Tap “My card isn't listed” below to add it."
+    fun suggestedBank(kind: String, cards: Int, picked: Boolean): String? = when {
         cards == 0 -> "We don't list its $kind cards yet. Tap “My card isn't listed” below to add yours."
         picked -> "Is it this one? Check the name on your card."
         else -> null
@@ -244,13 +243,6 @@ object Format {
 
     /** The question that follows [nowListed]. */
     const val NOW_LISTED_ASK = "Is yours one of them?"
-
-    /**
-     * The one sentence for "the list of cards is not on the phone yet" (ui-design.md "Voice and wording"). Only benefits
-     * wait for it. To someone who is [online] it never says to connect: that is not what is missing.
-     */
-    fun noCardList(online: Boolean): String =
-        if (online) "We don't have benefits for your cards yet." else "Connect to the internet to see your cards' benefits."
 
     /** One card with no benefits to show, wherever its benefits would be. */
     const val NO_CARD_BENEFITS = "We don't have benefits for this card yet."

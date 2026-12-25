@@ -39,10 +39,13 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     @Config(qualifiers = "w360dp-h2600dp-xhdpi")
     @Test fun tightMessyCatalog() = captureTight("carddetail_messy_catalog", heightDp = 2600) { CardDetailScreen(MessyCatalogSamples.cardDetail(), onBack = {}) }
 
+    /** "Doesn't earn on" with the codes the bank names, under the benefits and on a card with none. */
+    @Test fun notEarned() = shot("not_earned", 2000, CardDetailSamples.notEarned)
+    @Test fun notEarnedNoBenefits() = shot("not_earned_no_benefits", 1600, CardDetailSamples.notEarnedNoBenefits)
+
     @Test fun debit() = shot("debit", 1400, CardDetailSamples.debit)
     @Test fun account() = shot("account", 900, CardDetailSamples.account)
     @Test fun unmapped() = shot("unmapped", 1000, CardDetailSamples.unmapped)
-    @Test fun catalogMissing() = shot("catalog_missing", 1400, CardDetailSamples.catalogMissing)
     @Test fun loading() = shot("loading", 800, CardDetailSamples.loading)
     @Test fun error() = shot("error", 800, CardDetailSamples.error)
     @Test fun notFound() = shot("not_found", 800, CardDetailSamples.notFound)
@@ -69,14 +72,6 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     /** A bank and a card the user typed. */
     @Test fun typedBank() = shot("typed_bank", 1100, any.typedBank)
 
-    /** No list of cards on the phone yet: the card can still be given its bank and name, and that is the only notice. */
-    @Test fun unknownBankNoList() {
-        shot("unknown_bank_no_list", 1000, any.fromMessagesNoList)
-        composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Which card is this?").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Add its bank and name.").assertCountEquals(1)
-    }
-
     /** Two more senders name the card: one row each, and the user can count one. */
     @Test fun otherSenders() {
         shot("other_senders", 1500, any.otherSenders)
@@ -92,8 +87,6 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     }
 
     @Test fun tightOtherSenders() = captureTight("carddetail_other_senders", heightDp = 2000) { CardDetailScreen(any.otherSenders, onBack = {}) }
-
-    @Test fun typedBankNoList() = shot("typed_bank_no_list", 1000, any.typedBankNoList)
 
     /** "Card details" for a credit card of a bank the user typed: every field. */
     @Test fun cardDetailsSheet() = captureVariants("carddetail_details_sheet", heightDp = 760) {

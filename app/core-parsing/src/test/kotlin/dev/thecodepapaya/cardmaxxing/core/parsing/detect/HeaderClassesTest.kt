@@ -1,8 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -64,42 +64,9 @@ class HeaderClassesTest {
     }
 
     @Test
-    fun `a newer copy handed over replaces the one in use, an older or equal one does not`() {
-        val packaged = list("ACMEST", date = 2026_12_25)
-        var reads = 0
-        val current = CurrentHeaderClasses { reads++; packaged }
-        assertEquals(0, reads, "nothing is read before the first question")
-        assertEquals(HeaderClass.OTHER, current.classOf("ACMEST"))
-        assertNull(current.offeredDate)
-
-        assertFalse(current.offer(list("SHOPCO", date = 2026_12_25)))
-        assertFalse(current.offer(list("SHOPCO", date = 2026_12_18)))
-        assertNull(current.classOf("SHOPCO"))
-
-        assertTrue(current.offer(list("SHOPCO", date = 2027_01_01)))
-        assertEquals(2027_01_01, current.offeredDate)
-        assertEquals(HeaderClass.OTHER, current.classOf("SHOPCO"))
-        assertNull(current.classOf("ACMEST"), "the newer copy is the whole list, not an addition")
-        assertFalse(current.offer(list("ACMEST", date = 2026_12_30)))
-
-        // With no readable packaged copy any dated copy is newer.
-        val bare = CurrentHeaderClasses { HeaderClasses { null } }
-        assertTrue(bare.offer(packaged))
-        assertEquals(HeaderClass.OTHER, bare.classOf("ACMEST"))
-    }
-
-    @Test
-    fun `the packaged file loads and stays within its budget`() {
-        val bytes = checkNotNull(javaClass.classLoader.getResourceAsStream(PackedHeaderClasses.RESOURCE)) { "not packaged" }.use { it.readBytes() }
-        val parsed = PackedHeaderClasses.read(bytes)
-        assertTrue(parsed.size > 100_000, "${parsed.size} headers")
-        assertTrue(parsed.listDate >= 2026_12_25, "list date ${parsed.listDate}")
-        assertTrue(bytes.size < 1_500_000, "${bytes.size} bytes: the file must stay within 1.5 MB")
-        val bundled = PackedHeaderClasses.bundled
-        assertTrue(bundled is PackedHeaderClasses)
-        assertEquals(parsed.size, (bundled as PackedHeaderClasses).size)
-        // The app asks the shared holder, which answers from the packaged copy until a newer one is handed over.
-        assertNull(CurrentHeaderClasses.shared.offeredDate)
-        for (key in listOf("NWBANK", "TDWTRB", "A", "")) assertEquals(bundled.classOf(key), CurrentHeaderClasses.shared.classOf(key), key)
+    fun `the bundled part loads and stays within its budget`() {
+        val bytes = BundledPack.read("sender_headers.bin")
+        assertTrue(PackedHeaderClasses.read(bytes).size > 100_000)
+        assertTrue(bytes.size < 1024 * 1024, "${bytes.size} bytes")
     }
 }

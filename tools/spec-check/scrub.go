@@ -16,7 +16,7 @@ import (
 
 const (
 	scrubSchemaPath  = "docs/specs/scrub-check.schema.json"
-	scrubRulesPath   = "docs/specs/scrub-check/scrub-check.json"
+	scrubRulesPath   = "data/pack/scrub_rules.json"
 	scrubFixtures    = "docs/specs/fixtures/scrub"
 	scrubAPICopyPath = "api/internal/scrubcheck/scrub-check.json"
 )

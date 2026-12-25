@@ -17,7 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Clock
 import java.time.ZoneOffset
 import kotlinx.coroutines.test.runTest
@@ -27,7 +27,7 @@ import org.junit.Test
 
 /**
  * D54 on the direct path: a template the backend returns for one approved message is re-run over the other stored
- * messages waiting in review, exactly as templates from the daily sync are. Synthetic messages only.
+ * messages waiting in review, exactly as a new pack's templates are. Synthetic messages only.
  */
 class DirectTemplateReparseTest {
     private class FakeBackend : TemplateBackend {
@@ -36,7 +36,6 @@ class DirectTemplateReparseTest {
             requests += request
             return TemplateBackendResult.Success(generatedTemplate())
         }
-        override suspend fun fetchTemplates(sinceVersion: Long) = TemplateSync(0, emptyList())
     }
 
     private val backend = FakeBackend()
@@ -65,6 +64,7 @@ class DirectTemplateReparseTest {
             eventFactory = spendFactory,
             store = raws,
             clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
+            scrubRules = { TestPacks.pack().scrubRules },
         ),
     )
     private val ingestion = SmsIngestion(senderFilter(), pipeline, derived, consent) { id ->

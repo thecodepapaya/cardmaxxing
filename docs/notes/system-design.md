@@ -31,9 +31,8 @@ flowchart LR
     CF["Cloudflare<br/>proxy, TLS<br/>(Full strict to the VM: not yet)"]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
-        CAT["Catalog store<br/>rules, lounges, senders, templates"]
+        CAT["Data pack<br/>catalog, templates, header lists,<br/>merchant and scrub rules;<br/>a bundled one is the floor"]
         LRN["Learned senders<br/>this phone only"]
-        BNK["Header lists shipped in the app<br/>banks' senders, other businesses"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
         ENG["Derived views<br/>merchant categories, spend, balances,<br/>billing cycles, benefits engine"]
@@ -55,7 +54,7 @@ flowchart LR
     NPM --- CF
     PG -. "nightly dump" .-> BAK
 
-    CF -- "signed data pack: catalog, templates,<br/>sender lists, rules; first launch, then daily<br/>(the app does not read it yet)" --> CAT
+    CF -- "signed data pack: catalog, templates,<br/>sender lists, rules; first launch, then daily" --> CAT
     ING -- "scrubbed unmatched SMS,<br/>after user consent" --> CF
     API -- "write template; record an<br/>unlisted sender as unverified" --> OR
     CF -- "new template" --> ING
@@ -63,7 +62,6 @@ flowchart LR
     CAT --> ING
     ING -- "sender confirmed by<br/>its second message" --> LRN
     LRN --> ING
-    BNK --> ING
     ING --> DB
     DB --> ENG
     CAT --> ENG
@@ -72,12 +70,12 @@ flowchart LR
 
 What crosses the phone boundary:
 
-- **Down:** the signed data pack, checked for once a day by a WorkManager job (until the app reads it, the app asks for routes that are gone). A template written for an unmatched message also comes back directly. The scraper signs the pack; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
-- **Up:** scrubbed text of messages no template matched, with the sender's header. Nothing else. A sender the phone learned stays on the phone; the server learns a header only from such a request, and records it as unverified.
+- **Down:** the signed data pack, checked on first launch and once a day by a WorkManager job; only changed parts are downloaded. A template written for an unmatched message also comes back directly. The scraper signs the pack; the API checks the signature and serves the bytes unchanged; the app verifies them against public keys built into it (`ccCatalogKeys`) before installing.
+- **Up:** scrubbed text of messages no template matched, with the sender's header and the hash of the scrub rules the phone used. Nothing else. A sender the phone learned stays on the phone; the server learns a header only from such a request, and records it as unverified.
 
-## Data pack (D105; the server side is built, the app is not)
+## Data pack (D105)
 
-What the arrow "signed data pack" above carries. Once the app reads it, it also replaces "Header lists shipped in the app". Contract: [data-pack.md](../specs/data-pack.md).
+Contract: [data-pack.md](../specs/data-pack.md).
 
 ```mermaid
 flowchart LR

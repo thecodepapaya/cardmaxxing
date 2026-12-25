@@ -1,4 +1,4 @@
-package dev.thecodepapaya.cardmaxxing.net
+package dev.thecodepapaya.cardmaxxing.core.model.serialization
 
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -9,6 +9,7 @@ import kotlinx.serialization.descriptors.SerialKind
 import kotlinx.serialization.descriptors.StructureKind
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -73,7 +74,9 @@ object JsonTypeCheck {
             }
             PolymorphicKind.SEALED -> {
                 if (e !is JsonObject) return "$path must be a JSON object"
-                val type = (e[discriminator] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+                // A hierarchy may name its own discriminator, as Earn does with "unit".
+                val name = d.annotations.firstNotNullOfOrNull { (it as? JsonClassDiscriminator)?.discriminator } ?: discriminator
+                val type = (e[name] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
                 val subclasses = d.getElementDescriptor(1)
                 val sub = (0 until subclasses.elementsCount).map { subclasses.getElementDescriptor(it) }
                     .firstOrNull { it.serialName == type } ?: return null

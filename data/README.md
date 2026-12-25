@@ -27,7 +27,7 @@ Neither command needs a database or a signing key. `tools/spec-check` checks the
 | `pack/scrub_rules.json` | edited by hand | Edit, then `pack-bundle`; fixtures and the API's copy change with it ([scrub-check.md](../docs/specs/scrub-check.md)) |
 | `production-pack.json` | `pack-refresh`: the signed manifest as production served it; not packaged | Never by hand. Not there yet |
 
-While `docs/specs/scrub-check/scrub-check.json` and the app's `merchant-rules.json` still exist, spec-check fails when `scrub_rules.json` or `merchant_rules.json` says something else (the latter has `format` where the old file has `version`): change both.
+The app takes the pack from here at build time (`core-model` packages `data/pack/` as resources); no copy lives under `app/`.
 
 ## Where the bundled catalog and templates come from
 

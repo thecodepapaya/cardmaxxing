@@ -90,7 +90,6 @@ import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.ui.common.rememberSmsAccess
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 
@@ -360,12 +359,9 @@ private fun LazyListScope.benefits(
     onOpenCards: () -> Unit,
     onOpenBenefits: () -> Unit,
 ) {
-    sectionHeader("benefits", "Ready to use", actionLabel = "See all".takeIf { state.catalogReady }, onAction = onOpenBenefits)
+    sectionHeader("benefits", "Ready to use", actionLabel = "See all", onAction = onOpenBenefits)
     val headline = state.headline
     when {
-        !state.catalogReady -> item(key = "catalog-pending", contentType = "note") {
-            InlineEmpty(Format.noCardList(LocalOnline.current), Modifier.animateItem().gutter())
-        }
         headline == null && state.unmappedCards > 0 -> item(key = "benefits-empty", contentType = "benefit-empty") {
             WhichCardCard(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter())
         }
@@ -656,10 +652,6 @@ private fun HomeLoadingPreview() = HomePreviewStates.Frame { HomeScreen(HomeUiSt
 @Preview(name = "Home, empty", widthDp = 360, heightDp = 800)
 @Composable
 private fun HomeEmptyPreview() = HomePreviewStates.Frame { HomeScreen(HomePreviewStates.empty()) }
-
-@Preview(name = "Home, catalog pending", widthDp = 360, heightDp = 1000)
-@Composable
-private fun HomeCatalogPendingPreview() = HomePreviewStates.Frame { HomeScreen(HomePreviewStates.catalogPending()) }
 
 @Preview(name = "Home, cards not listed", widthDp = 360, heightDp = 800)
 @Composable

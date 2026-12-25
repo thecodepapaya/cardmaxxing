@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Delivery
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Earn
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendGate
@@ -55,10 +56,10 @@ object MessyCatalogSamples {
     val clean: CatalogSnapshot = catalog(cashback, milestone)
     val messy: CatalogSnapshot = catalog(
         noRent, vague, cashback, repeat(cashback, "1% CashBack on other spends"), milestone, repeat(milestone, "Spend milestone every quarter"),
-    )
+    ).let { c -> c.copy(products = c.products.map { if (it.id == PRODUCT) it.copy(notEarned = NotEarned(listOf("rent"), emptyList(), emptyList())) else it }) }
 
     /** Only what is not a benefit: the card reads as one with no benefits listed. */
-    val nothingGiven: CatalogSnapshot = messy.copy(benefitRules = listOf(noRent, vague))
+    val nothingGiven: CatalogSnapshot = clean.copy(benefitRules = listOf(noRent, vague))
 
     private val cards = f.instruments.filterNot { it.id == f.NEW_CARD }
 

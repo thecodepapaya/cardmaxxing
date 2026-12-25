@@ -1,8 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.anycard
 
 import android.app.Application
-import dev.thecodepapaya.cardmaxxing.DirectoryCatalogStore
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
@@ -19,7 +17,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
@@ -31,18 +28,17 @@ import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
-import dev.thecodepapaya.cardmaxxing.core.ports.SnapshotVerification
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
-import dev.thecodepapaya.cardmaxxing.net.RepositoryCatalogStore
-import dev.thecodepapaya.cardmaxxing.net.SignedSnapshotVerifier
 import dev.thecodepapaya.cardmaxxing.sms.BackfillStats
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.FakeInbox
@@ -68,22 +64,16 @@ import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.SetupProgress
 import dev.thecodepapaya.cardmaxxing.ui.source.UiHooks
 import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
-import java.security.KeyFactory
-import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.EdECPrivateKeySpec
-import java.security.spec.NamedParameterSpec
 import java.time.Clock
 import java.time.ZoneOffset
-import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -100,11 +90,11 @@ import kotlinx.serialization.json.put
 data class GenProduct(val id: String, val bank: GenBank, val kind: InstrumentKind, val shortName: String)
 
 /**
- * Lists of cards for the tests, as signed snapshot bytes: the shared sample snapshot (docs/specs/fixtures/catalog,
+ * Lists of cards for the tests, as snapshot bytes: the shared sample snapshot (docs/specs/fixtures/catalog,
  * three invented banks with real rules) plus generated banks. A generated bank gets its sender keys and one card of
  * the list per card kind it issues, known by name only (P37: no fees, no rule), which is all a bank nobody has
  * written rules for can have. Nothing here is decoded and re-encoded through the app's types: the bytes are built as
- * JSON, so the app's own verifier is what says they are a valid snapshot.
+ * JSON, so the app's own reader is what says they are a valid snapshot.
  */
 object GenCatalog {
     private val base: JsonObject by lazy { CoreJson.parseToJsonElement(Fixtures.snapshotBytes.toString(Charsets.UTF_8)).jsonObject }
@@ -124,7 +114,7 @@ object GenCatalog {
             for ((key, value) in base) {
                 when (key) {
                     "snapshot_version" -> put(key, version)
-                    "previous_version" -> put(key, JsonNull)
+                    "previous_version" -> Unit
                     "issuers" -> put(key, JsonArray(value.jsonArray + banks.map(::issuer)))
                     "products" -> put(key, JsonArray(value.jsonArray + banks.flatMap(::products).map(::product)))
                     "senders" -> put(key, JsonArray(value.jsonArray + banks.flatMap { b -> b.keys.map { sender(it, b) } }))
@@ -163,36 +153,11 @@ object GenCatalog {
         put("issuer_id", bank.issuerId)
         put("kind", "transactional")
     }
-
-    private val testKey = KeyFactory.getInstance("Ed25519").generatePrivate(
-        EdECPrivateKeySpec(
-            NamedParameterSpec.ED25519,
-            Base64.getDecoder().decode(
-                CoreJson.parseToJsonElement(Fixtures.bytes("catalog/test-signing-key.json").toString(Charsets.UTF_8)).jsonObject["private_seed_base64"]!!.let { (it as JsonPrimitive).content },
-            ),
-        ),
-    )
-
-    /** The envelope the published TEST key gives [bytes] (catalog-schema.md 6). */
-    fun envelope(bytes: ByteArray, version: Long): SignatureEnvelope {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        val signature = Signature.getInstance("Ed25519").run {
-            initSign(testKey)
-            update(digest)
-            sign()
-        }
-        return Fixtures.envelope.copy(
-            snapshotVersion = version,
-            sizeBytes = bytes.size.toLong(),
-            sha256 = SignedSnapshotVerifier.hex(digest),
-            signature = Base64.getEncoder().encodeToString(signature),
-        )
-    }
 }
 
 /** Everything the four card screens show, computed as the ViewModels compute it, from one read of the phone. */
 class Screens(
-    val catalog: CatalogSnapshot?,
+    val catalog: CatalogSnapshot,
     val instruments: List<Instrument>,
     val events: List<Event>,
     val balances: List<BalanceEstimate>,
@@ -212,8 +177,8 @@ class Screens(
 /**
  * One phone for the property tests: the real database schema, repositories, sms graph (sender directory, admission
  * gate, structural extractor, resolver, merger, stored views) and UI source, wired as [dev.thecodepapaya.cardmaxxing.AppContainer]
- * wires them. Not real: the SMS inbox (a list), the network (a list of cards is verified with the app's verifier and
- * installed through the app's catalog store, not downloaded), WorkManager, and the phone's model (there is none).
+ * wires them. Not real: the SMS inbox (a list), the network (a list of cards arrives in
+ * a pack made here, read by the app's own readers and not downloaded), WorkManager, and the phone's model (there is none).
  * The template backend records what it is asked and answers nothing, so every test can show nothing left the phone.
  */
 class AnyCardPhone(app: Application) : AutoCloseable {
@@ -221,29 +186,14 @@ class AnyCardPhone(app: Application) : AutoCloseable {
     val data = DataModule(database)
     val clock: Clock = Clock.fixed(WORLD_NOW, ZoneOffset.UTC)
     val uploads = mutableListOf<TemplateRequest>()
-    private val merchants = CatalogMerchants()
     private val live = ImportLive(intervalMs = 0, now = { 0L })
-    private val backend = object : TemplateBackend {
-        override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult {
-            uploads += request
-            return TemplateBackendResult.Unavailable(null)
-        }
-
-        override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync = error("not used")
+    private val backend = TemplateBackend { request ->
+        uploads += request
+        TemplateBackendResult.Unavailable(null)
     }
 
-    suspend fun activeCatalog(): CatalogSnapshot? {
-        val stored = data.catalog.active() ?: return null
-        return CoreJson.decodeFromString(CatalogSnapshot.serializer(), stored.bytes.toString(Charsets.UTF_8))
-    }
-
-    /** AppContainer.useCategories. */
-    private suspend fun useCategories(catalog: CatalogSnapshot) {
-        merchants.update(catalog)
-        if (data.syncState.categoriesOfCatalog() == catalog.snapshotVersion) return
-        data.events.recategorise(merchants::recategorised)
-        data.syncState.setCategoriesOfCatalog(catalog.snapshotVersion)
-    }
+    val current = CurrentPack(TestPacks.pack(1))
+    private val merchants = CatalogMerchants { current.pack }
 
     val sms = SmsModule(
         context = app,
@@ -256,18 +206,11 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
         backend = backend,
         factory = DefaultEventFactory { merchants.normaliser },
-        installedCatalogVersion = { data.syncState.catalogVersion() },
-        loadSenders = { activeCatalog()?.also { useCategories(it) }?.senders },
+        pack = { current.pack },
         clock = clock,
         live = live,
-        // Not the packaged header list: the headers of these tests are invented, and some are a real business's.
-        headerClasses = { null },
-        bankSenders = { BankSenderList.EMPTY },
     )
 
-    private val verifier = SignedSnapshotVerifier(Fixtures.testKeys)
-    private val catalogStore = DirectoryCatalogStore(RepositoryCatalogStore(data)) { sms.directoryChanged() }
-    private val catalogFlow = MutableStateFlow<CatalogSnapshot?>(null)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val cursor = MemoryCursor()
 
@@ -276,27 +219,16 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         database.close()
     }
 
-    /**
-     * A list of cards arrives: verified exactly as a downloaded one (signature, schema, cross references), stored, and
-     * announced to the sms graph, which is what the daily sync does after its download.
-     */
-    suspend fun install(version: Long, banks: List<GenBank>): CatalogSnapshot {
-        val bytes = GenCatalog.bytes(version, banks)
-        val envelope = GenCatalog.envelope(bytes, version)
-        val verified = verifier.verify(bytes, envelope, catalogStore.installedVersion())
-        check(verified is SnapshotVerification.Valid) { "the generated list of cards was refused: $verified" }
-        catalogStore.install(bytes, envelope, verified.snapshot, clock.instant())
-        catalogFlow.value = activeCatalog()
-        return verified.snapshot
-    }
+    /** A pack with another list of cards arrives. The app's own reader checks the list, then what the daily sync sets off is done. */
+    suspend fun install(version: Long, banks: List<GenBank>): CatalogSnapshot = install(GenCatalog.bytes(version, banks))
 
-    /** The same for a list of cards that is already signed: one of the shared fixtures. */
-    suspend fun installSigned(bytes: ByteArray, envelope: SignatureEnvelope): CatalogSnapshot {
-        val verified = verifier.verify(bytes, envelope, catalogStore.installedVersion())
-        check(verified is SnapshotVerification.Valid) { "the list of cards was refused: $verified" }
-        catalogStore.install(bytes, envelope, verified.snapshot, clock.instant())
-        catalogFlow.value = activeCatalog()
-        return verified.snapshot
+    suspend fun install(catalog: ByteArray): CatalogSnapshot {
+        val pack = TestPacks.pack(current.pack.version + 1, TestPacks.parts(parts = mapOf(PackPart.CATALOG to catalog))).check()
+        current.switchTo(pack)
+        data.syncState.setPackVersion(pack.version)
+        data.events.recategorise(merchants::recategorised)
+        sms.directoryChanged()
+        return pack.catalog
     }
 
     /** One message arrives, as the receiver hands it over. */
@@ -318,8 +250,8 @@ class AnyCardPhone(app: Application) : AutoCloseable {
     }
 
     private val hooks = object : UiHooks {
-        override val catalog: Flow<CatalogSnapshot?> = catalogFlow
-        override val setupProgress = flowOf(SetupProgress(true, true, BackfillProgress.NotStarted))
+        override val catalog: Flow<CatalogSnapshot> = current.flow.map { it.catalog }
+        override val setupProgress = flowOf(SetupProgress(BackfillProgress.NotStarted))
         override val onboardingDone = flowOf(true)
         override fun startFirstLaunchSync() = Unit
         override fun startBackfill(again: Boolean) = Unit

@@ -1,11 +1,11 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.LearnedSenders
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -15,9 +15,8 @@ import org.junit.Test
 
 /** The phone's sender directory: catalog, template senders and learned senders (phone-data-model.md 8.5). */
 class SenderRegistryTest {
-    private var version: Long? = null
-    private var loads = 0
-    private var fail = false
+    /** Invented banks only. */
+    private var pack = TestPacks.pack()
     private var templateVersion = 0L
     private var templateKeys = emptySet<String>()
     private var templateLoads = 0
@@ -30,33 +29,29 @@ class SenderRegistryTest {
     private val catalogs = mutableListOf<List<Sender>>()
     private var failCatalogHook = false
     private val named = mutableListOf<Map<String, String>>()
-    /** Invented banks only: the packaged list has real ones. */
-    private var bankList = BankSenderList.EMPTY
     private val refused = LinkedHashSet<String>()
     private var grew = 0
     private val registry = SenderRegistry(
-        installedVersion = { version },
-        loadSenders = {
-            loads++
-            if (fail) error("snapshot failed verification")
-            SENDERS
-        },
+        pack = { pack },
         templateSetVersion = { templateVersion },
         loadTemplateKeys = {
             templateLoads++
             templateKeys
         },
         learnedStore = stored,
-        headerClasses = { null },
         loadRefused = { refused.toSet() },
-        onListed = { senders, banks ->
+        onListed = { of, banks ->
             if (failCatalogHook) error("database busy")
-            catalogs += senders
+            catalogs += of.catalog.senders
             named += banks
         },
-        bankSenders = { bankList },
         onGrew = { grew++ },
     )
+
+    /** The next pack becomes active: its catalog lists [senders], its bank-sender list has [banks]. */
+    private fun activate(senders: List<Sender> = SENDERS, banks: Map<String, List<String>> = emptyMap()) {
+        pack = TestPacks.pack(pack.version + 1, TestPacks.parts(TestPacks.catalogOf(senders), banks = banks))
+    }
 
     private fun known(header: String) = registry.filter.classify(header) as? SenderVerdict.Known
 
@@ -66,17 +61,14 @@ class SenderRegistryTest {
         assertEquals(SenderVerdict.Unknown(SENDER_KEY, 'S'), registry.filter.classify(SENDER_HEADER))
         assertEquals(SenderVerdict.Rejected(IgnoreReason.UNREGISTERED_SENDER), registry.filter.classify("+919000000001"))
         assertEquals(SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER), registry.filter.classify("VM-ZZTEST-P"))
-        assertEquals(0, loads)
-        assertFalse(registry.hasCatalog)
         assertTrue(registry.knownKeys().isEmpty())
         assertEquals(0, grew)
     }
 
     @Test
     fun `a catalog lists its senders under their issuer and leaves out promotional ones`() = runTest {
-        version = 1
+        activate()
         registry.refresh()
-        assertTrue(registry.hasCatalog)
         assertEquals(SenderVerdict.Known(SENDER_KEY, SenderStanding.LISTED, ISSUER), registry.filter.classify(SENDER_HEADER))
         assertEquals(SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER), registry.filter.classify("VM-NWBOFR-S"))
         assertEquals(setOf(SENDER_KEY), registry.knownKeys())
@@ -88,40 +80,26 @@ class SenderRegistryTest {
     }
 
     @Test
-    fun `the catalog loads once per version`() = runTest {
-        version = 3
+    fun `a pack is taken once`() = runTest {
+        activate()
         registry.refresh()
         registry.refresh()
-        assertEquals(1, loads)
-        version = 4
+        assertEquals(1, catalogs.size)
+        activate()
         registry.refresh()
-        assertEquals(2, loads)
         assertEquals(2, catalogs.size)
         assertEquals("the same keys again: nothing to read again", 1, grew)
     }
 
     @Test
-    fun `a failed load keeps the previous directory and is tried again`() = runTest {
-        version = 1
-        registry.refresh()
-        version = 2
-        fail = true
-        registry.refresh()
-        assertEquals(ISSUER, known(SENDER_HEADER)?.issuerKey)
-        fail = false
-        registry.refresh()
-        assertEquals(3, loads)
-    }
-
-    @Test
     fun `a catalog whose cards could not be moved counts as not loaded and is tried again`() = runTest {
-        version = 1
+        activate()
         failCatalogHook = true
         registry.refresh()
-        assertFalse(registry.hasCatalog)
+        assertEquals(null, known(SENDER_HEADER))
         failCatalogHook = false
         registry.refresh()
-        assertTrue(registry.hasCatalog)
+        assertEquals(ISSUER, known(SENDER_HEADER)?.issuerKey)
         assertEquals(1, catalogs.size)
     }
 
@@ -151,7 +129,7 @@ class SenderRegistryTest {
         stored.keys += SENDER_KEY
         registry.refresh()
         assertEquals("sender:$SENDER_KEY", known(SENDER_HEADER)?.issuerKey)
-        version = 1
+        activate()
         registry.refresh()
         assertEquals(SenderVerdict.Known(SENDER_KEY, SenderStanding.LISTED, ISSUER), registry.filter.classify(SENDER_HEADER))
         assertEquals("the key was known already", 1, grew)
@@ -167,7 +145,7 @@ class SenderRegistryTest {
         assertFalse("counted again, not new", registry.learned.learn("LKSHOR", T0))
         assertEquals(1, grew)
 
-        val restarted = SenderRegistry({ null }, { null }, learnedStore = stored, headerClasses = { null }, bankSenders = { BankSenderList.EMPTY })
+        val restarted = SenderRegistry({ pack }, learnedStore = stored)
         restarted.refresh()
         assertEquals(setOf("LKSHOR"), restarted.knownKeys())
     }
@@ -197,7 +175,7 @@ class SenderRegistryTest {
     fun `learned means the phone alone knows it`() = runTest {
         stored.keys += listOf(SENDER_KEY, "TDWTRB", "LKSHOR")
         templateKeys = setOf("TDWTRB")
-        version = 1
+        activate()
         registry.refresh()
         assertEquals(listOf(false, false, true, false), listOf(SENDER_KEY, "TDWTRB", "LKSHOR", "MRDNBK").map(registry::isLearned))
     }
@@ -228,26 +206,23 @@ class SenderRegistryTest {
         assertEquals(SenderVerdict.Rejected(IgnoreReason.UNREGISTERED_SENDER), registry.filter.classify("AX-ZZTEST-G"))
     }
 
-    private fun banks(vararg senders: Pair<String, String>, date: Int = 2026_12_25): BankSenderList = BankSenderList.read(
-        BankSenderList.write(senders.groupBy({ it.second }, { it.first }).mapValues { (bank, keys) -> bank to keys }, date),
-    )
+    private fun banks(vararg senders: Pair<String, String>) = senders.groupBy({ it.second }, { it.first })
 
     @Test
     fun `with no catalog the banks of the list the app ships are known`() = runTest {
-        bankList = banks("TDWTRB" to "tidewater")
+        activate(emptyList(), banks("TDWTRB" to "tidewater"))
         registry.refresh()
         assertEquals(SenderVerdict.Known("TDWTRB", SenderStanding.BANK_LIST, "tidewater"), registry.filter.classify("AD-TDWTRB-S"))
         assertTrue(registry.isListed("TDWTRB"))
         assertFalse(registry.isLearned("TDWTRB"))
-        assertFalse(registry.hasCatalog)
         assertEquals(setOf("TDWTRB"), registry.knownKeys())
         assertEquals(listOf(mapOf("TDWTRB" to "tidewater")), named)
         registry.refresh()
         assertEquals("nothing changed", 1, named.size)
         assertEquals(1, grew)
 
-        // A newer list handed over while the app runs.
-        bankList = banks("TDWTRB" to "tidewater", "MRDNBK" to "meridian", date = 2027_01_01)
+        // A newer pack while the app runs.
+        activate(emptyList(), banks("TDWTRB" to "tidewater", "MRDNBK" to "meridian"))
         registry.refresh()
         assertEquals("meridian", known("AD-MRDNBK-S")?.issuerKey)
         assertEquals(2, grew)
@@ -255,8 +230,7 @@ class SenderRegistryTest {
 
     @Test
     fun `the catalog decides about its own banks, whatever the list the app ships says`() = runTest {
-        bankList = banks(SENDER_KEY to "wrong-bank", "NWOLD" to ISSUER, "NWBOFR" to "wrong-bank", "TDWTRB" to "tidewater")
-        version = 1
+        activate(banks = mapOf("wrong-bank" to listOf(SENDER_KEY, "NWBOFR"), ISSUER to listOf("NWOLD"), "tidewater" to listOf("TDWTRB")))
         registry.refresh()
         assertEquals(SenderVerdict.Known(SENDER_KEY, SenderStanding.LISTED, ISSUER), registry.filter.classify(SENDER_HEADER))
         assertEquals(SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER), registry.filter.classify("VM-NWBOFR-S"))
@@ -265,29 +239,8 @@ class SenderRegistryTest {
     }
 
     @Test
-    fun `while the catalog cannot be read the list says nothing new, and a failed move is tried again`() = runTest {
-        bankList = banks(SENDER_KEY to "wrong-bank")
-        version = 1
-        fail = true
-        registry.refresh()
-        assertEquals(null, known(SENDER_HEADER))
-        fail = false
-        registry.refresh()
-        assertEquals(ISSUER, known(SENDER_HEADER)?.issuerKey)
-
-        bankList = banks("TDWTRB" to "tidewater")
-        failCatalogHook = true
-        registry.refresh()
-        assertEquals(null, known("AD-TDWTRB-S"))
-        assertTrue(registry.hasCatalog)
-        failCatalogHook = false
-        registry.refresh()
-        assertEquals("tidewater", known("AD-TDWTRB-S")?.issuerKey)
-    }
-
-    @Test
     fun `a learned sender keeps its standing and gets its bank, and one the user refused stays refused`() = runTest {
-        bankList = banks("LKSHOR" to "lakeshore", "TDWTRB" to "tidewater")
+        activate(emptyList(), banks("LKSHOR" to "lakeshore", "TDWTRB" to "tidewater"))
         stored.keys += "LKSHOR"
         refused += listOf("LKSHOR", "TDWTRB")
         registry.refresh()

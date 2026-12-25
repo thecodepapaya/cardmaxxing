@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.SyncStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
+import java.time.Instant
 
 /**
  * Every state of the settings screen, built from [FakeData] through the real presenters, for previews and the
@@ -11,7 +12,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
  */
 object SettingsPreviewStates {
     private val f = FakeData
-    private val synced = SyncStatus(120, 36, 42, f.NOW.minusSeconds(4 * 3600), null, false)
+    private val synced = SyncStatus(128, Instant.parse("2026-12-20T19:30:00Z"), 36, f.NOW.minusSeconds(4 * 3600), null, false)
 
     private fun sync(s: SyncStatus) = SettingsPresenter.syncRow(s, f.NOW, f.TODAY)
 
@@ -41,11 +42,11 @@ object SettingsPreviewStates {
     /** A debug build with diagnostics open. */
     val advanced = basic.copy(showDiagnostics = true, showAdvanced = true)
 
-    /** First run without SMS access: card details not downloaded yet, no cards, nothing unread. */
+    /** First run without SMS access: never checked for new card details, no cards, nothing unread. */
     val firstRun = SettingsUiState(
         loading = false,
         cycles = emptyList(),
-        sync = sync(SyncStatus(120, 36, null, null, null, false)),
+        sync = sync(SyncStatus(128, Instant.parse("2026-12-20T19:30:00Z"), 36, null, null, false)),
         llmAvailability = LlmAvailability.DOWNLOADABLE,
         llmRow = SettingsPresenter.llmRow(LlmAvailability.DOWNLOADABLE),
         reviewCount = 0,

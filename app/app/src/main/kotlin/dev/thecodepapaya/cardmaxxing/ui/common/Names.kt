@@ -7,7 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 
 /**
  * Catalog lookups the screens need for display. Tolerates a missing catalog (first launch before sync).
@@ -32,13 +32,13 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
  * - No name is ever "Unknown": a card that is no longer on the phone is "Card" ([MISSING]).
  */
 class Names(
-    private val catalog: CatalogSnapshot?,
+    catalog: CatalogSnapshot,
     instruments: List<Instrument>,
-    /** The name of a bank the installed list does not have, by issuer id: the bank-sender list the app ships (D104). */
-    private val bundledBankName: (issuerId: String) -> String? = CurrentBankSenders.shared::nameOf,
+    /** The name of a bank the installed list does not have, by issuer id: the pack's bank-sender list (D104). */
+    private val bundledBankName: (issuerId: String) -> String? = { CurrentPack.shared.pack.bankSenders.names[it] },
 ) {
-    private val products: Map<String, Product> = catalog?.products?.associateBy { it.id }.orEmpty()
-    private val issuers: Map<String, Issuer> = catalog?.issuers?.associateBy { it.id }.orEmpty()
+    private val products: Map<String, Product> = catalog.products.associateBy { it.id }
+    private val issuers: Map<String, Issuer> = catalog.issuers.associateBy { it.id }
     private val byId: Map<InstrumentId, Instrument> = instruments.associateBy { it.id }
 
     /**
@@ -62,10 +62,10 @@ class Names(
     /**
      * The one rule behind every "Which card is this?" prompt (ui-design.md "Cards layout"): a card that is not hidden,
      * has no card from the list (a product the installed list no longer holds counts as none) and that the user has
-     * not said is not listed. With no list on the phone a stored product is taken as it stands.
+     * not said is not listed.
      */
     fun needsAnswer(i: Instrument): Boolean =
-        i.isCard && !i.archived && !i.unlisted && (i.productId == null || (catalog != null && product(i.productId) == null))
+        i.isCard && !i.archived && !i.unlisted && product(i) == null
 
     /**
      * The bank's name: the list's short name for the card's issuer, else the name the user typed, else the name the app
@@ -77,16 +77,15 @@ class Names(
     /** [bankName], under the name the screens have always asked for it by. */
     fun issuerName(i: Instrument): String? = bankName(i)
 
-    /** True when the list has the card's bank; false for a typed bank, a sender, and with no list. */
+    /** True when the list has the card's bank; false for a typed bank and a sender. */
     fun bankListed(i: Instrument): Boolean = issuer(i.issuerId) != null
 
     /**
      * True for a card whose bank is not on the list: a bank the user typed, a sender, or an issuer the installed list
-     * does not hold. With no list on the phone a listed bank cannot be told from a missing one, so only a typed bank
-     * or a sender counts.
+     * does not hold.
      */
     fun bankNotListed(i: Instrument): Boolean =
-        i.issuerId == null || IssuerKeys.isLocal(i.issuerId) || (catalog != null && issuer(i.issuerId) == null)
+        !bankListed(i)
 
     /**
      * "Found in your messages" for a card or account whose bank is not known yet (found in messages from a sender the

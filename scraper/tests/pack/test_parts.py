@@ -279,3 +279,29 @@ def test_the_schemas_patterns_compile_in_every_engine():
     found = [p for f in copies.glob("*.json") for p in patterns(json.loads(f.read_text("utf-8")))]
     assert found
     assert not [p for p in found if "(?" in p or any(f"\\{n}" in p for n in range(1, 10))]
+
+
+MUTATIONS = json.loads((FIXTURE.parent / "mutations.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", MUTATIONS, ids=lambda c: f"{c['part']}: {c['case']}")
+def test_writer_and_phone_agree(case):
+    """The app's PackConformanceTest reads the same file and must give the same answers."""
+    name = case["part"]
+    if "hex" in case:
+        content = bytes.fromhex(case["hex"])
+    else:
+        doc = target = json.loads(fixture_parts()[name])
+        *way, last = case.get("set") or case["drop"]
+        for step in way:
+            target = target[step]
+        if "drop" in case:
+            del target[last]
+        else:
+            target[last] = case["value"]
+        content = canonical(doc)
+    if case["reads"]:
+        check_part(name, content)
+    else:
+        with pytest.raises(PackError):
+            check_part(name, content)

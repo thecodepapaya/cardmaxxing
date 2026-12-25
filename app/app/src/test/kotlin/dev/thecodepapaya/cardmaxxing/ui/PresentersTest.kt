@@ -6,7 +6,6 @@ import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.home.HomePresenter
 import dev.thecodepapaya.cardmaxxing.ui.onboarding.OnboardingPresenter
 import dev.thecodepapaya.cardmaxxing.ui.onboarding.PermissionStatus
-import dev.thecodepapaya.cardmaxxing.ui.onboarding.StepState
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.review.ReviewPresenter
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
@@ -21,6 +20,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -54,8 +54,8 @@ class PresentersTest {
         assertEquals(2, s.reviewCount)
     }
 
-    @Test fun homeWithoutCatalogOrDataIsEmptyNotCrashing() {
-        val s = HomePresenter.build(null, emptyList(), emptyList(), emptyList(), null, 0, f.TODAY)
+    @Test fun homeWithAnEmptyCatalogAndNoDataIsEmptyNotCrashing() {
+        val s = HomePresenter.build(TestPacks.noCatalog, emptyList(), emptyList(), emptyList(), null, 0, f.TODAY)
         assertFalse(s.loading)
         assertTrue(s.benefitTotals.isEmpty() && s.laterBills.isEmpty() && s.dues.isEmpty())
     }
@@ -199,14 +199,10 @@ class PresentersTest {
     }
 
     @Test fun onboardingFinishesOnlyWhenSetupSettles() {
-        val running = OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Running(10, 40)))
+        val running = OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(BackfillProgress.Running(10, 40)))
         assertFalse(running.canFinish)
-        assertEquals(StepState.RUNNING, running.steps[2].state)
-        assertTrue(OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(true, true, BackfillProgress.Done(40, 12, 2))).canFinish)
-        val receiveOnly = OnboardingPresenter.build(PermissionStatus.RECEIVE_ONLY, SetupProgress(true, true, BackfillProgress.NotStarted))
-        assertEquals(StepState.SKIPPED, receiveOnly.steps[2].state)
+        assertTrue(OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(BackfillProgress.Done(40, 12, 2))).canFinish)
+        val receiveOnly = OnboardingPresenter.build(PermissionStatus.RECEIVE_ONLY, SetupProgress(BackfillProgress.NotStarted))
         assertTrue(receiveOnly.canFinish)
-        assertFalse(OnboardingPresenter.build(PermissionStatus.GRANTED, SetupProgress(false, true, BackfillProgress.Done(1, 1, 0))).canFinish)
-        assertEquals(StepState.TODO, OnboardingPresenter.build(PermissionStatus.UNKNOWN, null).steps[0].state)
     }
 }

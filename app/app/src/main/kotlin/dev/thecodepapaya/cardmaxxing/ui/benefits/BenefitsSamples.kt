@@ -24,8 +24,4 @@ object BenefitsSamples {
     /** A card that is not listed and one found in messages that still needs an answer: only the second is asked about. */
     val oneToAnswer: BenefitsUiState =
         BenefitsPresenter.build(BenefitsPreviewData.catalog, listOf(FakeUiSource.typedBankCard, FakeUiSource.cardFromMessages), null, "", f.TODAY)
-
-    /** No list of cards on the phone, and only cards of banks nobody listed. */
-    val withoutCatalog: BenefitsUiState =
-        BenefitsPresenter.build(null, listOf(FakeUiSource.cardFromMessages, FakeUiSource.typedBankCard), null, "", f.TODAY)
 }

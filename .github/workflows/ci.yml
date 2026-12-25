@@ -94,7 +94,7 @@ jobs:
             exit 0
           fi
           out() { if has '^__ALL__$' || has '^(db|docs/specs|\.github/workflows/ci\.yml)/?' || has "$2"; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
-          out app '^(app|dev)/'
+          out app '^(app|dev|data/pack)/'
           # CD runs the server jobs for these paths on main. Keep in step with cd.yml `paths`.
           if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ] &&
             echo "$files" | grep -vE '^deploy/(README\.md$|compose\.smoke\.yml$|smoke/|scripts/smoke[^/]*\.sh$)' \
@@ -105,8 +105,8 @@ jobs:
           out api '^(api/|data/|app/core-parsing/.*/ForeignCurrency\.kt$)'
           out scraper '^(scraper|data)/'
           out contracts '^(tools|data)/'
-          # The seeds job also checks the files derived from the operators' header list, one of them the app's.
-          out seeds '^(db/seeds/|data/pack/|tools/sender-headers/|app/core-parsing/src/main/resources/(sender-headers|bank-senders)\.bin$)'
+          # The seeds job also checks the files derived from the operators' header list.
+          out seeds '^(db/seeds/|data/pack/|tools/sender-headers/)'
           out e2e '^(tests|tools|data)/'
           out deploy '^(deploy/|compose\.yaml$|Makefile$|\.dockerignore$)'
 

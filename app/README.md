@@ -5,13 +5,15 @@ Kotlin and Jetpack Compose. Gradle modules:
 | Module | What it is |
 |---|---|
 | `core-model` | Model types, ports and `CoreJson` (binding: `docs/specs/phone-data-model.md`) |
-| `core-parsing` | Sender admission (with the two header files `tools/sender-headers` writes into its resources: banks' senders and other businesses'), SMS detection, templates, the structural extractor, scrubbing, the parse pipeline |
+| `core-parsing` | Sender admission (with the data pack's two header parts: banks' senders and other businesses'), SMS detection, templates, the structural extractor, scrubbing, the parse pipeline |
 | `core-domain` | UPI and cross-sender deduplication, balances, billing cycles, which senders count on a card |
 | `core-benefits` | The benefits engine |
 | `core-merchant` | Merchant keys, spend categories, user corrections |
-| `app` | The Android app: `data` (encrypted Room database), `sms`, `llm`, `net`, `ui` |
+| `app` | The Android app: `data` (encrypted Room database), `pack` (the data pack: reading, choosing, storing), `sms`, `llm`, `net`, `ui` |
 
 The `core-*` modules are plain JVM; only `app` needs the Android SDK.
+
+**The data pack** (`docs/specs/data-pack.md`). Card data, templates, sender lists, merchant rules and codes, and scrub rules are the parts of one pack. The app packages the one in [`data/pack/`](../data/README.md) at the repository root (`core-model` adds it as resources; there is no copy under `app/`), and the daily sync replaces it whole with a newer signed one. Debug builds and tests use whatever is committed there.
 
 ## Setup
 
@@ -131,9 +133,9 @@ val debugApiTarget = ApiTarget.LOCAL        // or ApiTarget.PRODUCTION
 | `LOCAL` (committed default) | `http://10.0.2.2:8080`, this machine's port 8080 as the emulator sees it | the dev stack's published development values; the `cc*` properties below (and `CC_CATALOG_KEYS`) are ignored, and the build warns if any is supplied |
 | `PRODUCTION` | `ccApiBaseUrl` | `ccAppToken`, `ccCatalogKeys`; `assembleDebug` and `bundleDebug` fail if any of the three is missing, the URL is not https or is local, or the keys include the test key |
 
-- **Release builds ignore the switch.** They always use the properties. Packaging fails without an https, non-local `ccApiBaseUrl` (task `checkReleaseApiBaseUrl`), when `ccAppToken` is blank or is the committed local dev token (`checkReleaseAppToken`), and without real `ccCatalogKeys` (`checkReleaseCatalogKeys`). It also fails without a signing key (`checkReleaseSigning`, see [Release signing](#release-signing)). "Local" means `localhost`, loopback or `10.0.2.2`; a release build refuses those at run time too.
+- **Release builds ignore the switch.** They always use the properties. Packaging fails without an https, non-local `ccApiBaseUrl` (task `checkReleaseApiBaseUrl`), when `ccAppToken` is blank or is the committed local dev token (`checkReleaseAppToken`), and without real `ccCatalogKeys` (`checkReleaseCatalogKeys`). It also fails without a signing key (`checkReleaseSigning`, see [Release signing](#release-signing)), and when the bundled data pack is not the one production signed (`checkReleasePack`, [below](#checkreleasepack)). "Local" means `localhost`, loopback or `10.0.2.2`; a release build refuses those at run time too.
 - The production hostname is `cardmaxxing.thecodepapaya.dev`, but no build default names it: `PRODUCTION` needs the properties, for example in `~/.gradle/gradle.properties`.
-- After switching, erase the app's data (`dev/dev.sh app-reset`). The two servers number their snapshots separately, and the app never installs a lower number than it has.
+- After switching, erase the app's data (`dev/dev.sh app-reset`). The two servers number their data packs separately, and the app never installs a lower number than it has.
 - Plain http is allowed in debug builds only, and only to `10.0.2.2`, `localhost` and `127.0.0.1` (`src/debug/res/xml/network_security_config.xml`).
 - Android 17 drops an app's connections to local addresses unless the user granted `ACCESS_LOCAL_NETWORK`. Only the debug manifest declares it, and `dev/dev.sh` grants it on every launch. If you launch from Android Studio instead, grant it once: `adb shell pm grant dev.thecodepapaya.cardmaxxing android.permission.ACCESS_LOCAL_NETWORK`.
 
@@ -156,7 +158,7 @@ The commands not listed here (`status`, `logs`, `app-build`, `app-logs`) are in 
 - In the Run view, "Everything (API + scraper + app)" does the first row and then follows the API and app logs.
 - The stack is `dev/compose.yaml`, Compose project `cardmaxxing-dev`, with its own images, volume and network. It reads nothing from `deploy/.env` or `deploy/secrets`.
 - The scraper sees only the synthetic documents and fake model of the end-to-end test. The seeded real issuer sources are switched off before it can start. No OpenRouter key is needed.
-- The app syncs on first launch and then daily, so a snapshot from a later scraper run shows up after `app-reset`.
+- The app syncs on first launch and then daily, so a data pack from a later scraper run shows up after `app-reset`.
 - Port 8080 or 8081 already in use (for example by `make api-run`): `up` stops and says so.
 
 ## Build properties
@@ -168,12 +170,12 @@ a real token or key to the repository.
 |---|---|---|---|
 | `ccApiBaseUrl` | none | required; the build fails without it | Base URL of the API (`BuildConfig.API_BASE_URL`), https and not a local address. |
 | `ccAppToken` | none | required; the build fails if it is blank or the local dev token | The app token sent to the API (`BuildConfig.APP_TOKEN`). |
-| `ccCatalogKeys` | `CC_CATALOG_KEYS` | required; the build fails without it | Ed25519 public keys that catalog snapshots are verified against (`BuildConfig.CATALOG_KEYS`). |
+| `ccCatalogKeys` | `CC_CATALOG_KEYS` | required; the build fails without it | Ed25519 public keys that data packs are verified against (`BuildConfig.CATALOG_KEYS`). |
 
 ### `ccCatalogKeys`
 
 One or more `keyId=base64` pairs, separated by commas, semicolons or whitespace. Each key id is the `key_id` a
-snapshot's signature envelope names (catalog-schema.md section 6; the server's `SNAPSHOT_KEY_ID`), and each value
+signed pack names (data-pack.md section 3; the server's `SNAPSHOT_KEY_ID`), and each value
 is the raw 32-byte Ed25519 public key in standard base64 (the server's `SNAPSHOT_PUBLIC_KEY`):
 
 ```sh
@@ -182,8 +184,8 @@ is the raw 32-byte Ed25519 public key in standard base64 (the server's `SNAPSHOT
   -PccCatalogKeys='prod-2027-01=<base64 public key>'
 ```
 
-To rotate the signing key, ship both keys for a while, then drop the old one in a later release once every
-published snapshot is signed with the new key:
+To rotate the signing key, ship both keys for a while, then drop the old one in a later release once the
+server signs with the new key and phones have the release:
 
 ```sh
 -PccCatalogKeys='prod-2027-01=<old base64>,prod-2027-07=<new base64>'
@@ -194,7 +196,7 @@ secrets.
 
 - **Debug builds targeting `LOCAL`** always use the published test key, `test-2026-01=rfL/sxersEFvXr6Kdoo4YglODHBHcsRXqV9ZWrHLEbE=`
   (`docs/specs/fixtures/catalog/test-signing-key.json`). The dev stack, the scraper's tests and the e2e harness sign
-  with that key pair, so such a build installs their snapshots.
+  with that key pair, so such a build installs their packs.
 - **Release builds, and debug builds targeting `PRODUCTION`,** must be given real keys. Packaging one with no key configured, or with the test key
   (under any key id), fails with a message naming this property (tasks `checkReleaseCatalogKeys`, `checkDebugApiTarget`). At run time a
   release build also refuses the test key.
@@ -202,4 +204,11 @@ secrets.
   once.
 - **A local release build** (to check R8 and the release APK, not to ship) can use a throwaway key that is not the
   test key: `-PccCatalogKeys="local-$(date +%s)=$(head -c 32 /dev/urandom | base64)" -PccApiBaseUrl=https://api.example.invalid -PccAppToken=placeholder`.
-  That APK rejects every real snapshot, which is the point. It still needs the signing key.
+  That APK rejects every real pack, which is the point. It still needs the signing key, and `checkReleasePack` (below) refuses a throwaway key: check R8 with the real public key.
+
+### `checkReleasePack`
+
+A release proves that the pack it ships came from production. `data/production-pack.json`, the manifest exactly as
+production served it, must verify with one of `ccCatalogKeys`, and its version and every part's hash must be those of
+`data/pack/manifest.json`. Without the file the release fails and says so. To make it: deploy, `make pack-refresh`, read the
+diff, commit, tag. Debug builds and tests do not run this check.

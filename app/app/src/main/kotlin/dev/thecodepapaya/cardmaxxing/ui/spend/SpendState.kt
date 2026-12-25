@@ -166,10 +166,6 @@ data class SpendUiState(
     val categoryLabel: String = "Any category",
     /** The categories spent on under the other filters, biggest first, plus the picked one: the category filter's sheet. */
     val categoryFilters: List<CategoryFilter> = emptyList(),
-    /** No catalog yet: card names and categories fill in once it downloads; totals are already right. */
-    val catalogMissing: Boolean = false,
-    /** [catalogMissing] and it shows: nothing on screen has a category yet. */
-    val uncategorised: Boolean = false,
     /** Any spend or refund at all, in any period: false shows the first-run empty state. */
     val hasAnyActivity: Boolean = false,
     /** Loading the data failed; the screen offers a retry. */
@@ -317,10 +313,10 @@ object SpendPresenter {
      * count; payments, fees and EMI conversions are not spend. UPI is a rail like any other, so UPI on a credit card
      * counts under that card and under UPI (D35).
      */
-    fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>, events: List<Event>, filters: SpendFilters, today: LocalDate): SpendUiState {
+    fun build(catalog: CatalogSnapshot, instruments: List<Instrument>, events: List<Event>, filters: SpendFilters, today: LocalDate): SpendUiState {
         val names = Names(catalog, instruments)
         val w = filters.period.window(today)
-        val catalogCategories = catalog?.spendCategories.orEmpty()
+        val catalogCategories = catalog.spendCategories
         val categories = catalogCategories.associate { it.id to it.name }
         // A category's colour slot is its fixed slot (common categories first, the rest in catalog order), so it keeps it whatever
         // the filters do to its rank and no two catalog categories share one (24 slots; see seriesColor).
@@ -443,8 +439,6 @@ object SpendPresenter {
             railLabel = filters.rail?.let { Format.rail(it) } ?: "Any payment",
             categoryLabel = filters.category?.let { categoryLabel(it) } ?: "Any category",
             categoryFilters = categoryFilters,
-            catalogMissing = catalog == null,
-            uncategorised = catalog == null && selected.isNotEmpty() && selected.all { categoryOf(it).isNullOrEmpty() },
             hasAnyActivity = spendLike.isNotEmpty(),
         )
     }

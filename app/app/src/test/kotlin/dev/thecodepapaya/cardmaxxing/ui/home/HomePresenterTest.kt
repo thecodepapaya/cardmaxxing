@@ -1,6 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.ui.home
 
-import org.junit.Assert.assertNotEquals
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
@@ -22,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Instant
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -232,8 +232,8 @@ class HomePresenterTest {
         val s = full()
         assertEquals(listOf("Aurora Credit ending${nbsp}4401"), s.dues.map { it.instrumentName })
         assertEquals(listOf("Aurora${nbsp}··4401"), s.dues.map { it.shortName })
-        // Without a catalog there is no product name to shorten.
-        val bare = HomePresenter.build(null, f.instruments, f.events, f.cycles, null, 0, f.TODAY)
+        // With no product there is no product name to shorten.
+        val bare = HomePresenter.build(TestPacks.noCatalog, f.instruments, f.events, f.cycles, null, 0, f.TODAY)
         assertTrue(bare.dues.first().instrumentName.endsWith("ending${nbsp}4401"))
         assertEquals("Card${nbsp}··4401", bare.dues.first().shortName)
     }
@@ -263,25 +263,13 @@ class HomePresenterTest {
         assertNull(s.headline)
         assertTrue(s.unmappedCards > 0)
         assertTrue(s.attention.none { it.kind == AttentionKind.NEW_CARD })
-        // Before the list of cards arrives the benefits section says to connect, and that is the one message.
-        assertTrue(HomePreviewStates.catalogPending().attention.none { it.kind == AttentionKind.NEW_CARD })
     }
 
     @Test fun dateLineAndInstrumentsFlag() {
         val s = full()
         assertEquals("Wednesday, 23 December", s.dateLine)
         assertTrue(s.hasInstruments)
-        assertTrue(s.catalogReady)
         assertNull(s.error)
-    }
-
-    @Test fun catalogNotDownloadedStillShowsSpendAndDues() {
-        val s = HomePresenter.build(null, f.instruments, f.events, f.cycles, null, 0, f.TODAY)
-        assertFalse(s.catalogReady)
-        assertNull(s.headline)
-        assertTrue(s.hasInstruments)
-        assertEquals("₹9,898", s.spent!!.amount)
-        assertTrue(s.dues.isNotEmpty())
     }
 
     @Test fun nothingKnownYetIsTheEmptyState() {
@@ -315,7 +303,7 @@ class HomePresenterTest {
     private val typed = FakeUiSource.typedBankCard
     private val fromMessages = FakeUiSource.cardFromMessages
 
-    private fun home(catalog: CatalogSnapshot? = f.catalog, cards: List<Instrument>, entitlements: EntitlementState? = f.entitlements, offers: List<NowListedOffer> = emptyList()) =
+    private fun home(catalog: CatalogSnapshot = f.catalog, cards: List<Instrument>, entitlements: EntitlementState? = f.entitlements, offers: List<NowListedOffer> = emptyList()) =
         HomePresenter.build(catalog, cards, f.events, f.cycles, entitlements, 0, f.TODAY, offers = offers)
 
     private fun shown(s: HomeUiState): List<String> =
@@ -370,8 +358,6 @@ class HomePresenterTest {
     @Test fun aProductTheListNoLongerHoldsCountsAsNone() {
         val gone = f.instruments.first { it.id == f.AURORA }.copy(productId = "nwb-withdrawn-credit")
         assertEquals(1, home(cards = listOf(gone), entitlements = null).unmappedCards)
-        // With no list on the phone there is nothing to check it against: no prompt.
-        assertEquals(0, home(catalog = null, cards = listOf(gone), entitlements = null).unmappedCards)
         // Hidden cards are never asked about.
         assertEquals(0, home(cards = listOf(gone.copy(archived = true)), entitlements = null).unmappedCards)
     }
@@ -427,22 +413,8 @@ class HomePresenterTest {
         assertTrue(HomePreviewStates.nowListed().attention.single().kind == AttentionKind.NOW_LISTED)
     }
 
-    @Test fun withNoListOfCardsAndBanksNobodyListedHomeStillWorks() {
-        val s = HomePreviewStates.withoutCatalog()
-        assertFalse(s.catalogReady)
-        assertTrue(s.hasInstruments)
-        assertTrue(s.hasCards)
-        assertTrue(s.hasActivity)
-        assertNotEquals("₹0", s.spent!!.amount)
-        // Benefits wait for the list, and the section says so: that is the one message. The card that needs an answer
-        // is still counted, and is asked about once there is a list to choose from.
-        assertTrue(s.showBenefits)
-        assertEquals(1, s.unmappedCards)
-        assertTrue(s.attention.isEmpty())
-    }
-
     @Test fun noScreenTextSaysUnknown() {
-        for (s in listOf(HomePreviewStates.unlistedOnly(), HomePreviewStates.nowListed(), HomePreviewStates.unknownBanks(), HomePreviewStates.withoutCatalog())) {
+        for (s in listOf(HomePreviewStates.unlistedOnly(), HomePreviewStates.nowListed(), HomePreviewStates.unknownBanks())) {
             for (t in shown(s)) assertFalse(t, Regex("unknown|unsupported|unmapped", RegexOption.IGNORE_CASE).containsMatchIn(t))
         }
     }

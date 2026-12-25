@@ -50,8 +50,6 @@ stops the log terminals, not the containers.
 - With several emulators the first ready one is used. A physical phone is used only when `ANDROID_SERIAL` is set, and
   with a `LOCAL` build it cannot reach `10.0.2.2`.
 - `down` deletes the database, so catalog versions start again: run `app-reset`. (Pack versions are times and keep rising.)
-- Until the app reads packs (docs/specs/data-pack.md) it gets 404 for the catalog and templates it asks for: it runs,
-  but shows no cards, banks or categories from this stack.
 - Ports 8080 and 8081 are also the defaults of `make api-run`. To run both, give that one other ports
   (`PUBLIC_ADDR=:18080 INTERNAL_ADDR=127.0.0.1:18081`). `make db-up` (port 5432), `tests/e2e/run.sh` and
   `make smoke` (random ports) do not clash.

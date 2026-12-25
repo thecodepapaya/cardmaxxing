@@ -1,7 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import android.app.Application
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
@@ -17,7 +16,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClass
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
@@ -32,10 +30,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -62,24 +60,16 @@ class AnyBankWiringTest {
     private val database = TestDatabase.open(app)
     private val data = DataModule(database)
 
-    private var catalogVersion: Long? = null
-    private var catalogSenders: List<Sender> = emptyList()
+    /** On a phone that knows no bank and no card until a test says otherwise. */
+    private var pack = TestPacks.pack()
     private val uploads = mutableListOf<TemplateRequest>()
     /** What the wiring was told each time the directory grew: whether only the phone learned the key. */
     private val grew = mutableListOf<Boolean>()
-    private val backend = object : TemplateBackend {
-        override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult {
-            uploads += request
-            return TemplateBackendResult.Unavailable(null)
-        }
-
-        override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync = error("not used")
+    private val backend = TemplateBackend { request ->
+        uploads += request
+        TemplateBackendResult.Unavailable(null)
     }
     private val live = ImportLive(intervalMs = 0, now = { 0L })
-    /** Keys the header list registers to a business that is no bank (8.5). */
-    private val listedShops = mutableSetOf<String>()
-    /** The bank-sender list the app ships (D104): empty, as on a phone that knows no bank, until a test fills it. */
-    private var bankList = BankSenderList.EMPTY
     private val sms = SmsModule(
         context = app,
         data = data,
@@ -90,14 +80,10 @@ class AnyBankWiringTest {
         scrubber = RuleScrubber(),
         consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
         backend = backend,
-        factory = DefaultEventFactory(CatalogMerchants().normaliser),
-        installedCatalogVersion = { catalogVersion },
-        loadSenders = { catalogSenders },
+        factory = DefaultEventFactory(CatalogMerchants { pack }.normaliser),
+        pack = { pack },
         onDirectoryGrew = { learned -> grew += learned },
         live = live,
-        // Not the packaged header list: the headers here are invented, and some are a real business's.
-        headerClasses = { key -> if (key in listedShops) HeaderClass.OTHER else null },
-        bankSenders = { bankList },
     )
 
     @After
@@ -111,6 +97,16 @@ class AnyBankWiringTest {
     private val shopCopy = "Rs 640.50 paid using Credit Card XX4321 at ACME STORE. Thank you for shopping with us."
     private val bank = "AD-TDWTRB-S"
     private val shop = "VM-ACMEST-S"
+
+    /** The next pack: its catalog lists [senders]. */
+    private fun lists(senders: List<Sender>, banks: Map<String, List<String>> = emptyMap()) {
+        pack = TestPacks.pack(pack.version + 1, TestPacks.parts(TestPacks.catalogOf(senders), banks = banks))
+    }
+
+    /** The next pack: its bank-sender list has these (D104). */
+    private fun ships(vararg senders: Pair<String, String>) {
+        pack = TestPacks.pack(pack.version + 1, TestPacks.parts(banks = senders.groupBy({ it.second }, { it.first })))
+    }
 
     private fun at(minutes: Long): Instant = T0.plusSeconds(minutes * 60)
 
@@ -223,14 +219,12 @@ class AnyBankWiringTest {
         arriveBoth()
         val found = cards().single()
 
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
 
         val moved = cards().single()
         assertEquals("the id never changes", found.id, moved.id)
         assertEquals("tidewater", moved.issuerId)
-        assertTrue(sms.hasCardList())
 
         arrive("Rs 99.00 spent on Tidewater Bank Credit Card XX4321 at BLUE KETTLE CAFE on 22-12-26.", at = at(120))
         assertEquals(1, cards().size)
@@ -248,8 +242,7 @@ class AnyBankWiringTest {
         val listed = byHand("tidewater", product = "tidewater-summit")
         data.instruments.insert(listed)
 
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
 
         val card = cards().single()
@@ -276,8 +269,7 @@ class AnyBankWiringTest {
         arrive(secondSpend, at = at(60))
         arrive("Rs 300.00 debited from A/c XX8842 towards LAKESHORE POWER on 21-12-26. Avl bal Rs 12,000.00", "JD-LKSHOR-S", at(90))
         arrive("Rs 450.00 debited from A/c XX8842 towards LAKESHORE WATER on 22-12-26. Avl bal Rs 11,550.00", "JD-LKSHOR-S", at(95))
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
         // The card added under a typed bank, whose messages the listed bank sends, is that bank's at once (8.7).
         assertEquals("tidewater", cards().single { it.last4 == "4321" }.issuerId)
@@ -303,7 +295,7 @@ class AnyBankWiringTest {
 
     @Test
     fun `a header the header list registers to a shop is never read, so it founds no card and stores nothing`() = runBlocking {
-        listedShops += "ACMEST"
+        pack = TestPacks.pack(2, TestPacks.parts(shops = listOf("ACMEST")))
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(shopCopy, shop, at(0)))
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(shopCopy.replace("640.50", "880.00"), shop, at(1)))
         assertTrue(cards().isEmpty())
@@ -343,8 +335,7 @@ class AnyBankWiringTest {
         arriveBoth(at(3))
         assertEquals("nobody said which is the bank: the one the card was found from", setOf("VM-ACMEST-S"), data.rawSms.getAll().filter { it.senderKey == senderOf(counted().first()) }.map { it.senderHeader }.toSet())
 
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
 
         assertEquals(setOf("TDWTRB"), counted().map { senderOf(it) }.toSet())
@@ -367,8 +358,7 @@ class AnyBankWiringTest {
         sendAll(0)
         assertTrue(cards().isEmpty() && data.rawSms.getAll().isEmpty())
 
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
         arrive(spend, at = at(100))
         sendAll(200)
@@ -379,8 +369,7 @@ class AnyBankWiringTest {
     @Test
     fun `a held message waits 45 days for a second one, then it is deleted`() = runBlocking {
         arrive(spend)
-        catalogSenders = listOf(Sender("NWBANK", "northwind", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("NWBANK", "northwind", SenderKind.TRANSACTIONAL)))
         // Waiting too, but its sender is known: that is work left over, not a stranger's message.
         data.rawSms.insertIfAbsent(rawSms("known", ParseStatus.PENDING).copy(senderHeader = "AD-NWBANK-S", senderKey = "NWBANK", receivedAt = T0))
         sms.directoryChanged()
@@ -479,8 +468,7 @@ class AnyBankWiringTest {
 
     @Test
     fun `what cannot be read of a sender that counts on no card is not kept, and nobody is asked about it`() = runBlocking {
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
         arrive(spend)
         arrive(shopCopy, shop, at(1))
@@ -502,8 +490,7 @@ class AnyBankWiringTest {
 
     @Test
     fun `after an update the new rules read messages the user declined to send, and nothing is sent`() = runBlocking {
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         // What 0.1.0 left: a message its extractor could not read, sent nowhere because the user said "Not now", and
         // one no rule reads even now.
         suspend fun left(id: String, body: String, attempts: Int) {
@@ -540,7 +527,6 @@ class AnyBankWiringTest {
         val cursor = MemoryCursor()
         val backfill = InboxBackfill(inbox, sms.senders.filter, sms.pipeline, cursor, sms.derived, sms.senders::knownKeys, { true }, batchSize = 4, live = live, isLearned = sms.senders::isLearned)
         sms.senders.refresh()
-        assertFalse(sms.hasCardList())
         val seen = mutableListOf<ImportProgress?>()
 
         val run = backfill.run(onProgress = { seen += it })
@@ -579,20 +565,13 @@ class AnyBankWiringTest {
         assertNotNull(cards().singleOrNull { it.issuerId == "sender:LKSHOR" })
 
         // A listed sender is worth reading for at once.
-        catalogSenders = listOf(Sender("MRDNBK", "meridian", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("MRDNBK", "meridian", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
         assertEquals(listOf(true, false), grew)
         assertNull(cards().singleOrNull { it.issuerId == "sender:MRDNBK" })
     }
 
     // ------------------------------------------------------------------ the banks' headers the app ships (D104)
-
-    private fun ships(vararg senders: Pair<String, String>) {
-        bankList = BankSenderList.read(
-            BankSenderList.write(senders.groupBy({ it.second }, { it.first }).mapValues { (bank, keys) -> bank.uppercase() to keys }, 2026_12_25),
-        )
-    }
 
     @Test
     fun `a bank on the list the app ships shows up with its first message, under its bank`() = runBlocking {
@@ -602,8 +581,7 @@ class AnyBankWiringTest {
         assertTrue(data.learnedSenders.keys().isEmpty())
         // The catalog names the same bank later: nothing moves and nothing is counted anew.
         val before = cards() to counted()
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
         sms.directoryChanged()
         assertEquals(before, cards() to counted())
         assertTrue(uploads.isEmpty())
@@ -659,13 +637,13 @@ class AnyBankWiringTest {
         val before = counted().toSet()
         ships("TDWTRB" to "tidewater")
         // The process dies after the cards moved and before the inbox was read again: a new one does the step once more.
-        rekeyForCatalog(data, emptyList(), bankList.issuers, bankList.issuers)
+        rekeyForCatalog(data, emptyList(), pack.bankSenders.issuers, pack.bankSenders.issuers)
         sms.senders.refresh()
         sms.runBacklog(reparse = false, canReadInbox = false, shouldStop = { true })
         sms.runBacklog(reparse = false, canReadInbox = false, shouldStop = { false })
         assertEquals(said.copy(issuerId = "tidewater"), cards().single())
         assertEquals(before, counted().toSet())
-        assertFalse(rekeyForCatalog(data, emptyList(), bankList.issuers, bankList.issuers))
+        assertFalse(rekeyForCatalog(data, emptyList(), pack.bankSenders.issuers, pack.bankSenders.issuers))
     }
 
     @Test
@@ -687,9 +665,7 @@ class AnyBankWiringTest {
         assertEquals(
             setOf("TDWTRB"),
             totalsAfter {
-                bankList = BankSenderList.EMPTY
-                catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-                catalogVersion = 1
+                lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))
             },
         )
         assertEquals("the choice itself is kept", listOf("TDWTRB", "TDWXTR"), cards().single().countedSenders)
@@ -772,8 +748,7 @@ class AnyBankWiringTest {
         arrive(spend)
         val made = cards().single()
         assertEquals("wrong-bank", made.issuerId)
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)), mapOf("wrong-bank" to listOf("TDWTRB")))
         sms.directoryChanged()
         arrive(secondSpend, at = at(60))
         val card = cards().single()
@@ -786,8 +761,7 @@ class AnyBankWiringTest {
         ships("TDWTRB" to "wrong-bank")
         arrive(spend)
         data.instruments.update(cards().single().id) { it.copy(productId = "wrong-card") }
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)), mapOf("wrong-bank" to listOf("TDWTRB")))
         sms.directoryChanged()
         assertEquals("wrong-bank", cards().single().issuerId)
     }
@@ -814,9 +788,8 @@ class AnyBankWiringTest {
         arrive(secondSpend, at = at(60))
         stands("the next message")
         // The catalog comes to name the sender's bank, the same one and then another.
-        for ((version, issuer) in listOf(1L to "tidewater", 2L to "meridian")) {
-            catalogSenders = listOf(Sender("TDWTRB", issuer, SenderKind.TRANSACTIONAL))
-            catalogVersion = version
+        for (issuer in listOf("tidewater", "meridian")) {
+            lists(listOf(Sender("TDWTRB", issuer, SenderKind.TRANSACTIONAL)), mapOf("tidewater" to listOf("TDWTRB")))
             sms.directoryChanged()
             stands("listed under $issuer")
         }
@@ -829,8 +802,7 @@ class AnyBankWiringTest {
         arrive(spend)
         val made = cards().single()
         data.instrumentMerger.rekey(made.id, "lakeshore", byUser = true)
-        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
-        catalogVersion = 1
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)), mapOf("wrong-bank" to listOf("TDWTRB")))
         sms.directoryChanged()
         arrive(secondSpend, at = at(60))
         assertEquals(listOf(made.id to "lakeshore"), cards().map { it.id to it.issuerId })

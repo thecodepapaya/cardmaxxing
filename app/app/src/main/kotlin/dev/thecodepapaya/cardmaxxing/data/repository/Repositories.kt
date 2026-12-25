@@ -2,16 +2,15 @@ package dev.thecodepapaya.cardmaxxing.data.repository
 
 import androidx.room3.withWriteTransaction
 import dev.thecodepapaya.cardmaxxing.data.AppDatabase
-import dev.thecodepapaya.cardmaxxing.data.CatalogSnapshotEntity
+import dev.thecodepapaya.cardmaxxing.data.PackEntity
+import dev.thecodepapaya.cardmaxxing.data.PackPartEntity
 import dev.thecodepapaya.cardmaxxing.data.EventEntity
 import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
 import dev.thecodepapaya.cardmaxxing.data.RupeeAmountEntity
 import dev.thecodepapaya.cardmaxxing.data.SyncStateEntity
 import dev.thecodepapaya.cardmaxxing.data.dbName
 import dev.thecodepapaya.cardmaxxing.data.senderEntities
-import dev.thecodepapaya.cardmaxxing.data.signatureEnvelopeFromJson
 import dev.thecodepapaya.cardmaxxing.data.toEntity
-import dev.thecodepapaya.cardmaxxing.data.toJson
 import dev.thecodepapaya.cardmaxxing.data.toModel
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
@@ -36,12 +35,12 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -428,51 +427,58 @@ class DerivedCacheRepository(private val db: AppDatabase) {
     }
 }
 
-/** Verified snapshot bytes and envelope as stored. The caller re-verifies them before decoding (catalog-schema.md 6). */
-class StoredCatalogSnapshot(val version: Long, val bytes: ByteArray, val envelope: SignatureEnvelope, val installedAt: Instant)
+/** The stored data packs and their parts (data-pack.md section 8). What may be stored or used is [dev.thecodepapaya.cardmaxxing.pack.PackStore]'s to decide. */
+class PackRepository(private val db: AppDatabase) {
+    private val dao = db.packDao()
 
-/** Keeps the active catalog snapshot and the one before it (catalog-schema.md section 6, step 8). */
-class CatalogRepository(private val db: AppDatabase) {
-    private val dao = db.catalogSnapshotDao()
+    /** Newest first. */
+    suspend fun versions(): List<Long> = dao.versions()
 
-    suspend fun active(): StoredCatalogSnapshot? = dao.active()?.toStored()
+    suspend fun signed(version: Long): ByteArray? = dao.get(version)?.signed
 
-    suspend fun all(): List<StoredCatalogSnapshot> = dao.getAll().map { it.toStored() }
-
-    /** Installs an already verified snapshot as active; keeps only it and the previously active one. */
-    suspend fun install(bytes: ByteArray, envelope: SignatureEnvelope, now: Instant) {
-        val version = envelope.snapshotVersion
-        db.withWriteTransaction {
-            val previous = dao.active()
-            dao.upsert(CatalogSnapshotEntity(version, bytes, envelope.toJson(), now.toEpochMilli(), active = false))
-            dao.deactivateAllExcept(version)
-            dao.activate(version)
-            dao.deleteAllExcept(listOfNotNull(version, previous?.version?.takeIf { it != version }))
-        }
+    /** A part's bytes, read in pieces: Android's cursor window holds 2 MB. */
+    suspend fun part(sha256: String): ByteArray? {
+        val size = dao.partSize(sha256) ?: return null
+        val out = ByteArrayOutputStream(size)
+        while (out.size() < size) out.write(dao.partPiece(sha256, out.size() + 1, PIECE) ?: return null)
+        return out.toByteArray()
     }
 
-    /** Makes an older stored snapshot active again (rollback). False when that version is not stored. */
-    suspend fun activate(version: Long): Boolean = db.withWriteTransaction {
-        if (dao.getAll().none { it.version == version }) return@withWriteTransaction false
-        dao.deactivateAllExcept(version)
-        dao.activate(version) == 1
+    suspend fun put(version: Long, signed: ByteArray, parts: Map<String, ByteArray>, now: Instant) = db.withWriteTransaction {
+        dao.put(PackEntity(version, signed, now.toEpochMilli()))
+        parts.forEach { (sha256, content) -> dao.putPart(PackPartEntity(sha256, content)) }
     }
 
-    private fun CatalogSnapshotEntity.toStored() =
-        StoredCatalogSnapshot(version, content, signatureEnvelopeFromJson(envelopeJson), Instant.ofEpochMilli(installedAt))
+    suspend fun delete(version: Long) {
+        dao.delete(version)
+    }
+
+    /** Keeps the packs of [versions] and the parts of [hashes], and nothing else. */
+    suspend fun keepOnly(versions: List<Long>, hashes: Set<String>) = db.withWriteTransaction {
+        dao.deleteAllExcept(versions)
+        dao.deletePartsExcept(hashes)
+    }
+
+    private companion object {
+        const val PIECE = 1024 * 1024
+    }
 }
 
-/** Small phone state: template dataset version, catalog version, last daily sync. */
+/** Small phone state: the active pack, what of it was followed up, the last daily sync. */
 class SyncStateRepository(private val db: AppDatabase) {
     private val dao = db.syncStateDao()
 
-    suspend fun templateSetVersion(): Long = dao.get(KEY_TEMPLATE_SET)?.toLong() ?: 0L
+    /** The version of the active pack; 0 before the first is active. */
+    suspend fun packVersion(): Long = dao.get(KEY_PACK_VERSION)?.toLong() ?: 0L
 
-    suspend fun setTemplateSetVersion(version: Long) = dao.put(SyncStateEntity(KEY_TEMPLATE_SET, version.toString()))
+    suspend fun setPackVersion(version: Long) = dao.put(SyncStateEntity(KEY_PACK_VERSION, version.toString()))
 
-    suspend fun catalogVersion(): Long? = dao.get(KEY_CATALOG)?.toLong()
+    /** Part name to the hash whose follow-up work is done (data-pack.md section 8). */
+    suspend fun packApplied(): Map<String, String> =
+        dao.get(KEY_PACK_APPLIED)?.split(',')?.associate { it.substringBefore('=') to it.substringAfter('=') }.orEmpty()
 
-    suspend fun setCatalogVersion(version: Long) = dao.put(SyncStateEntity(KEY_CATALOG, version.toString()))
+    suspend fun setPackApplied(applied: Map<String, String>) =
+        dao.put(SyncStateEntity(KEY_PACK_APPLIED, applied.entries.joinToString(",") { "${it.key}=${it.value}" }))
 
     suspend fun lastDailySyncAt(): Instant? = dao.get(KEY_LAST_SYNC)?.toLong()?.let(Instant::ofEpochMilli)
 
@@ -484,11 +490,6 @@ class SyncStateRepository(private val db: AppDatabase) {
     suspend fun reviewOfferedTo(): Int = dao.get(KEY_REVIEW_OFFERED)?.toInt() ?: 0
 
     suspend fun setReviewOfferedTo(pipelineVersion: Int) = dao.put(SyncStateEntity(KEY_REVIEW_OFFERED, pipelineVersion.toString()))
-
-    /** The catalog version whose spend categories the stored events have; null before the first. */
-    suspend fun categoriesOfCatalog(): Long? = dao.get(KEY_CATEGORIES)?.toLong()
-
-    suspend fun setCategoriesOfCatalog(version: Long) = dao.put(SyncStateEntity(KEY_CATEGORIES, version.toString()))
 
     /** Sender keys a catalog installed here or the bank-sender list (D104) names or once named, less those it now calls promotional (8.7, "Own reports"). */
     suspend fun listedSenders(): Set<String> = keysOf(dao.get(KEY_LISTED_SENDERS))
@@ -511,11 +512,10 @@ class SyncStateRepository(private val db: AppDatabase) {
     companion object {
         const val KEY_STORAGE_CHECK = "storage_check"
         private const val STORAGE_CHECK_CHARS = 8_192
-        const val KEY_TEMPLATE_SET = "template_set_version"
-        const val KEY_CATALOG = "catalog_version"
+        const val KEY_PACK_VERSION = "pack_version"
+        const val KEY_PACK_APPLIED = "pack_applied"
         const val KEY_LAST_SYNC = "last_daily_sync_at"
         const val KEY_REVIEW_OFFERED = "review_offered_to_pipeline"
-        const val KEY_CATEGORIES = "categories_of_catalog"
         const val KEY_LISTED_SENDERS = "listed_senders"
     }
 }

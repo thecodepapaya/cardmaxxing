@@ -1,5 +1,10 @@
 import com.android.build.api.variant.FilterConfiguration
+import groovy.json.JsonSlurper
 import java.net.URI
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.Properties
 
@@ -20,7 +25,7 @@ plugins {
 //   ApiTarget.PRODUCTION  the server named by the Gradle properties ccApiBaseUrl, ccAppToken and ccCatalogKeys
 //
 // Release builds ignore it: they always use the properties, and packaging fails if ccApiBaseUrl is missing or local.
-// After switching, erase the app's data (dev/dev.sh app-reset): the two servers number their snapshots separately.
+// After switching, erase the app's data (dev/dev.sh app-reset): the two servers number their packs separately.
 // ---------------------------------------------------------------------------------------------------------------------
 val debugApiTarget = ApiTarget.LOCAL
 
@@ -47,7 +52,7 @@ fun productionUrlProblem(url: String): String? {
 }
 
 /**
- * Catalog snapshot verification keys (catalog-schema.md section 6, step 2), for BuildConfig.CATALOG_KEYS. Read from
+ * Verification keys of the data pack (docs/specs/data-pack.md section 3), for BuildConfig.CATALOG_KEYS. Read from
  * the Gradle property ccCatalogKeys, else the environment variable CC_CATALOG_KEYS: `keyId=base64` pairs (raw 32-byte
  * Ed25519 public keys) separated by commas, semicolons or whitespace. List two keys while rotating the signing key.
  *
@@ -245,7 +250,7 @@ android {
     // ML Kit GenAI Prompt adapter (Gemini Nano through AICore) for the llm package.
     sourceSets {
         named("main") { kotlin.srcDir("src/mlkit/kotlin") }
-        // The published catalog test vectors (signed with the test key), read by the instrumented tests as assets.
+        // The published test packs (signed with the test key), read by the instrumented tests as assets.
         named("androidTest") { assets.srcDir("../../docs/specs/fixtures") }
     }
 
@@ -409,6 +414,79 @@ val checkReleaseCatalogKeys = failingCheck(
     "Fails when a release build has no real catalog signing public key configured (ccCatalogKeys).",
     catalogKeys.problem,
 )
+/**
+ * A release ships only parts that production signed (docs/specs/data-pack.md section 7): data/pack/manifest.json matches
+ * the files beside it, and its version, time and every entry are in data/production-pack.json, the signed file as the
+ * live API served it, which verifies with a key of ccCatalogKeys.
+ */
+abstract class CheckReleasePack : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val pack: DirectoryProperty
+
+    @get:Internal
+    abstract val production: RegularFileProperty
+
+    /** keyId=base64, separated by commas. */
+    @get:Input
+    abstract val keys: Property<String>
+
+    @TaskAction
+    fun check() {
+        val dir = pack.get().asFile
+        val bundled = JsonSlurper().parse(dir.resolve("manifest.json")) as Map<*, *>
+        val entries = (bundled["parts"] as List<*>).map { it as Map<*, *> }
+        val files = PARTS.associateBy { it.substringBefore('.') }
+        val here = dir.walk().filter { it.isFile }.map { it.relativeTo(dir).path }.toSet() - "manifest.json"
+        if (here != PARTS.toSet()) fail("data/pack holds other files than the seven parts: ${(here - PARTS.toSet()) + (PARTS.toSet() - here)}")
+        if (entries.map { it["name"] } != files.keys.toList()) fail("data/pack/manifest.json does not name the seven parts")
+        val stale = entries.filterNot { entry ->
+            val file = dir.resolve(files.getValue(entry["name"] as String))
+            file.length() == (entry["size"] as Number).toLong() && sha256(file.readBytes()).toHex() == entry["sha256"]
+        }
+        if (stale.isNotEmpty()) fail("data/pack/manifest.json does not match ${names(stale)}: run 'uv run scraper pack-bundle' in scraper/")
+
+        val file = production.get().asFile
+        if (!file.isFile) fail("there is no data/production-pack.json, the live pack this release is to ship")
+        val signed = JsonSlurper().parse(file) as Map<*, *>
+        val manifest = signed["manifest"] as String
+        val key = keys.get().split(',').firstOrNull { it.substringBefore('=') == signed["key_id"] }?.substringAfter('=')
+            ?: fail("data/production-pack.json is signed with '${signed["key_id"]}', which is not in ccCatalogKeys")
+        val verified = Signature.getInstance("Ed25519").run {
+            initVerify(KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(ED25519_PREFIX + Base64.getDecoder().decode(key))))
+            update(sha256(manifest.toByteArray()))
+            verify(Base64.getDecoder().decode(signed["signature"] as String))
+        }
+        if (!verified) fail("the signature of data/production-pack.json does not verify")
+
+        val live = JsonSlurper().parseText(manifest) as Map<*, *>
+        val other = entries - (live["parts"] as List<*>).map { it as Map<*, *> }.toSet()
+        if (other.isNotEmpty()) fail("production does not serve the ${names(other)} in data/pack")
+        if (listOf("version", "created_at").any { bundled[it] != live[it] }) fail("data/pack/manifest.json has another version or time than data/production-pack.json")
+    }
+
+    private fun names(entries: List<Map<*, *>>) = entries.joinToString { it["name"].toString() }
+    private fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+    private fun fail(why: String): Nothing =
+        throw GradleException("The bundled data pack cannot be released: $why. Deploy, run 'make pack-refresh', commit, then build the release. See app/README.md.")
+
+    private companion object {
+        /** The files of data-pack.md section 2, in the manifest's order. */
+        val PARTS = listOf("bank_senders.json", "catalog.json", "mcc.json", "merchant_rules.json", "scrub_rules.json", "sender_headers.bin", "templates.json")
+
+        /** What stands before the 32 raw bytes in an X.509 Ed25519 public key. */
+        val ED25519_PREFIX = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
+    }
+}
+
+val checkReleasePack = tasks.register<CheckReleasePack>("checkReleasePack") {
+    description = "Fails unless the data pack in data/pack is one that production signed (data/production-pack.json)."
+    pack = rootProject.layout.projectDirectory.dir("../data/pack")
+    production = rootProject.layout.projectDirectory.file("../data/production-pack.json")
+    keys = catalogKeys.spec
+}
+
 val checkReleaseApiBaseUrl = failingCheck(
     "checkReleaseApiBaseUrl",
     "Fails when a release build has no https production API URL configured (ccApiBaseUrl), or a local one.",
@@ -465,7 +543,7 @@ val warnIgnoredApiProperties = tasks.register("warnIgnoredApiProperties") {
 }
 tasks.configureEach {
     if (name == "packageRelease" || name == "packageReleaseBundle" || name == "assembleRelease" || name == "bundleRelease") {
-        dependsOn(checkReleaseCatalogKeys, checkReleaseApiBaseUrl, checkReleaseAppToken, checkReleaseSigning)
+        dependsOn(checkReleaseCatalogKeys, checkReleasePack, checkReleaseApiBaseUrl, checkReleaseAppToken, checkReleaseSigning)
     }
     if (name == "packageDebug" || name == "packageDebugBundle" || name == "assembleDebug" || name == "bundleDebug") {
         dependsOn(checkDebugApiTarget)

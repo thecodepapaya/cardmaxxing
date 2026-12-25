@@ -509,17 +509,14 @@ The phone keeps, for each template `id`, local state the server never sees:
 
 **Nothing is deleted.** A newer template never replaces an older one; both stay and are ordered by section 8.2. The phone keeps retired templates for re-parsing. The server keeps every template forever; withdrawal is a status, not a deletion.
 
-## 11. Versioning and delta sync
+## 11. Versioning and delivery
 
-> **The server's delta feed is gone (D105);** the points below on the feed are what the app still does until it reads packs. All active templates and the ids of withdrawn ones are the `templates` part of the data pack; how a phone applies them is in [data-pack.md](data-pack.md) section 8. The record's `version`, its immutable properties and the direct answer of D55 stay.
+All active templates and the ids of withdrawn ones are the `templates` part of the data pack; how a phone applies them is in [data-pack.md](data-pack.md) section 8. A `candidate` is never in it.
 
 - `version` is a server-assigned integer from one global, strictly increasing sequence shared by all template records. Each insert of a template, and each change to a mutable property (`senders`, `priority`, `status`, `description`), gives the record the next value. Immutable properties never change after insert.
-- The **template dataset version** is the largest `version` the server has published. It is separate from the card-rules snapshot version (D52).
-- The phone stores the dataset version it has fully applied, starting at 0. It asks for everything newer and receives the full records with `version` greater than its value, in ascending `version` order, and the server's dataset version. The request and response envelope are defined by the API spec; this spec fixes only these semantics.
-- The shared feed contains records with status `active` and `withdrawn`, so phones learn about withdrawals. It never contains `candidate` records.
-- The phone upserts each record by `id`. An upsert replaces the stored record and keeps the local state (section 10). If the phone sees a different value for an immutable property under a known `id`, it keeps its stored record, ignores the new one, and logs the conflict.
-- A template returned directly to the phone that asked for it (D55) arrives with its `version` and normally `status: candidate`; it is `active` when the same pattern was already reviewed. The phone stores it with the status it arrived with. Storing it does not advance the phone's dataset version, so no feed records are skipped. When reviewed and set `active`, the record gets a new `version` and reaches every phone through the feed.
-- After a sync that added or changed templates, the phone re-runs stored messages that are unparsed or in the review queue, in mode `reparse` (D54). When a template becomes `withdrawn`, events it produced are re-parsed too.
+- If the phone sees a different value for an immutable property under a known `id`, it keeps its stored record, ignores the new one, and logs the conflict.
+- A template returned directly to the phone that asked for it (D55) arrives with its `version` and normally `status: candidate`; it is `active` when the same pattern was already reviewed. The phone stores it with the status it arrived with. When reviewed and set `active`, it reaches every phone with the next pack.
+- After templates were added or changed, the phone re-runs stored messages that are unparsed or in the review queue, in mode `reparse` (D54). When a template becomes `withdrawn`, events it produced are re-parsed too.
 
 ## 12. Validator rule codes
 

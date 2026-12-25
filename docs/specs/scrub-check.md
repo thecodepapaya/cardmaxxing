@@ -1,22 +1,22 @@
 # Scrubbed-text check
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 One rule set answers "is this text really scrubbed?" for both ends of `POST /v1/templates/generate` (D68):
 
-- the phone: the parse pipeline before it asks for consent (`DefaultParsePipeline.safeToUpload`, core-parsing) and the last check before upload (`net/ScrubbedPayloadGuard`, app), both through one interpreter, `scrub/ScrubRules` in core-parsing;
+- the phone: the parse pipeline before it asks for consent (`DefaultParsePipeline`, core-parsing) and the last check before upload (`net/ScrubbedPayloadGuard`, app), both through one interpreter, `scrub/ScrubRules` in core-parsing;
 - the server's check before it stores or forwards anything, `internal/scrubcheck` (api).
 
-The rules are data, not code: [scrub-check/scrub-check.json](scrub-check/scrub-check.json), structure in [scrub-check.schema.json](scrub-check.schema.json). Both sides load that one file and run a small generic interpreter over it. Neither side may add, drop or reorder a text rule in code. To change a rule, edit the JSON, add fixtures, and run both test suites.
+The rules are data, not code: [data/pack/scrub_rules.json](../../data/pack/scrub_rules.json), structure in [scrub-check.schema.json](scrub-check.schema.json). Both sides load that one file and run a small generic interpreter over it. Neither side may add, drop or reorder a text rule in code. To change a rule, edit the JSON, add fixtures, and run both test suites.
 
-> **Target, not built yet (D105):** the file moves to `data/pack/scrub_rules.json` and is the `scrub_rules` part of the data pack, so the phone can get a newer one. The active pack's rules are then the ones that apply (D107); without valid rules nothing is sent. Built already: the server embeds `data/pack/scrub_rules.json`, always applies that copy, and answers 409 `scrub_rules_outdated` when a text fails and the phone used other rules. [data-pack.md](data-pack.md) section 8.
+> The file is the `scrub_rules` part of the data pack (D105), so a phone can get a newer one without an app release. The active pack's rules are the only ones the phone applies, looser or stricter (D107); without valid rules nothing is sent. The phone sends their hash with the text. The server always applies the copy built into it, and answers 409 `scrub_rules_outdated` when a text fails and the phone used other rules ([data-pack.md](data-pack.md) section 8).
 
 ## 1. How the file reaches each side
 
 | Side | How |
 |---|---|
 | Go API | `api/internal/scrubcheck/scrub-check.json` is a byte-for-byte copy, embedded with `go:embed` (which cannot leave the module). Refresh it with `cd api && go generate ./internal/scrubcheck`. `TestEmbeddedCopyMatchesSpec` and `tools/spec-check` fail while it differs. |
-| Android app | `app/core-parsing/build.gradle.kts` adds `docs/specs/scrub-check/` as a Java resource directory, so the file ships in the core-parsing jar, and from there in the APK, as the resource `scrub-check.json`. The directory holds only that file. `ScrubRules.shared` parses it once, on first use. The upload path calls `ScrubbedPayloadGuard.preload()` on the IO dispatcher first. |
+| Android app | `data/pack/scrub_rules.json`, packaged with the other parts of the bundled pack as the Java resource `pack/scrub_rules.json`, or the `scrub_rules` part of a downloaded pack. `ScrubRules.parse` reads it; `Pack.scrubRules` keeps the result. Rules that do not parse refuse a downloaded pack whole, and make the check before upload throw. |
 
 ## 2. The file
 

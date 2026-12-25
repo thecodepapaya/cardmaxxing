@@ -54,7 +54,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
@@ -69,6 +68,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -151,14 +151,14 @@ private class FakeUiStore(
     override suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason) { writes += "reason ${id.value} $reason" }
     override suspend fun dismiss(id: RawSmsId, at: Instant) { writes += "dismiss ${id.value} $at" }
     override fun observeLastDailySyncAt(): Flow<Instant?> = flowOf(null)
-    override suspend fun templateSetVersion() = 7L
     override suspend fun templateCount() = 3
-    override suspend fun catalogVersion() = 42L
+    override fun packVersion() = 42L
+    override fun packCreatedAt(): Instant = Instant.EPOCH
 }
 
 private class FakeHooks(var outcome: ParseOutcome? = null) : UiHooks {
-    override val catalog = MutableStateFlow<CatalogSnapshot?>(FakeData.catalog)
-    override val setupProgress = flowOf(SetupProgress(true, true, BackfillProgress.NotStarted))
+    override val catalog = MutableStateFlow(FakeData.catalog)
+    override val setupProgress = flowOf(SetupProgress(BackfillProgress.NotStarted))
     override val onboardingDone = flowOf(true)
     override fun startFirstLaunchSync() = Unit
     override fun startBackfill(again: Boolean) = Unit
@@ -484,12 +484,12 @@ class RepositoryUiSourceTest {
         assertEquals(listOf(a.id, b.id), repeated.events.first().map { it.id })
     }
 
-    /** With no list of cards no sender is listed: the earlier of two learned senders' reports is kept. */
-    @Test fun withNoCatalogTheEarlierOfTwoReportsIsKept() = runTest(UnconfinedTestDispatcher()) {
+    /** With an empty list of cards no sender is listed: the earlier of two learned senders' reports is kept. */
+    @Test fun withAnEmptyCatalogTheEarlierOfTwoReportsIsKept() = runTest(UnconfinedTestDispatcher()) {
         val a = spendFrom(41, FakeData.AURORA, "2026-12-22T10:00:00Z")
         val b = spendFrom(42, FakeData.AURORA, "2026-12-22T10:00:00Z")
         val sms = listOf(message(41, "AD-TDWTRB-S", "TDWTRB", "2026-12-22T10:02:00Z"), message(42, "VM-ZZTEST-T", "ZZTEST", "2026-12-22T10:01:00Z"))
-        val hooks = FakeHooks().apply { catalog.value = null }
+        val hooks = FakeHooks().apply { catalog.value = TestPacks.noCatalog }
         val s = source(FakeUiStore(FakeData.instruments, listOf(a, b), sms = sms), hooks, backgroundScope)
         assertEquals(listOf(b.id), s.events.first().map { it.id })
     }
@@ -602,7 +602,7 @@ class RepositoryUiSourceTest {
         val hooks = FakeHooks()
         val s = source(FakeUiStore(FakeData.instruments, FakeData.events), hooks, backgroundScope)
         assertEquals(listOf("dining", "groceries", "travel"), s.spendCategories.first().map { it.id })
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog.copy(spendCategories = emptyList())
         assertEquals(emptyList<String>(), s.spendCategories.first().map { it.id })
     }
 
@@ -653,7 +653,7 @@ class RepositoryUiSourceCardsTest {
     private val hooks = FakeHooks()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val clock = Clock.fixed(FakeData.NOW, ZoneOffset.UTC)
-    private val shipped = BankSenderList.read(BankSenderList.write(mapOf("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")), "nwb" to ("Northwind" to listOf("NWBANK"))), 2026_12_25))
+    private val shipped = BankSenderList.of("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")), "nwb" to ("Northwind" to listOf("NWBANK")))
     private val s = RepositoryUiSource(
         store = RepositoryUiStore(data), hooks = hooks, deduplicator = DefaultUpiDeduplicator(), balanceTracker = DefaultBalanceTracker(),
         cycleEstimator = DefaultBillingCycleEstimator(), benefitsEngine = DefaultBenefitsEngine(), templateEngine = DefaultTemplateEngine(),
@@ -712,7 +712,7 @@ class RepositoryUiSourceCardsTest {
 
     /** On the real database: each choice reads and writes in one transaction, so none made at the same moment is lost. */
     @Test fun choicesMadeAtTheSameTimeAreAllKept() = run {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val card = byHand("c1", "user:tidewater-bank", "4321")
         val keys = (0 until 12).map { "TDW" + ('A' + it) }
         keys.forEachIndexed { n, key ->
@@ -742,10 +742,10 @@ class RepositoryUiSourceCardsTest {
         assertEquals("one always stays", 1, data.instruments.get(card.id)!!.countedSenders.size)
     }
 
-    // ------------------------------------------------------------------ adding with no list of cards
+    // ------------------------------------------------------------------ adding with an empty list of cards
 
-    @Test fun aCardIsAddedWithNoCatalogAndATypedBankGetsAUserKey() = run {
-        hooks.catalog.value = null
+    @Test fun aCardIsAddedWithAnEmptyCatalogAndATypedBankGetsAUserKey() = run {
+        hooks.catalog.value = TestPacks.noCatalog
         assertEquals(emptyList<BankChoice>(), s.banks.first())
         val spec = AddCardSpec.Unlisted(
             BankRef.Typed("  Tidewater Bank "), InstrumentKind.CREDIT_CARD, "4321", cardName = " Summit ", network = Network.VISA,
@@ -771,13 +771,13 @@ class RepositoryUiSourceCardsTest {
         val again = s.addCard(AddCardSpec.Unlisted(BankRef.Typed("tidewater bank"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.AlreadyAdded
         assertEquals(card, again.card)
         assertEquals(1, all().size)
-        // The cycle estimate honours what was typed, with no list of cards.
+        // The cycle estimate honours what was typed, with an empty list of cards.
         settled(s.billingCycles) { it.singleOrNull()?.statementDay == 12 }
         Unit
     }
 
     @Test fun whatCannotBeACardIsRefusedAndNothingIsStored() {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val ok = AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.DEBIT_CARD, "4321")
         refused { s.addCard(ok.copy(bank = BankRef.Typed("   "))) }
         refused { s.addCard(ok.copy(bank = BankRef.Typed("x".repeat(61)))) }
@@ -818,7 +818,7 @@ class RepositoryUiSourceCardsTest {
     // ------------------------------------------------------------------ a card the phone already has
 
     @Test fun aCardFoundInMessagesIsOfferedBackNotMadeTwice() = run {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val found = fromMessages("cc:$tidewaterSender:4321", tidewaterSender, "4321")
         assertTrue(found.needsAnswer)
         // The user says debit; a parse with no template may have guessed the kind, so it is still this card.
@@ -860,7 +860,7 @@ class RepositoryUiSourceCardsTest {
     }
 
     @Test fun aCardAddedByHandWithNoMessagesYetTakesTheBankNamedLater() = run {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val first = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Northwind"), InstrumentKind.CREDIT_CARD, "4321", cardName = "Aurora")) as AddCardResult.Added).id
         hooks.catalog.value = FakeData.catalog
         assertEquals(AddCardResult.Added(first), s.addCard(AddCardSpec.Listed("nwb-aurora-credit", "4321")))
@@ -888,7 +888,7 @@ class RepositoryUiSourceCardsTest {
     }
 
     @Test fun aNewCardNeverTakesTheIdOfOneThatMoved() = run {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val first = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
         // It moved to a listed bank, and another bank has a card with these digits: it could be either (8.7 step 3).
         hooks.catalog.value = FakeData.catalog
@@ -998,7 +998,7 @@ class RepositoryUiSourceCardsTest {
     }
 
     @Test fun cardDetailsReplaceWhatWasTypedAndPayByIsStored() = run {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val id = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321", cardName = "Summit", network = Network.VISA)) as AddCardResult.Added).id
         assertEquals(id, s.setCardDetails(id, CardDetails(BankRef.Typed("Tidewater Bank"), "Summit Plus", Network.RUPAY, Paise(15_000_000))))
         var card = all().single()
@@ -1079,7 +1079,7 @@ class RepositoryUiSourceCardsTest {
     }
 
     @Test fun offersFollowATypedBankOrCardNameAndTheNewestCardComesFirst() = run {
-        hooks.catalog.value = null
+        hooks.catalog.value = TestPacks.noCatalog
         val older = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("lakeshore"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
         // A typed card name the list has under another bank's name, of the same kind only.
         val byName = byHand("dc:user:corner-bank:5566", "user:corner-bank", "5566", InstrumentKind.DEBIT_CARD, at = FakeData.NOW.plusSeconds(60))

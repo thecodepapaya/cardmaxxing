@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitRow
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.BenefitStage
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
@@ -33,7 +34,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CardBankSuggester
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CardSuggestion
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
 import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.MAX_TYPED_NAME
 import dev.thecodepapaya.cardmaxxing.ui.source.bankChoices
@@ -193,8 +193,7 @@ data class InstrumentRow(
 )
 
 /**
- * Cards screen state. [catalogReady] is false until the first catalog download. Nothing waits for it but benefits: a
- * card can be added, and a found card answered, without it.
+ * Cards screen state.
  */
 @Immutable
 data class CardsUiState(
@@ -204,12 +203,11 @@ data class CardsUiState(
     val debitCards: List<InstrumentRow> = emptyList(),
     val bankAccounts: List<InstrumentRow> = emptyList(),
     val archived: List<InstrumentRow> = emptyList(),
-    val catalogReady: Boolean = true,
     /** Loading the data failed; the screen offers a retry. Nothing on the phone is lost. */
     val error: Boolean = false,
-    /** Every bank on the list with its cards, for "Add a card"; empty until the list of cards has downloaded. */
+    /** Every bank on the list with its cards, for "Add a card". */
     val banks: List<AddCardBank> = emptyList(),
-    /** What each card in [banks] and in the pickers gives; null until the list of cards has downloaded. */
+    /** What each card in [banks] and in the pickers gives; null while loading. */
     val perks: CardPerks? = null,
     /** How the last "Add card" went, shown inside the sheet; null while nothing was added or it is still being saved. */
     val added: AddOutcome? = null,
@@ -250,10 +248,9 @@ object CardsPresenter {
     /**
      * Products for mapping a card: its bank's cards of its kind and the [offered] ones first (active before
      * discontinued), then the same kind elsewhere. Of its bank's, those that fit [suggestion] come before the rest.
-     * Empty with no list of cards.
      */
-    fun mappingOptions(i: Instrument, catalog: CatalogSnapshot?, offered: Set<String> = emptySet(), suggestion: CardSuggestion? = null): List<ProductOption> {
-        if (!i.isCard || catalog == null) return emptyList()
+    fun mappingOptions(i: Instrument, catalog: CatalogSnapshot, offered: Set<String> = emptySet(), suggestion: CardSuggestion? = null): List<ProductOption> {
+        if (!i.isCard) return emptyList()
         val wanted = if (i.kind == InstrumentKind.CREDIT_CARD) ProductKind.CREDIT else ProductKind.DEBIT
         val issuers = catalog.issuers.associateBy { it.id }
         val bank = suggestion?.issuerId ?: i.issuerId
@@ -268,7 +265,7 @@ object CardsPresenter {
             }
     }
 
-    private fun names(catalog: CatalogSnapshot?, instruments: List<Instrument>, bankSenders: () -> BankSenderList): Names =
+    private fun names(catalog: CatalogSnapshot, instruments: List<Instrument>, bankSenders: () -> BankSenderList): Names =
         Names(catalog, instruments) { bankSenders().names[it] }
 
     private fun productFacts(p: Product): List<String> = listOfNotNull(
@@ -279,10 +276,9 @@ object CardsPresenter {
 
     /**
      * Every bank on the list, A to Z, with or without cards; a bank's credit cards come first, then active before
-     * discontinued, then by name. Empty with no list of cards.
+     * discontinued, then by name.
      */
-    fun banks(catalog: CatalogSnapshot?): List<AddCardBank> {
-        if (catalog == null) return emptyList()
+    fun banks(catalog: CatalogSnapshot): List<AddCardBank> {
         val byIssuer = catalog.products.groupBy { it.issuerId }
         return bankChoices(catalog).map { bank ->
             AddCardBank(
@@ -307,12 +303,12 @@ object CardsPresenter {
      */
     fun pickerRow(
         i: Instrument,
-        catalog: CatalogSnapshot?,
+        catalog: CatalogSnapshot,
         instruments: List<Instrument>,
         today: LocalDate,
         offered: List<String> = emptyList(),
         network: Network? = null,
-        bankSenders: () -> BankSenderList = { CurrentBankSenders.shared.list },
+        bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
     ): InstrumentRow? {
         if (!i.isCard) return null
         val names = names(catalog, instruments, bankSenders)
@@ -346,7 +342,7 @@ object CardsPresenter {
     }
 
     /** The one "Now listed" row: the card found most recently that the list may now have. */
-    private fun nowListed(catalog: CatalogSnapshot?, instruments: List<Instrument>, today: LocalDate, bankSenders: () -> BankSenderList): NowListedRow? {
+    private fun nowListed(catalog: CatalogSnapshot, instruments: List<Instrument>, today: LocalDate, bankSenders: () -> BankSenderList): NowListedRow? {
         val offer = nowListedOffers(instruments, catalog).firstOrNull() ?: return null
         val picker = pickerRow(offer.card, catalog, instruments, today, offer.products.map { it.id }, bankSenders = bankSenders) ?: return null
         return NowListedRow(offer.card.id, offer.card.last4, Format.nowListed(offer.bank?.shortName), Format.NOW_LISTED_ASK, picker)
@@ -365,7 +361,7 @@ object CardsPresenter {
     private fun glance(
         i: Instrument,
         names: Names,
-        catalog: CatalogSnapshot?,
+        catalog: CatalogSnapshot,
         events: List<Event>,
         cycles: List<BillingCycleEstimate>,
         entitlements: List<Entitlement>,
@@ -406,7 +402,7 @@ object CardsPresenter {
         }
         if (spend == null && !spendInBill) spend = Ledger.month(today).let { spentText(Ledger.totals(events, i.id, it, today).net, i.id, events, it, today) } + " spent this month"
 
-        val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
+        val rules = catalog.benefitRules.associateBy { it.id }
         val rows = entitlements.filter { it.instrumentId == i.id }
             .map { CardDetailPresenter.benefitRow(it, rules[it.ruleId]?.title ?: Format.benefitType(it.benefitType), today, rules[it.ruleId]) }
         val ready = rows.filter { it.stage == BenefitStage.NOW && (it.count ?: 0) > 0 }.maxByOrNull { it.count ?: 0 }
@@ -440,7 +436,7 @@ object CardsPresenter {
 
     /** [events] is null when the caller only needs the cards themselves; the rows then carry no [CardGlance]. */
     fun build(
-        catalog: CatalogSnapshot?,
+        catalog: CatalogSnapshot,
         instruments: List<Instrument>,
         balances: List<BalanceEstimate>,
         now: Instant,
@@ -451,7 +447,7 @@ object CardsPresenter {
         /** The network a card's messages state (UiSource.statedNetworks). */
         networks: Map<InstrumentId, Network> = emptyMap(),
         /** The banks' headers and names the app ships (D104); asked only for a card whose bank the catalog does not have. */
-        bankSenders: () -> BankSenderList = { CurrentBankSenders.shared.list },
+        bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
     ): CardsUiState {
         val names = names(catalog, instruments, bankSenders)
         val allBanks = banks(catalog)
@@ -522,9 +518,8 @@ object CardsPresenter {
             debitCards = debit,
             bankAccounts = accounts,
             archived = sorted.filter { it.archived }.map(::row),
-            catalogReady = catalog != null,
             banks = allBanks,
-            perks = catalog?.let { CardPerks(it, today) },
+            perks = CardPerks(catalog, today),
             nowListed = nowListed(catalog, instruments, today, bankSenders),
         )
     }

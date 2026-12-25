@@ -66,12 +66,12 @@ class T8RoomTransactionTest {
         assertEquals(category, reloaded.get(key)?.category)
 
         // And plain DAO writes of several tables inside one outer transaction.
-        val version = c.data.syncState.templateSetVersion()
+        val version = c.data.syncState.packVersion()
         val instrument = instrument()
         c.database.withWriteTransaction {
             c.data.instruments.insert(instrument)
             c.data.syncState.setLastDailySyncAt(Instant.ofEpochMilli(1_000))
-            c.data.syncState.setTemplateSetVersion(version)
+            c.data.syncState.setPackVersion(version)
         }
         assertEquals(instrument.id, c.data.instruments.get(instrument.id)?.id)
         assertEquals(Instant.ofEpochMilli(1_000), c.data.syncState.lastDailySyncAt())
@@ -96,19 +96,19 @@ class T8RoomTransactionTest {
 
         // Plain DAO writes followed by a throw: none of them is visible afterwards.
         val instrument = instrument()
-        val versionBefore = c.data.syncState.templateSetVersion()
+        val versionBefore = c.data.syncState.packVersion()
         try {
             c.database.withWriteTransaction {
                 c.data.instruments.insert(instrument)
-                c.data.syncState.setTemplateSetVersion(versionBefore + 1_000)
+                c.data.syncState.setPackVersion(versionBefore + 1_000)
                 throw IllegalStateException("after inner writes")
             }
         } catch (expected: IllegalStateException) {
         }
         assertNull(c.data.instruments.get(instrument.id))
-        assertEquals(versionBefore, c.data.syncState.templateSetVersion())
+        assertEquals(versionBefore, c.data.syncState.packVersion())
         // The connection is usable afterwards (no transaction left open).
-        c.data.syncState.setTemplateSetVersion(versionBefore)
+        c.data.syncState.setPackVersion(versionBefore)
         assertTrue(c.data.instruments.getAll().none { it.id == instrument.id })
     }
 

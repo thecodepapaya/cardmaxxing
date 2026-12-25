@@ -11,13 +11,14 @@ from __future__ import annotations
 import itertools
 import re
 from collections.abc import Iterator, Mapping
-from datetime import date
+from datetime import date, datetime
 from functools import cache
 from importlib import resources
 from typing import Any
 
 from jsonschema import Draft202012Validator, ValidationError, validators
-from referencing import Registry, Resource
+from referencing import Registry
+from referencing.jsonschema import DRAFT202012
 
 from scraper.pack.canonical import PackError, canonical, load
 from scraper.pack.manifest import FORMATS, HEADERS_MAGIC, PARTS, check_sizes, part_format
@@ -26,6 +27,8 @@ from scraper.publish.validate import catalog_schema, crossref_problems
 # The parts a generator writes: their bytes are canonical JSON. The other JSON parts
 # are shipped as committed.
 CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "templates"})
+# The phone holds these catalog numbers in 32 bits.
+INT32_KEYS = frozenset({"page", "points", "quota"})
 # Above the packed key of twelve Z, the longest header.
 KEY_LIMIT = 37**12
 
@@ -51,8 +54,11 @@ def _validator(part: str) -> Any:
     if part == "scrub_rules":
         return _Validator(_schema("scrub-check.schema.json"))
     manifest, template = _schema("manifest.schema.json"), _schema("template.schema.json")
+    # Without "$schema": with it a "$ref" into the document goes on with the stock validator
+    # of that draft, and `_pattern` would no longer apply.
     registry = Registry().with_resources(
-        (s["$id"], Resource.from_contents(s)) for s in (manifest, template)
+        (s["$id"], DRAFT202012.create_resource({k: v for k, v in s.items() if k != "$schema"}))
+        for s in (manifest, template)
     )
     return _Validator({"$ref": f"{manifest['$id']}#/$defs/{part}"}, registry=registry)
 
@@ -88,6 +94,42 @@ def _bank_senders(doc: dict[str, Any]) -> list[str]:
             problems.append(f"headers {sorted(both)[:5]} are in two issuers")
         seen |= set(issuer["headers"])
     return problems
+
+
+def _catalog(doc: dict[str, Any]) -> list[str]:
+    """What the phone's reader refuses and neither the schema nor section 3 says: days and
+    times that do not exist, numbers over 32 bits, ranges that end before they start, lists
+    of codes out of order."""
+    problems: list[str] = []
+
+    def walk(value: Any, key: str, path: str) -> None:
+        if isinstance(value, dict):
+            start, end = value.get("effective_from"), value.get("effective_to")
+            if isinstance(start, str) and isinstance(end, str) and end < start:
+                problems.append(f"{path}: ends before it starts")
+            lists = [k for k in ("mcc", "mcc_include", "mcc_exclude") if k in value]
+            for k in (*lists, *(["categories"] if "mcc" in value else [])):
+                problems.extend(_ascending(value[k], f"{path}/{k}"))
+            for code in (c for k in lists for c in value[k]):
+                if code[:4] > code[-4:]:
+                    problems.append(f"{path}: range {code} runs backwards")
+            for k, v in value.items():
+                if k not in ("before", "after"):  # free-form, in the changelog
+                    walk(v, k, f"{path}/{k}")
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                walk(v, key, f"{path}/{i}")
+        elif key.startswith("effective_") or key.endswith("_at"):
+            try:
+                if value is not None:
+                    datetime(*(int(n) for n in re.findall("[0-9]+", value)[:6]))
+            except ValueError:
+                problems.append(f"{path}: {value} does not exist")
+        elif key in INT32_KEYS and isinstance(value, int) and value >= 2**31:
+            problems.append(f"{path}: {value} is over 32 bits")
+
+    walk(doc, "", "")
+    return problems or crossref_problems(doc)
 
 
 def _templates(doc: dict[str, Any]) -> list[str]:
@@ -132,6 +174,10 @@ def _scrub_rules(doc: dict[str, Any]) -> list[str]:
                 re.compile(rule["pattern"])
             except re.error as exc:
                 problems.append(f"rule {rule['id']}: pattern does not compile: {exc}")
+        for item in rule.get("code_points", ()):
+            ends = [int(n, 16) for n in re.findall("[0-9A-F]{4,6}", item)]
+            if ends[0] > ends[-1] or ends[-1] > 0x10FFFF:
+                problems.append(f"rule {rule['id']}: bad code points {item}")
     return problems
 
 
@@ -178,7 +224,7 @@ def pack_key(key: str) -> int:
 
 _RULES = {
     "bank_senders": _bank_senders,
-    "catalog": crossref_problems,
+    "catalog": _catalog,
     "mcc": _mcc,
     "scrub_rules": _scrub_rules,
     "templates": _templates,

@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 
 /** Settings-only presenter rules: the billing-cycle date rule, the glyph rule and the review line. All synthetic data. */
@@ -88,14 +89,14 @@ class SettingsPresenterTest {
     }
 
     @Test fun updatesRowSaysWhenItWasCheckedOrWhatToDo() {
-        val ok = SyncStatus(120, 36, 42, f.NOW.minusSeconds(4 * 3600), null, false)
+        val ok = SyncStatus(42, Instant.parse("2026-12-20T19:30:00Z"), 36, f.NOW.minusSeconds(4 * 3600), null, false)
         fun row(s: SyncStatus) = SettingsPresenter.syncRow(s, f.NOW, f.TODAY)
         assertEquals("Update card info", row(ok).headline)
         assertEquals("Checked 4 hours ago", row(ok).detail)
+        assertEquals("the pack's day in India", "v42 · 21\u00A0Dec", row(ok).pack)
         // The cause is never shown, only what the user can do.
         val failed = row(ok.copy(lastError = "java.net.ConnectException"))
         assertEquals("Couldn't check. Tap to try again.", failed.detail)
-        assertTrue(row(ok.copy(catalogVersion = null)).detail!!.startsWith("Not downloaded yet"))
     }
 
     @Test fun diagnosticsAreHiddenUnlessTheBuildAsksForThem() {
@@ -117,7 +118,7 @@ class SettingsPresenterTest {
 
     // ----- Any bank, any card. Invented banks and senders only. -----
 
-    private fun anyCardRows(catalog: CatalogSnapshot? = f.catalog) = SettingsPresenter.cycleRows(
+    private fun anyCardRows(catalog: CatalogSnapshot = f.catalog) = SettingsPresenter.cycleRows(
         catalog,
         f.instruments + FakeUiSource.unlistedCard + FakeUiSource.cardFromMessages + FakeUiSource.typedBankCard,
         f.cycles,
@@ -135,7 +136,7 @@ class SettingsPresenterTest {
         assertEquals("Credit card ending 4321", found.cardName)
         assertEquals("Tap to add your bill date", found.summary)
         assertTrue("a debit card has no bill", rows.none { it.instrumentId == FakeUiSource.TYPED_BANK })
-        for (row in rows + anyCardRows(catalog = null)) {
+        for (row in rows) {
             for (text in listOf(row.glyphName, row.cardName, row.summary)) assertFalse(text, text.contains("unknown", ignoreCase = true))
         }
     }
@@ -151,10 +152,6 @@ class SettingsPresenterTest {
         val unlisted = rows.first { it.instrumentId == FakeUiSource.UNLISTED }
         assertTrue(unlisted.asksPayBy)
         assertEquals(2, unlisted.payByDay)
-        // With no list on the phone a listed bank cannot be told from a missing one: only a sender or a typed bank counts.
-        val offline = anyCardRows(catalog = null)
-        assertFalse(offline.first { it.instrumentId == f.AURORA }.asksPayBy)
-        assertTrue(offline.first { it.instrumentId == FakeUiSource.FROM_MESSAGES }.asksPayBy)
         // A bank the installed list has dropped is not on the list.
         val dropped = SettingsPresenter.cycleRows(f.catalog.copy(issuers = f.catalog.issuers.filterNot { it.id == "nwb" }), f.instruments, f.cycles, f.TODAY)
         assertTrue(dropped.first { it.instrumentId == f.AURORA }.asksPayBy)

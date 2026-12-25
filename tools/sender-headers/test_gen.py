@@ -184,7 +184,7 @@ class DeriveTest(unittest.TestCase):
             aliases = Path(d) / "aliases.json"
             aliases.write_text(json.dumps({"format": 1, "issuers": {"acme": ["ACME STORES"]}}))
             out = gen.derive(src, rules_without_overrides(Path(d)), aliases, seeded=(), as_on="2026-12-25", names=NAMES)
-            self.assertEqual(gen.read_phone_asset(out[gen.PHONE_ASSET])[1], [])
+            self.assertEqual(gen.read_phone_asset(out[gen.PACK_HEADERS])[1], [])
 
     def test_promotional_only_business_keys_are_found(self):
         self.assertEqual(gen.promotional_only(ROWS), set())
@@ -249,23 +249,18 @@ class PhoneFileTest(unittest.TestCase):
                 gen.read_phone_asset(bad)
 
 
-class BankFileTest(unittest.TestCase):
+class BankPartTest(unittest.TestCase):
     ISSUERS = {"tidewater": {"headers": ["TDWTRB"]}, "northwind": {"headers": ["NWCARD", "NWBANK"]}, "meridian": {"headers": []}}
     NAMES = {"northwind": "Northwind", "tidewater": "Tidewater", "meridian": "Meridian"}
 
-    def test_the_bytes_are_the_documented_format(self):
-        # CMBS, format 1, 20261225, 1 issuer, 2 headers; "ab" "A&B", 2 keys: "0" is 1, "A" is 11.
-        want = bytes([0x43, 0x4D, 0x42, 0x53, 1, 0x01, 0x35, 0x29, 0x69, 0, 1, 0, 0, 0, 2,
-                      2, 0x61, 0x62, 3, 0x41, 0x26, 0x42, 2, 1, 10])
-        self.assertEqual(gen.render_bank_asset([("ab", "A&B", ["A", "0"])], "2026-12-25"), want)
-        self.assertEqual(gen.read_bank_asset(want), ("2026-12-25", [("ab", "A&B", ["0", "A"])]))
+    def test_the_part_is_canonical_json(self):
+        self.assertEqual(gen.render_bank_part([("cd", "C", ["X"]), ("ab", "A&B é", ["A", "0"])], "2026-12-25").decode(),
+                         '{"as_on":"2026-12-25","format":1,"issuers":[{"headers":["0","A"],"id":"ab","name":"A&B é"},'
+                         '{"headers":["X"],"id":"cd","name":"C"}]}')
 
     def test_issuers_by_id_with_their_headers_and_none_that_is_empty(self):
         banks = gen.bank_senders(self.ISSUERS, self.NAMES, ())
         self.assertEqual(banks, [("northwind", "Northwind", ["NWBANK", "NWCARD"]), ("tidewater", "Tidewater", ["TDWTRB"])])
-        self.assertEqual(gen.read_bank_asset(gen.render_bank_asset(banks, "2026-12-25"))[1], banks)
-        for key in ("0A", "00A", "A0", "ZZZZZZZZZZZZ", "A1B2C3"):
-            self.assertEqual(gen.unpack(gen.pack(key)), key)
 
     def test_a_header_the_seeds_call_promotional_is_left_out(self):
         seeded = [{"id": "NWCARD", "issuer_id": "northwind", "kind": "promotional"},
@@ -285,14 +280,7 @@ class BankFileTest(unittest.TestCase):
                 gen.bank_senders(issuers, names, seeded)
             self.assertIn(want, str(cm.exception))
         with self.assertRaises(gen.GenError):
-            gen.check_disjoint(gen.render_bank_asset([("n", "N", ["ACMEST"])], "2026-12-25"),
-                               gen.render_phone_asset(["ACMEST"], "2026-12-25"))
-
-    def test_another_file_is_refused(self):
-        good = gen.render_bank_asset([("ab", "A&B", ["ACMEST", "AC"])], "2026-12-25")
-        for bad in (b"", b"X" + good[1:], good[:4] + b"\x02" + good[5:], good + b"\x01", good[:-1], good[:14] + b"\x03" + good[15:]):
-            with self.assertRaises(gen.GenError, msg=bad[:16]):
-                gen.read_bank_asset(bad)
+            gen.check_disjoint([("n", "N", ["ACMEST"])], gen.render_phone_asset(["ACMEST"], "2026-12-25"))
 
 
 class EndToEndTest(unittest.TestCase):
@@ -311,64 +299,37 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(doc["issuers"]["northwind"]["headers"], ["NWBANK", "NWCARD"])
         self.assertEqual(doc["source"]["rows"], len(ROWS))
         self.assertEqual(doc["source"]["as_on"], "2026-12-25")
-        date, values = gen.read_phone_asset(out[gen.PHONE_ASSET])
+        date, values = gen.read_phone_asset(out[gen.PACK_HEADERS])
         self.assertEqual((date, values), ("2026-12-25", sorted(gen.pack(k) for k in ("ACMEST", "ONESHP", "TWOSHP"))))
         # No entity name leaves the list except an issuer's, which aliases.json already holds.
         self.assertNotIn("ACME", out[gen.ISSUER_HEADERS].upper())
 
         d = Path(self.dir.name)
         (d / "i.json").write_text(out[gen.ISSUER_HEADERS])
-        (d / "a.bin").write_bytes(out[gen.PHONE_ASSET])
-        (d / "b.bin").write_bytes(out[gen.BANK_ASSET])
-        self.assertEqual(gen.read_bank_asset(out[gen.BANK_ASSET]),
-                         ("2026-12-25", [("northwind", "Northwind", ["NWBANK", "NWCARD"])]))
+        (d / "a.bin").write_bytes(out[gen.PACK_HEADERS])
+        (d / "b.json").write_bytes(out[gen.PACK_BANKS])
+        self.assertEqual(out[gen.PACK_BANKS],
+                         b'{"as_on":"2026-12-25","format":1,"issuers":[{"headers":["NWBANK","NWCARD"],'
+                         b'"id":"northwind","name":"Northwind"}]}')
 
         def check(seeded=(), names=NAMES):
-            gen.check_derived(d / "i.json", d / "a.bin", seeded=seeded, banks_at=d / "b.bin", names=names)
+            gen.check_derived(d / "i.json", d / "a.bin", seeded=seeded, banks_at=d / "b.json", names=names)
 
         check()
-        # The bank-sender file is compared with its inputs without the list too.
+        # The bank-sender part is compared with its inputs without the list too.
         with self.assertRaises(gen.GenError) as cm:
             check(names={"northwind": "Northwind Bank"})
         self.assertIn("--banks", str(cm.exception))
-        (d / "b.bin").write_bytes(gen.render_bank_asset([("northwind", "Northwind", ["ACMEST", "NWBANK"])], "2026-12-25"))
-        with self.assertRaises(gen.GenError) as cm:
+        (d / "b.json").write_bytes(out[gen.PACK_BANKS] + b"\n")
+        with self.assertRaises(gen.GenError):
             check()
-        self.assertIn("both hold ['ACMEST']", str(cm.exception))
-        (d / "b.bin").write_bytes(out[gen.BANK_ASSET])
+        (d / "b.json").write_bytes(out[gen.PACK_BANKS])
         with self.assertRaises(gen.GenError) as cm:
             check(seeded={"ACMEST"})
         self.assertIn("seeded for an issuer", str(cm.exception))
         (d / "a.bin").write_bytes(gen.render_phone_asset(["ACMEST"], "2027-01-01"))
         with self.assertRaises(gen.GenError):
             check()
-
-    def test_the_data_pack_parts_say_what_the_phone_files_say(self):
-        out = gen.derive(self.source, self.rules, self.aliases, seeded=(), as_on="2026-12-25", names=NAMES)
-        self.assertEqual(out[gen.PACK_HEADERS], out[gen.PHONE_ASSET])
-        self.assertEqual(out[gen.PACK_BANKS],
-                         b'{"as_on":"2026-12-25","format":1,"issuers":[{"headers":["NWBANK","NWCARD"],'
-                         b'"id":"northwind","name":"Northwind"}]}')
-
-        d = Path(self.dir.name)
-        pack = d / "pack"
-        pack.mkdir()
-        (d / "i.json").write_text(out[gen.ISSUER_HEADERS])
-        (d / "a.bin").write_bytes(out[gen.PHONE_ASSET])
-        (d / "b.bin").write_bytes(out[gen.BANK_ASSET])
-
-        def check():
-            gen.check_derived(d / "i.json", d / "a.bin", seeded=(), banks_at=d / "b.bin", names=NAMES, pack_dir=pack)
-
-        for name, content in ((gen.PACK_HEADERS.name, out[gen.PACK_HEADERS]), (gen.PACK_BANKS.name, out[gen.PACK_BANKS])):
-            with self.assertRaises(gen.GenError) as cm:
-                check()
-            self.assertIn(name, str(cm.exception))
-            (pack / name).write_bytes(content + b"\n")
-            with self.assertRaises(gen.GenError):
-                check()
-            (pack / name).write_bytes(content)
-        check()
 
     def test_a_business_header_registered_only_as_promotional_stops_the_build(self):
         pdf(self.source, ROWS + [("ACMEPR", "Acme Stores", P)])
@@ -382,7 +343,7 @@ class EndToEndTest(unittest.TestCase):
         rules = Path(self.dir.name) / "rules2.json"
         rules.write_text(json.dumps(doc))
         out = gen.derive(self.source, rules, self.aliases, seeded=(), as_on="2026-12-25", names=NAMES)
-        self.assertEqual(gen.read_phone_asset(out[gen.PHONE_ASSET])[1], [])
+        self.assertEqual(gen.read_phone_asset(out[gen.PACK_HEADERS])[1], [])
         doc["overrides"]["entities"] = {"ACME WALLETS": {"class": "unclear", "reason": "a wallet"}}
         rules.write_text(json.dumps(doc))
         with self.assertRaises(gen.GenError) as cm:
@@ -406,18 +367,15 @@ class CheckedInFilesTest(unittest.TestCase):
     def test_the_derived_files_agree_with_each_other(self):
         gen.check_derived()
 
-    def test_the_data_pack_parts_are_current(self):
-        gen.check_derived(pack_dir=gen.PACK_DIR)
-
     def test_the_phone_file_is_within_its_budget(self):
-        data = gen.PHONE_ASSET.read_bytes()
+        data = gen.PACK_HEADERS.read_bytes()
         self.assertLess(len(data), 1_500_000)
         self.assertGreater(len(gen.read_phone_asset(data)[1]), 100_000)
 
     def test_the_bank_file_is_small_and_holds_the_issuer_file(self):
-        data = gen.BANK_ASSET.read_bytes()
-        self.assertLess(len(data), 32_000)
-        held = {i: set(h) for i, _, h in gen.read_bank_asset(data)[1]}
+        data = gen.PACK_BANKS.read_bytes()
+        self.assertLess(len(data), 64_000)
+        held = {i["id"]: set(i["headers"]) for i in json.loads(data)["issuers"]}
         doc = json.loads(gen.ISSUER_HEADERS.read_text(encoding="utf-8"))
         promotional = {s["id"] for s in gen.seeded_senders() if s["kind"] == "promotional"}
         self.assertEqual(held, {i: set(e["headers"]) - promotional for i, e in doc["issuers"].items()})

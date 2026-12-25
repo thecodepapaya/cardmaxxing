@@ -54,24 +54,10 @@ class OnboardingViewModelTest {
         assertEquals(InboxKind.Waiting, vm.state.value.inbox.kind)
     }
 
-    @Test fun syncErrorShowsOnlyWhileNotRunningAndRetryResyncs() = runTest(dispatcher) {
-        val vm = OnboardingViewModel(env)
-        backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        vm.onPermission(PermissionStatus.GRANTED)
-        source.setupProgress.value = SetupProgress(false, true, BackfillProgress.Running(5, null))
-        source.syncStatus.update { it.copy(lastError = "offline", running = true) }
-        assertEquals(null, vm.state.value.notice)
-        source.syncStatus.update { it.copy(running = false) }
-        assertEquals(OnboardingAction.Retry, vm.state.value.notice?.action?.action)
-        vm.retry()
-        assertEquals(1, source.actions.count { it == "sync" })
-        assertEquals(1, source.actions.count { it == "backfill" })
-    }
-
     @Test fun retryRestartsAFailedBackfillOnlyWithPermission() = runTest(dispatcher) {
         val vm = OnboardingViewModel(env)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        source.setupProgress.value = SetupProgress(true, true, BackfillProgress.Failed("boom"))
+        source.setupProgress.value = SetupProgress(BackfillProgress.Failed("boom"))
         vm.onPermission(PermissionStatus.RECEIVE_ONLY)
         vm.retry()
         assertFalse(source.actions.contains("backfill"))
@@ -116,30 +102,26 @@ class OnboardingViewModelTest {
     }
 
     /** First launch offline, for a user of banks nobody listed: messages are read, the page finishes, the app opens. */
-    @Test fun withNoListOfCardsSetupReadsMessagesFinishesAndOpensTheApp() = runTest(dispatcher) {
-        val offline = FakeUiSource.withoutCatalog()
+    @Test fun offlineSetupReadsMessagesFinishesAndOpensTheApp() = runTest(dispatcher) {
+        val offline = FakeUiSource.withEmptyCatalog()
         val vm = OnboardingViewModel(UiEnv(offline, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)))
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         vm.startSync()
         vm.onPermission(PermissionStatus.GRANTED)
-        // Reading starts with the permission, whatever the downloads do.
         assertEquals(1, offline.actions.count { it == "backfill" })
-        offline.setupProgress.value = SetupProgress(false, false, BackfillProgress.Running(40, 120))
+        offline.setupProgress.value = SetupProgress(BackfillProgress.Running(40, 120))
         offline.syncStatus.update { it.copy(lastError = "offline", running = false) }
         assertFalse(vm.state.value.canFinish)
         assertTrue(vm.state.value.inbox.busy)
         assertEquals("Start now", vm.state.value.primary.label)
 
-        offline.setupProgress.value = SetupProgress(false, false, BackfillProgress.Done(120, 9, 0))
+        offline.setupProgress.value = SetupProgress(BackfillProgress.Done(120, 9, 0))
         val done = vm.state.value
         assertTrue(done.canFinish)
         assertEquals("You're all set", done.title)
+        assertEquals("nothing on the page needs the connection", null, done.notice)
         assertEquals(setOf(FakeUiSource.FROM_MESSAGES, FakeUiSource.TYPED_BANK), done.cards.map { it.id }.toSet())
         assertTrue(done.cards.none { it.name.contains("Unknown", ignoreCase = true) })
-        // "Try again" only asks for the downloads again.
-        vm.retry()
-        assertEquals(1, offline.actions.count { it == "sync" })
-        assertEquals(1, offline.actions.count { it == "backfill" })
 
         var opened = 0
         vm.finish { opened++ }

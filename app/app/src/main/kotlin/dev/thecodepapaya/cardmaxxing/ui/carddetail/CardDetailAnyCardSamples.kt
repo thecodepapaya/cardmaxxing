@@ -80,10 +80,4 @@ object CardDetailAnyCardSamples {
 
     /** "Tidewater Harbour Debit": the user typed the bank and the card. */
     val typedBank: CardDetailUiState get() = build(FakeUiSource.TYPED_BANK, FakeUiSource.withUnknownBanks())
-
-    /** No list of cards on the phone yet: the card found in messages can still be answered. */
-    val fromMessagesNoList: CardDetailUiState get() = build(FakeUiSource.FROM_MESSAGES, FakeUiSource.withoutCatalog())
-
-    /** No list of cards on the phone yet, and a card the user described by hand. */
-    val typedBankNoList: CardDetailUiState get() = build(FakeUiSource.TYPED_BANK, FakeUiSource.withoutCatalog())
 }

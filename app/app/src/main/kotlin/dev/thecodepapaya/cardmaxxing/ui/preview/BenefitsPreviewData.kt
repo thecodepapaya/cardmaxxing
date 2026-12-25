@@ -106,9 +106,6 @@ object BenefitsPreviewData {
         "", FakeData.TODAY,
     )
 
-    /** First launch: no catalog yet. */
-    val noCatalog: BenefitsUiState = BenefitsPresenter.build(null, FakeData.instruments, null, "", FakeData.TODAY)
-
     /** Catalog in, but no card has been seen in SMS yet. */
     val noCards: BenefitsUiState = BenefitsPresenter.build(catalog, emptyList(), null, "", FakeData.TODAY)
 

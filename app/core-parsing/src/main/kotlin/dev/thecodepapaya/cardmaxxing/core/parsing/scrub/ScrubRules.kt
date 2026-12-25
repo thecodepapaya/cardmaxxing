@@ -1,24 +1,22 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.scrub
 
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.StrictJson
 import java.util.regex.Pattern
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** The first rule a text breaks (docs/specs/scrub-check.md). [message] never quotes the text. */
 data class ScrubViolation(val ruleId: String, val reason: String, val message: String)
 
 /**
- * Interpreter of docs/specs/scrub-check.md: the one scrubbed-text check of the phone (D68). The rule file is
- * docs/specs/scrub-check/scrub-check.json, packaged into this module's jar as the Java resource `scrub-check.json`
- * (core-parsing/build.gradle.kts); the Go API loads the same file. The parse pipeline (before consent) and the app's
- * last check before upload (net/ScrubbedPayloadGuard) both use [shared], so they run the same code on the same file. Unknown kinds, steps or format versions are errors, so an old build never
- * silently skips a rule it does not understand. Patterns are compiled with [Pattern.compile] and no flags, as in
- * template-format.md 6.
+ * Interpreter of docs/specs/scrub-check.md: the one scrubbed-text check of the phone (D68). The rules are the data pack's
+ * `scrub_rules` part, and only the active pack's apply (D107); the Go API runs the same file. The parse pipeline (before
+ * consent) and the last check before upload (net/ScrubbedPayloadGuard) both use this class. Unknown kinds, steps,
+ * properties or format versions are errors, so a rule this build does not understand refuses its pack and is never
+ * skipped. Patterns are compiled with [Pattern.compile] and no flags, as in template-format.md 6.
  */
 class ScrubRules private constructor(
     private val foldDigits: Boolean,
@@ -84,61 +82,63 @@ class ScrubRules private constructor(
     }
 
     companion object {
-        private const val RESOURCE = "scrub-check.json"
+        private val ID = Regex("[a-z][a-z0-9_]{0,39}")
+        private val CODE_POINTS = Regex("U\\+([0-9A-F]{4,6})(?:-U\\+([0-9A-F]{4,6}))?")
+        private val REASONS = setOf("text_empty", "text_too_long", "not_canonical", "unscrubbed_text")
 
-        /** The packaged rule set, read and parsed once, on first use (callers on the main thread should warm it elsewhere). */
-        val shared: ScrubRules by lazy {
-            val stream = ScrubRules::class.java.classLoader?.getResourceAsStream(RESOURCE) ?: error("$RESOURCE is not packaged")
-            parse(stream.use { it.readBytes().toString(Charsets.UTF_8) })
+        /** Throws [IllegalArgumentException] for a file that breaks scrub-check.schema.json, has a rule id twice or a pattern that does not compile. */
+        fun parse(bytes: ByteArray): ScrubRules {
+            val root = StrictJson.parse(bytes) as? JsonObject
+            require(root != null && root.keys == setOf("format_version", "description", "pattern_input", "rules")) { "scrub rules: bad properties" }
+            require(root.integer("format_version") == 1L) { "scrub rules: unknown format" }
+            root.text("description")
+            val steps = root.list("pattern_input").map { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content }
+            require(steps.toSet().size == steps.size && steps.all { it == "fold_decimal_digits" || it == "pad_with_spaces" }) { "scrub rules: bad pattern_input" }
+            val rules = root.list("rules").map { requireNotNull(it as? JsonObject) { "scrub rules: a rule is not an object" }.toRule() }
+            require(rules.isNotEmpty()) { "scrub rules: no rules" }
+            require(rules.distinctBy { it.id }.size == rules.size) { "scrub rules: a rule id is used twice" }
+            return ScrubRules("fold_decimal_digits" in steps, "pad_with_spaces" in steps, rules)
         }
-
-        fun parse(json: String): ScrubRules {
-            val root = Json.parseToJsonElement(json).jsonObject
-            require(root["format_version"]?.jsonPrimitive?.int == 1) { "unsupported format_version" }
-            var fold = false
-            var pad = false
-            for (step in root["pattern_input"]?.jsonArray.orEmpty()) {
-                when (val name = step.jsonPrimitive.content) {
-                    "fold_decimal_digits" -> fold = true
-                    "pad_with_spaces" -> pad = true
-                    else -> throw IllegalArgumentException("unknown pattern_input step $name")
-                }
-            }
-            val rules = (root["rules"] as JsonArray).map { it.jsonObject.toRule() }
-            require(rules.isNotEmpty()) { "no rules" }
-            return ScrubRules(fold, pad, rules)
-        }
-
-        private fun JsonObject.str(k: String): String = this[k]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing $k")
 
         private fun JsonObject.toRule(): Rule {
-            val id = str("id")
-            val kind = str("kind")
-            val reason = str("reason")
-            val message = str("message")
-            return when (kind) {
-                "require_match", "reject_match" -> Rule(id, kind, reason, message, pattern = Pattern.compile(str("pattern"), 0))
-                "max_code_points" -> Rule(id, kind, reason, message, max = this["max"]!!.jsonPrimitive.int.also { require(it >= 1) })
-                "forbid_code_points" -> Rule(
-                    id, kind, reason, message,
-                    ranges = this["code_points"]!!.jsonArray.map { parseRange(it.jsonPrimitive.content) }.also { require(it.isNotEmpty()) },
-                )
-                else -> throw IllegalArgumentException("rule $id: unknown kind $kind")
+            val id = text("id")
+            val kind = text("kind")
+            val reason = text("reason")
+            val message = text("message")
+            require(ID.matches(id) && reason in REASONS && length(message) in 1..120) { "scrub rules: a rule has a bad id, reason or message" }
+            val own = when (kind) {
+                "require_match", "reject_match" -> "pattern"
+                "max_code_points" -> "max"
+                "forbid_code_points" -> "code_points"
+                else -> throw IllegalArgumentException("scrub rule $id: unknown kind")
+            }
+            require(keys == setOf("id", "kind", "reason", "message", own)) { "scrub rule $id: bad properties" }
+            return when (own) {
+                "pattern" -> text(own).let { pattern ->
+                    require(length(pattern) in 1..1000) { "scrub rule $id: bad pattern length" }
+                    Rule(id, kind, reason, message, pattern = Pattern.compile(pattern, 0))
+                }
+                "max" -> Rule(id, kind, reason, message, max = integer(own).also { require(it >= 1) { "scrub rule $id: bad max" } }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                else -> Rule(id, kind, reason, message, ranges = list(own).map(::range).also { require(it.isNotEmpty()) { "scrub rule $id: no code points" } })
             }
         }
 
-        private fun parseCp(s: String): Int {
-            require(s.startsWith("U+")) { "bad code point $s" }
-            return s.substring(2).toInt(16).also { require(it in 0..0x10FFFF) { "bad code point $s" } }
+        private fun range(e: JsonElement): IntRange {
+            val (from, to) = requireNotNull((e as? JsonPrimitive)?.takeIf { it.isString }?.let { CODE_POINTS.matchEntire(it.content) }) { "scrub rules: bad code points" }.destructured
+            val first = from.toInt(16)
+            val last = if (to.isEmpty()) first else to.toInt(16)
+            require(last in first..Character.MAX_CODE_POINT) { "scrub rules: bad code points" }
+            return first..last
         }
 
-        private fun parseRange(s: String): IntRange {
-            val parts = s.split('-')
-            require(parts.size in 1..2) { "bad range $s" }
-            val lo = parseCp(parts[0])
-            val hi = if (parts.size == 2) parseCp(parts[1]) else lo
-            require(hi >= lo) { "bad range $s" }
-            return lo..hi
-        }
+        private fun length(s: String) = s.codePointCount(0, s.length)
+
+        private fun JsonObject.text(k: String): String =
+            requireNotNull((this[k] as? JsonPrimitive)?.takeIf { it.isString }) { "scrub rules: $k is not a string" }.content
+
+        private fun JsonObject.integer(k: String): Long =
+            requireNotNull((this[k] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull) { "scrub rules: $k is not an integer" }
+
+        private fun JsonObject.list(k: String): JsonArray = requireNotNull(this[k] as? JsonArray) { "scrub rules: $k is not a list" }
     }
 }

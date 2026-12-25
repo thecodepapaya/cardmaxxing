@@ -66,7 +66,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         @Suppress("UNCHECKED_CAST")
         CardDetailPresenter.build(
             id = id,
-            catalog = a[0] as CatalogSnapshot?,
+            catalog = a[0] as CatalogSnapshot,
             instruments = a[1] as List<Instrument>,
             events = a[2] as List<Event>,
             balances = a[3] as List<BalanceEstimate>,

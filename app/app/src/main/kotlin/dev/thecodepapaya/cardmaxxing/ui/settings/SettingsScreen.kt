@@ -439,7 +439,7 @@ private fun UpdateRow(sync: SyncRow, onSyncNow: () -> Unit) {
     val check = rememberSingleTap("sync") { haptics.tap(); onSyncNow() }
     // Swap on the whole row, and draw from the swapped value, so icon, words and spinner change together.
     ContentSwap(sync, label = "syncStatus") { shown ->
-        val tone = if (shown.health == SyncHealth.Failed || shown.health == SyncHealth.NoCatalog) Tone.Warning else Tone.Neutral
+        val tone = if (shown.health == SyncHealth.Failed) Tone.Warning else Tone.Neutral
         ListRow(
             headline = shown.headline,
             supporting = shown.detail,
@@ -508,10 +508,10 @@ private fun AdvancedSection(state: SettingsUiState, onAdvanced: (Boolean) -> Uni
                 ConfidenceSection(state.cycles, Modifier.entrance())
                 state.sync?.let { sync ->
                     Column(Modifier.entrance()) {
-                        SectionTitle("Sync versions")
+                        SectionTitle("Data version")
                         CcCard(Modifier.gutter()) {
+                            KeyValueRow("Data pack", sync.pack)
                             KeyValueRow("SMS formats", sync.templates)
-                            KeyValueRow("Card catalog", sync.catalog)
                         }
                     }
                 }

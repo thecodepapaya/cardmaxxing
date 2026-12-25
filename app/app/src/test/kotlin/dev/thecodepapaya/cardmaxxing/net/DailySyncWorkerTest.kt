@@ -1,19 +1,27 @@
 package dev.thecodepapaya.cardmaxxing.net
 
 import android.app.Application
+import androidx.room3.executeSQL
+import androidx.room3.withWriteTransaction
 import androidx.work.ListenableWorker.Result
+import dev.thecodepapaya.cardmaxxing.data.DataModule
+import dev.thecodepapaya.cardmaxxing.data.TestDatabase
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackStore
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class DailySyncWorkerTest {
-    private fun provider(coordinator: () -> SyncCoordinator?) = object : SyncGraphProvider {
-        override fun syncCoordinator() = coordinator()
+    private fun provider(sync: () -> PackSync?) = object : SyncGraphProvider {
+        override fun packSync() = sync()
     }
 
     @Test
@@ -31,16 +39,15 @@ class DailySyncWorkerTest {
     @Test
     fun `a database that fails during the sync is tried again`() = runTest {
         MockApiServer().use { server ->
-            val broken = object : TemplateStore by FakeTemplateStore() {
-                override suspend fun datasetVersion(): Long = error("disk full")
-            }
-            val coordinator = SyncCoordinator(
-                TemplateSyncer(HttpTemplateBackend(server.client()), broken),
-                CatalogSync(server.client(), SignedSnapshotVerifier(Fixtures.testKeys), FakeCatalogStore()),
-                FakeSyncState(),
-                onTemplatesChanged = {},
-            )
-            assertEquals(Result.retry(), DailySyncWorker.run(provider { coordinator }, 0))
+            val db = TestDatabase.open(RuntimeEnvironment.getApplication())
+            val data = DataModule(db)
+            val current = CurrentPack(TestPacks.pack())
+            val sync = PackSync(server.client(), Fixtures.testKeys, current, PackStore(data, current, Fixtures.testKeys), data.syncState, {})
+            assertEquals(Result.success(), DailySyncWorker.run(provider { sync }, 0))
+            server.on("GET", "/v1/pack/manifest") { MockApiServer.Reply(200, TestPacks.signed(2, TestPacks.parts())) }
+            db.withWriteTransaction { executeSQL("CREATE TRIGGER full BEFORE INSERT ON packs BEGIN SELECT RAISE(ABORT, 'disk full'); END") }
+            assertEquals(Result.retry(), DailySyncWorker.run(provider { sync }, 0))
+            db.close()
         }
     }
 }

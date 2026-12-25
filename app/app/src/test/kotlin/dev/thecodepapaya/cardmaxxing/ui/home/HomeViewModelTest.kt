@@ -142,15 +142,4 @@ class HomeViewModelTest {
         assertTrue(vm.state.value.attention.isEmpty())
     }
 
-    @Test fun withNoListOfCardsHomeShowsSpendingAndHoldsTheQuestionForTheList() = runTest(dispatcher) {
-        val vm = HomeViewModel(UiEnv(FakeUiSource.withoutCatalog(), clock))
-        backgroundScope.launch(dispatcher) { vm.state.collect {} }
-        val s = vm.state.value
-        assertNull(s.error)
-        assertFalse(s.catalogReady)
-        assertTrue(s.hasInstruments)
-        assertEquals(1, s.unmappedCards)
-        // "Connect to the internet…" is the one message until there is a list to choose from.
-        assertTrue(s.attention.isEmpty())
-    }
 }

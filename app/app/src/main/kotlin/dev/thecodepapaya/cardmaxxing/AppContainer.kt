@@ -10,19 +10,16 @@ import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
 import dev.thecodepapaya.cardmaxxing.llm.MlKitPromptModel
 import dev.thecodepapaya.cardmaxxing.llm.NoPromptModel
 import dev.thecodepapaya.cardmaxxing.llm.PromptModel
-import dev.thecodepapaya.cardmaxxing.net.CatalogStore
+import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
 import dev.thecodepapaya.cardmaxxing.net.NetBuildConfig
 import dev.thecodepapaya.cardmaxxing.net.NetGraph
-import dev.thecodepapaya.cardmaxxing.net.RepositoryCatalogStore
-import dev.thecodepapaya.cardmaxxing.net.RepositorySyncStateStore
-import dev.thecodepapaya.cardmaxxing.net.RepositoryTemplateStore
-import dev.thecodepapaya.cardmaxxing.net.SyncCoordinator
+import dev.thecodepapaya.cardmaxxing.net.PackSync
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
+import dev.thecodepapaya.cardmaxxing.pack.PackStore
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
-import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
@@ -31,23 +28,22 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuar
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Clock
-import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Manual dependency container (no annotation-processing DI). One instance per process, owned by
  * [CardMaxxingApplication]. Everything is created lazily so the encrypted database is opened only when first used;
  * the application warms the SMS graph on a background thread at start-up.
  */
-class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { DatabaseFactory.open(it) }) {
+class AppContainer(context: Context, val packs: CurrentPack = CurrentPack.shared, openDatabase: (Context) -> AppDatabase = { DatabaseFactory.open(it) }) {
     val appContext: Context = context.applicationContext
 
     /** Application-lifetime scope for work that must outlive a screen. */
@@ -59,6 +55,56 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
 
     val data: DataModule by lazy { DataModule(database) }
 
+    // ------------------------------------------------------------------ data pack
+
+    /** Without usable keys no stored pack verifies, and the bundled one is used. */
+    private val packStore: PackStore by lazy {
+        val keys = runCatching { CatalogKeys.forBuild(BuildConfig.CATALOG_KEYS, allowTestKey = BuildConfig.DEBUG) }
+        PackStore(data, packs, keys.getOrElse { CatalogKeys.of(emptyMap(), allowTestKey = false) }, clock)
+    }
+
+    private val followingUp = Mutex()
+
+    /**
+     * The active pack is chosen (once per process) and what its parts set off is done or queued. Cheap when there is
+     * nothing to do. Runs before anything is parsed or sent; throws while the database does not open.
+     */
+    private suspend fun preparePack() {
+        packStore.load()
+        followUp()
+    }
+
+    /**
+     * The work of data-pack.md section 8, "What a changed part sets off": worked out by comparing the active pack's parts
+     * with the hashes recorded when the work was last done, so a process that dies in between does it at the next start.
+     * Never fails what called it: it is tried again before the next message.
+     */
+    private suspend fun followUp() = followingUp.withLock {
+        try {
+            val pack = packs.pack
+            val now = PackPart.entries.associate { it.id to pack.sha256(it) }
+            val applied = data.syncState.packApplied()
+            if (applied == now) return@withLock
+            fun changed(vararg parts: PackPart) = parts.any { applied[it.id] != now[it.id] }
+            categoryOverrides.load()
+            if (changed(PackPart.CATALOG, PackPart.MERCHANT_RULES)) data.events.recategorise(merchants::recategorised)
+            if (changed(PackPart.CATALOG, PackPart.BANK_SENDERS, PackPart.TEMPLATES)) sms?.directoryChanged()
+            if (changed(PackPart.TEMPLATES)) SmsWork.enqueueReparse(appContext, pack.templates.senders)
+            data.syncState.setPackApplied(now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "new pack not followed up yet: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** At app start, off the main thread: opens the database, chooses the pack and settles accounts an update left to settle. */
+    suspend fun warmUp() {
+        val sms = sms ?: return
+        preparePack()
+        sms.settleAccounts()
+    }
+
     // ------------------------------------------------------------------ pure parsing ports (core-parsing)
 
     val templateEngine = DefaultTemplateEngine()
@@ -68,12 +114,12 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
 
     /**
      * The user's merchant category corrections (P1), persisted in the encrypted database. Loaded into memory before
-     * the first message is categorised (see loadSenders below) and on the first correction.
+     * the first message is categorised (see beforeMessages below) and on the first correction.
      */
     val categoryOverrides: CategoryOverrideRepository by lazy { CategoryOverrideRepository(database, appScope, clock) }
 
-    /** Merchant keys and spend categories (core-merchant), for the installed catalog, with the user's corrections. */
-    val merchants: CatalogMerchants by lazy { CatalogMerchants(categoryOverrides) }
+    /** Merchant keys and spend categories (core-merchant), for the active pack, with the user's corrections. */
+    val merchants: CatalogMerchants by lazy { CatalogMerchants(categoryOverrides) { packs.pack } }
 
     /** Every spend category stored on an event comes from [merchants]. */
     val eventFactory = DefaultEventFactory { merchants.normaliser }
@@ -104,7 +150,7 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
     val net: NetGraph? get() = netGraph.getOrNull()?.getOrNull()
 
     /** Null while the encrypted database does not open. Throws when the build is misconfigured, which no retry can fix. */
-    fun syncCoordinator(): SyncCoordinator? = netGraph.getOrNull()?.getOrThrow()?.coordinator
+    fun packSync(): PackSync? = netGraph.getOrNull()?.getOrThrow()?.packSync
 
     /** The inner result is the build's configuration, which cannot change; only opening [data] is tried again. */
     private val netGraph = KeptOnSuccess(TAG, "network sync") {
@@ -118,15 +164,10 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
                     catalogKeys = BuildConfig.CATALOG_KEYS,
                     debug = BuildConfig.DEBUG,
                 ),
-                catalogStore = DirectoryCatalogStore(RepositoryCatalogStore(opened)) { directoryChanged() },
-                templateStore = RepositoryTemplateStore(opened),
-                syncState = RepositorySyncStateStore(opened),
-                // D54: new or changed templates re-run over unparsed and queued messages, and over the structural
-                // parses from the senders they name. Their senders join the phone's directory (8.5).
-                onTemplatesChanged = { applied ->
-                    directoryChanged()
-                    SmsWork.enqueueReparse(appContext, applied.changed.flatMap { it.senders })
-                },
+                current = packs,
+                store = packStore,
+                state = opened.syncState,
+                onInstalled = ::followUp,
                 clock = clock,
             )
         }.onFailure { Log.e(TAG, "network sync disabled: ${it.javaClass.simpleName}") }
@@ -137,10 +178,7 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
     // ------------------------------------------------------------------ sms package
 
     /** Asks for [templateBackend] on every call: it may be [OfflineTemplateBackend] only until the database opens. */
-    private val currentBackend = object : TemplateBackend {
-        override suspend fun requestTemplate(request: TemplateRequest) = templateBackend.requestTemplate(request)
-        override suspend fun fetchTemplates(sinceVersion: Long) = templateBackend.fetchTemplates(sinceVersion)
-    }
+    private val currentBackend = TemplateBackend { templateBackend.requestTemplate(it) }
 
     private val smsModule = KeptOnSuccess(TAG, "SMS processing") {
         SmsModule(
@@ -154,66 +192,26 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
             consent = consent,
             backend = currentBackend,
             factory = eventFactory,
-            installedCatalogVersion = { data.syncState.catalogVersion() },
-            loadSenders = { activeCatalog()?.also { useCategories(it) }?.senders },
+            pack = { packs.pack },
             clock = clock,
             // D54: a template the backend wrote for one message re-runs over the other waiting messages too.
             onDirectTemplateStored = { SmsWork.enqueueReparse(appContext, it.senders) },
-            // Corrections must be in memory before the pipeline categorises anything; messages are read with no
-            // catalog too (8.5), so this cannot wait for one to load.
-            beforeMessages = { categoryOverrides.load() },
+            // Corrections must be in memory before the pipeline categorises anything.
+            beforeMessages = {
+                preparePack()
+                categoryOverrides.load()
+            },
             // A sender the directory did not know: a charging batch reads the inbox once more for it (8.1), the next one
             // for a listed or template sender, a later one for all the senders the phone learned meanwhile.
             onDirectoryGrew = { learned -> if (learned) SmsWork.enqueueReadAgain(appContext) else SmsWork.enqueueBatch(appContext) },
         )
     }
 
-    /**
-     * Spend categories come from [catalog] from now on. Payments stored before it was installed had none, or the bundled
-     * rules' (CatalogMerchants), so once per catalog version the stored ones are settled too.
-     */
-    private suspend fun useCategories(catalog: CatalogSnapshot) {
-        categoryOverrides.load()
-        merchants.update(catalog)
-        if (data.syncState.categoriesOfCatalog() == catalog.snapshotVersion) return
-        data.events.recategorise(merchants::recategorised)
-        data.syncState.setCategoriesOfCatalog(catalog.snapshotVersion)
-    }
-
-    /**
-     * A catalog was installed or templates were synced: the phone's sender directory is rebuilt at once, which also
-     * moves cards found under a sender to the bank a new catalog names for it (8.7). Never fails the sync that called
-     * it: every later message brings the directory up to date as well.
-     */
-    private suspend fun directoryChanged() {
-        try {
-            sms?.directoryChanged()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "sender directory not rebuilt: ${e.javaClass.simpleName}")
-        }
-    }
-
     /** SMS ingestion graph. Null while the encrypted database does not open; the next use tries again. */
     val sms: SmsModule? get() = smsModule.getOrNull()
 
-    /** The active, verified catalog snapshot, decoded; null when none is installed or it does not decode. */
-    suspend fun activeCatalog(): CatalogSnapshot? {
-        val stored = data.catalog.active() ?: return null
-        return runCatching { CoreJson.decodeFromString(CatalogSnapshot.serializer(), stored.bytes.toString(Charsets.UTF_8)) }.getOrNull()
-    }
-
     private companion object {
         const val TAG = "AppContainer"
-    }
-}
-
-/** [CatalogStore] that says when a snapshot was installed, so what depends on the catalog's senders follows at once. */
-internal class DirectoryCatalogStore(private val delegate: CatalogStore, private val onInstalled: suspend () -> Unit) : CatalogStore by delegate {
-    override suspend fun install(bytes: ByteArray, envelope: SignatureEnvelope, snapshot: CatalogSnapshot, installedAt: Instant) {
-        delegate.install(bytes, envelope, snapshot, installedAt)
-        onInstalled()
     }
 }
 
@@ -240,10 +238,4 @@ internal class KeptOnSuccess<T : Any>(private val tag: String, private val what:
 internal val logUncaught = CoroutineExceptionHandler { _, e -> Log.e("AppContainer", "background work failed: ${e.javaClass.simpleName}") }
 
 /** Used when the build has no usable API configuration: never sends anything. */
-private object OfflineTemplateBackend : TemplateBackend {
-    override suspend fun requestTemplate(request: TemplateRequest): TemplateBackendResult =
-        TemplateBackendResult.Unavailable(null)
-
-    override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync =
-        throw IllegalStateException("network sync is not configured in this build")
-}
+private val OfflineTemplateBackend = TemplateBackend { TemplateBackendResult.Unavailable(null) }

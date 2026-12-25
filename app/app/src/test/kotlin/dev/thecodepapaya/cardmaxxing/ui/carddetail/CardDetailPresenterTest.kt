@@ -86,14 +86,7 @@ class CardDetailPresenterTest {
         assertNull("a locked benefit has no 'left' count", s.benefits.last().count)
     }
 
-    @Test fun missingCatalogAndUnknownCycle() {
-        val noCatalog = CardDetailSamples.catalogMissing
-        assertTrue(noCatalog.catalogMissing)
-        assertFalse(noCatalog.needsMapping)
-        assertTrue(noCatalog.benefits.isEmpty())
-        assertEquals("Credit card", noCatalog.title)
-        assertEquals("", noCatalog.subtitle)
-
+    @Test fun unmappedAndUnknownCycle() {
         val unmapped = CardDetailSamples.unmapped
         assertTrue(unmapped.needsMapping)
         assertNull(unmapped.cycle)
@@ -215,28 +208,24 @@ class CardDetailPresenterTest {
     private fun vm(source: UiSource, id: InstrumentId) = CardDetailViewModel(UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), id)
 
     @Test fun thePromptShowsOnlyWhileTheCardNeedsAnAnswer() {
-        fun state(change: (Instrument) -> Instrument, catalog: Boolean = true): CardDetailUiState {
+        fun state(change: (Instrument) -> Instrument): CardDetailUiState {
             val source = FakeUiSource(
-                catalog = if (catalog) FakeData.catalog else null,
                 instruments = FakeData.instruments.map { if (it.id == FakeData.NEW_CARD) change(it) else it },
             )
             return any.build(FakeData.NEW_CARD, source)
         }
         assertTrue(state({ it }).needsMapping)
         assertTrue("a card the list no longer holds is asked about again", state({ it.copy(productId = "nwb-gone-credit") }).needsMapping)
-        assertTrue("with no list the sheet still has an answer", state({ it }, catalog = false).needsMapping)
         assertFalse("answered: it is this card", state({ it.copy(productId = "nwb-aurora-credit") }).needsMapping)
         assertFalse("answered: it is not listed", state({ it.copy(unlisted = true) }).needsMapping)
         assertFalse("hidden", state({ it.copy(archived = true) }).needsMapping)
-        assertFalse("with no list a chosen card is taken as it stands", state({ it.copy(productId = "nwb-aurora-credit") }, catalog = false).needsMapping)
         assertFalse(CardDetailSamples.account.needsMapping)
         // The same rule as everywhere else.
         assertTrue(any.fromMessages.needsMapping)
-        assertTrue(any.fromMessagesNoList.needsMapping)
         assertFalse(any.unlisted.needsMapping)
         assertFalse(any.typedBank.needsMapping)
         // The sheet is there to open for every card, never the Cards tab.
-        for (s in listOf(any.fromMessages, any.fromMessagesNoList, any.unlisted, any.typedBank, CardDetailSamples.unmapped)) assertTrue(s.title, s.picker != null)
+        for (s in listOf(any.fromMessages, any.unlisted, any.typedBank, CardDetailSamples.unmapped)) assertTrue(s.title, s.picker != null)
     }
 
     @Test fun aCardThatIsNotListedHasItsNameItsOneLineAndAWayBackToTheList() {
@@ -249,15 +238,11 @@ class CardDetailPresenterTest {
         assertTrue(s.showsBenefits)
         assertTrue("nothing is listed for it", s.benefits.isEmpty())
         assertTrue("Is it listed now? Choose your card", s.canLookAgain)
-        assertFalse(s.catalogMissing)
         // A listed card is not "not listed", whatever it gives.
         assertFalse(CardDetailSamples.credit.unlisted)
         assertFalse(CardDetailSamples.credit.canLookAgain)
         assertNull(CardDetailSamples.credit.details)
         assertNull("nothing typed to change until it is answered", any.fromMessages.details)
-        // With no list on the phone there is nothing to look in yet.
-        assertTrue(any.typedBankNoList.unlisted)
-        assertFalse(any.typedBankNoList.canLookAgain)
     }
 
     @Test fun aCardFromABankNobodyListedShowsWhereItCameFrom() {
@@ -272,8 +257,7 @@ class CardDetailPresenterTest {
         assertEquals("Tidewater Harbour Debit", typed.title)
         assertEquals("Tidewater", typed.issuer)
         assertEquals("Debit card · Tidewater", typed.subtitle)
-        assertEquals("Tidewater Harbour Debit", any.typedBankNoList.title)
-        for (st in listOf(s, typed, any.unlisted, any.fromMessagesNoList, any.typedBankNoList)) {
+        for (st in listOf(s, typed, any.unlisted)) {
             for (text in listOf(st.title, st.name, st.subtitle)) assertFalse(text, text.contains("unknown", ignoreCase = true))
         }
     }
@@ -381,13 +365,6 @@ class CardDetailPresenterTest {
         assertEquals("the days to the next bill are still said", "20 days to next bill", c.daysLeft)
     }
 
-    @Test fun connectingIsAskedOnlyWhereItWouldHelp() {
-        val chosen = CardDetailSamples.catalogMissing
-        assertTrue(chosen.awaitsBenefits(online = false))
-        assertFalse("already connected", chosen.awaitsBenefits(online = true))
-        for (s in listOf(any.fromMessagesNoList, any.typedBankNoList, any.unlisted, CardDetailSamples.credit)) assertFalse(s.title, s.awaitsBenefits(online = false))
-    }
-
     @Test fun choosingACardFollowsTheCardThatWasKept() = runTest(dispatcher) {
         // The same card twice: once found under its sender, once under its bank. Saying which card it is makes them one.
         val twin = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(id = InstrumentId("card-twin"), last4 = "4321")
@@ -426,8 +403,8 @@ class CardDetailPresenterTest {
         assertEquals("Summit", s.details!!.cardName)
     }
 
-    @Test fun notListedWithNoListAtAllStillAnswers() = runTest(dispatcher) {
-        val source = FakeUiSource.withoutCatalog()
+    @Test fun notListedWithAnEmptyListStillAnswers() = runTest(dispatcher) {
+        val source = FakeUiSource.withEmptyCatalog()
         val vm = vm(source, FakeUiSource.FROM_MESSAGES)
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
         assertTrue(vm.state.value.needsMapping)

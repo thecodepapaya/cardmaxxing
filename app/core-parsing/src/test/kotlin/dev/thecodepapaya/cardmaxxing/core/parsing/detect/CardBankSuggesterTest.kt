@@ -25,12 +25,10 @@ import java.time.Instant
 /** "Which card is this?": the bank to suggest and its cards (phone-data-model.md 8.7, P76). Banks, cards and headers are invented. */
 class CardBankSuggesterTest {
     private val t0 = Instant.parse("2026-12-01T06:00:00Z")
-    private val shipped = BankSenderList.read(
-        BankSenderList.write(mapOf("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")), "northwind" to ("Northwind (list)" to listOf("NWBANK"))), 2026_12_25),
-    )
+    private val shipped = BankSenderList.of("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")), "northwind" to ("Northwind (list)" to listOf("NWBANK")))
 
     private fun product(id: String, issuer: String, kind: ProductKind, network: Network, status: ProductStatus = ProductStatus.ACTIVE) =
-        Product(id, issuer, "$id card", id, kind, network, false, false, null, null, status, emptyList(), emptyList())
+        Product(id, issuer, "$id card", id, kind, network, false, false, null, status = status, aliases = emptyList(), citations = emptyList())
 
     private val catalog = CatalogSnapshot(
         1, 1, null, null, t0, Datasets(DatasetVersion(1, t0), DatasetVersion(1, t0)),
@@ -50,7 +48,7 @@ class CardBankSuggesterTest {
     private fun card(issuer: String?, kind: InstrumentKind = InstrumentKind.CREDIT_CARD) =
         Instrument(InstrumentId("c"), kind, issuer, "4321", null, null, t0, RawSmsId("m"), null, null, false)
 
-    private fun of(card: Instrument, network: Network? = null, catalog: CatalogSnapshot? = this.catalog) = CardBankSuggester.of(card, catalog, { shipped }, network)
+    private fun of(card: Instrument, network: Network? = null, catalog: CatalogSnapshot = this.catalog) = CardBankSuggester.of(card, catalog, { shipped }, network)
 
     @Test
     fun `a known bank gives its cards of the card's kind, the ones still issued first`() {
@@ -80,8 +78,8 @@ class CardBankSuggesterTest {
     }
 
     @Test
-    fun `a bank only the shipped list knows has a name and no cards, with a catalog or without`() {
-        for (c in listOf(catalog, null)) for (key in listOf("tidewater-bank", IssuerKeys.forSender("TDWTRB"))) {
+    fun `a bank only the shipped list knows has a name and no cards, also with an empty catalog`() {
+        for (c in listOf(catalog, catalog.copy(issuers = emptyList(), products = emptyList(), senders = emptyList()))) for (key in listOf("tidewater-bank", IssuerKeys.forSender("TDWTRB"))) {
             val s = of(card(key), catalog = c)!!
             assertEquals("tidewater-bank" to "Tidewater", s.issuerId to s.bankName)
             assertTrue(s.fits.isEmpty() && s.others.isEmpty() && s.only == null)

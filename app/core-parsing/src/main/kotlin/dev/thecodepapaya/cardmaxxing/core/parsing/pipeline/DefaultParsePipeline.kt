@@ -73,7 +73,7 @@ import kotlinx.coroutines.withContext
  *    -> Parsed(ON_DEVICE_LLM). Rejected output is discarded. A model that has not tried the message yet
  *    ([ModelRun.missed]) queues it with WAITING_FOR_PHONE_MODEL and step 7 is not reached, within the limits of
  *    [MAX_NO_ANSWERS] and [MAX_WAIT] (P30).
- * 7. Not in REPARSE: scrub, refuse to upload if the text fails the shared scrubbed-text check ([safeToUpload]), ask
+ * 7. Not in REPARSE: scrub, refuse to upload if the text fails the scrubbed-text check of the active pack ([scrubRules], docs/specs/scrub-check.md), ask
  *    [UploadConsent], ask the [TemplateBackend], test the returned template against the ORIGINAL message, then store it (D55) and parse.
  * 8. Otherwise the review queue, with the matching reason.
  *
@@ -109,6 +109,7 @@ import kotlinx.coroutines.withContext
  * @param learnedSenders where a confirmed sender is remembered. A failure to remember is thrown, not swallowed: the
  *   message is not stored yet, and the caller tries it again.
  * @param structural step 5; null skips it.
+ * @param scrubRules the active pack's rules, asked for at each upload check. When they cannot be read the text fails the check.
  */
 class DefaultParsePipeline(
     private val senderFilter: SenderFilter,
@@ -129,6 +130,7 @@ class DefaultParsePipeline(
     private val admissionGate: AdmissionGate? = null,
     private val learnedSenders: LearnedSenders? = null,
     private val structural: StructuralExtractor? = null,
+    private val scrubRules: () -> ScrubRules,
 ) : ParsePipeline {
 
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
@@ -394,7 +396,7 @@ class DefaultParsePipeline(
 
         // 7. Backend templating.
         val scrubbed = attempt { scrubber.scrub(canonical) }
-        if (scrubbed == null || !safeToUpload(scrubbed)) return queue(raw, fallbackReason, detection, openItem)
+        if (scrubbed == null || attempt { scrubRules().check(scrubbed.scrubbedText) == null } != true) return queue(raw, fallbackReason, detection, openItem)
 
         // A message that was waiting was never offered for sending, so no approval for it can count: now it is offered.
         if (open?.reason == ReviewReason.WAITING_FOR_PHONE_MODEL) {
@@ -613,11 +615,5 @@ class DefaultParsePipeline(
          */
         internal fun TemplateLocalState.afterMatch(receivedAt: Instant): TemplateLocalState =
             if (receivedAt.isBefore(firstSeenAt)) this else matched(receivedAt)
-
-        /**
-         * The shared scrubbed-text check (docs/specs/scrub-check.md, D68), the same rules the app's last check before
-         * upload and the server apply. Text that fails it is queued for review and never offered for consent.
-         */
-        fun safeToUpload(result: ScrubResult): Boolean = ScrubRules.shared.check(result.scrubbedText) == null
     }
 }

@@ -64,7 +64,6 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"an unknown core category", bundle + "mcc.json", `"core": {`, `"core": { "yachts": ["8211", "8220"],`, `category "yachts" is not a spend category`},
 		{"an unknown property", bundle + "templates.json", `"withdrawn":`, `"more":1,"withdrawn":`, "templates.json"},
 		{"not canonical", bundle + "templates.json", `{"active"`, `{ "active"`, "not canonical"},
-		{"scrub rules apart from their source", bundle + "scrub_rules.json", `"max": 2000`, `"max": 3000`, "differs from"},
 		{"a list date that is no day", bundle + "bank_senders.json", `"as_on":"2026-12-25"`, `"as_on":"2026-02-30"`, "not a day"},
 		{"a numeric header", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["123456",`, "bank_senders"},
 		{"a header twice", bundle + "bank_senders.json", `{"headers":[`, `{"headers":["ZZZZZZ","ZZZZZZ",`, "bank_senders"},
@@ -72,13 +71,6 @@ func TestPackDriftIsFound(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			root := packRoot(t)
-			// The sources the bundle is compared with.
-			for _, p := range []string{merchantSource} {
-				b, err := os.ReadFile(filepath.Join(repoRoot(t), p))
-				if err == nil {
-					write(t, root, p, string(b))
-				}
-			}
 			edit(t, root, c.file, c.old, c.new)
 			if got := packFails(root); !strings.Contains(got, c.want) {
 				t.Fatalf("want a failure with %q, got:\n%s", c.want, got)

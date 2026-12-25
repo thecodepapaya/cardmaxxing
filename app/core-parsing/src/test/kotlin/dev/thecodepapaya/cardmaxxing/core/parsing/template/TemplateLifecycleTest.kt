@@ -15,7 +15,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.TrialOutcome
 import java.time.Duration
 import java.time.Instant
@@ -124,9 +123,8 @@ class TemplateLifecycleTest {
     fun `sync upserts by id, keeps local state, ignores unknown versions and immutable conflicts`() {
         val store = TemplateStore()
         val first = t("2026-12-01T00:00:00Z")
-        val r1 = store.applySync(TemplateSync(20, listOf(newWording, oldWording)), first)
+        val r1 = store.apply(TemplatesPart(listOf(newWording, oldWording), emptySet()), first)
         assertEquals(setOf(oldWording.id, newWording.id), r1.changedIds)
-        assertEquals(20, store.datasetVersion)
         store.recordMatch(oldWording.id, t("2026-12-05T00:00:00Z"))
 
         // Mutable change (priority) under a new version: record replaced, state kept.
@@ -134,7 +132,7 @@ class TemplateLifecycleTest {
         // Immutable change (pattern) under a known id: ignored and reported.
         val conflicting = newWording.copy(version = 31, pattern = "^INR (?<amt>[0-9]+) on card XX(?<card>[0-9]{4}) at (?<m>.+?)\\.")
         val unknownFormat = template("nwbank-future-v1", 32, 100, "^X(?<amt>[0-9]+) XX(?<card>[0-9]{4}) (?<m>.+)").copy(formatVersion = 2)
-        val r2 = store.applySync(TemplateSync(32, listOf(conflicting, unknownFormat, bumped)), t("2026-12-10T00:00:00Z"))
+        val r2 = store.apply(TemplatesPart(listOf(conflicting, unknownFormat, bumped), emptySet()), t("2026-12-10T00:00:00Z"))
         assertEquals(setOf(oldWording.id), r2.changedIds)
         assertEquals(2, r2.rejected.size)
         assertTrue(r2.rejected.any { it is TemplateRejection.ImmutableConflict && it.properties == listOf("pattern") })
@@ -143,20 +141,18 @@ class TemplateLifecycleTest {
         assertEquals(first, store[oldWording.id]!!.state.firstSeenAt)
         assertEquals(t("2026-12-05T00:00:00Z"), store[oldWording.id]!!.state.lastMatchedAt)
         assertEquals(newWording.pattern, store[newWording.id]!!.template.pattern)
-        assertEquals(32, store.datasetVersion)
         assertEquals(listOf(oldWording.id, newWording.id), store.candidatesFor("NWBANK").map { it.template.id })
     }
 
     @Test
-    fun `a candidate does not advance the dataset version and invalid templates are refused`() {
+    fun `a candidate is stored and invalid templates are refused`() {
         val store = TemplateStore()
-        store.applySync(TemplateSync(5, emptyList()), t("2026-12-01T00:00:00Z"))
+        store.apply(TemplatesPart(emptyList(), emptySet()), t("2026-12-01T00:00:00Z"))
         val cand = newWording.copy(id = "gen-nwbank-1a2b", version = 900, status = TemplateStatus.CANDIDATE, origin = TemplateOriginKind.GENERATED)
         assertEquals(setOf(cand.id), store.storeCandidate(cand, t("2026-12-02T00:00:00Z")).changedIds)
-        assertEquals(5, store.datasetVersion)
 
         val bad = oldWording.copy(id = "nwbank-bad-v1", pattern = "^Rs\\.(?<amt>\\d+) XX(?<card>[0-9]{4}) (?<m>.+)")
-        val r = store.applySync(TemplateSync(6, listOf(bad)), t("2026-12-03T00:00:00Z"))
+        val r = store.apply(TemplatesPart(listOf(bad), emptySet()), t("2026-12-03T00:00:00Z"))
         val rej = r.rejected.single() as TemplateRejection.Invalid
         assertEquals(RuleCode.T02, rej.violations.first().rule)
         assertNull(store[bad.id])
@@ -179,7 +175,7 @@ class TemplateLifecycleTest {
     fun `new templates re-parse pending and review messages, and withdrawals re-parse their messages`() {
         val store = TemplateStore()
         val day1 = t("2026-06-01T00:00:00Z")
-        store.applySync(TemplateSync(10, listOf(oldWording)), day1)
+        store.apply(TemplatesPart(listOf(oldWording), emptySet()), day1)
         val reparser = TemplateReparser(engine, store)
 
         val messages = listOf(
@@ -189,7 +185,7 @@ class TemplateLifecycleTest {
             raw("d", newSms, t("2026-06-05T00:00:00Z"), ParseStatus.DISMISSED),
         )
         // The new wording arrives: messages a and b re-parse; c (parsed) and d (dismissed) do not.
-        val applied = store.applySync(TemplateSync(20, listOf(newWording)), t("2026-12-20T00:00:00Z"))
+        val applied = store.apply(TemplatesPart(listOf(newWording), emptySet()), t("2026-12-20T00:00:00Z"))
         val results = reparser.afterSync(applied, messages)
         assertEquals(listOf("a", "b"), results.map { it.rawSmsId.value })
         assertTrue(results.all { it.report.match?.template?.id == newWording.id })
@@ -197,8 +193,7 @@ class TemplateLifecycleTest {
         assertEquals(t("2026-06-03T00:00:00Z"), store[newWording.id]!!.state.lastMatchedAt)
 
         // Withdrawing the old wording re-parses c, which now matches nothing.
-        val withdrawn = oldWording.copy(version = 30, status = TemplateStatus.WITHDRAWN)
-        val applied2 = store.applySync(TemplateSync(30, listOf(withdrawn)), t("2026-12-21T00:00:00Z"))
+        val applied2 = store.apply(TemplatesPart(emptyList(), setOf(oldWording.id)), t("2026-12-21T00:00:00Z"))
         assertEquals(setOf(oldWording.id), applied2.newlyWithdrawnIds)
         val again = reparser.afterSync(applied2, messages)
         val c = again.single { it.rawSmsId.value == "c" }
@@ -206,13 +201,13 @@ class TemplateLifecycleTest {
         assertEquals(listOf(TrialOutcome.SKIPPED_WITHDRAWN), c.report.attempts.filter { it.templateId == oldWording.id }.map { it.outcome })
 
         // A sync that changes nothing re-parses nothing.
-        assertTrue(reparser.afterSync(store.applySync(TemplateSync(30, emptyList()), t("2026-12-22T00:00:00Z")), messages).isEmpty())
+        assertTrue(reparser.afterSync(store.apply(TemplatesPart(emptyList(), emptySet()), t("2026-12-22T00:00:00Z")), messages).isEmpty())
     }
 
     @Test
     fun `retired templates still parse old messages on reparse`() {
         val store = TemplateStore()
-        store.applySync(TemplateSync(10, listOf(oldWording)), t("2025-01-01T00:00:00Z"))
+        store.apply(TemplatesPart(listOf(oldWording), emptySet()), t("2025-01-01T00:00:00Z"))
         // Long past retirement as of today, but reparse ignores retirement.
         val msg = raw("old", oldSms, t("2026-12-20T00:00:00Z"), ParseStatus.IN_REVIEW)
         val res = TemplateReparser(engine, store).reparse(listOf(msg)).single()

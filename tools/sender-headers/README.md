@@ -9,7 +9,7 @@ python3 tools/sender-headers/gen.py --download           # fetch the list (76 MB
 python3 tools/sender-headers/gen.py                      # rewrite them from the list already here
 python3 tools/sender-headers/gen.py --as-on 2027-01-01   # a list fetched by hand: say its date once
 python3 tools/sender-headers/gen.py --source PATH        # a list somewhere else
-python3 tools/sender-headers/gen.py --banks              # rewrite the bank-sender files and the pack's header file; needs no list
+python3 tools/sender-headers/gen.py --banks              # rewrite data/pack/bank_senders.json; needs no list
 python3 tools/sender-headers/gen.py --check              # fail when a derived file is stale
 python3 tools/sender-headers/gen.py --stats              # the counts, nothing written
 python3 -m unittest discover -s tools/sender-headers     # the script's tests
@@ -17,19 +17,17 @@ python3 -m unittest discover -s tools/sender-headers     # the script's tests
 
 **The list is never committed.** It is 76 MB and names every registered business, sole traders under their own names among them. Its place is `source/header-list.pdf`, which git ignores. Only the derived files are checked in, and none holds a name that is not an issuer's.
 
-Python standard library only (`re` and `zlib` read the PDF), and importable: `read_rows`, `by_key`, `Rules`, `other_keys`, `issuer_headers`, `render_phone_asset`, `read_phone_asset`, `bank_senders`, `render_bank_asset`, `read_bank_asset`, `render_bank_part`, `check_derived`. A scheduled job can use the module as it is (D102; not built). `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (one list date, no issuer's header in the header-class file, `bank-senders.bin` and `bank_senders.json` byte for byte what `issuer_headers.json` gives, the two header-class files equal), says so and passes.
+Python standard library only (`re` and `zlib` read the PDF), and importable: `read_rows`, `by_key`, `Rules`, `other_keys`, `issuer_headers`, `render_phone_asset`, `read_phone_asset`, `bank_senders`, `render_bank_asset`, `read_bank_asset`, `render_bank_part`, `check_derived`. A scheduled job can use the module as it is (D102; not built). `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (one list date, no issuer's header in the header-class file, `bank_senders.json` byte for byte what `issuer_headers.json` gives), says so and passes.
 
 ## What it writes
 
 | File | For | Content |
 |---|---|---|
 | `db/seeds/senders/issuer_headers.json` | the server's sender registry (`db/seeds/build.py` turns it into `0313_header_list_senders.sql`) | The headers of the entities that [db/seeds/senders/aliases.json](../../db/seeds/senders/aliases.json) names as issuers: 1,415 headers of 56 issuers, without the 9 its `not_the_issuers` table names. |
-| `app/core-parsing/src/main/resources/sender-headers.bin` | the phone's sender admission | The headers of businesses whose name says that they are no bank, card issuer or payment-account provider. Keys only: 168,409 of them, 287,528 bytes (260,329 deflated). Self-describing: `CMSH`, format version, list date, count, then the packed keys as differences. |
-| `app/core-parsing/src/main/resources/bank-senders.bin` | the phone's sender directory (D104) | The headers of `issuer_headers.json` under their issuer ids, with each issuer's short name from `db/seeds/issuers/registry.json`: 1,413 headers of 56 issuers, 3,677 bytes. Left out: the two the seed libraries call promotional. The script fails when a header is in both phone files, when the seeds give one to another issuer, or when an issuer is not in the registry. |
-| `data/pack/sender_headers.bin` | the data pack, part `sender_headers` | The bytes of `sender-headers.bin`. |
-| `data/pack/bank_senders.json` | the data pack, part `bank_senders` | What `bank-senders.bin` holds, as canonical JSON: `as_on`, `format` 1, and `issuers` by id with their name and headers. 15,517 bytes. |
+| `data/pack/sender_headers.bin` | the data pack, part `sender_headers`: the phone's sender admission | The headers of businesses whose name says that they are no bank, card issuer or payment-account provider. Keys only: 168,409 of them, 287,528 bytes (260,329 deflated). Self-describing: `CMSH`, format version, list date, count, then the packed keys as differences. |
+| `data/pack/bank_senders.json` | the data pack, part `bank_senders`: the phone's sender directory (D104) | The headers of `issuer_headers.json` under their issuer ids, with each issuer's short name from `db/seeds/issuers/registry.json`, as canonical JSON (`as_on`, `format` 1, `issuers`): 1,413 headers of 56 issuers, 15,517 bytes. Left out: the two the seed libraries call promotional. The script fails when a header is in both parts, when the seeds give one to another issuer, or when an issuer is not in the registry. |
 
-After a change to either, `cd scraper && uv run scraper pack-bundle` rewrites `data/pack/manifest.json` ([data/README.md](../../data/README.md)). Both forms are written until the app reads the pack.
+After a change to either, `cd scraper && uv run scraper pack-bundle` rewrites `data/pack/manifest.json` ([data/README.md](../../data/README.md)).
 
 A header is used only when it is a business sender key: letters and digits, at least one letter, no run of 7 or more digits. The list as on 2026-12-25 has 968,169 rows and 861,144 such keys. All 93,181 rows registered as `Promotional` are numeric headers; the script fails if a business key is ever registered as promotional only, because the phone has no rule for that.
 
@@ -60,5 +58,5 @@ A wrong class: prefer a word in `entity_rules.json`; use an override only for on
 ## Limits
 
 - A name is all there is. A shop with a financial word in its name is `financial`, and one whose name says nothing is `unclear`; both are harmless, the phone treats them as before. A bank or payment company with a shop's word and no financial word in its name would be `other`, and its header refused on phones until the server lists the sender or a rule is corrected. Before adding a word to `other`, read a sample of what it brings in.
-- The phone's file is as old as the build that packaged it.
+- The phone's file is as old as the newest data pack it has.
 - The reader depends on the PDF's layout (one deflated stream a page, the column told by x position). A changed layout fails loudly: no title row, or a serial number out of step.

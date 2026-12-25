@@ -58,7 +58,7 @@ import kotlinx.coroutines.flow.update
  * recorded in [actions] so tests can assert on them. Nothing here touches the network.
  */
 class FakeUiSource(
-    catalog: CatalogSnapshot? = FakeData.catalog,
+    catalog: CatalogSnapshot = FakeData.catalog,
     instruments: List<Instrument> = FakeData.instruments,
     events: List<Event> = FakeData.events,
     balances: List<BalanceEstimate> = FakeData.balances,
@@ -83,8 +83,8 @@ class FakeUiSource(
     override val billingCycles = MutableStateFlow(cycles)
     override val entitlements = MutableStateFlow(entitlements)
     override val reviewQueue = MutableStateFlow(review)
-    override val syncStatus = MutableStateFlow(SyncStatus(120, 36, 42, Instant.parse("2026-12-23T02:00:00Z"), null, false))
-    override val setupProgress = MutableStateFlow(SetupProgress(catalogInstalled = true, templatesInstalled = true, backfill = BackfillProgress.Running(340, 1200)))
+    override val syncStatus = MutableStateFlow(SyncStatus(128, Instant.parse("2026-12-20T19:30:00Z"), 36, Instant.parse("2026-12-23T02:00:00Z"), null, false))
+    override val setupProgress = MutableStateFlow(SetupProgress(BackfillProgress.Running(340, 1200)))
     override val onboardingDone = MutableStateFlow(false)
 
     /** What scrubPreview returns; defaults to a fixed synthetic scrub of the first review message. */
@@ -163,7 +163,7 @@ class FakeUiSource(
     /** Recorded as "map <id> <productId>". */
     override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId {
         writeError?.let { throw it }
-        val product = requireNotNull(catalog.value?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        val product = requireNotNull(catalog.value.products.firstOrNull { it.id == productId }) { "unknown product" }
         val card = instruments.value.firstOrNull { it.id == id } ?: return id
         require(card.isCard) { "bank accounts map to no product" }
         actions += "map ${id.value} $productId"
@@ -174,7 +174,7 @@ class FakeUiSource(
 
     @Deprecated("Use chooseProduct(id, productId), which returns the card's id after a merge; markUnlisted for a card that is not listed.")
     override suspend fun mapInstrument(id: InstrumentId, productId: String?) {
-        if (productId != null && catalog.value?.products?.any { it.id == productId } == true) {
+        if (productId != null && catalog.value.products.any { it.id == productId }) {
             chooseProduct(id, productId)
         } else {
             actions += "map ${id.value} $productId"; updateInstrument(id) { it.copy(productId = productId, unlisted = false) }
@@ -185,7 +185,7 @@ class FakeUiSource(
         null -> id
         is BankRef.Typed -> typedBankName(bank).let { name ->
             val issuer = instruments.value.first { it.id == id }.issuerId
-            val known = catalog.value?.issuers?.firstOrNull { it.id == issuer }
+            val known = catalog.value.issuers.firstOrNull { it.id == issuer }
             // Another bank than the one its messages suggested: the user's word stands (8.7).
             val other = issuer != null && !IssuerKeys.isLocal(issuer) && !namesBank(name, listOfNotNull(known?.shortName, known?.name))
             val now = if (other) rekey(id, IssuerKeys.forTypedBank(name), byUser = true) else id
@@ -288,7 +288,7 @@ class FakeUiSource(
         actions += "dismiss ${id.value}"; resolve(id, ReviewResolution.DISMISSED)
     }
 
-    override val spendCategories: Flow<List<SpendCategory>> = this.catalog.map { it?.spendCategories.orEmpty() }
+    override val spendCategories: Flow<List<SpendCategory>> = this.catalog.map { it.spendCategories }
 
     /**
      * Recategorises every spend and refund of the event's merchant in [events], like the real source. Unknown
@@ -296,7 +296,7 @@ class FakeUiSource(
      */
     override suspend fun setMerchantCategory(eventId: EventId, categoryId: String?): Boolean {
         writeError?.let { throw it }
-        require(categoryId == null || catalog.value?.spendCategories?.any { it.id == categoryId } == true) {
+        require(categoryId == null || catalog.value.spendCategories.any { it.id == categoryId }) {
             "'$categoryId' is not a spend category of the installed catalog"
         }
         val key = when (val e = events.value.firstOrNull { it.id == eventId }) {
@@ -371,15 +371,6 @@ class FakeUiSource(
 
         /** The usual sample with two cards of banks the list lacks ([cardFromMessages], [typedBankCard]). */
         fun withUnknownBanks(): FakeUiSource = FakeUiSource(instruments = FakeData.instruments + cardFromMessages + typedBankCard)
-
-        /**
-         * No list of cards on the phone yet (first launch offline): only cards under local keys, no benefits. Adding
-         * a card still works.
-         */
-        fun withoutCatalog(): FakeUiSource = FakeUiSource(
-            catalog = null, instruments = listOf(cardFromMessages, typedBankCard), events = emptyList(), balances = emptyList(),
-            cycles = emptyList(), entitlements = null, review = emptyList(),
-        )
 
         /** A list that has no banks and no cards in it: every picker has only its "isn't here" row. */
         fun withEmptyCatalog(): FakeUiSource = FakeUiSource(

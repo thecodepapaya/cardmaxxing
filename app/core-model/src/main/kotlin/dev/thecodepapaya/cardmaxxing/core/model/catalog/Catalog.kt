@@ -107,10 +107,16 @@ data class Product(
     @SerialName("upi_capable") val upiCapable: Boolean,
     @SerialName("co_brand") val coBrand: String?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val fees: Fees? = null,
+    /** What the bank says the whole card earns nothing on (D107). For display. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("not_earned") val notEarned: NotEarned? = null,
     val status: ProductStatus,
     val aliases: List<String>,
     val citations: List<Citation>,
 )
+
+/** [mcc] holds codes and ranges as on [BenefitRule.mccInclude]. At least one of the two lists has an item. */
+@Serializable
+data class NotEarned(val categories: List<String>, val mcc: List<String>, val citations: List<Citation>)
 
 @Serializable
 data class SpendCategory(val id: String, val name: String)
@@ -192,6 +198,10 @@ data class BenefitRule(
     @SerialName("eligible_categories") val eligibleCategories: List<String>,
     @SerialName("eligible_merchants") val eligibleMerchants: List<String>,
     @SerialName("excluded_categories") val excludedCategories: List<String>,
+    /** Merchant category codes the cited document names as counting: `"6513"`, or a range `"3000-3299"` (D106). For display. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("mcc_include") val mccInclude: List<String> = emptyList(),
+    /** The codes it names as not counting. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("mcc_exclude") val mccExclude: List<String> = emptyList(),
     @SerialName("upi_spend_counts") val upiSpendCounts: Boolean,
     val delivery: Delivery,
     @SerialName("reward_description") val rewardDescription: String?,
@@ -303,16 +313,4 @@ data class ChangelogEntry(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val fields: List<FieldChange> = emptyList(),
     val reason: ChangeReason,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val citation: Citation? = null,
-)
-
-/** Detached signature envelope served next to the snapshot bytes (catalog-schema.md 6). */
-@Serializable
-data class SignatureEnvelope(
-    val format: Int,
-    val algorithm: String,
-    @SerialName("key_id") val keyId: String,
-    @SerialName("snapshot_version") val snapshotVersion: Long,
-    @SerialName("size_bytes") val sizeBytes: Long,
-    val sha256: String,
-    val signature: String,
 )

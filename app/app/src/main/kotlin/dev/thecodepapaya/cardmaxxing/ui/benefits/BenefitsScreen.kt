@@ -1,7 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
-import dev.thecodepapaya.cardmaxxing.ui.format.Format
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -88,7 +86,6 @@ fun BenefitsScreen(
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
-    val online = LocalOnline.current
     // The search survives the app being killed in the background; the view model does not.
     var savedQuery by rememberSaveable { mutableStateOf(state.query) }
     LaunchedEffect(Unit) { if (savedQuery.isNotEmpty() && savedQuery != state.query) onQuery(savedQuery) }
@@ -113,16 +110,8 @@ fun BenefitsScreen(
                     onRetry = onRetry,
                 )
             }
-            !state.catalogReady && !online -> item(key = "no-catalog", contentType = "state") {
-                EmptyState(
-                    NO_BENEFITS_TITLE,
-                    Format.noCardList(online = false),
-                    Modifier.animateItem().padding(top = Spacing.xxl),
-                )
-            }
-            // No list of cards on a phone that is connected: nothing to choose from, so nobody is asked to choose.
-            state.isEmpty || !state.catalogReady -> item(key = "empty", contentType = "state") {
-                val unnamed = state.unmappedCards > 0 && state.catalogReady
+            state.isEmpty -> item(key = "empty", contentType = "state") {
+                val unnamed = state.unmappedCards > 0
                 EmptyState(
                     when {
                         unnamed && state.unmappedCards == 1 -> "Which card do you have?"
@@ -133,7 +122,7 @@ fun BenefitsScreen(
                     when {
                         unnamed && state.unmappedCards == 1 -> "Choose your card to see its benefits."
                         unnamed -> "Choose your cards to see their benefits."
-                        state.hasCards -> Format.noCardList(online = true) + " Their spending and bills are still\u00A0tracked."
+                        state.hasCards -> "We don't have benefits for your cards yet. Their spending and bills are still\u00A0tracked."
                         else -> "Add a card to see its benefits."
                     },
                     Modifier.animateItem().padding(top = Spacing.xxl),

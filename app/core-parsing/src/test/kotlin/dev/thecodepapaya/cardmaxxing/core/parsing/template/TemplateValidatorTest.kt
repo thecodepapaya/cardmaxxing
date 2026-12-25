@@ -10,7 +10,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -100,18 +99,18 @@ class TemplateValidatorTest {
         val store = TemplateStore(validator)
         val now = Instant.parse("2026-12-01T00:00:00Z")
         val first = generated(sample = null, id = "tstbnk-cc-spend-v1", version = 5)
-        assertTrue(store.applySync(TemplateSync(5, listOf(first)), now).rejected.isEmpty())
+        assertTrue(store.apply(TemplatesPart(listOf(first), emptySet()), now).rejected.isEmpty())
 
         val badPriority = first.copy(version = 6, priority = 5000)
         val badSender = first.copy(version = 7, senders = listOf("tst-bnk"))
-        val r = store.applySync(TemplateSync(7, listOf(badPriority, badSender)), now)
+        val r = store.apply(TemplatesPart(listOf(badPriority, badSender), emptySet()), now)
         assertEquals(2, r.rejected.size)
         assertTrue(r.rejected.all { it is TemplateRejection.Invalid })
         assertTrue(r.changedIds.isEmpty())
         assertEquals(first, store[first.id]!!.template)
 
         val good = first.copy(version = 8, priority = 900, description = "Priority raised.")
-        assertEquals(setOf(first.id), store.applySync(TemplateSync(8, listOf(good)), now).changedIds)
+        assertEquals(setOf(first.id), store.apply(TemplatesPart(listOf(good), emptySet()), now).changedIds)
         assertEquals(900, store[first.id]!!.template.priority)
     }
 

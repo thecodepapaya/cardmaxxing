@@ -210,10 +210,6 @@ class BenefitsPresenterTest {
     }
 
     @Test fun partialAndEmptyStates() {
-        val noCatalog = BenefitsPreviewData.noCatalog
-        assertFalse(noCatalog.catalogReady)
-        assertFalse(noCatalog.isEmpty)
-
         val pending = BenefitsPreviewData.pending
         assertTrue(pending.entitlementsPending)
         assertTrue(pending.loungeEntitlements.isEmpty())
@@ -242,7 +238,7 @@ class BenefitsViewModelErrorTest {
     /** A source whose catalog flow fails on the first subscription only. */
     private class FlakySource : dev.thecodepapaya.cardmaxxing.ui.source.UiSource by FakeUiSource() {
         var failures = 1
-        override val catalog: Flow<CatalogSnapshot?> = flow {
+        override val catalog: Flow<CatalogSnapshot> = flow {
             if (failures-- > 0) error("disk read failed")
             emit(FakeData.catalog)
         }

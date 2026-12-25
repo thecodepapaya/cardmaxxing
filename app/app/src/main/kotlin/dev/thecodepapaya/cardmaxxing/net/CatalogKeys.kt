@@ -3,7 +3,7 @@ package dev.thecodepapaya.cardmaxxing.net
 import java.util.Base64
 
 /**
- * The Ed25519 public keys the app accepts for catalog snapshots, by key id (catalog-schema.md section 6, step 2).
+ * The Ed25519 public keys the app accepts for data packs, by key id (data-pack.md section 3).
  * More than one key may be shipped to allow rotation. Keys come from build config; nothing is fetched at run time.
  */
 class CatalogKeys private constructor(private val keys: Map<String, ByteArray>) {
@@ -66,24 +66,9 @@ class CatalogKeys private constructor(private val keys: Map<String, ByteArray>) 
         fun forBuild(spec: String, allowTestKey: Boolean): CatalogKeys {
             val pairs = parseSpec(spec)
             require(allowTestKey || pairs.isNotEmpty()) {
-                "release build has no catalog public key configured (BuildConfig.CATALOG_KEYS); it would reject every snapshot"
+                "release build has no catalog public key configured (BuildConfig.CATALOG_KEYS); it would refuse every pack"
             }
             return of(pairs, allowTestKey)
-        }
-
-        /**
-         * The keys for this build: the production key from build config (if configured) plus, only when
-         * [allowTestKey], the published test key.
-         */
-        fun forBuild(productionKeyId: String, productionKeyBase64: String, allowTestKey: Boolean): CatalogKeys {
-            require(allowTestKey || (productionKeyId.isNotBlank() && productionKeyBase64.isNotBlank())) {
-                "release build has no catalog public key configured (CATALOG_KEY_ID / CATALOG_PUBLIC_KEY); " +
-                    "it would reject every snapshot"
-            }
-            val map = LinkedHashMap<String, String>()
-            if (productionKeyId.isNotBlank() && productionKeyBase64.isNotBlank()) map[productionKeyId] = productionKeyBase64
-            if (allowTestKey) map[TEST_KEY_ID] = TEST_PUBLIC_KEY_BASE64
-            return of(map, allowTestKey)
         }
     }
 }

@@ -31,7 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -77,7 +76,7 @@ class AnyBankAnyCardPropertyTest {
 
         phone.import(world.messages)
 
-        assertNull(phone.activeCatalog())
+        assertTrue(phone.current.pack.catalog.products.isEmpty())
         val kept = world.keptOnImport()
         assertTrue("a world worth testing: ${kept.size} of ${world.messages.size}", kept.size > 100 && world.dropped.size > 60)
         ok(phone.ledgerProblems(world, kept, Filing.BY_SENDER, expectLearned = learnedBy(kept)), "what the import left")
@@ -92,7 +91,6 @@ class AnyBankAnyCardPropertyTest {
             assertEquals(Format.FOUND_IN_MESSAGES, screens.details.getValue(i.id).issuerLine)
             if (i.isCard) assertTrue(row.needsMapping && row.askBank && row.mappingOptions.isEmpty())
         }
-        assertFalse(screens.benefits.catalogReady)
         assertTrue(screens.benefits.loungeEntitlements.isEmpty() && screens.benefits.otherBenefits.isEmpty() && screens.offers.isEmpty())
     }
 

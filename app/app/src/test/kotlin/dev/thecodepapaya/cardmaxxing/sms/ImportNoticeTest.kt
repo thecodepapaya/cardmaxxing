@@ -15,7 +15,6 @@ import dev.thecodepapaya.cardmaxxing.ui.source.AndroidUiHooks.Companion.toProgre
 import dev.thecodepapaya.cardmaxxing.ui.source.BackfillProgress
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,18 +62,6 @@ class ImportNoticeTest {
         val n = ImportNotification(app).build(null)
         assertEquals("Reading your bank messages", n.text(Notification.EXTRA_TEXT))
         assertTrue(n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
-    }
-
-    @Test
-    fun `while it waits for the card list it does not claim to be reading, and shows no count`() {
-        val notification = ImportNotification(app)
-        notification.phase = ImportPhase.GETTING_READY
-        val n = notification.build(some)
-        assertEquals(ImportNotification.GETTING_READY, n.text(Notification.EXTRA_TEXT))
-        assertFalse(n.text(Notification.EXTRA_TEXT)!!.contains("Read "))
-        assertTrue(n.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
-        notification.phase = ImportPhase.READING
-        assertEquals(ImportNotification.text(some), notification.build(some).text(Notification.EXTRA_TEXT))
     }
 
     @Test
@@ -173,19 +160,6 @@ class ImportNoticeTest {
         }
         val stopped = ImportForeground({ true }, { throw CancellationException("stopped") }, { _, _ -> })
         assertTrue(runCatching { stopped.show(some) }.exceptionOrNull() is CancellationException)
-    }
-
-    @Test
-    fun `a foreground run waits for the card list, a background one leaves it to a retry`() = runTest {
-        var calls = 0
-        assertEquals("ready", InboxBackfillWorker.whenReady({ true }) { if (++calls < 4) null else "ready" })
-        assertEquals(3 * InboxBackfillWorker.READY_POLL_MS, currentTime)
-        calls = 0
-        assertNull(InboxBackfillWorker.whenReady<String>({ false }) { calls++; null })
-        assertEquals(1, calls)
-        val before = currentTime
-        assertNull(InboxBackfillWorker.whenReady<String>({ true }) { null })
-        assertEquals(120_000L, currentTime - before)
     }
 
     // ---------------------------------------------------------------- scheduling and progress

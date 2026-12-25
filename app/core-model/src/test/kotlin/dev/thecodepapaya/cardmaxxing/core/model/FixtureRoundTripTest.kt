@@ -3,7 +3,6 @@
 package dev.thecodepapaya.cardmaxxing.core.model
 
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.InstantIso
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.LocalDateIso
@@ -15,7 +14,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -78,22 +76,11 @@ class FixtureRoundTripTest {
 
     @TestFactory
     fun catalogSnapshots(): List<DynamicTest> =
-        listOf("sample-snapshot.json", "sample-snapshot.tampered.json")
-            .map { fixtures.resolve("catalog/$it") }
-            .filter { it.exists() }
+        listOf("catalog/sample-snapshot.json", "catalog/known-product-snapshot.json", "pack/parts/catalog.json")
+            .map { fixtures.resolve(it) }
             .map { f ->
                 DynamicTest.dynamicTest(f.name) {
                     assertRoundTrip(CatalogSnapshot.serializer(), CoreJson.parseToJsonElement(f.readText()))
                 }
             }
-
-    @TestFactory
-    fun signatureEnvelope(): List<DynamicTest> =
-        listOf(fixtures.resolve("catalog/sample-snapshot.sig.json")).filter { it.exists() }.map { f ->
-            DynamicTest.dynamicTest(f.name) {
-                val json = CoreJson.parseToJsonElement(f.readText())
-                assertTrue(json is JsonObject)
-                assertRoundTrip(SignatureEnvelope.serializer(), json)
-            }
-        }
 }

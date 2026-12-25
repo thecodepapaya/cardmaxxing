@@ -23,7 +23,7 @@ package dev.thecodepapaya.cardmaxxing.core.merchant
  *    the confidence is multiplied by [VPA_FACTOR].
  */
 class RuleBasedCategoriser internal constructor(private val c: CompiledRules) : MerchantCategoriser {
-    constructor(rules: MerchantRules = MerchantRules.bundled()) : this(CompiledRules(rules))
+    constructor(rules: MerchantRules) : this(CompiledRules(rules))
 
     private val cleaner = MerchantKeyCleaner(c)
 

@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -95,9 +96,11 @@ interface UiStore {
     suspend fun listedSenders(): Set<String> = observeListedSenders().first()
 
     fun observeLastDailySyncAt(): Flow<Instant?>
-    suspend fun templateSetVersion(): Long
+
+    /** The data pack in use now, its version and time, not what the database recorded: they differ until the store is loaded. */
+    fun packVersion(): Long
+    fun packCreatedAt(): Instant
     suspend fun templateCount(): Int
-    suspend fun catalogVersion(): Long?
 }
 
 /**
@@ -163,7 +166,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     }
 
     override fun observeLastDailySyncAt(): Flow<Instant?> = observe { it.syncState.observeLastDailySyncAt() }
-    override suspend fun templateSetVersion(): Long = data().syncState.templateSetVersion()
+    override fun packVersion(): Long = CurrentPack.shared.pack.version
+    override fun packCreatedAt(): Instant = CurrentPack.shared.pack.createdAt
     override suspend fun templateCount(): Int = data().templates.all().size
-    override suspend fun catalogVersion(): Long? = data().syncState.catalogVersion()
 }

@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
@@ -27,9 +28,9 @@ class BillOnEveryScreenTest {
         statementDate = LocalDate.of(2027, 2, 12), totalDue = Paise(845_000), minimumDue = null, dueDate = null,
     )
 
-    private fun home(events: List<Event>) = upcomingDues(listOf<Instrument>(card), events, emptyList(), Names(null, listOf(card)), today)
-    private fun cards(events: List<Event>) = CardsPresenter.build(null, listOf(card), emptyList(), now, today, events = events).creditCards.single().glance!!
-    private fun detail(events: List<Event>) = CardDetailPresenter.build(card.id, null, listOf(card), events, emptyList(), emptyList(), null, now, today).cycle!!
+    private fun home(events: List<Event>) = upcomingDues(listOf<Instrument>(card), events, emptyList(), Names(TestPacks.noCatalog, listOf(card)), today)
+    private fun cards(events: List<Event>) = CardsPresenter.build(TestPacks.noCatalog, listOf(card), emptyList(), now, today, events = events).creditCards.single().glance!!
+    private fun detail(events: List<Event>) = CardDetailPresenter.build(card.id, TestPacks.noCatalog, listOf(card), events, emptyList(), emptyList(), null, now, today).cycle!!
 
     @Test fun theBillOfTheTwelfthPaidByTheSecondIsDueOnTheSecond() {
         assertEquals(LocalDate.of(2027, 3, 2), home(listOf(bill)).single().dueDate)

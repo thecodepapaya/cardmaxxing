@@ -450,7 +450,7 @@ private fun PrivacyPage(
         bottomBar = { BottomActions(state.primary, state.primaryEmphasis, state.secondary, dispatch) },
         snackbarHostState = snackbar,
     ) {
-        noticeItem(state, dispatch)
+        noticeItem(state)
         item(key = "privacy", contentType = "group") {
             CardGroup(
                 OnboardingPresenter.privacyPoints,
@@ -517,7 +517,6 @@ private fun SetupPage(
         subtitle = state.subtitle,
         bottomBar = { BottomActions(state.primary, state.primaryEmphasis, state.secondary, dispatch) },
     ) {
-        noticeItem(state, dispatch)
         if (state.inbox.kind == InboxKind.Loading) {
             // One skeleton for the whole page, keyed "loading": when progress arrives the scaffold reopens its
             // entrance, so the figure counts up as the content rises in.
@@ -541,7 +540,7 @@ private fun SetupPage(
     }
 }
 
-private fun LazyListScope.noticeItem(state: OnboardingUiState, dispatch: (OnboardingAction) -> Unit) {
+private fun LazyListScope.noticeItem(state: OnboardingUiState) {
     state.notice?.let { n ->
         item(key = "notice", contentType = "notice") {
             Banner(
@@ -549,8 +548,6 @@ private fun LazyListScope.noticeItem(state: OnboardingUiState, dispatch: (Onboar
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.md),
                 title = n.title,
                 tone = n.tone,
-                actionLabel = n.action?.label,
-                onAction = n.action?.let { a -> { dispatch(a.action) } },
             )
         }
     }

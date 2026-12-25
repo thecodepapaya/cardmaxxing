@@ -48,7 +48,6 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateSync
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Instant
 
@@ -196,8 +195,6 @@ class FakeBackend(var answer: (TemplateRequest) -> TemplateBackendResult = { Tem
         requests += request
         return answer(request)
     }
-
-    override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync = TemplateSync(sinceVersion, emptyList())
 }
 
 class FakeResolver(var known: Boolean = true) : InstrumentResolver {

@@ -19,13 +19,14 @@ import androidx.room3.RoomDatabase
         ReviewItemEntity::class,
         BalanceAnchorEntity::class,
         BillingCycleEstimateEntity::class,
-        CatalogSnapshotEntity::class,
+        PackEntity::class,
+        PackPartEntity::class,
         SyncStateEntity::class,
         CategoryOverrideEntity::class,
         LearnedSenderEntity::class,
         RupeeAmountEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -37,7 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun reviewQueueDao(): ReviewQueueDao
     abstract fun balanceAnchorDao(): BalanceAnchorDao
     abstract fun billingCycleEstimateDao(): BillingCycleEstimateDao
-    abstract fun catalogSnapshotDao(): CatalogSnapshotDao
+    abstract fun packDao(): PackDao
     abstract fun syncStateDao(): SyncStateDao
     abstract fun categoryOverrideDao(): CategoryOverrideDao
     abstract fun learnedSenderDao(): LearnedSenderDao

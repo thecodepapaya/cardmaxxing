@@ -3,8 +3,6 @@ package dev.thecodepapaya.cardmaxxing.ui.cards
 import androidx.compose.runtime.Composable
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
-import androidx.compose.runtime.CompositionLocalProvider
-import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -52,20 +50,18 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     @Test fun error() = captureVariants("cards_error") { CardsScreen(CardsPreviewStates.error) }
 
-    @Test fun catalogNotDownloaded() = captureVariants("cards_no_catalog") { CardsScreen(CardsPreviewStates.noCatalog) }
-
     @Test fun onlyNewCard() = captureVariants("cards_only_new") { CardsScreen(CardsPreviewStates.onlyNew) }
 
     @Test fun mappingSheet() = captureVariants("cards_sheet") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
     }
 
     @Test fun mappingSheetSearch() = captureVariants("cards_sheet_search") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialQuery = "meridian") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialQuery = "meridian") }
     }
 
     @Test fun mappingSheetDone() = captureVariants("cards_sheet_done") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialDone = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialDone = "nwb-pulse-upi-credit") }
     }
 
     /** The end of both flows for a card with known benefits: the card, then what it gives. */
@@ -128,7 +124,7 @@ class CardsScreenshotTest : ScreenshotTest() {
         frames = listOf(0L, 60L, 120L, 200L, 320L, 480L, 800L, 1300L),
         action = { composeRule.onNodeWithText("This is my card").performClick() },
     ) {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
     }
 
     /** Opening the hidden list: the chevron turns, the note fades, the hidden rows fade in under it. */
@@ -146,11 +142,7 @@ class CardsScreenshotTest : ScreenshotTest() {
         frames = listOf(0L, 50L, 100L, 150L, 250L, 400L, 700L),
         action = { composeRule.onNode(hasSetTextAction()).performTextInput("meridian") },
     ) {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}) }
-    }
-
-    @Test fun mappingSheetNoCatalog() = captureVariants("cards_sheet_no_catalog") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCardNoCatalog, catalogReady = false, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}) }
     }
 
     // ----- Any bank, any card (P36) ---------------------------------------------------------------------------------
@@ -163,16 +155,6 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     /** A card found in messages from a bank nobody listed, and one whose bank the user typed. */
     @Test fun unknownBank() = captureVariants("cards_unknown_bank") { CardsScreen(CardsPreviewStates.unknownBanks) }
-
-    /** No list of cards on the phone: the cards are there, and so is "Add a card". */
-    @Test fun withoutList() = captureVariants("cards_without_list") { CardsScreen(CardsPreviewStates.withoutList) }
-
-    @Test fun withoutListOnline() {
-        captureVariants("cards_without_list_online") { CompositionLocalProvider(LocalOnline provides true) { CardsScreen(CardsPreviewStates.withoutList) } }
-        composeRule.onNodeWithText("Connect to the internet", substring = true).assertDoesNotExist()
-    }
-
-    @Test fun emptyWithoutList() = captureVariants("cards_empty_without_list") { CardsScreen(CardsPreviewStates.emptyWithoutList) }
 
     @Test fun addCardManyBanks() = captureVariants("cards_add_bank_many") {
         SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}) }
@@ -248,36 +230,32 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     /** "Which card is this?" for a card whose bank nobody has named. */
     @Test fun mappingSheetUnknownBank() = captureVariants("cards_sheet_unknown_bank") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}) }
-    }
-
-    @Test fun mappingSheetWithoutList() = captureVariants("cards_sheet_without_list") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessagesWithoutList, catalogReady = false, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}) }
     }
 
     @Test fun mappingSheetSearchEmpty() = captureVariants("cards_sheet_search_empty") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialQuery = "Summit Gold") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialQuery = "Summit Gold") }
     }
 
     @Test fun mappingSheetNotListed() = captureVariants("cards_sheet_not_listed") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
     }
 
     @Test fun mappingSheetWhichBank() = captureVariants("cards_sheet_which_bank") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Bank) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Bank) }
     }
 
     /** The bank is said: only its cards. */
     @Test fun mappingSheetThatBanksCards() = captureVariants("cards_sheet_that_banks_cards") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
     }
 
     @Test fun mappingSheetNotListedDone() = captureVariants("cards_sheet_not_listed_done") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Reveal) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialStage = MappingStage.Reveal) }
     }
 
     @Test fun mappingSheetNowListed() = captureVariants("cards_sheet_now_listed") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.nowListed.nowListed!!.picker, catalogReady = true, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.nowListed.nowListed!!.picker, onConfirm = {}, onHide = {}) }
     }
 
     // ----- The new sheets at 320dp and font scale 2: nothing clips, the sheet scrolls (ui-design.md section 9) --------
@@ -336,27 +314,23 @@ class CardsScreenshotTest : ScreenshotTest() {
     }
 
     @Test fun tightMappingSheetUnknownBank() = captureTight("cards_sheet_unknown_bank") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}) }
     }
 
     @Test fun tightMappingSheetThatBanksCards() = captureTight("cards_sheet_that_banks_cards") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
     }
 
     @Test fun tightMappingSheet() = captureTight("cards_sheet") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
     }
 
     @Test fun tightAddCardManyBanks() = captureTight("cards_add_bank_many") {
         SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}) }
     }
 
-    @Test fun tightMappingSheetWithoutList() = captureTight("cards_sheet_without_list") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessagesWithoutList, catalogReady = false, onConfirm = {}, onHide = {}) }
-    }
-
     @Test fun tightMappingSheetNotListed() = captureTight("cards_sheet_not_listed") {
-        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, onConfirm = {}, onHide = {}, initialStage = MappingStage.Describe) }
     }
 
     @Test fun tightNowListed() = captureTight("cards_now_listed") { CardsScreen(CardsPreviewStates.nowListed) }
@@ -386,5 +360,5 @@ class CardsScreenshotTest : ScreenshotTest() {
     }
 
     @Composable private fun SuggestedSheet(row: InstrumentRow, stage: MappingStage? = null) =
-        SheetPreview { MappingSheetContent(row, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = stage) }
+        SheetPreview { MappingSheetContent(row, onConfirm = {}, onHide = {}, initialStage = stage) }
 }
