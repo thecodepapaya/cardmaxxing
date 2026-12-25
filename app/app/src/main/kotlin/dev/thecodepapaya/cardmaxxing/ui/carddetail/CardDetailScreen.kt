@@ -145,6 +145,7 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
         onNotListed = vm::notListed,
         onSaveDetails = vm::saveDetails,
         onNoneOfThese = vm::noneOfThese,
+        onCountSender = vm::countSender,
         snackbarHostState = snackbar,
     )
 }
@@ -180,6 +181,8 @@ fun CardDetailScreen(
     onSaveDetails: (CardDetails) -> Unit = {},
     /** A card already said to be not listed was looked for again and is none of the cards now offered for it. */
     onNoneOfThese: (productIds: List<String>) -> Unit = {},
+    /** "Count" or "Stop counting" beside a sender. */
+    onCountSender: (senderKey: String, counted: Boolean) -> Unit = { _, _ -> },
 ) {
     var choosing by rememberSaveable { mutableStateOf(false) }
     // Applied once the sheet has slid away, so the screen changes in view.
@@ -248,7 +251,7 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, online, pick, { settingBillDay = true }, { editingDetails = true }, paymentDetailsOpen, expanded, onToggle)
+                content(state, onLogUse, online, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
@@ -295,6 +298,7 @@ private fun LazyListScope.content(
     onPick: () -> Unit,
     onSetBillDay: () -> Unit,
     onEditDetails: () -> Unit,
+    onCountSender: (String, Boolean) -> Unit,
     paymentDetailsOpen: Boolean,
     expanded: List<String>,
     onToggle: (String) -> Unit,
@@ -412,6 +416,26 @@ private fun LazyListScope.content(
             } else {
                 TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit)
             }
+        }
+    }
+
+    state.senders?.let { senders ->
+        sectionHeader("senders", "Who tells us about this card")
+        groupedItems(senders.rows, key = { "sender-" + it.key }, contentType = "sender") { r ->
+            ListRow(
+                r.key,
+                supporting = r.status,
+                caption = r.messages,
+                trailing = r.action?.let { action -> { TextAction(action, { onCountSender(r.key, !r.counts) }) } },
+            )
+        }
+        item(key = "senders-note", contentType = "note") {
+            Text(
+                senders.note,
+                Modifier.animateItem().gutter().padding(top = Spacing.sm),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 

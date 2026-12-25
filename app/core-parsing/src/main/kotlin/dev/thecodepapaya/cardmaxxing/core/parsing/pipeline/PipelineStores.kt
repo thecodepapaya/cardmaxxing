@@ -32,6 +32,11 @@ interface RawSmsStore {
     /** Every stored message of one sender key, oldest first: what confirms a new sender (8.5). */
     suspend fun fromSender(senderKey: String): List<RawSms>
 
+    /**
+     * Removes a message nothing was read from, with its review item. One that is parsed or dismissed by now stays.
+     */
+    suspend fun discard(id: RawSmsId)
+
     /** The review item for a message, resolved or not; null if it was never queued. */
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
 

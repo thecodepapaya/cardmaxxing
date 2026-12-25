@@ -12,6 +12,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,6 +54,13 @@ class SmsBacklogProcessorTest {
         assertEquals(6, report.reparsed)
         assertNull(report.catchUp)
         assertTrue(derivedStore.refreshes > 0)
+    }
+
+    @Test
+    fun `a message that waits for its sender to be confirmed is not tried again`() = runTest {
+        SmsBacklogProcessor(pipeline, queries, null, derived, isHeld = { it.id.value == "pending" }).run(reparse = true, canReadInbox = false)
+        assertFalse(RawSmsId("pending") in pipeline.reparsed.flatten() + pipeline.retried.map { it.first })
+        assertTrue(RawSmsId("review-consent") in pipeline.reparsed.flatten())
     }
 
     @Test

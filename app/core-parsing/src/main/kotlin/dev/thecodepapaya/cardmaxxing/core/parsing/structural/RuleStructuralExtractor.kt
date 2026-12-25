@@ -128,7 +128,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             if (labelled.values.any { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE }) return null
             if (dueDates.isNotEmpty()) return null
 
-            val verbs = Lexicon.verbs(sentence)
+            val verbs = clauseVerbs(main, amount.number.first)
             if (verbs.none { it.completed }) return null
             val directions = verbs.map { it.direction }.toSet()
             val type = when {
@@ -186,11 +186,24 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             return LlmExtraction(type, rail, funding, fields)
         }
 
+        /**
+         * The verbs of the part of the sentence [main] that has the amount at [at]. A semicolon parts the two sides of one
+         * payment ("Acct XX123 debited for Rs 500 on 24-Dec-26; ACME STORE credited"): the side with the amount and the
+         * masked ending is the card's or account's.
+         */
+        private fun clauseVerbs(main: IntRange, at: Int): List<Lexicon.Verb> {
+            val from = maxOf(main.first, t.lastIndexOf(';', at) + 1)
+            val to = t.indexOf(';', at).let { if (it < 0) main.last + 1 else minOf(it, main.last + 1) }
+            val here = Lexicon.verbs(t.substring(from, to))
+            val whole = tails.any { it.range.first in from until to } && here.any { it.completed }
+            return if (whole) here else Lexicon.verbs(t.substring(main))
+        }
+
         /** The other party: the one phrase after a cue word that is nothing else (8.6, `merchant`). */
         private fun merchant(main: IntRange, type: EventType): LlmField? {
             val cue = if (type == EventType.PAYMENT_RECEIVED) PAYER_CUE else PAYEE_CUE
             val stops = if (type == EventType.PAYMENT_RECEIVED) PAYER_STOPS else PAYEE_STOPS
-            val end = main.last + 1
+            val end = main.first + NegativeRules.beforeFooter(t.substring(main)).length
             val cues = cue.findAll(t, main.first).takeWhile { it.range.first < end }.toList()
             val found = ArrayList<IntRange>()
             for ((i, c) in cues.withIndex()) {
@@ -265,7 +278,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /**
          * A label names the money figure that follows it in the same sentence with nothing but a joining word
-         * between ("Avl bal Rs.500", "Total due: INR 2,400", "Available limit is Rs 9,000").
+         * between ("Avl bal Rs.500", "Total due: INR 2,400", "Available limit is Rs 9,000"), or with the card or account
+         * it is of ([namesItsInstrument]).
          */
         private fun labelFigures(): Map<Int, Lexicon.LabelHit> {
             val out = HashMap<Int, Lexicon.LabelHit>()
@@ -278,9 +292,16 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 // The lexicon's shortest reading of "available" stops at "avail"; the rest of the word is the label's.
                 var end = hit.range.last + 1
                 if (hit.label == Label.AVAILABLE) while (end < start && t[end] in 'a'..'z') end++
-                if (LABEL_GAP.matches(t.substring(end, start))) out[index] = hit
+                if (LABEL_GAP.matches(t.substring(end, start)) || namesItsInstrument(end, start)) out[index] = hit
             }
             return out
+        }
+
+        /** "Available credit limit ⟨on Credit Card XX4321 is⟩ Rs 50,000": the masked ending stands between label and figure. */
+        private fun namesItsInstrument(end: Int, start: Int): Boolean {
+            val tail = tails.singleOrNull { it.range.first > end && it.range.last < start } ?: return false
+            return LABEL_OF.matches(t.substring(end, tail.range.first)) && LABEL_IS.matches(t.substring(tail.range.last + 1, start)) &&
+                Lexicon.verbs(t.substring(end, start)).isEmpty()
         }
 
         /** The number of the one figure whose label passes [wanted]; null when there is none or two that differ. */
@@ -427,6 +448,9 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val BILL_PHRASE = Regex("""\b(?:due on|due by|pay by|due date|statement)\b""")
         private val LABEL_GAP = Regex("""[ .:=\-]*(?:(?:is|of|as|now)[ .:=\-]+)?""")
 
+        private val LABEL_OF = Regex(""" (?:on|in|of|for)(?: [a-z/&.\-]+){1,8} ?""")
+        private val LABEL_IS = Regex(""" (?:is|now)[ .:=\-]+| ?[:=\-] ?""")
+
         private val PAYEE_CUE = Regex("""(?<![a-z0-9])(?:at|to|towards|for) """)
         private val PAYER_CUE = Regex("""(?<![a-z0-9])(?:from|by) """)
         private val COMMON_STOPS = listOf(
@@ -439,7 +463,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** Words that show a phrase after a cue is not a name ("for your payment", "by NEFT"). */
         private val NOT_A_NAME = Regex(
-            """\b(?:you|your|txn|transaction|payment|bill|upi|neft|imps|rtgs|atm|cash|cheque|transfer|""" +
+            """^mobile$|\b(?:you|your|txn|transaction|payment|bill|upi|neft|imps|rtgs|atm|cash|cheque|transfer|""" +
                 """at|to|towards|for|from|by|in|on|with)\b""",
         )
 
@@ -450,8 +474,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** A labelled reference with at least one digit. Group 1 is the label, group 2 the reference. */
         private val REFERENCE = Regex(
-            """(?<![a-z0-9])(upi ref(?:erence)?|ref(?:erence)?|rrn|utr|txn id|transaction id)""" +
-                """(?: ?(?:no|number|id))?\.?[ :#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9])""",
+            """(?<![a-z0-9])(upi ref(?:erence)?|upi(?=[:/] ?[0-9]{6})|ref(?:erence)?|rrn|utr|txn id|transaction id)""" +
+                """(?: ?(?:no|number|id))?\.?[ :/#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9])""",
         )
         private val TIME = Regex("""(?<![0-9:.])[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?: [ap]m)?(?![0-9a-z:])""")
 

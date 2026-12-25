@@ -79,6 +79,7 @@ var (
 	genericVPARe    = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._\-]*@[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*`)
 	genericLongRun  = regexp.MustCompile(`[0-9]{4,}`)
 	genericLetterRe = regexp.MustCompile(`[A-Z]`)
+	genericRunOn    = regexp.MustCompile(`[0-9]\.[A-Za-z]`)
 )
 
 // The date and time formats the structural extractor tries (phone-data-model.md 8.6).
@@ -507,7 +508,12 @@ func genericWindow(body, name string, want any, recv time.Time, formats []string
 	words := strings.Split(body, " ")
 	for i := range words {
 		for n := 1; n <= max && i+n <= len(words); n++ {
-			raw := strings.TrimRight(strings.Join(words[i:i+n], " "), ".,:;")
+			raw := strings.Join(words[i:i+n], " ")
+			// "on 05-11-26.UPI Ref": the sentence ended without a space (8.5).
+			if at := genericRunOn.FindStringIndex(raw); at != nil {
+				raw = raw[:at[0]+1]
+			}
+			raw = strings.TrimRight(raw, ".,:;")
 			for _, format := range formats {
 				if got, skip, err := Convert(name, TemplateField{Format: format}, raw, 0, len(raw), recv); err == nil && !skip && got == want {
 					return true

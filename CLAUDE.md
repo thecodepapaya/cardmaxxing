@@ -12,7 +12,7 @@ As of 2026-12-24. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Last verified, 2026-12-24:**
 
-- App (2026-12-25, any bank and any card, P34 to P36 and P41, version 0.1.1): 2,927 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 795 screenshots, debug and minified release builds.
+- App (2026-12-25, any bank and any card, P34 to P36 and P41, version 0.1.1): 2,952 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots, debug build (minified release build last checked at `737cc5b`).
 - Server side (2026-12-25, after the duplicate-benefit and lounge-id fixes, P32): scraper 1,450 tests, end-to-end 43 of 43, contract checker 688 (with a database), Go tests, Compose smoke. One production run has succeeded (snapshot v1), before these fixes; they have run against the fake model only.
 - GitHub Actions: CI and CD passed at `a38dbfc`, after the dependency bumps, and the three images were published.
 

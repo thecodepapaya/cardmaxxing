@@ -220,6 +220,33 @@ class AnySenderPipelineTest {
     }
 
     @Test
+    fun `a repeat of a held message is not stored a second time`() = runTest {
+        repeat(3) { n ->
+            val out = pipeline().process(IncomingSms("AD-TDWTRB-S", body, receivedAt.plusSeconds(60L * n)), ParseMode.ON_ARRIVAL)
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), out)
+        }
+        assertEquals(1, store.raws.size)
+    }
+
+    @Test
+    fun `an unreadable message of a third party is dropped before anybody is asked, one that is read is kept`() = runTest {
+        senderIsLearned()
+        resolver.thirdParties += "TDWTRB"
+        structural.result = null
+        val out = pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), out)
+        assertTrue(store.raws.isEmpty() && store.reviews.isEmpty() && backend.requests.isEmpty())
+        assertTrue(consent.previews.isEmpty())
+
+        structural.result = structuralClaims
+        assertTrue(pipeline().process(sms, ParseMode.ON_ARRIVAL) is ParseOutcome.Parsed)
+        // A listed sender is never one, whatever its cards say.
+        resolver.thirdParties += "NWBANK"
+        structural.result = null
+        assertTrue(pipeline().process(sms.copy(senderHeader = "AD-NWBANK-S"), ParseMode.ON_ARRIVAL) is ParseOutcome.Queued)
+    }
+
+    @Test
     fun `a held message stays held through retries and re-parses, and nothing of it is sent`() = runTest {
         structural.result = structuralClaims
         consent.decision = ConsentDecision.ALLOW
@@ -372,8 +399,8 @@ class AnySenderPipelineTest {
     }
 
     @Test
-    fun `the parser code version went up with the payment-side rules`() {
-        assertEquals(3, DefaultParsePipeline.PIPELINE_VERSION)
+    fun `the parser code version went up with the rules for greetings and dispute lines`() {
+        assertEquals(4, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test

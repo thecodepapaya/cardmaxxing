@@ -42,6 +42,10 @@ class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
         data.rawSms.insertIfAbsent(sms)
     }
 
+    override suspend fun discard(id: RawSmsId) {
+        data.rawSms.deleteUnread(id)
+    }
+
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data.reviewQueue.get(id)
 
     override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean =
@@ -174,15 +178,20 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
  * `sender:<KEY>` takes that issuer, merging with the card that already has that identity. So does any other card with
  * a local issuer key (the bank the user typed, or another sender of the same bank) that messages from listed senders of
  * exactly one issuer have reached: it is that bank's card, and does not wait for the next message to say so.
- * True when any card changed.
+ * It also remembers which senders were ever listed, so that a later catalog without one does not take what it reported out
+ * of the totals ("Own reports"). True when any card changed, or that set did.
  */
 suspend fun rekeyForCatalog(data: DataModule, senders: List<Sender>): Boolean {
     val issuers = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+    val promotional = senders.filter { it.kind == SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
     return data.database.withWriteTransaction {
+        val before = data.syncState.listedSenders()
+        val everListed = before - promotional + issuers.keys
+        if (everListed != before) data.syncState.setListedSenders(everListed)
+        var changed = everListed != before
         val local = data.instruments.getAll().filter { IssuerKeys.isLocal(it.issuerId) }
-        if (local.isEmpty()) return@withWriteTransaction false
+        if (local.isEmpty()) return@withWriteTransaction changed
         val reachedBy = data.events.localCardSenders()
-        var changed = false
         for (card in local) {
             val issuer = card.issuerId?.let(IssuerKeys::senderOf)?.let(issuers::get)
                 ?: reachedBy[card.id].orEmpty().mapNotNullTo(HashSet(), issuers::get).singleOrNull()

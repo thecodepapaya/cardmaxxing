@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 
 import android.util.Log
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
@@ -54,6 +55,8 @@ class SmsBacklogProcessor(
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     private val inFlight: InFlightIds = InFlightIds(),
     private val modelAtStart: suspend () -> ModelAtStart? = { null },
+    /** A message that waits for its sender to be confirmed (8.5): trying it again changes nothing. */
+    private val isHeld: (RawSms) -> Boolean = { false },
 ) {
     /**
      * [reparseSenders]: with [reparse], the senders the added or changed templates name, whose structurally parsed
@@ -101,7 +104,7 @@ class SmsBacklogProcessor(
         var reparsed = 0
         if (reparse && !shouldStop()) {
             val ids = LinkedHashSet<RawSmsId>()
-            queries.rawWithStatus(ParseStatus.PENDING, ParseStatus.IN_REVIEW).forEach { ids += it.id }
+            queries.rawWithStatus(ParseStatus.PENDING, ParseStatus.IN_REVIEW).filterNot(isHeld).forEach { ids += it.id }
             val withdrawn = queries.withdrawnTemplateIds()
             if (withdrawn.isNotEmpty()) {
                 queries.rawParsedByTemplates(withdrawn).filter { it.status == ParseStatus.PARSED }.forEach { ids += it.id }
@@ -130,7 +133,7 @@ class SmsBacklogProcessor(
         var retried = 0
         if (!shouldStop()) {
             val ids = LinkedHashSet<RawSmsId>()
-            queries.rawWithStatus(ParseStatus.PENDING).forEach { ids += it.id }
+            queries.rawWithStatus(ParseStatus.PENDING).filterNot(isHeld).forEach { ids += it.id }
             val modelReady = model == null || model.availability == LlmAvailability.AVAILABLE
             queries.openReviewItems(*RETRY_REASONS)
                 .filter { it.reason != ReviewReason.AWAITING_UPLOAD_CONSENT || (modelReady && it.attempts <= maxAttempts) }

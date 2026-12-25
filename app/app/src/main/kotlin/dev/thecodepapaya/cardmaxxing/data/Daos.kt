@@ -51,11 +51,10 @@ interface InstrumentDao {
     @Query("UPDATE instruments SET archived = :archived WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean): Int
 
-    /** Fails on the unique index when another row has the new identity; InstrumentMerger checks first. */
-    @Query("UPDATE instruments SET issuer_id = :issuerId WHERE id = :id")
-    suspend fun setIssuer(id: String, issuerId: String): Int
-
-    /** Plain UPDATE by id, never DELETE-and-INSERT: events reference the row. */
+    /**
+     * Plain UPDATE by id, never DELETE-and-INSERT: events reference the row. Fails on the unique index when another row
+     * has the new identity; InstrumentMerger checks first.
+     */
     @Update
     suspend fun update(entity: InstrumentEntity): Int
 
@@ -123,6 +122,10 @@ interface RawSmsDao {
     /** Who sent the messages and when they came, without their text. */
     @Query("SELECT id, sender_key, received_at FROM raw_sms WHERE id IN (:ids)")
     suspend fun arrivals(ids: List<String>): List<RawSmsArrival>
+
+    /** Only a message nothing was read from: one that is parsed or dismissed stays. */
+    @Query("DELETE FROM raw_sms WHERE id = :id AND status IN (:statuses)")
+    suspend fun delete(id: String, statuses: List<String>): Int
 
     @Query("SELECT * FROM raw_sms ORDER BY received_at, id")
     suspend fun getAll(): List<RawSmsEntity>

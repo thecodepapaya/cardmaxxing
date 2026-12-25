@@ -348,6 +348,13 @@ class MemoryRawSmsStore : RawSmsStore {
         raws.putIfAbsent(sms.id, sms)
     }
 
+    override suspend fun discard(id: RawSmsId) {
+        if (raws[id]?.status in setOf(ParseStatus.PENDING, ParseStatus.IN_REVIEW)) {
+            raws.remove(id)
+            reviews.remove(id)
+        }
+    }
+
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = reviews[id]
 
     override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean {

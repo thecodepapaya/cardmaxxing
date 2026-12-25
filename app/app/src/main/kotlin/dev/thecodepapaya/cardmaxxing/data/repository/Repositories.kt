@@ -141,6 +141,15 @@ class RawSmsRepository(private val db: AppDatabase) {
     suspend fun getAll(): List<RawSms> = dao.getAll().map { it.toModel() }
 
     fun observeCount(): Flow<Int> = dao.observeCount()
+
+    /**
+     * Deletes a message nothing was read from (still PENDING or IN_REVIEW) and its review item. False when it was kept
+     * or unknown. Raw messages are otherwise never deleted (D21): only 8.5 does, for a sender the phone never came to know.
+     */
+    suspend fun deleteUnread(id: RawSmsId): Boolean = db.withWriteTransaction {
+        val unread = listOf(ParseStatus.PENDING, ParseStatus.IN_REVIEW).map { ParseStatus.serializer().dbName(it) }
+        (dao.delete(id.value, unread) == 1).also { if (it) db.reviewQueueDao().delete(id.value) }
+    }
 }
 
 /**
@@ -450,6 +459,15 @@ class SyncStateRepository(private val db: AppDatabase) {
 
     suspend fun setCategoriesOfCatalog(version: Long) = dao.put(SyncStateEntity(KEY_CATEGORIES, version.toString()))
 
+    /** Sender keys a catalog installed here lists or once listed, less those it now calls promotional (8.7, "Own reports"). */
+    suspend fun listedSenders(): Set<String> = keysOf(dao.get(KEY_LISTED_SENDERS))
+
+    fun observeListedSenders(): Flow<Set<String>> = dao.observe(KEY_LISTED_SENDERS).map(::keysOf)
+
+    suspend fun setListedSenders(keys: Set<String>) = dao.put(SyncStateEntity(KEY_LISTED_SENDERS, keys.sorted().joinToString(",")))
+
+    private fun keysOf(value: String?): Set<String> = value?.split(',')?.filterTo(HashSet()) { it.isNotEmpty() }.orEmpty()
+
     /**
      * Writes a row of a message's size or more and deletes it again. Throws when the database cannot be written, for
      * example because the disk is full. A row left by a process killed in between is overwritten by the next check.
@@ -467,6 +485,7 @@ class SyncStateRepository(private val db: AppDatabase) {
         const val KEY_LAST_SYNC = "last_daily_sync_at"
         const val KEY_REVIEW_OFFERED = "review_offered_to_pipeline"
         const val KEY_CATEGORIES = "categories_of_catalog"
+        const val KEY_LISTED_SENDERS = "listed_senders"
     }
 }
 

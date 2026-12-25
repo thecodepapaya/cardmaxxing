@@ -21,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBillingCycleEstimator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
@@ -363,8 +364,8 @@ class RepositoryUiSourceTest {
         catalog.value = FakeData.catalog.copy(senders = senderKeys.map { Sender(it, "nwb", SenderKind.TRANSACTIONAL) })
     }
 
-    /** P34: a shop's own message about a payment the bank also reported is not a second payment. */
-    @Test fun aPaymentASecondSenderAlsoReportedCountsOnce() = runTest(UnconfinedTestDispatcher()) {
+    /** 8.7: on a listed bank's card a shop's own message counts for nothing, whatever limit it states, and the page says so. */
+    @Test fun aSecondSenderAddsNothingToAListedBanksCard() = runTest(UnconfinedTestDispatcher()) {
         val bank = spendFrom(41, FakeData.AURORA, "2026-12-22T10:00:00Z")
         val shop = spendFrom(42, FakeData.AURORA, "2026-12-22T10:00:00Z", balance = BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, Paise(9_000_000)))
         val sms = listOf(
@@ -374,8 +375,47 @@ class RepositoryUiSourceTest {
         // The shop's message came first, but the listed bank's is the one kept.
         val s = source(FakeUiStore(FakeData.instruments, listOf(shop, bank), sms = sms), hooksListing("NWBANK"), backgroundScope)
         assertEquals(listOf(bank.id), s.events.first().map { it.id })
-        // The reading the removed copy carried still reaches the balances.
-        assertEquals(Paise(9_000_000), s.balances.first().single { it.anchor.instrumentId == FakeData.AURORA }.amount)
+        assertTrue(s.balances.first().none { it.anchor.instrumentId == FakeData.AURORA })
+        val told = listOf(CardReporter("NWBANK", listed = true, counts = true, messages = 1), CardReporter("ZZTEST", listed = false, counts = false, messages = 1))
+        assertEquals(mapOf(FakeData.AURORA to told), s.cardReporters.first())
+        // There is nothing for the user to choose on such a card.
+        s.setSenderCounted(FakeData.AURORA, "ZZTEST", true)
+        assertEquals(mapOf(FakeData.AURORA to told), s.cardReporters.first())
+    }
+
+    /** On a card no listed bank reports, the user says which other senders are the bank's; the last one cannot be taken away. */
+    @Test fun theUserSaysWhoElseCounts() = runTest(UnconfinedTestDispatcher()) {
+        val first = spendFrom(41, FakeData.AURORA, "2026-12-22T10:00:00Z")
+        val second = spendFrom(42, FakeData.AURORA, "2026-12-23T10:00:00Z", amount = 9_900)
+        val sms = listOf(message(41, "AD-TDWTRB-S", "TDWTRB", "2026-12-22T10:00:00Z"), message(42, "AD-TDWALT-S", "TDWALT", "2026-12-23T10:00:00Z"))
+        val store = FakeUiStore(FakeData.instruments, listOf(first, second), sms = sms)
+        val hooks = hooksListing()
+        val s = source(store, hooks, backgroundScope)
+        suspend fun counted() = s.events.first().map { it.id }
+        assertEquals(listOf(first.id), counted())
+
+        s.setSenderCounted(FakeData.AURORA, "TDWALT", true)
+        assertEquals(listOf(first.id, second.id), counted())
+        assertEquals("what is stored is worked out again", 1, hooks.refreshes)
+        s.setSenderCounted(FakeData.AURORA, "TDWTRB", false)
+        assertEquals(listOf(second.id), counted())
+        s.setSenderCounted(FakeData.AURORA, "TDWALT", false)
+        s.setSenderCounted(FakeData.AURORA, "NOBODY", true)
+        assertEquals(listOf(second.id), counted())
+        assertEquals(listOf("TDWALT"), store.instrument(FakeData.AURORA)!!.countedSenders)
+    }
+
+    /** N11: a list that no longer names a sender does not take what it reported out of the totals. */
+    @Test fun aSenderALaterListDropsStillCounts() = runTest(UnconfinedTestDispatcher()) {
+        val a = spendFrom(41, FakeData.AURORA, "2026-12-22T10:00:00Z")
+        val b = spendFrom(42, FakeData.AURORA, "2026-12-23T10:00:00Z")
+        val sms = listOf(message(41, "AD-NWBANK-S", "NWBANK", "2026-12-22T10:00:00Z"), message(42, "AD-NWBOLD-S", "NWBOLD", "2026-12-23T10:00:00Z"))
+        val base = FakeUiStore(FakeData.instruments, listOf(a, b), sms = sms)
+        val remembers = object : UiStore by base {
+            override fun observeListedSenders(): Flow<Set<String>> = flowOf(setOf("NWBANK", "NWBOLD"))
+        }
+        assertEquals(listOf(a.id, b.id), source(remembers, hooksListing("NWBANK"), backgroundScope).events.first().map { it.id })
+        assertEquals(listOf(a.id), source(base, hooksListing("NWBANK"), backgroundScope).events.first().map { it.id })
     }
 
     @Test fun twoListedSendersOrMessagesFarApartAreNeverOnePayment() = runTest(UnconfinedTestDispatcher()) {
@@ -386,9 +426,9 @@ class RepositoryUiSourceTest {
         assertEquals(listOf(a.id, b.id), bothListed.events.first().map { it.id })
 
         val far = listOf(message(41, "AD-NWBANK-S", "NWBANK", "2026-12-22T10:00:00Z"), message(42, "VM-ZZTEST-T", "ZZTEST", "2026-12-22T10:10:01Z"))
-        // The second sender stated the card's limit, so it is the bank's too and its report counts.
-        val proven = b.copy(balanceAfter = BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, Paise(9_000_000)))
-        val apart = source(FakeUiStore(FakeData.instruments, listOf(a, proven), sms = far), hooksListing("NWBANK"), backgroundScope)
+        // Neither is listed; the user counted both.
+        val both = FakeData.instruments.map { if (it.id == FakeData.AURORA) it.copy(countedSenders = listOf("NWBANK", "ZZTEST")) else it }
+        val apart = source(FakeUiStore(both, listOf(a, b), sms = far), hooksListing(), backgroundScope)
         assertEquals(listOf(a.id, b.id), apart.events.first().map { it.id })
         // One that never did is nobody's report of this card, however far apart (8.7).
         val shop = source(FakeUiStore(FakeData.instruments, listOf(a, b), sms = far), hooksListing("NWBANK"), backgroundScope)

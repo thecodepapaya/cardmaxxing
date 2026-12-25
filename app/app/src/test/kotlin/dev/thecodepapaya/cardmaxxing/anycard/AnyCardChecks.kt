@@ -52,7 +52,13 @@ suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>,
     val held = (kept as? Kept)?.held.orEmpty()
     val wantRaw = (kept + held).associateBy { Triple(it.header, it.body, it.at) }
     val gotRaw = raws.associateBy { Triple(it.senderHeader, it.body, it.receivedAt) }
-    (wantRaw.keys - gotRaw.keys).forEach { problems += "not stored (${wantRaw.getValue(it).what}): ${it.first} | ${it.second}" }
+    // A sender that counts on none of the cards it wrote about (a second header of a bank nobody listed) is not asked about:
+    // what no rule reads of it is not kept, from when that is known.
+    val reporters = screens().reporters.values.flatten().groupBy { it.senderKey }
+    val dropped = kept.filterTo(HashSet()) { m ->
+        m.effect == Effect.KeptUnread && Triple(m.header, m.body, m.at) !in gotRaw && reporters[m.key]?.none { it.counts } == true
+    }
+    (wantRaw.keys - gotRaw.keys).filter { wantRaw.getValue(it) !in dropped }.forEach { problems += "not stored (${wantRaw.getValue(it).what}): ${it.first} | ${it.second}" }
     (gotRaw.keys - wantRaw.keys).forEach { k ->
         val why = world.messages.firstOrNull { it.header == k.first && it.body == k.second }?.what ?: "not from this world"
         problems += "stored but must not be ($why): ${k.first} | ${k.second}"
@@ -126,16 +132,16 @@ suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>,
         if (learned != expectLearned) problems += "learned senders $learned, want $expectLearned"
     }
     val reviewed = data.reviewQueue.open().mapTo(HashSet()) { it.rawSmsId }
-    val unread = kept.filter { it.effect == Effect.KeptUnread }.size
+    val unread = kept.count { it.effect == Effect.KeptUnread && it !in dropped }
     if (reviewed.size != unread) problems += "${reviewed.size} messages wait for review, want $unread"
     if (uploads.isNotEmpty()) problems += "${uploads.size} messages were sent to the backend"
     return problems
 }
 
-/** Net spend of [kept] this month in [WORLD_TODAY]'s month, as Home's hero states it, with the senders in [listed] on the list of cards. */
-fun spentThisMonth(kept: List<GenMessage>, listed: Set<String> = emptySet()): Paise {
+/** Net spend of [kept] this month in [WORLD_TODAY]'s month, as Home's hero states it, with the stored [cards] and the senders in [listed] on the list of cards. */
+fun spentThisMonth(kept: List<GenMessage>, cards: List<Instrument>, listed: Set<String> = emptySet()): Paise {
     val month = WORLD_TODAY.withDayOfMonth(1)
-    val counted = counted(kept, listed).filter { m -> m.at.indiaDate().let { !it.isBefore(month) && !it.isAfter(WORLD_TODAY) } }
+    val counted = counted(kept, cards, listed).filter { m -> m.at.indiaDate().let { !it.isBefore(month) && !it.isAfter(WORLD_TODAY) } }
     val gross = counted.sumOf { (it.effect as? Effect.Spend)?.amount?.value ?: 0L }
     val refunds = counted.sumOf { (it.effect as? Effect.Refund)?.amount?.value ?: 0L }
     return Paise((gross - refunds).coerceAtLeast(0))
@@ -217,7 +223,8 @@ fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
 fun screenProblems(screens: Screens, world: GenWorld, kept: List<GenMessage>): List<String> {
     val problems = mutableListOf<String>()
     val active = screens.instruments.filterNot { it.archived }
-    val wantSpent = Format.money(spentThisMonth(kept, listed = screens.catalog?.senders.orEmpty().mapTo(HashSet()) { it.key }))
+    val listed = screens.catalog?.senders.orEmpty().mapTo(HashSet()) { it.key }
+    val wantSpent = Format.money(spentThisMonth(kept, screens.instruments, listed))
     if (screens.home.spent?.amount != wantSpent) problems += "Home says ${screens.home.spent?.amount} spent this month, the messages add up to $wantSpent"
     if (screens.home.loading || screens.home.error != null) problems += "Home did not load: ${screens.home.error}"
     if (screens.cards.loading || screens.cards.error) problems += "Cards did not load"
@@ -251,7 +258,7 @@ fun screenProblems(screens: Screens, world: GenWorld, kept: List<GenMessage>): L
     screens.home.benefitTotals.flatMap { it.byCard }.filter { it.instrumentId !in matched }.forEach { problems += "Home counts a benefit on a card nobody matched: ${it.instrumentId.value}" }
 
     // Bills: the due date a bank stated is the one Home shows for that card.
-    val stated: Map<GenCard, LocalDate> = kept.mapNotNull { m ->
+    val stated: Map<GenCard, LocalDate> = counted(kept, screens.instruments, listed).mapNotNull { m ->
         when (val e = m.effect) {
             is Effect.Statement -> e.dueDate?.let { m.card!! to it }
             is Effect.Due -> m.card!! to e.dueDate

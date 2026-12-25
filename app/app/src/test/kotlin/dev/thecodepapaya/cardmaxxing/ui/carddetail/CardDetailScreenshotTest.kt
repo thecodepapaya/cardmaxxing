@@ -70,6 +70,22 @@ class CardDetailScreenshotTest : ScreenshotTest() {
         composeRule.onAllNodesWithText("Add its bank and name.").assertCountEquals(1)
     }
 
+    /** Two more senders name the card: one row each, and the user can count one. */
+    @Test fun otherSenders() {
+        shot("other_senders", 1500, any.otherSenders)
+        composeRule.onAllNodesWithText("Count").assertCountEquals(2)
+    }
+
+    @Test fun otherSenderCounted() = shot("other_sender_counted", 1400, any.otherSenderCounted)
+
+    /** The bank's own sender is on the list: told, with nothing to choose. */
+    @Test fun otherSendersListedBank() {
+        shot("other_senders_listed_bank", 1400, any.otherSendersListedBank)
+        composeRule.onAllNodesWithText("Count").assertCountEquals(0)
+    }
+
+    @Test fun tightOtherSenders() = captureTight("carddetail_other_senders", heightDp = 2000) { CardDetailScreen(any.otherSenders, onBack = {}) }
+
     @Test fun typedBankNoList() = shot("typed_bank_no_list", 1000, any.typedBankNoList)
 
     /** "Card details" for a credit card of a bank the user typed: every field. */

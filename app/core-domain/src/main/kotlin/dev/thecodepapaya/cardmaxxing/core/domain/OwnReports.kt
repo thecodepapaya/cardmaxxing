@@ -1,71 +1,79 @@
 package dev.thecodepapaya.cardmaxxing.core.domain
 
-import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
-import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
-import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
-import dev.thecodepapaya.cardmaxxing.core.model.Refund
-import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
 import java.time.Instant
 
+/** One sender whose messages gave a card events. [counts] is false when none of them is in any total, balance or bill. */
+data class CardReporter(val senderKey: String, val listed: Boolean, val counts: Boolean, val messages: Int)
+
 /**
- * Whose word counts for the money on a card (phone-data-model.md 8.7, "Own reports", P41). Any business can send a
- * message that names the user's card: a shop, a telecom, an insurer, a bill-payment app. Only the card's bank knows
- * what moved on it, and its messages show that: per instrument, spends, refunds, payments received, fees and balances
- * count only from
+ * Whose word counts for a card (phone-data-model.md 8.7, "Own reports", P41). Any business can send a message that names
+ * the user's card: a shop, a telecom, an insurer, a bill-payment app. Only the card's bank knows what moved on it. So per
+ * instrument the events of these senders count, and nobody else's:
  *
- * 1. a sender the installed catalog lists, or one that has *proven itself on that card*: a message of its own about it
- *    stated the available balance or the available credit limit, which nobody but the bank knows;
- * 2. where there is neither, the one sender with the most such events on the card (then the earliest message, then
- *    the key), so a bank that never states a balance is still read, and a second sender never adds to it.
+ * 1. when a sender the catalog lists has reported on it: the listed senders, only they, whatever the others say;
+ * 2. else the senders the card names ([Instrument.countedSenders], what the user chose on Card detail); with none named,
+ *    the sender the card was found from (its `sender:<KEY>` issuer key);
+ * 3. else, on a card added by hand, the sender of the earliest message about it.
  *
- * Bills, due reminders and everything else that moves no money stay, and so do events entered by hand and events whose
- * message is unknown. Nothing is deleted: the events of a sender that proves itself later count from then on, the
- * earlier ones included. Pure; the result does not depend on the order of [events].
+ * How many messages a sender sent, what they state and what arrives later change nothing, except that a listed sender's
+ * first message decides for good. Every kind of event follows this, bills included. Events entered by hand and events
+ * whose message is unknown always count. Nothing is deleted. Pure; the result does not depend on the order of the events.
  */
 object OwnReports {
     private class Sender(val key: String) {
-        var trusted = false
-        var events = 0
-        var first: Instant = Instant.MAX
+        var listed = false
+        val arrivals = HashSet<Instant>()
+        val first: Instant get() = arrivals.min()
+    }
+
+    /** Every sender with an event on each instrument: those that count first, then by first message. */
+    fun reporters(
+        events: List<Event>,
+        instruments: List<Instrument>,
+        originOf: (EventId) -> EventOrigin?,
+    ): Map<InstrumentId, List<CardReporter>> {
+        val senders = HashMap<InstrumentId, HashMap<String, Sender>>()
+        for (e in events) {
+            val origin = originOf(e.id) ?: continue
+            val sender = senders.getOrPut(e.instrumentId) { HashMap() }.getOrPut(origin.senderKey) { Sender(origin.senderKey) }
+            sender.listed = sender.listed || origin.listed
+            sender.arrivals += origin.receivedAt
+        }
+        val cards = instruments.associateBy { it.id }
+        return senders.mapValues { (id, all) ->
+            val inOrder = all.values.sortedWith(compareBy({ it.first }, { it.key }))
+            val counted = counted(cards[id], inOrder)
+            inOrder.map { CardReporter(it.key, it.listed, it.key in counted, it.arrivals.size) }.sortedByDescending { it.counts }
+        }
+    }
+
+    private fun counted(card: Instrument?, inOrder: List<Sender>): Set<String> {
+        val listed = inOrder.filter { it.listed }.mapTo(HashSet()) { it.key }
+        if (listed.isNotEmpty()) return listed
+        val own = card?.countedSenders.orEmpty().ifEmpty { listOfNotNull(card?.issuerId?.let(IssuerKeys::senderOf)) }
+        return inOrder.map { it.key }.filterTo(HashSet()) { it in own }.ifEmpty { setOf(inOrder.first().key) }
     }
 
     /** The ids of the events in [events] that do not count. */
-    fun notCounted(events: List<Event>, originOf: (EventId) -> EventOrigin?): Set<EventId> {
-        class From(val event: Event, val sender: Sender)
-
-        val senders = HashMap<InstrumentId, HashMap<String, Sender>>()
-        val money = ArrayList<From>()
-        for (e in events) {
-            if (!movesMoney(e)) continue
-            val origin = originOf(e.id) ?: continue
-            val sender = senders.getOrPut(e.instrumentId) { HashMap() }.getOrPut(origin.senderKey) { Sender(origin.senderKey) }
-            sender.trusted = sender.trusted || origin.listed || provesTheCard(e)
-            sender.events++
-            sender.first = minOf(sender.first, origin.receivedAt)
-            money += From(e, sender)
-        }
-        val counted = HashSet<Sender>()
-        for (all in senders.values) {
-            val trusted = all.values.filter { it.trusted }
-            counted += trusted.ifEmpty { listOf(all.values.minWith(compareBy<Sender>({ -it.events }, { it.first }, { it.key }))) }
-        }
-        return money.filter { it.sender !in counted }.mapTo(HashSet()) { it.event.id }
+    fun notCounted(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Set<EventId> {
+        val left = reporters(events, instruments, originOf).mapValues { (_, all) -> all.filterNot { it.counts }.mapTo(HashSet()) { it.senderKey } }
+        return events.filter { e -> originOf(e.id)?.senderKey.let { it != null && it in left.getValue(e.instrumentId) } }.mapTo(HashSet()) { it.id }
     }
 
-    private fun movesMoney(e: Event): Boolean =
-        e is Spend || e is Refund || e is PaymentReceived || e is FeeCharged || e is BalanceUpdate
-
-    private fun provesTheCard(e: Event): Boolean =
-        e.reading?.kind.let { it == BalanceKind.AVAILABLE_BALANCE || it == BalanceKind.AVAILABLE_CREDIT_LIMIT }
+    /** True when [senderKey] has reported on cards and counts on none of them: a third party, as far as the phone can tell. */
+    fun countsNowhere(senderKey: String, events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Boolean {
+        val own = reporters(events, instruments, originOf).values.flatten().filter { it.senderKey == senderKey }
+        return own.isNotEmpty() && own.none { it.counts }
+    }
 }
 
 /**
@@ -79,7 +87,7 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
      * [OwnReports] leaves out is in neither [DedupResult.kept] nor there.
      */
     fun of(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): DedupResult {
-        val notCounted = OwnReports.notCounted(events, originOf)
+        val notCounted = OwnReports.notCounted(events, instruments, originOf)
         val own = if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }
         val once = upi.dedupe(own, instruments)
         val cross = crossSender?.dedupe(once.kept, originOf) ?: return once

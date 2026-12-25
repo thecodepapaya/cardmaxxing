@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DerivedViewsRefresherTest {
@@ -65,11 +66,11 @@ class DerivedViewsRefresherTest {
     private fun refresher(store: MemoryDerivedStore, listed: Set<String>) = DerivedViewsRefresher(
         store, DefaultUpiDeduplicator(), DefaultBalanceTracker(),
         crossSender = dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator(),
-        isListed = { it in listed },
+        listedSenders = { listed },
     )
 
     @Test
-    fun `a payment a shop also reported is marked, keeping the listed bank's copy and the shop's balance reading`() = runTest {
+    fun `a payment a shop also reported adds nothing, not even its balance reading, on a listed bank's card`() = runTest {
         val creditCard = card("4821")
         val fromShop = cardSpend("shop", creditCard, balance = 4_000_000)
         val fromBank = cardSpend("bank", creditCard)
@@ -81,8 +82,31 @@ class DerivedViewsRefresherTest {
 
         refresher(store, listed = setOf(SENDER_KEY)).refresh()
 
-        assertEquals(mapOf(fromShop.id to fromBank.id), store.duplicates)
+        assertEquals(emptyMap<EventId, EventId>(), store.duplicates)
+        assertTrue(store.anchors.isEmpty())
+    }
+
+    @Test
+    fun `a payment two counted senders reported is marked, and both balance readings are used`() = runTest {
+        val creditCard = card("4821").copy(countedSenders = listOf("TDWTRB", "TDWALT"))
+        val first = cardSpend("one", creditCard, balance = 4_000_000)
+        val second = cardSpend("two", creditCard)
+        val store = MemoryDerivedStore(listOf(creditCard), listOf(first, second))
+        store.arrivals = mapOf(RawSmsId("one") to Arrival("TDWTRB", T0), RawSmsId("two") to Arrival("TDWALT", T0.plusSeconds(120)))
+
+        refresher(store, listed = emptySet()).refresh()
+
+        assertEquals(mapOf(second.id to first.id), store.duplicates)
         assertEquals(Paise(4_000_000), store.anchors.single().amount)
+    }
+
+    @Test
+    fun `a sender that counts on no card is told apart from one with no card yet`() = runTest {
+        val creditCard = card("4821")
+        val store = MemoryDerivedStore(listOf(creditCard), listOf(cardSpend("shop", creditCard), cardSpend("bank", creditCard)))
+        store.arrivals = mapOf(RawSmsId("shop") to Arrival("ACMEST", T0), RawSmsId("bank") to Arrival(SENDER_KEY, T0.plusSeconds(120)))
+        val r = refresher(store, listed = setOf(SENDER_KEY))
+        assertEquals(listOf(true, false, false), listOf("ACMEST", SENDER_KEY, "NEWBNK").map { r.reportsNoCard(it) })
     }
 
     @Test

@@ -120,9 +120,10 @@ class AnyBankWiringTest {
     private suspend fun counted(): List<Event> {
         val senders = data.rawSms.getAll().associate { it.id to it }
         val events = data.events.getAll()
+        val listed = data.syncState.listedSenders()
         val source = events.associate { it.id to (it.source as EventSource.Sms).rawSmsId }
         return CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(events, cards()) { id ->
-            senders.getValue(source.getValue(id)).let { EventOrigin(it.senderKey, sms.senders.isListed(it.senderKey), it.receivedAt) }
+            senders.getValue(source.getValue(id)).let { EventOrigin(it.senderKey, it.senderKey in listed, it.receivedAt) }
         }.kept
     }
 
@@ -160,7 +161,7 @@ class AnyBankWiringTest {
         assertEquals(InstrumentKind.CREDIT_CARD to "4321", card.kind to card.last4)
         assertTrue(card.needsAnswer)
         val events = data.events.getAll().map { it as Spend }
-        assertEquals("the held messages were read with it", listOf(64050L, 64050L, 125000L), events.map { it.amount.value }.sorted())
+        assertEquals("the held message was read with it, and its repeat was not stored", listOf(64050L, 125000L), events.map { it.amount.value }.sorted())
         assertEquals(setOf(card.id), events.map { it.instrumentId }.toSet())
         assertEquals(setOf("TDWTRB"), data.learnedSenders.keys())
         assertEquals("the key is stored normalised, as the screens read it", setOf("TDWTRB"), data.rawSms.getAll().map { it.senderKey }.toSet())
@@ -303,7 +304,10 @@ class AnyBankWiringTest {
 
         assertEquals("the shop's messages did not invent a second card", 1, cards().size)
         assertEquals(5, data.events.getAll().size)
-        assertEquals("only the bank knows the card's limit, so it is the bank", setOf("TDWTRB"), counted().map { senderOf(it) }.toSet())
+        assertEquals("the card was found from the shop, and nothing the bank sends changes that by itself", listOf(64050L, 88000L), counted().map { (it as Spend).amount.value }.sorted())
+        // Card detail: the user counts the bank and stops counting the shop.
+        data.instruments.update(cards().single().id) { it.copy(countedSenders = listOf("TDWTRB")) }
+        assertEquals(setOf("TDWTRB"), counted().map { senderOf(it) }.toSet())
         assertEquals(listOf(9900L, 64050L, 125000L), counted().map { (it as Spend).amount.value }.sorted())
     }
 
@@ -313,7 +317,7 @@ class AnyBankWiringTest {
         arrive("Rs 880.00 paid using Credit Card XX4321 at ACME STORE. Thank you for shopping with us.", shop, at(1))
         arrive("Rs 70.00 paid using Credit Card XX4321 at ACME STORE. Thank you for shopping with us.", shop, at(2))
         arriveBoth(at(3))
-        assertEquals("nobody proved to be the bank: the one that reports most", setOf("VM-ACMEST-S"), data.rawSms.getAll().filter { it.senderKey == senderOf(counted().first()) }.map { it.senderHeader }.toSet())
+        assertEquals("nobody said which is the bank: the one the card was found from", setOf("VM-ACMEST-S"), data.rawSms.getAll().filter { it.senderKey == senderOf(counted().first()) }.map { it.senderHeader }.toSet())
 
         catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
         catalogVersion = 1
@@ -346,6 +350,58 @@ class AnyBankWiringTest {
         sendAll(200)
         assertEquals(1, data.events.getAll().size)
         assertEquals(1, data.rawSms.getAll().size)
+    }
+
+    @Test
+    fun `a held message waits 45 days for a second one, then it is deleted`() = runBlocking {
+        arrive(spend)
+        catalogSenders = listOf(Sender("NWBANK", "northwind", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        // Waiting too, but its sender is known: that is work left over, not a stranger's message.
+        data.rawSms.insertIfAbsent(rawSms("known", ParseStatus.PENDING).copy(senderHeader = "AD-NWBANK-S", senderKey = "NWBANK", receivedAt = T0))
+        sms.directoryChanged()
+        fun held(at: Instant) = HeldMessages(sms.queries, sms.senders.filter, sms.inFlight, data.rawSms::deleteUnread, java.time.Clock.fixed(at, java.time.ZoneOffset.UTC))
+
+        assertEquals(0, held(T0.plus(HeldMessages.KEPT_FOR)).expire())
+        assertEquals(2, data.rawSms.getAll().size)
+        assertEquals(1, held(T0.plus(HeldMessages.KEPT_FOR).plusSeconds(1)).expire())
+        assertEquals(listOf("known"), data.rawSms.getAll().map { it.id.value })
+    }
+
+    @Test
+    fun `the daily batch leaves a held message alone and deletes an old one`() = runBlocking {
+        arrive(spend, at = Instant.now().minusSeconds(3_600))
+        arrive(spend.replace("4321", "8765"), "AD-MRDNBK-S", Instant.now().minus(java.time.Duration.ofDays(46)))
+        val waiting = data.rawSms.getAll().single { it.senderKey == "TDWTRB" }
+
+        val report = sms.runBacklog(reparse = true, canReadInbox = false, shouldStop = { false })
+
+        assertEquals("nothing to try again", 0, report.reparsed + report.retried)
+        assertEquals(listOf(waiting), data.rawSms.getAll())
+        assertTrue(cards().isEmpty() && uploads.isEmpty())
+    }
+
+    @Test
+    fun `what cannot be read of a sender that counts on no card is not kept, and nobody is asked about it`() = runBlocking {
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        arrive(spend)
+        arrive(shopCopy, shop, at(1))
+        arrive(shopCopy.replace("640.50", "880.00"), shop, at(2))
+        assertEquals("the shop is known now, and counts for nothing", setOf("TDWTRB"), counted().map { senderOf(it) }.toSet())
+        val before = data.rawSms.getAll()
+
+        val unreadable = "Late payment fee of Rs 99.00 charged on Credit Card XX4321."
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), arrive(unreadable, shop, at(3)))
+
+        assertEquals(before, data.rawSms.getAll())
+        assertTrue(data.reviewQueue.open().isEmpty() && uploads.isEmpty())
+        // The same words from the bank are the user's to see.
+        assertTrue(arrive(unreadable, at = at(4)) is ParseOutcome.Queued)
+        // Nor does a shop's reminder become a bill on the bank's card.
+        arrive(reminder.replace("Tidewater Bank: p", "P"), shop, at(5))
+        assertTrue(counted().none { it is dev.thecodepapaya.cardmaxxing.core.model.DueReminder })
     }
 
     @Test

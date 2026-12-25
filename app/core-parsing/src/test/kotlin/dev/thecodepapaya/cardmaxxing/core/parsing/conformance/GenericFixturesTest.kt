@@ -278,9 +278,9 @@ class GenericFixturesTest {
 
     @Test
     fun `the matrix is the one G1 generated`() {
-        assertEquals(733, cases.size)
+        assertTrue(cases.size >= 880, "${cases.size} cases")
         assertEquals(
-            setOf("amounts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "other-side", "transactions", "unanswerable"),
+            setOf("amounts", "bank-alerts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "other-side", "transactions", "unanswerable"),
             cases.map { it.group }.toSet(),
         )
         assertEquals(cases.size, cases.map { it.id }.toSet().size, "ids are unique")
@@ -468,7 +468,7 @@ class GenericFixturesTest {
     @Test
     fun `property 3 - a negative never yields an event, in any mode and wherever its key is known`() {
         val negatives = cases.filter { it.group == "negatives" }
-        assertEquals(92, negatives.size)
+        assertEquals(89, negatives.size)
         val wrong = negatives.flatMap { c ->
             // "Not you? Call 90000 00001" refuses a sender nobody knows; a bank already known may write it.
             val standings = if (c.callsToAction()) listOf("none") else listOf("listed", "template", "learned", "none")

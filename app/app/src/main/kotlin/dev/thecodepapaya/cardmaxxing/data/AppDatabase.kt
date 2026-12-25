@@ -72,6 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "`credit_limit` INTEGER",
                     "`due_day_override` INTEGER",
                     "`declined_product_ids` TEXT NOT NULL DEFAULT '[]'",
+                    "`counted_senders` TEXT NOT NULL DEFAULT '[]'",
                 ).forEach { column -> connection.execSQL("ALTER TABLE `instruments` ADD COLUMN $column") }
                 connection.execSQL(
                     "CREATE TABLE IF NOT EXISTS `learned_senders` (`key` TEXT NOT NULL, `first_seen_at` INTEGER NOT NULL, " +

@@ -16,8 +16,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -34,60 +37,91 @@ class OwnReportsTest {
         return this
     }
 
-    private fun counted(vararg events: Event): List<Event> {
-        val out = OwnReports.notCounted(events.toList()) { origins[it] }
-        assertEquals(out, OwnReports.notCounted(events.reversed()) { origins[it] }, "the order of the input does not matter")
+    /** A card found from TDWTRB's messages, whoever else writes about it. */
+    private val found = instrument(CARD).copy(issuerId = IssuerKeys.forSender("TDWTRB"))
+    /** A card typed in by hand: its key names no sender. */
+    private val byHand = instrument(CARD).copy(issuerId = IssuerKeys.forTypedBank("Tidewater"))
+
+    private fun counted(card: Instrument, vararg events: Event): List<Event> {
+        val out = OwnReports.notCounted(events.toList(), listOf(card)) { origins[it] }
+        assertEquals(out, OwnReports.notCounted(events.reversed(), listOf(card)) { origins[it] }, "the order of the input does not matter")
         return events.filter { it.id !in out }
     }
 
     @Test
-    fun `on a card its listed bank reports, another sender adds no money, whichever type and however often`() {
+    fun `on a card its listed bank reports, another sender adds no money, whichever type, however often and whatever limit it states`() {
         val bank = spend(CARD, day, rupees(599)).from("NWBANK", listed = true)
         val others = (1..5).flatMap {
             listOf(
-                spend(CARD, day, rupees(599)).from("FLYTEL", it), refund(CARD, day, rupees(599)).from("FLYTEL", it),
+                spend(CARD, day, rupees(599), balanceAfter = limit).from("FLYTEL", it), refund(CARD, day, rupees(599)).from("FLYTEL", it),
                 payment(CARD, day, rupees(599)).from("FLYTEL", it), fee(CARD, day, rupees(10)).from("FLYTEL", it),
+                statement(CARD, day, total = rupees(599)).from("FLYTEL", it), balance(CARD, day, BalanceKind.AVAILABLE_CREDIT_LIMIT, rupees(4)).from("FLYTEL", it),
             )
         }
-        assertEquals(listOf(bank), counted(bank, *others.toTypedArray()))
+        for (card in listOf(found, byHand, found.copy(countedSenders = listOf("FLYTEL")))) assertEquals(listOf(bank), counted(card, bank, *others.toTypedArray()))
     }
 
     @Test
-    fun `a sender that stated the available limit or balance on the card counts, before and after it did`() {
-        val listed = spend(CARD, day, rupees(1)).from("NWBANK", listed = true)
-        val before = spend(CARD, day, rupees(2)).from("TDWTRB", 1)
-        val proof = spend(CARD, day, rupees(3), balanceAfter = limit).from("TDWTRB", 2)
-        val account = balance(BANK, day, BalanceKind.AVAILABLE_BALANCE, rupees(4)).from("TDWBNK", 3)
-        val sameAccount = payment(BANK, day, rupees(5)).from("TDWBNK", 4)
-        val all = arrayOf(listed, before, proof, account, sameAccount)
-        assertEquals(all.toList(), counted(*all))
+    fun `two listed senders of a bank both count`() {
+        val a = spend(CARD, day, rupees(1)).from("NWBANK", listed = true)
+        val b = spend(CARD, day, rupees(2)).from("NWBALT", 1, listed = true)
+        assertEquals(listOf<Event>(a, b), counted(byHand, a, b))
     }
 
     @Test
-    fun `proof on one card says nothing about another, and an amount owed proves nothing`() {
-        val proof = spend(CARD, day, rupees(3), balanceAfter = limit).from("TDWTRB")
-        val bank = spend(CARD2, day, rupees(1)).from("NWBANK", listed = true)
-        val other = spend(CARD2, day, rupees(2), balanceAfter = BalanceReading(BalanceKind.OUTSTANDING, rupees(9))).from("TDWTRB")
-        assertEquals(listOf<Event>(proof, bank), counted(proof, bank, other))
+    fun `the sender a card was found from counts, and nothing another sends later changes that`() {
+        val bank = (1..2).map { spend(CARD, day, rupees(it.toLong())).from("TDWTRB", 50 + it) }
+        val shop = (1..9).map { spend(CARD, day, rupees(it.toLong()), balanceAfter = limit).from("LKSHOR", it) }
+        for (n in 0..shop.size) assertEquals(bank, counted(found, *(shop.take(n) + bank).toTypedArray()), "$n of the shop's")
     }
 
     @Test
-    fun `with no trusted sender the one with the most events counts, then the earliest, then the key`() {
-        val bank = (1..3).map { spend(CARD, day, rupees(it.toLong())).from("TDWTRB", 5 + it) }
-        val shop = (1..2).map { spend(CARD, day, rupees(it.toLong())).from("LKSHOR", it) }
-        assertEquals(bank, counted(*(shop + bank).toTypedArray()))
-        assertEquals(shop.take(1), counted(shop[0], bank[0]))
+    fun `a second header counts once the user says so, and stops when they take it back`() {
+        val a = spend(CARD, day, rupees(1)).from("TDWTRB")
+        val b = spend(CARD, day, rupees(2)).from("TDWBNK", 1)
+        assertEquals(listOf<Event>(a), counted(found, a, b))
+        assertEquals(listOf<Event>(a, b), counted(found.copy(countedSenders = listOf("TDWTRB", "TDWBNK")), a, b))
+        // A shop's message came first and made the card: the user can hand it to the bank.
+        assertEquals(listOf<Event>(b), counted(found.copy(countedSenders = listOf("TDWBNK")), a, b))
+        // Whoever the user named has no message on this phone (any more): the first sender, never nobody.
+        assertEquals(listOf<Event>(a), counted(found.copy(countedSenders = listOf("GONE")), a, b))
+    }
+
+    @Test
+    fun `on a card added by hand the first message's sender counts, then the key decides`() {
+        val shop = spend(CARD, day, rupees(1)).from("LKSHOR", 1)
+        val bank = (1..5).map { spend(CARD, day, rupees(it.toLong())).from("TDWTRB", 1 + it) }
+        assertEquals(listOf<Event>(shop), counted(byHand, shop, *bank.toTypedArray()))
         val a = spend(CARD, day, rupees(1)).from("TDWBNK", 1)
-        val b = spend(CARD, day, rupees(1)).from("TDWTRB", 1)
-        assertEquals(listOf(a), counted(a, b))
+        assertEquals(listOf(a), counted(byHand, a, spend(CARD, day, rupees(1)).from("TDWTRB", 1)))
     }
 
     @Test
-    fun `bills, manual events and events whose message is unknown stay`() {
+    fun `bills follow the same rule, and manual events and events whose message is unknown stay`() {
         val bank = spend(CARD, day, rupees(1)).from("NWBANK", listed = true)
         val bill = statement(CARD, day, total = rupees(900)).from("LKSHOR")
-        val byHand = spend(CARD, day, rupees(2))
-        assertEquals(listOf(bank, bill, byHand), counted(bank, bill, byHand))
+        val typed = spend(CARD, day, rupees(2))
+        assertEquals(listOf(bank, typed), counted(byHand, bank, bill, typed))
+        assertEquals(listOf(bill, typed), counted(byHand, bill, typed), "alone, it is what the phone knows")
+    }
+
+    @Test
+    fun `who reports is told per card, and a third party counts nowhere`() {
+        val events = listOf(
+            spend(CARD, day, rupees(1)).from("LKSHOR"), spend(CARD, day, rupees(1)).from("LKSHOR", 1), spend(CARD, day, rupees(1)).from("TDWTRB", 2),
+            spend(CARD2, day, rupees(1)).from("TDWTRB", 3),
+        )
+        val cards = listOf(found, instrument(CARD2).copy(issuerId = IssuerKeys.forSender("LKSHOR")))
+        assertEquals(
+            mapOf(
+                CARD to listOf(CardReporter("TDWTRB", listed = false, counts = true, messages = 1), CardReporter("LKSHOR", listed = false, counts = false, messages = 2)),
+                CARD2 to listOf(CardReporter("TDWTRB", listed = false, counts = true, messages = 1)),
+            ),
+            OwnReports.reporters(events, cards) { origins[it] },
+        )
+        assertTrue(OwnReports.countsNowhere("LKSHOR", events, cards) { origins[it] })
+        assertFalse(OwnReports.countsNowhere("TDWTRB", events, cards) { origins[it] })
+        assertFalse(OwnReports.countsNowhere("NOBODY", events, cards) { origins[it] }, "a sender with no card yet may be a bank")
     }
 
     @Test
@@ -102,10 +136,10 @@ class OwnReportsTest {
     }
 
     @Test
-    fun `two proven senders reporting one payment still count it once`() {
+    fun `two senders that both count and report one payment still count it once`() {
         val a = spend(CARD, day, rupees(250), balanceAfter = limit, id = "a").from("TDWTRB", 1)
         val b = spend(CARD, day, rupees(250), balanceAfter = limit, id = "b").from("TDWBNK", 3)
-        val result = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(a, b), listOf(instrument(CARD))) { origins[it] }
+        val result = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(a, b), listOf(found.copy(countedSenders = listOf("TDWTRB", "TDWBNK")))) { origins[it] }
         assertEquals(listOf<Event>(a), result.kept)
         assertEquals(mapOf(b.id to a.id), result.duplicateOf)
         assertEquals(1, result.readingsFromRemoved.size)

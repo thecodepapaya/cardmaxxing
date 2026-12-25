@@ -36,15 +36,15 @@ object Lexicon {
     private const val FOREIGN_CODES = "usd|eur|gbp|aed|sgd|jpy|aud|cad|chf|sar|qar|thb|myr|hkd|cny"
     private const val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
 
-    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)\.?|₹) ?($NUM)""")
+    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?($NUM)""")
     private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:inr|rs)(?![a-z])|₹)(?! ?[0-9])""")
     private val FOREIGN_BEFORE = Regex("""(?:(?<![a-z0-9])(?:$FOREIGN_CODES)|[$€£¥]) ?($NUM)""")
     private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:$FOREIGN_CODES)(?![a-z])|[$€£¥])(?! ?[0-9])""")
     private val LOOSE_MONEY =
-        Regex("""(?:\brs\.?|\binr|₹|\busd|\beur|\bgbp|\baed) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b)""")
+        Regex("""(?:\brs[.:]?|\binr[.:]?|₹|\busd|\beur|\bgbp|\baed) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b)""")
 
     /**
-     * Rupee figures (8.5 item 1): `rs`, `rs.`, `inr` or `₹` next to a number, mark first or number first, in text
+     * Rupee figures (8.5 item 1): `rs`, `rs.`, `rs:`, `inr` or `₹` next to a number, mark first or number first, in text
      * order. A number that sits between two marks ("XX4321 INR 500") belongs to the mark before it.
      */
     fun money(folded: String): List<Money> = figures(folded, INR_BEFORE, INR_AFTER)
@@ -99,11 +99,11 @@ object Lexicon {
 
     enum class InstrumentWordKind { CARD, ACCOUNT }
 
-    /** "card", "cc" (card) or "a/c", "ac", "acct", "account" (account). */
+    /** "card", "cc" (card) or "a/c", "ac", "acct", "account" (account). A "credit card a/c" is a card. */
     data class InstrumentWord(val range: IntRange, val kind: InstrumentWordKind)
 
-    private val CARD_WORD = Regex("""(?<![a-z0-9])(?:cards?|cc)(?![a-z0-9])""")
-    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?:a/c|ac|acct|accounts?)(?![a-z0-9])""")
+    private val CARD_WORD = Regex("""(?<![a-z0-9])(?:(?:credit|debit)?cards?|cc)(?![a-z0-9])""")
+    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?<!credit card )(?:a/c|ac|acct|accounts?)(?:(?![a-z0-9])|(?=x+[0-9]))""")
 
     /** Card and account words, in text order. */
     fun instrumentWords(folded: String): List<InstrumentWord> =
@@ -116,7 +116,7 @@ object Lexicon {
     data class MaskedTail(val range: IntRange, val digits: IntRange)
 
     // A mask is `x`, `*` or `•` (one or more), or two or more dots; one dot is a decimal point or a full stop.
-    private val MASK_TAIL = Regex("""(?:(?<![a-z])x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])""")
+    private val MASK_TAIL = Regex("""(?:(?:(?<![a-z])|(?<=a/c)|(?<=acct))x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])""")
     private val ENDING_TAIL = Regex("""\bending(?: with| in)? ([0-9]{3,18})(?![0-9])""")
 
     /**
@@ -142,7 +142,7 @@ object Lexicon {
         /** "limit", "lmt", with or without "avl", "available", "credit". */
         LIMIT,
 
-        /** "avl" or "available" with neither word after it. */
+        /** "avl" or "available" with neither word after it, or with "amt" or "amount". */
         AVAILABLE,
         OUTSTANDING,
 
@@ -156,15 +156,15 @@ object Lexicon {
     /** [available] is true when the label says "avl", "avbl", "avail" or "available". */
     data class LabelHit(val range: IntRange, val label: Label, val available: Boolean)
 
-    private const val AVL = """(?:avl|avbl|avail|available)\.?"""
+    private const val AVL = """(?:avlbl|avl|avbl|available|avail)\.?"""
     private val AVAILABLE_WORD = Regex("""\b$AVL""")
     private val LABELS = listOf(
         Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: (?:due|payable))?"""),
         Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due|(?:amt\b\.?|amount) due)\b"""),
         Label.OUTSTANDING to Regex("""\b(?:total )?outstanding\b"""),
-        Label.LIMIT to Regex("""\b(?:$AVL )?(?:(?:credit|cr\.?) )?(?:limit|lmt)\b"""),
-        Label.BALANCE to Regex("""\b(?:(?:$AVL|closing|current|ledger|clear) )?(?:bal|balance)\b"""),
-        Label.AVAILABLE to AVAILABLE_WORD,
+        Label.LIMIT to Regex("""\b(?:$AVL ?)?(?:(?:credit|cr\.?) )?(?:limit|lmt)\b"""),
+        Label.BALANCE to Regex("""\b(?:(?:$AVL|closing|current|ledger|clear|total) ?)?(?:bal|balance)\b"""),
+        Label.AVAILABLE to Regex("""\b$AVL(?: (?:amt|amount)\b)?"""),
     )
 
     /** Balance and bill labels, in text order, longest reading first, never overlapping. */
@@ -182,12 +182,12 @@ object Lexicon {
 
     // ------------------------------------------------------------------------------------------------ sentences
 
-    private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acct", "ref", "txn")
+    private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acct", "ref", "txn", "avl", "bal")
 
     /**
-     * Sentences (8.5): one ends at `.`, `!` or `?` followed by a space or the end. A dot inside a number, or after
-     * `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn` or a single letter ("w.e.f."), does not end one. Each
-     * range runs from the first character that is not a space to the closing mark, so the ranges cover the text
+     * Sentences (8.5): one ends at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit
+     * and a letter. A dot inside a number, or after `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn`, `avl`, `bal` or
+     * a single letter ("w.e.f."), does not end one. Each range runs from the first character that is not a space to the closing mark, so the ranges cover the text
      * except the spaces between them. Blank text gives no sentence.
      */
     fun sentences(folded: String): List<IntRange> {
@@ -202,7 +202,9 @@ object Lexicon {
         for (i in folded.indices) {
             val c = folded[i]
             if (c != '.' && c != '!' && c != '?') continue
-            if (i + 1 < folded.length && folded[i + 1] != ' ') continue
+            // "on 24-12-26.Not you?", "Rs.500.Avl bal": many banks leave the space out.
+            val runsOn = c == '.' && i > 0 && folded[i - 1] in '0'..'9' && i + 1 < folded.length && folded[i + 1] in 'a'..'z'
+            if (i + 1 < folded.length && folded[i + 1] != ' ' && !runsOn) continue
             if (c == '.' && abbreviationBefore(folded, start, i)) continue
             close(i)
         }
@@ -248,17 +250,4 @@ object Lexicon {
 
     /** True when the text has offer wording ("pre-approved", "apply now", "click here"). */
     fun hasPromotionalWording(folded: String): Boolean = PROMO.containsMatchIn(folded)
-
-    // An Indian mobile number: ten digits from 6 to 9, with or without +91 or 0. Toll-free and landline numbers are not.
-    private const val MOBILE = """(?:\+?91[ -]?|0)?[6-9][0-9]{4}[ -]?[0-9]{5}(?![0-9])"""
-    private val CALL_MOBILE = Regex("""\b(?:call|dial|contact|whats ?app|ring|reach|msg|text)\b[^.!?]{0,40}?(?<![0-9])$MOBILE""")
-    private const val LINK = """(?:https?://|www\.|[a-z0-9\-]+\.(?:com|in|co|net|org|info|me|ly|io|app|link|xyz|site|online|top|cc|gl|gd)(?:/|\b))"""
-    private val FOLLOW_LINK =
-        Regex("""\b(?:click|tap|visit|open|verify|update|log ?in|login|go to|press|report at|block at)\b[^!?]{0,60}?(?<![a-z0-9@.])$LINK""")
-
-    /**
-     * True when the text asks the reader to call a mobile number or to follow a link. Banks give a toll-free number;
-     * a made-up debit alert is there to get the call or the click (8.5).
-     */
-    fun callsToAction(folded: String): Boolean = CALL_MOBILE.containsMatchIn(folded) || FOLLOW_LINK.containsMatchIn(folded)
 }

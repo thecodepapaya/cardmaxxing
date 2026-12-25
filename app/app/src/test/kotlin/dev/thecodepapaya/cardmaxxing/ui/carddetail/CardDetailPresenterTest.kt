@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
@@ -314,6 +315,32 @@ class CardDetailPresenterTest {
         assertEquals(CardDetails(null, "Summit", null, null), found.toDetails("", "Summit", null, ""))
         assertEquals(60, typedNameInput("x".repeat(80)).length)
         assertEquals("one line", typedNameInput("one\nline"))
+    }
+
+    @Test fun whoReportsOnACardIsShownOnlyWhenSomebodyIsLeftOutOrWasAdded() {
+        fun r(key: String, counts: Boolean, n: Int = 1, listed: Boolean = false) = CardReporter(key, listed, counts, n)
+        assertNull(CardDetailPresenter.senders(emptyList()))
+        assertNull(CardDetailPresenter.senders(listOf(r("TDWTRB", true))))
+        assertNull("both of a listed bank's", CardDetailPresenter.senders(listOf(r("NWBANK", true, listed = true), r("NWBALT", true, listed = true))))
+
+        val asks = any.otherSenders.senders!!
+        assertEquals(listOf(null, "Count", "Count"), asks.rows.map { it.action })
+        assertEquals(listOf("Counted" to "12 messages", "Not counted" to "3 messages", "Not counted" to "1 message"), asks.rows.map { it.status to it.messages })
+        assertEquals(listOf("Stop counting", "Stop counting"), any.otherSenderCounted.senders!!.rows.map { it.action })
+        assertEquals("the list decides", listOf(null, null), any.otherSendersListedBank.senders!!.rows.map { it.action })
+        assertNull(CardDetailSamples.credit.senders)
+    }
+
+    @Test fun countingASenderIsSavedForTheCardOnScreen() = runTest(dispatcher) {
+        val id = FakeUiSource.TYPED_BANK
+        val source = FakeUiSource.withUnknownBanks().apply {
+            cardReporters.value = mapOf(id to listOf(CardReporter("TDWTRB", false, true, 2), CardReporter("TDWALT", false, false, 1)))
+        }
+        val vm = vm(source, id)
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        vm.countSender("TDWALT", true)
+        assertEquals(listOf("count ${id.value} TDWALT true"), source.actions)
+        assertEquals(listOf("Stop counting", "Stop counting"), vm.state.value.senders!!.rows.map { it.action })
     }
 
     @Test fun aTypedCreditLimitStandsBesideWhatTheBankSays() {

@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
 import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
@@ -59,7 +60,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     private var lastShown: CardDetailUiState? = null
 
     private fun content(id: InstrumentId): Flow<CardDetailUiState> = combine(
-        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements,
+        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters,
     ) { a ->
         @Suppress("UNCHECKED_CAST")
         CardDetailPresenter.build(
@@ -72,6 +73,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
             entitlements = a[5] as EntitlementState?,
             now = env.now(),
             today = env.today(),
+            reporters = (a[6] as Map<InstrumentId, List<CardReporter>>)[id].orEmpty(),
         )
     }
 
@@ -146,6 +148,9 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
 
     /** "Pay by": the day of the month this card's bill is paid by; null clears it. */
     fun setPayBy(day: Int?) = save { s.setDueDayOverride(current, day) }
+
+    /** "Count" or "Stop counting" beside a sender that reports on this card. */
+    fun countSender(senderKey: String, counted: Boolean) = save { s.setSenderCounted(current, senderKey, counted) }
 
     /** "Not my card": it moves to the hidden cards. */
     fun hide() = save { s.archiveInstrument(current, true) }

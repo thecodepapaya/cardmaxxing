@@ -117,7 +117,7 @@ class MigrationTest {
             // The new table is there and empty, and the new columns can be written.
             assertEquals(emptySet<String>(), data.learnedSenders.keys())
             assertTrue(data.learnedSenders.learn("ZZTEST", t0))
-            val named = data.instruments.update(noIssuer.id) { it.copy(bankName = "Meridian", declinedProductIds = listOf("p-1")) }
+            val named = data.instruments.update(noIssuer.id) { it.copy(bankName = "Meridian", declinedProductIds = listOf("p-1"), countedSenders = listOf("ZZTEST")) }
             assertEquals(named, data.instruments.get(noIssuer.id))
         }
         db.close()
@@ -134,9 +134,9 @@ class MigrationTest {
                 assertEquals(table, expected, dump(c, table, was.columns, where).rows)
             }
             assertEquals(listOf<Any?>("inst-no-issuer", "debit_card", null), dump(c, "instruments", listOf("id", "kind", "issuer_id"), "id = 'inst-no-issuer'").rows.single())
-            val added = listOf("bank_name", "card_name", "network", "unlisted", "credit_limit", "due_day_override", "declined_product_ids")
+            val added = listOf("bank_name", "card_name", "network", "unlisted", "credit_limit", "due_day_override", "declined_product_ids", "counted_senders")
             assertEquals(oldColumns + added, columns(c, "instruments"))
-            val defaults = listOf<Any?>(null, null, null, 0L, null, null, "[]")
+            val defaults = listOf<Any?>(null, null, null, 0L, null, null, "[]", "[]")
             assertEquals(listOf(defaults, defaults), dump(c, "instruments", added, where = "id != 'inst-no-issuer'").rows)
         }
     }

@@ -663,6 +663,9 @@ OTHER_SIDE = (
     ("bill-pay-towards-card", "Rs.2,400 paid towards your Credit Card XX4321.", False, True, None),
     ("bill-pay-sent-to-card", "Rs.2,400 sent to your Credit Card XX4321.", False, True, None),
     ("utility-towards-account", "Rs.500 received towards your account XX5566.", False, True, None),
+    ("bill-pay-label-first", "Credit card bill paid: Rs.2,400 for card ending 4321.", False, True, None),
+    ("utility-consumer-number", "Rs.500 received towards consumer no. XX5566 for your account.", False, True, None),
+    ("fund-units-from-account", "Rs.2,400 credited to your folio from a/c XX5566. NAV and units follow.", False, True, None),
     ("wallet-cashback", "Rs.50 cashback credited to your wallet a/c XX5566.", False, True, None),
     ("wallet-loaded-from-card", "Rs.500 credited to your wallet from credit card XX4321.", False, True, None),
     ("loan-instalment", "Rs.2,400 credited to your loan account no. XX5566.", False, True, None),
@@ -671,6 +674,158 @@ OTHER_SIDE = (
     ("cab-ride-charged", "Rs.125 charged on your credit card XX4321.", True, True, _spend("125", merchant=None)),
     ("app-bill-received", "Payment of Rs.2,400 received for your credit card XX4321.", True, True,
      (structural("payment_received", "card", "credit_card", {"amount": 240000, "card_last4": "4321"}), {"amount": "2,400", "card_last4": "4321"})),
+)  # fmt: skip
+
+
+
+def _read(event_type: str, rail: str | None, funding: str, *, date: str | None = None, time: str | None = None,
+          statement_date: str | None = None, due_date: str | None = None, merchant: str | None = None,
+          vpa: str | None = None, ref: str | None = None, card: str | None = None, acct: str | None = None, **money: str):
+    """An answer written out by hand. [card] and [acct] are the printed runs; [money] is field -> printed number."""
+    fields = {name: paise(raw) for name, raw in money.items()}
+    raws = dict(money)
+    if card:
+        fields["card_last4"], raws["card_last4"] = _last4(card), card
+    if acct:
+        fields["account_suffix"], raws["account_suffix"] = _acct(acct), acct
+    if ref:
+        fields["upi_ref" if rail == "upi" else "txn_ref"] = ref
+    given = dict(merchant=merchant, vpa=vpa, txn_date=date, txn_time=time, statement_date=statement_date, due_date=due_date)
+    fields.update({name: value for name, value in given.items() if value})
+    return structural(event_type, rail, funding, fields), raws
+
+
+def _card(event_type: str = "spend", **kw):
+    return _read(event_type, "card", "credit_card", card=kw.pop("card", "4321"), **kw)
+
+
+def _acc(event_type: str = "spend", rail: str = "other", **kw):
+    return _read(event_type, rail, "bank_account", **kw)
+
+
+D = "2026-11-05"
+SHOP = "ACME STORE"
+TO_BLOCK = f"Call {HELPLINE}"
+
+# The shapes Indian banks' alerts commonly have, written out one by one with invented names: greetings, run-together
+# sentences, dispute lines with a phone number, an SMS keyword or a link, balance lines (8.5: no such word is a veto on
+# its own). Every one is admitted and read. (slug, text, the answer and its raws)
+ALERTS = (
+    # Credit card, spent.
+    ("cc-spent-plain", f"INR 1,234.56 spent on Northwind Bank Card XX4321 on 05-Nov-26 at {SHOP}. Avl Lmt: INR 7,00,000.00. To dispute, call {HELPLINE}/SMS BLOCK 4321 to 9000000001",
+     _card(amount="1,234.56", date=D, merchant=SHOP, available_limit="7,00,000.00")),
+    ("cc-spent-run-on", f"Rs.500 spent on Tidewater Bank Card x4321 at {SHOP} on 2026-11-05:09:05:07.Not you? To Block+Reissue {TO_BLOCK}/SMS BLOCK CC 4321 to 9000000001",
+     _card(amount="500", merchant=SHOP)),
+    ("cc-spent-report-link", f"Rs.500.00 spent on your Meridian Credit Card ending 4321 at {SHOP} on 05/11/26. Trxn. not done by you? Report at https://example.com/d",
+     _card(amount="500.00", date=D, merchant=SHOP)),
+    ("cc-spent-greeting", f"Dear Customer, Rs.2,400 spent on your credit card XX4321 at {SHOP} on 05-11-26.", _card(amount="2,400", date=D, merchant=SHOP)),
+    ("cc-spent-you-have", f"Alert: You have spent Rs.500 on your Credit Card ending 4321 at {SHOP} on 05/11/26. If not done by you, call 9000000001.",
+     _card(amount="500", date=D, merchant=SHOP)),
+    ("cc-used-for-transaction", f"Dear Customer, Credit Card XX4321 has been used for a transaction of Rs.500 at {SHOP} on 05-11-26.", _card(amount="500", date=D, merchant=SHOP)),
+    ("cc-charged", f"Dear Cardmember, Card ending 4321 was charged Rs.500 at {SHOP}.", _card(amount="500", merchant=SHOP)),
+    ("cc-stacked", "Spent Card no. XX4321 INR 500 05-11-26 09:05:07 ACME STORE Avl Lmt INR 2,400 Not you? SMS BLOCK 4321 to 919000000001",
+     _card(amount="500", date=D, time="09:05:07", available_limit="2,400")),
+    ("cc-purchase-of", f"Dear Card Holder, purchase of Rs.2,400 done on Credit Card XX4321 at {SHOP}.", _card(amount="2,400", merchant=SHOP)),
+    ("cc-dispute-click", f"Rs.500 spent on Credit Card XX4321 at {SHOP}. To dispute click here https://example.com/d", _card(amount="500", merchant=SHOP)),
+    ("cc-dispute-link", f"Rs.500 spent on Credit Card XX4321 at {SHOP}. To dispute click https://example.com/d", _card(amount="500", merchant=SHOP)),
+    ("cc-loan-line", f"Rs.500 spent on Credit Card XX4321 at {SHOP}. Get a loan on your card, apply now", _card(amount="500", merchant=SHOP)),
+    ("cc-emi-line", f"Dear Member, Rs.2,400 spent on Credit Card XX4321 at {SHOP}. Convert to EMI now.", _card(amount="2,400", merchant=SHOP)),
+    ("cc-rewards-card", f"INR 2,400 spent on Lakeshore Rewards Card XX4321 at {SHOP}. Avl Limit INR 7,00,000.00", _card(amount="2,400", merchant=SHOP, available_limit="7,00,000.00")),
+    ("cc-account-word", f"Your Credit Card a/c XX4321 has been charged Rs.500 at {SHOP}.", _card(amount="500", merchant=SHOP)),
+    ("cc-refund", "Dear Customer, refund of Rs.500 from ACME STORE has been credited to your Credit Card XX4321 on 05-11-26.", _card("refund", amount="500", date=D)),
+    ("cc-reversed", "Dear Cardmember, transaction of Rs.500 on Credit Card XX4321 has been reversed.", _card("refund", amount="500")),
+    # Credit card, paid.
+    ("cc-payment-towards", "DEAR CARDMEMBER, PAYMENT OF Rs. 2,400.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 4321 ON 05-11-2026.YOUR AVAILABLE LIMIT IS RS. 7,00,000.00",
+     _card("payment_received", amount="2,400.00", date=D, available_limit="7,00,000.00")),
+    ("cc-payment-on", "Dear Customer, Payment of Rs.2,400 has been received on your Credit Card XX4321 through NEFT on 05-Nov-26.",
+     _read("payment_received", "bank_transfer", "credit_card", card="4321", amount="2,400", date=D)),
+    ("cc-payment-thank-you", "We have received payment of Rs.2,400 for your credit card ending 4321. Thank you.", _card("payment_received", amount="2,400")),
+    ("cc-payment-credited", "Dear Sir/Madam, thank you. Payment of Rs.2,400 credited to your Credit Card XX4321.", _card("payment_received", amount="2,400")),
+    ("cc-payment-upi", "Hi, Rs.2,400 received on Credit Card XX4321 via UPI on 05-11-26. Not you? Call 9000000001",
+     _read("payment_received", "upi", "credit_card", card="4321", amount="2,400", date=D)),
+    # Debit card: shop and cash machine.
+    ("dc-spent", f"Dear Customer, Rs.500 spent on Debit Card XX9087 at {SHOP} on 05-Nov-26. Avl Bal Rs.2,400", _acc(rail="card", card="9087", amount="500", date=D, merchant=SHOP, available_balance="2,400")),
+    ("dc-purchase", f"Dear Customer, Debit Card XX9087 used: purchase of Rs.500 at {SHOP}.", _acc(rail="card", card="9087", amount="500", merchant=SHOP)),
+    ("dc-paid-via", f"Rs.500 paid via your Debit Card XX9087 at {SHOP}. Not you? {TO_BLOCK}", _acc(rail="card", card="9087", amount="500", merchant=SHOP)),
+    ("dc-atm", "Dear Customer, Rs.500 withdrawn at ATM using Debit Card XX9087 on 05-11-26. Avl Bal Rs.2,400.", _acc(rail="atm", card="9087", amount="500", date=D, available_balance="2,400")),
+    ("acct-atm", f"Rs.500 withdrawn from A/c XX5566 on 05-11-26 at ATM. If not done by you, {TO_BLOCK}.", _acc(rail="atm", acct="5566", amount="500", date=D)),
+    ("acct-atm-branch", "Hello Member, account XX5566 debited with Rs.500 by cash withdrawal.", _acc(rail="atm", acct="5566", amount="500")),
+    # Account, debited.
+    ("ac-debited-by", "Dear Customer, A/c XX5566 debited by Rs.500.00 on 05-Nov-26. Avl Bal Rs.2,400.00", _acc(acct="5566", amount="500.00", date=D, available_balance="2,400.00")),
+    ("ac-debited-no-comma", "Dear Customer Rs.500 debited from a/c XX5566", _acc(acct="5566", amount="500")),
+    ("ac-greeting-touches", "Dear Customer A/c XX5566 debited with INR 500.00 on 05-11-26. Avl Bal INR 2,400.00", _acc(acct="5566", amount="500.00", date=D, available_balance="2,400.00")),
+    ("ac-greeting-name", "Dear TEST USER, A/c XX5566 is debited for Rs.500 on 05-11-26.", _acc(acct="5566", amount="500", date=D)),
+    ("ac-greeting-sir", "Dear Sir/Madam, Acct XX778 debited Rs.500 on 05-Nov-26.", _acc(acct="778", amount="500", date=D)),
+    ("ac-has-been-debited", "An amount of INR 500.00 has been DEBITED to your account XXX778 on 05/11/2026. Total Avail.bal INR 2,400.00.", _acc(acct="778", amount="500.00", date=D, available_balance="2,400.00")),
+    ("ac-colon-figure", f"A/c *5566 Debited Rs:500.00 on 05-11-2026 09:05:07 ref no 600112345678 Avl Bal Rs:2,400.00.If not you, {TO_BLOCK} -Meridian Bank",
+     _acc(acct="5566", amount="500.00", date=D, time="09:05:07", ref="600112345678", available_balance="2,400.00")),
+    ("ac-premium", "Rs.2,400 debited from a/c XX5566 towards LIFE COVER premium. Avl bal Rs.500", _acc(acct="5566", amount="2,400", merchant="LIFE COVER premium")),
+    ("ac-sip", "Dear Investor, Rs.2,400 debited from a/c XX5566 on 05-11-26 by SIP mandate. Avl bal Rs.500", _acc(acct="5566", amount="2,400", date=D)),
+    ("ac-recharge", "Dear Subscriber, A/c XX5566 debited Rs.125 on 05-11-26. Avl bal Rs.500", _acc(acct="5566", amount="125", date=D, available_balance="500")),
+    ("ac-customer-account", "Alert: Customer A/c XX5566 debited Rs.500.", _acc(acct="5566", amount="500")),
+    ("ac-linked-mobile", "Rs.500 debited from your Savings A/c XX5566 linked to mobile. Avl Bal Rs.2,400", _acc(acct="5566", amount="500", available_balance="2,400")),
+    ("ac-unable-to-recognise", "Rs.500 debited from A/c XX5566 on 05-11-26, if unable to recognise call 9000000001.", _acc(acct="5566", amount="500", date=D)),
+    # UPI.
+    ("upi-sent", f"Sent Rs.500.00 from Tidewater Bank AC X5566 to shop@oksample on 05-11-26.UPI Ref 600112345678. Not you, https://example.com/d",
+     _acc(rail="upi", acct="5566", amount="500.00", date=D, vpa="shop@oksample", ref="600112345678")),
+    ("upi-debited-vpa", f"INR 500.00 debited from A/c XX5566 on 05-11-26 to VPA shop@oksample. UPI Ref 600112345678. Not you? {TO_BLOCK}/SMS BLOCK 5566 to 9000000001",
+     _acc(rail="upi", acct="5566", amount="500.00", date=D, vpa="shop@oksample", ref="600112345678")),
+    ("upi-semicolon", f"Northwind Bank Acct XX778 debited for Rs 500.00 on 05-Nov-26; ACME STORE credited. UPI:600112345678. Call {HELPLINE} for dispute. SMS BLOCK 778 to 9000000001.", _acc(rail="upi", acct="778", amount="500.00", date=D, ref="600112345678")),
+    ("upi-user", "Dear UPI user, A/c X5566 debited by Rs.500 on 05Nov26 trf to TEST USER Ref no 600112345678. If not you? call 9000000001",
+     _acc(rail="upi", acct="5566", amount="500", date=D, merchant="TEST USER", ref="600112345678")),
+    ("upi-stacked", f"INR 500.00 debited A/c no. XX5566 05-11-26, 09:05:07 UPI Not you? SMS BLOCKUPI to 919000000001", _acc(rail="upi", acct="5566", amount="500.00", date=D, time="09:05:07")),
+    ("upi-forward-this", "A/c XX5566 debited INR 500.00 on 05-11-26 09:05 thru UPI:600112345678.Bal INR 2,400.00 Not u?Fwd this SMS to 9000000001 to block UPI",
+     _acc(rail="upi", acct="5566", amount="500.00", date=D, time="09:05:00", ref="600112345678", available_balance="2,400.00")),
+    ("upi-received-in", "Received Rs.500.00 in your Lakeshore Bank AC X5566 from user@oksample on 05-11-26.UPI Ref 600112345678.",
+     _acc("payment_received", "upi", acct="5566", amount="500.00", date=D, vpa="user@oksample", ref="600112345678")),
+    ("upi-credited-from", "Dear Customer, Acct XX778 is credited with Rs 500.00 on 05-Nov-26 from TEST USER. UPI Ref 600112345678",
+     _acc("payment_received", "upi", acct="778", amount="500.00", date=D, merchant="TEST USER", ref="600112345678")),
+    # NEFT, IMPS and other credits.
+    ("neft-credited", "Dear Customer, Account XX5566 has been credited with INR 2,400.00 on 05-Nov-26. Info: NEFT. Avl Bal INR 7,00,000.00",
+     _acc("payment_received", acct="5566", amount="2,400.00", date=D, available_balance="7,00,000.00")),
+    ("neft-deposited", "Update! INR 2,400.00 deposited in Tidewater Bank A/c XX5566 on 05-NOV-26 for NEFT Cr. Avl bal INR 7,00,000.00. Cheque deposits in A/C are subject to clearing",
+     _acc("payment_received", "bank_transfer", acct="5566", amount="2,400.00", date=D, available_balance="7,00,000.00")),
+    ("neft-received-for", "Rs.500 received for a/c XX5566 by NEFT", _acc("payment_received", "bank_transfer", acct="5566", amount="500")),
+    ("neft-claim", "Rs.2,400 credited to your a/c XX5566 by NEFT from EPFO PF claim",
+     _acc("payment_received", "bank_transfer", acct="5566", amount="2,400", merchant="EPFO PF claim")),
+    ("neft-maturity", "Dear Customer, Rs.2,400 credited to your a/c XX5566 towards policy maturity", _acc("payment_received", acct="5566", amount="2,400")),
+    ("neft-salary", "Dear Customer, salary of Rs.7,00,000.00 credited to your a/c XX5566 by NEFT on 05-11-26.", _acc("payment_received", "bank_transfer", acct="5566", amount="7,00,000.00", date=D)),
+    ("imps-received-to", "Rs.500 received from TEST USER to your a/c XX5566 via IMPS", _acc("payment_received", "bank_transfer", acct="5566", amount="500", merchant="TEST USER")),
+    ("imps-you-have", "You have received Rs.500 to your a/c XX5566 from TEST USER", _acc("payment_received", acct="5566", amount="500", merchant="TEST USER")),
+    ("imps-debited", f"Dear Customer, Rs.500 debited from A/c XX5566 on 05-11-26 for IMPS. Ref no 600112345678. Not you? {TO_BLOCK}.",
+     _acc(rail="bank_transfer", acct="5566", amount="500", date=D, ref="600112345678")),
+    ("cash-deposited", "Dear Member, Rs.2,400 deposited in A/c XX5566 on 05-11-26. Avl Bal Rs.7,00,000.00", _acc("payment_received", acct="5566", amount="2,400", date=D, available_balance="7,00,000.00")),
+    ("cheque-credited", "Your a/c no. XXXXXXXX5566 is credited by Rs.2,400 on 05-11-26 by cheque.", _acc("payment_received", acct="5566", amount="2,400", date=D)),
+)  # fmt: skip
+
+
+
+def _bill(event_type: str, **kw):
+    return _read(event_type, None, "credit_card", card="4321", **kw)
+
+
+
+DUE, SAID = "2026-11-05", "2026-10-16"
+# Bills and balances of the same style: a learned sender's are read. They open no sender, except by a word such as
+# "sent to your email" or "ignore if paid", which passes for a payment's verb and does no harm.
+MOVES_WORDS = {"statement-email", "reminder-greeting"}
+BILL_ALERTS = (
+    ("statement-greeting", "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
+     _bill("statement_generated", total_due="2,400", minimum_due="125", due_date=DUE)),
+    ("statement-colon", "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
+     _bill("statement_generated", total_due="2,400", minimum_due="125", due_date=DUE)),
+    ("statement-email", f"Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. {TO_BLOCK}",
+     _bill("statement_generated", total_due="2,400", minimum_due="125", statement_date=SAID, due_date=DUE)),
+    ("reminder-greeting", "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
+     _bill("due_reminder", total_due="2,400", due_date=DUE)),
+    ("reminder-link", "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
+     _bill("due_reminder", total_due="2,400", minimum_due="125", due_date=DUE)),
+    ("reminder-bare-card", "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
+     _bill("due_reminder", total_due="2,400.00", minimum_due="125.00", due_date=DUE)),
+    ("limit-on-card", "Dear Customer, your available credit limit on Credit Card XX4321 is Rs.2,400.", _bill("balance_update", available_limit="2,400")),
+    ("limit-colon", "Available limit on Credit Card XX4321: Rs.2,400", _bill("balance_update", available_limit="2,400")),
+    ("balance-in", "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
+    ("balance-greeting", "Dear Customer, A/c XX5566 balance is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
 )  # fmt: skip
 
 # Not events for any sender (8.5): codes, payments that failed, payments that have not happened, offers.
@@ -719,9 +874,6 @@ NEGATIVES_UNKNOWN_SENDER = (
     ("offer-beside-money-event", "Pre-approved offer on credit card XX4321: Rs.125 cashback credited on your next purchase. Apply now."),
     ("shop-order-no-ending", "Order confirmed. Rs.500 paid at ACME STORE. Thank you."),
     ("shop-order-card-word-no-ending", "Order confirmed. Rs.500 paid by card at ACME STORE."),
-    ("call-a-mobile", "Dear customer, your a/c XX5566 debited Rs.2,400. If not you call 9000000001 immediately."),
-    ("call-a-mobile-plus-91", "Rs.2,400 spent on credit card XX4321. Not you? Contact +91 9000000001."),
-    ("follow-a-link", "Rs.2,400 debited from A/c XX5566. Not you? Visit www.example.com/block now."),
 )
 PERSONAL_BODY = "Hi, I sent you Rs 500 from my A/c XX5566 for lunch."
 
@@ -958,6 +1110,20 @@ def group_footers() -> list[Case]:
             for slug, text, (read, raws) in FOOTED for directory in ("none", s.known())]  # fmt: skip
 
 
+def group_bank_alerts() -> list[Case]:
+    s = Sampler("bank-alerts")
+    cases = []
+    for slug, text, (read, raws) in ALERTS:
+        for directory in ("none", s.known()):
+            cases.append(Case(slug, s.header(), directory, fixed(text, gate=True, event=True, read=read, raws=raws, kind="alert", name=slug)))
+    for slug, text, (read, raws) in BILL_ALERTS:
+        for directory in ("learned", "listed", "none"):
+            body = fixed(text, gate=slug in MOVES_WORDS, event=True, read=read, raws=raws, kind="alert", name=slug)
+            body.learned, body.moment = True, "bill-A"
+            cases.append(Case(slug, s.header(), directory, body))
+    return cases
+
+
 def group_other_side() -> list[Case]:
     s = Sampler("other-side")
     cases = []
@@ -990,6 +1156,7 @@ GROUPS = {
     "declined-types": ("Fee, EMI and reward-point messages: stored, left to the phone's model by the structural extractor.", group_declined_types),
     "unanswerable": ("Stored messages the structural extractor must not answer: one ambiguity each.", group_unanswerable),
     "footers": ("Payments with a line about something else after them, and cards of no stated kind.", group_footers),
+    "bank-alerts": ("Alerts in the shapes Indian banks use: greetings, dispute lines, balance lines, run-together sentences.", group_bank_alerts),
     "other-side": ("Messages of senders that are no bank about the user's card or account.", group_other_side),
     "negatives": ("Messages that must store nothing: codes, failed and not-yet payments, offers, shop and personal messages.", group_negatives),
 }  # fmt: skip

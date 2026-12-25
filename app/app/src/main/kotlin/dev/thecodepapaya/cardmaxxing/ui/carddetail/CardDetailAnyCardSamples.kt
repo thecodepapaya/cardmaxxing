@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -23,6 +24,7 @@ object CardDetailAnyCardSamples {
         source.entitlements.value,
         FakeData.NOW,
         FakeData.TODAY,
+        source.cardReporters.value[id].orEmpty(),
     )
 
     /** One purchase on the unlisted card since its last bill, so there is a bill to expect. */
@@ -50,6 +52,31 @@ object CardDetailAnyCardSamples {
 
     /** Found in messages from a sender the list has no bank for: it still needs an answer. */
     val fromMessages: CardDetailUiState get() = build(FakeUiSource.FROM_MESSAGES, FakeUiSource.withUnknownBanks())
+
+    private fun reported(vararg by: CardReporter): CardDetailUiState =
+        build(FakeUiSource.TYPED_BANK, FakeUiSource.withUnknownBanks().apply { cardReporters.value = mapOf(FakeUiSource.TYPED_BANK to by.toList()) })
+
+    /** Two more senders name the card; the user can say one of them is the bank too. */
+    val otherSenders: CardDetailUiState
+        get() = reported(
+            CardReporter("TDWTRB", listed = false, counts = true, messages = 12),
+            CardReporter("TDWALT", listed = false, counts = false, messages = 3),
+            CardReporter("PAYQIK", listed = false, counts = false, messages = 1),
+        )
+
+    /** The user counted the second. */
+    val otherSenderCounted: CardDetailUiState
+        get() = reported(
+            CardReporter("TDWTRB", listed = false, counts = true, messages = 12),
+            CardReporter("TDWALT", listed = false, counts = true, messages = 3),
+        )
+
+    /** The bank's own sender is on the list: nothing to choose. */
+    val otherSendersListedBank: CardDetailUiState
+        get() = reported(
+            CardReporter("TDWTRB", listed = true, counts = true, messages = 12),
+            CardReporter("PAYQIK", listed = false, counts = false, messages = 1),
+        )
 
     /** "Tidewater Harbour Debit": the user typed the bank and the card. */
     val typedBank: CardDetailUiState get() = build(FakeUiSource.TYPED_BANK, FakeUiSource.withUnknownBanks())

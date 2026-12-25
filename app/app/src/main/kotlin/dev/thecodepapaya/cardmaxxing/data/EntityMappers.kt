@@ -85,7 +85,8 @@ fun Instrument.toEntity(): InstrumentEntity = InstrumentEntity(
     unlisted = unlisted,
     creditLimit = creditLimit?.value,
     dueDayOverride = dueDayOverride,
-    declinedProductIds = CoreJson.encodeToString(ProductIdList, declinedProductIds),
+    declinedProductIds = CoreJson.encodeToString(StringList, declinedProductIds),
+    countedSenders = CoreJson.encodeToString(StringList, countedSenders),
 )
 
 fun InstrumentEntity.toModel(): Instrument = Instrument(
@@ -106,11 +107,12 @@ fun InstrumentEntity.toModel(): Instrument = Instrument(
     unlisted = unlisted,
     creditLimit = creditLimit?.let(::Paise),
     dueDayOverride = dueDayOverride,
-    declinedProductIds = CoreJson.decodeFromString(ProductIdList, declinedProductIds),
+    declinedProductIds = CoreJson.decodeFromString(StringList, declinedProductIds),
+    countedSenders = CoreJson.decodeFromString(StringList, countedSenders),
 )
 
-/** The declined_product_ids column: a JSON array of catalog product ids. */
-private val ProductIdList = ListSerializer(String.serializer())
+/** The declined_product_ids and counted_senders columns: a JSON array of strings. */
+private val StringList = ListSerializer(String.serializer())
 
 // ------------------------------------------------------------------ raw SMS
 

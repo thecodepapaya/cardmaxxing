@@ -84,7 +84,7 @@ class SmsModule(
     val gatedConsent = GatedConsent(consent)
     val instruments: InstrumentStore = RepositoryInstrumentStore(data)
     val notifier: NewInstrumentNotifier = NotificationInstrumentNotifier(appContext)
-    val resolver = StoreInstrumentResolver(instruments, notifier)
+    val resolver = StoreInstrumentResolver(instruments, notifier, countsNowhere = { key -> derived.reportsNoCard(key) })
     val cursor = PrefsBackfillCursorStore(appContext)
     val queries: BacklogQueries = RepositoryBacklogQueries(data)
 
@@ -123,7 +123,7 @@ class SmsModule(
         DefaultUpiDeduplicator(),
         DefaultBalanceTracker(),
         crossSender = DefaultCrossSenderDeduplicator(),
-        isListed = { key -> senders.isListed(key) },
+        listedSenders = { data.syncState.listedSenders() },
     )
 
     val ingestion = SmsIngestion(
@@ -152,12 +152,13 @@ class SmsModule(
         live = live,
         isLearned = senders::isLearned,
     )
+    private val held = HeldMessages(queries, senders.filter, inFlight, delete = data.rawSms::deleteUnread, clock)
     private val reviewAgain = ReviewAgain(
         pipeline, queries, derived, inFlight,
         offeredTo = { data.syncState.reviewOfferedTo() },
         setOfferedTo = { data.syncState.setReviewOfferedTo(it) },
     )
-    val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart)
+    val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart, isHeld = held::isHeld)
 
     /** Before any message: what must be in memory, then the directory as it is now. */
     private suspend fun prepare() {
@@ -194,7 +195,8 @@ class SmsModule(
     ): BackfillStats {
         prepare()
         withContext(DeferSlowStages) { reviewAgain.run(shouldStop) }
-        return backfill.run(shouldStop, onProgress, onBatch)
+        // After the read, not before: an old message may be what confirms the sender of the next one.
+        return backfill.run(shouldStop, onProgress, onBatch).also { if (it.finished) held.expire() }
     }
 
     /**
@@ -209,7 +211,7 @@ class SmsModule(
     ): BacklogReport {
         prepare()
         reviewAgain.run(shouldStop)
-        return backlog.run(reparse, canReadInbox, shouldStop, reparseSenders)
+        return backlog.run(reparse, canReadInbox, shouldStop, reparseSenders).also { held.expire() }
     }
 
     /** The user approved the scrubbed preview of a stored message (UiHooks.retryWithConsent). */

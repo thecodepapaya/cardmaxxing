@@ -45,7 +45,7 @@ object NegativeRules {
         var failed = false
         var notYet = false
         for (range in Lexicon.sentences(folded)) {
-            val s = folded.substring(range)
+            val s = beforeFooter(folded.substring(range))
             if (!Lexicon.mentionsMoney(s)) continue
             val sFailed = FAILED.containsMatchIn(s)
             val sNotYet = isNotYet(s)
@@ -60,6 +60,14 @@ object NegativeRules {
         if (failed && !hasCompletedCredit(folded)) return Verdict.FAILED
         return if (notYet) Verdict.NOT_YET else Verdict.NONE
     }
+
+    /** "Rs 500 debited from A/c XX1234, if unable to recognise call us": what follows the payment is about something else. */
+    private val FOOTER = Regex("""\b(?:if|in case|not (?:you|u|done by|by you))\b""")
+
+    /** The part of the sentence [s] that states the payment, without a footer that runs on from it. */
+    fun beforeFooter(s: String): String =
+        FOOTER.findAll(s).map { s.substring(0, it.range.first) }
+            .firstOrNull { Lexicon.mentionsMoney(it) && Lexicon.hasCompletedVerb(it) } ?: s
 
     private fun isNotYet(s: String): Boolean =
         WILL_BE.containsMatchIn(s) ||

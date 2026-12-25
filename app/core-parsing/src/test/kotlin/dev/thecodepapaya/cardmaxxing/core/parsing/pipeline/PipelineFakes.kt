@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
@@ -134,6 +135,13 @@ class FakeRawStore : RawSmsStore {
         raws[sms.id] = sms
     }
 
+    override suspend fun discard(id: RawSmsId) {
+        if (raws[id]?.status in setOf(ParseStatus.PENDING, ParseStatus.IN_REVIEW)) {
+            raws.remove(id)
+            reviews.remove(id)
+        }
+    }
+
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = reviews[id]
     override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean {
         if (RawSmsStore.settledByUser(raws[sms.id], readAs)) return false
@@ -194,6 +202,11 @@ class FakeBackend(var answer: (TemplateRequest) -> TemplateBackendResult = { Tem
 
 class FakeResolver(var known: Boolean = true) : InstrumentResolver {
     var calls = 0
+
+    /** Senders whose reports count on no card. */
+    val thirdParties = HashSet<String>()
+
+    override suspend fun reportsNoCard(senderKey: String): Boolean = senderKey in thirdParties
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
         calls++

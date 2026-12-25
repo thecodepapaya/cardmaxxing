@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.anycard
 import android.app.Application
 import dev.thecodepapaya.cardmaxxing.DirectoryCatalogStore
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBillingCycleEstimator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
@@ -202,6 +203,7 @@ class Screens(
     val cards: CardsUiState,
     val benefits: BenefitsUiState,
     val details: Map<InstrumentId, CardDetailUiState>,
+    val reporters: Map<InstrumentId, List<CardReporter>>,
 ) {
     val names = Names(catalog, instruments)
 }
@@ -355,6 +357,7 @@ class AnyCardPhone(app: Application) : AutoCloseable {
                 val entitlements = s.entitlements.first()
                 val review = s.reviewQueue.first()
                 val offers = s.nowListedOffers.first()
+                val reporters = s.cardReporters.first()
                 val now = clock.instant()
                 Screens(
                     catalog, instruments, events, balances, cycles, entitlements, review, offers,
@@ -364,7 +367,8 @@ class AnyCardPhone(app: Application) : AutoCloseable {
                     ),
                     cards = CardsPresenter.build(catalog, instruments, balances, now, WORLD_TODAY, events = events, cycles = cycles, entitlements = entitlements),
                     benefits = BenefitsPresenter.build(catalog, instruments, entitlements, "", WORLD_TODAY),
-                    details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY) },
+                    details = instruments.associate { it.id to CardDetailPresenter.build(it.id, catalog, instruments, events, balances, cycles, entitlements, now, WORLD_TODAY, reporters[it.id].orEmpty()) },
+                    reporters = reporters,
                 )
             }
         } finally {

@@ -71,7 +71,7 @@ class InstrumentMerger(private val db: AppDatabase) {
         }
         val there = instruments.findByIdentity(issuerId, moving.toEntity().kind, moving.last4)?.toModel()
         if (there == null) {
-            instruments.setIssuer(moving.id.value, issuerId)
+            instruments.update(moving.copy(issuerId = issuerId, countedSenders = countedBy(moving)).toEntity())
             return@withWriteTransaction RekeyResult.Rekeyed(moving.id)
         }
         val survivor = survivorOf(moving, there)
@@ -117,6 +117,10 @@ class InstrumentMerger(private val db: AppDatabase) {
         instruments.update(merged(survivor, other, issuerId).toEntity())
     }
 
+    /** The sender a card was found from is the one that reports it (8.7); its key says so only until the card has a bank. */
+    private fun countedBy(card: Instrument): List<String> =
+        card.countedSenders.ifEmpty { listOfNotNull(card.issuerId?.let(IssuerKeys::senderOf)) }
+
     private fun merged(survivor: Instrument, other: Instrument, issuerId: String): Instrument {
         val productId = survivor.productId ?: other.productId
         return survivor.copy(
@@ -135,6 +139,7 @@ class InstrumentMerger(private val db: AppDatabase) {
             creditLimit = survivor.creditLimit ?: other.creditLimit,
             dueDayOverride = survivor.dueDayOverride ?: other.dueDayOverride,
             declinedProductIds = (survivor.declinedProductIds + other.declinedProductIds).distinct(),
+            countedSenders = (countedBy(survivor) + countedBy(other)).distinct(),
         )
     }
 

@@ -84,6 +84,11 @@ data class Instrument(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("due_day_override") val dueDayOverride: Int? = null,
     /** Catalog products the user was offered for this card and said no to; they are not offered again (ui-design.md, "Now listed"). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("declined_product_ids") val declinedProductIds: List<String> = emptyList(),
+    /**
+     * Sender keys whose messages count on this card while no listed sender reports on it (8.7, "Own reports"): what the user
+     * chose, or the sender the card was found from once its issuer key no longer says so. Empty: the issuer key decides.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("counted_senders") val countedSenders: List<String> = emptyList(),
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }

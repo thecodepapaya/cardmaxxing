@@ -1,6 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.source
 
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
+import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
@@ -89,7 +91,11 @@ interface UiHooks {
 }
 
 /** The events that count, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
-internal data class DedupedLedger(val counted: List<Event>, val forBalances: List<Event>)
+internal data class DedupedLedger(
+    val counted: List<Event>,
+    val forBalances: List<Event>,
+    val reporters: Map<InstrumentId, List<CardReporter>>,
+)
 
 /**
  * [UiSource] over the app's storage ([UiStore], normally [RepositoryUiStore]) and the pure core ports. Derived views
@@ -139,9 +145,9 @@ class RepositoryUiSource(
     override val nowListedOffers: Flow<List<NowListedOffer>> =
         combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }.distinctUntilChanged()
 
-    /** Keys of the senders the installed list names, promotional ones left out (SenderStanding.LISTED, 8.5). */
-    private val listedSenders: Flow<Set<String>> = catalog.map { list ->
-        list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
+    /** Keys of the senders the installed list names, promotional ones left out (SenderStanding.LISTED, 8.5), or an earlier one named. */
+    private val listedSenders: Flow<Set<String>> = combine(catalog, store.observeListedSenders()) { list, once ->
+        list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key } + once
     }.distinctUntilChanged()
 
     /** Sender key and arrival time of a stored message; neither ever changes, so they are read once. */
@@ -153,11 +159,24 @@ class RepositoryUiSource(
         val messages = all.mapNotNull { e -> (e.source as? EventSource.Sms)?.let { e.id to it.rawSmsId } }.toMap()
         val unread = messages.values.filterNot(arrivals::containsKey).distinct()
         if (unread.isNotEmpty()) arrivals += store.arrivals(unread)
-        val result = counted.of(all, inst) { id ->
+        val originOf = { id: EventId ->
             messages[id]?.let(arrivals::get)?.let { (sender, at) -> EventOrigin(sender, sender in listed, at) }
         }
-        DedupedLedger(result.kept, result.kept + result.readingsFromRemoved)
+        val result = counted.of(all, inst, originOf)
+        DedupedLedger(result.kept, result.kept + result.readingsFromRemoved, OwnReports.reporters(all, inst, originOf))
     }.shared(scope)
+
+    override val cardReporters: Flow<Map<InstrumentId, List<CardReporter>>> = ledger.map { it.reporters }.distinctUntilChanged()
+
+    override suspend fun setSenderCounted(id: InstrumentId, senderKey: String, counted: Boolean) {
+        val reporters = cardReporters.first()[id].orEmpty()
+        if (reporters.any { it.listed } || reporters.none { it.senderKey == senderKey }) return
+        val now = reporters.filter { it.counts }.map { it.senderKey }
+        val next = if (counted) (now + senderKey).distinct() else now - senderKey
+        if (next.isEmpty() || next == now) return
+        store.updateInstrument(id) { it.copy(countedSenders = next) } ?: return
+        refreshStoredViews()
+    }
 
     override val events: Flow<List<Event>> = ledger.map { it.counted }
 
@@ -236,7 +255,7 @@ class RepositoryUiSource(
     }
 
     /**
-     * After two cards became one. The merge is stored and stands whatever happens here: what this recomputes are
+     * After two cards became one, or a sender was counted or left out. The change is stored and stands whatever happens here: what this recomputes are
      * caches, which the next parse recomputes anyway, so a failure is not the user's failed save.
      */
     private suspend fun refreshStoredViews() {

@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -304,7 +305,7 @@ class AnyBankAnyCardPropertyTest {
         val moved = instrumentsBefore.values.mapNotNull { was ->
             val bank = world.banks.single { b -> IssuerKeys.senderOf(was.issuerId) in b.keys }
             val now = instrumentsAfter.getValue(was.id)
-            if (now == was.copy(issuerId = bank.issuerId)) null else "${was.id.value}: was $was, is $now"
+            if (now == was.copy(issuerId = bank.issuerId, countedSenders = listOf(IssuerKeys.senderOf(was.issuerId)!!))) null else "${was.id.value}: was $was, is $now"
         }
         ok(moved, "every card moved and kept what it had")
         // A payment's category follows the list's own categories; nothing else about it changes.
@@ -450,7 +451,7 @@ class AnyBankAnyCardPropertyTest {
         val screens = phone.screens()
 
         val counted = kept.filter { it.card !in hidden }
-        assertEquals(Format.money(spentThisMonth(counted)), screens.home.spent?.amount)
+        assertEquals(Format.money(spentThisMonth(counted, screens.instruments)), screens.home.spent?.amount)
         ok(namingProblems(screens, world.keys), "names")
         assertEquals(hidden.size, screens.cards.archived.size)
         // Its messages are still read, onto the hidden card: no second card appears.
@@ -460,7 +461,7 @@ class AnyBankAnyCardPropertyTest {
             assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(1), from = key)) is ParseOutcome.Parsed)
         }
         assertEquals(screens.instruments.toSet(), phone.data.instruments.getAll().toSet())
-        assertEquals(Format.money(spentThisMonth(counted)), phone.screens().home.spent?.amount)
+        assertEquals(Format.money(spentThisMonth(counted, screens.instruments)), phone.screens().home.spent?.amount)
     }
 
     @Test
@@ -555,13 +556,15 @@ class AnyBankAnyCardPropertyTest {
             val kept = world.keptOnImport()
             ok(phone.otherSenderProblems(others, world.cards), "what they left")
             val screens = phone.screens()
-            assertEquals("the banks' own messages, and only they, make the month", Format.money(spentThisMonth(kept)), screens.home.spent?.amount)
+            ok(oneSenderEach(screens), "who counts before anybody was asked")
+            phone.nameTheBanks(world)
+            assertEquals("the banks' own messages, and only they, make the month", Format.money(spentThisMonth(kept, screens.instruments, listed = world.keys)), phone.screens().home.spent?.amount)
             ok(namingProblems(screens, world.keys + others.map { it.key }), "names")
         }
     }
 
     @Test
-    fun `message by message, a business that writes first does not keep the bank's place`() = runBlocking {
+    fun `message by message, a business that writes first keeps its place until the user or the list names the bank`() = runBlocking {
         val g = generator(17)
         val world = g.world(bankCount = 6).withAvailable(g)
         // All of them before the bank's first message.
@@ -572,7 +575,9 @@ class AnyBankAnyCardPropertyTest {
         world.messages.forEach { phone.arrive(it) }
 
         ok(phone.otherSenderProblems(others, world.cards), "what they left")
-        assertEquals(Format.money(spentThisMonth(world.keptOnArrival())), phone.screens().home.spent?.amount)
+        ok(oneSenderEach(phone.screens()), "who counts before anybody was asked")
+        phone.nameTheBanks(world)
+        assertEquals(Format.money(spentThisMonth(world.keptOnArrival(), phone.data.instruments.getAll(), listed = world.keys)), phone.screens().home.spent?.amount)
         // The list that names the banks finds every card, whoever wrote about it first.
         phone.install(300, world.banks)
         val kept = world.keptOnArrival()
@@ -581,7 +586,7 @@ class AnyBankAnyCardPropertyTest {
             if (i.issuerId == card.bank.issuerId || kept.none { it.card == card }) null else "$card is under ${i.issuerId}"
         }
         ok(wrong, "cards after the list")
-        assertEquals(Format.money(spentThisMonth(kept, listed = world.keys)), phone.screens().home.spent?.amount)
+        assertEquals(Format.money(spentThisMonth(kept, phone.data.instruments.getAll(), listed = world.keys)), phone.screens().home.spent?.amount)
     }
 
     @Test
@@ -598,7 +603,7 @@ class AnyBankAnyCardPropertyTest {
             val eventsBefore = phone.data.events.getAll().toSet()
             val before = phone.screens()
             val kept = world.keptOnImport(listed = world.keys)
-            assertEquals(Format.money(spentThisMonth(kept, listed = world.keys)), before.home.spent?.amount)
+            assertEquals(Format.money(spentThisMonth(kept, before.instruments, listed = world.keys)), before.home.spent?.amount)
 
             phone.updatedFrom010()
             phone.import(world.messages.with(others))
@@ -613,6 +618,48 @@ class AnyBankAnyCardPropertyTest {
             assertEquals(before.balances.toSet(), screens.balances.toSet())
             ok(screenProblems(screens, world, kept), "what the screens say")
         }
+    }
+
+    /** On Card detail the user counts every sender of the card's bank and stops counting the others. */
+    private suspend fun AnyCardPhone.nameTheBanks(world: GenWorld) {
+        for (i in data.instruments.getAll()) {
+            val bank = world.cards.single { it.digits == i.last4 }.bank
+            val keys = screens().reporters[i.id].orEmpty().map { it.senderKey }
+            if (keys.none { it in bank.keys }) continue
+            keys.filter { it in bank.keys }.forEach { ui.setSenderCounted(i.id, it, true) }
+            keys.filter { it !in bank.keys }.forEach { ui.setSenderCounted(i.id, it, false) }
+        }
+    }
+
+    /** With no list and no answer from the user, one sender counts on each card, and the page says who is left out. */
+    private fun oneSenderEach(screens: Screens): List<String> = screens.instruments.mapNotNull { i ->
+        val all = screens.reporters[i.id].orEmpty()
+        when {
+            all.count { it.counts } != 1 -> "${i.id.value}: $all"
+            (all.size > 1) != (screens.details.getValue(i.id).senders != null) -> "the page of ${i.id.value} says ${screens.details.getValue(i.id).senders} for $all"
+            else -> null
+        }
+    }
+
+    @Test
+    fun `whatever arrives, a card's total comes from the same sender all along`() = runBlocking {
+        val g = generator(21)
+        val world = g.world(bankCount = 6).withAvailable(g)
+        val others = g.otherSenders(world.cards)
+        val phone = phone()
+        val counting = HashMap<InstrumentId, String>()
+        val changed = mutableListOf<String>()
+        world.messages.with(others).forEachIndexed { n, m ->
+            phone.arrive(m)
+            if (n % 3 != 0) return@forEachIndexed
+            for ((id, all) in phone.screens().reporters) {
+                val now = all.single { it.counts }.senderKey
+                val was = counting.put(id, now)
+                if (was != null && was != now) changed += "${id.value}: $was, then $now after ${m.body}"
+            }
+        }
+        assertTrue(counting.isNotEmpty())
+        ok(changed, "the sender that counts")
     }
 
     private fun Instrument.brief() = "${id.value} $issuerId"

@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.data
 
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
@@ -156,8 +158,25 @@ class AnySenderStorageTest {
         val typed = card("typed", "user:tidewater")
         spend("m1", "TDWTRB", typed)
         spend("m2", "MRDNBK", typed)
-        assertFalse(rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater"), listed("MRDNBK", "meridian"))))
+        val list = listOf(listed("TDWTRB", "tidewater"), listed("MRDNBK", "meridian"))
+        assertTrue("which senders are listed is news", rekeyForCatalog(data, list))
+        assertFalse(rekeyForCatalog(data, list))
         assertEquals("user:tidewater", data.instruments.get(typed.id)!!.issuerId)
-        assertFalse("a promotional sender is nobody's bank", rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater", SenderKind.PROMOTIONAL))))
+        assertTrue(rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater", SenderKind.PROMOTIONAL))))
+        assertEquals("a promotional sender is nobody's bank", "user:tidewater", data.instruments.get(typed.id)!!.issuerId)
+        assertEquals("what an earlier list named still counts, unless this one calls it promotional", setOf("MRDNBK"), data.syncState.listedSenders())
+    }
+
+    @Test
+    fun aMessageNothingWasReadFromIsDeletedWithItsReviewItemAndNoOther() = runBlocking {
+        for (status in ParseStatus.entries) data.rawSms.insertIfAbsent(rawSms("m-$status", status))
+        data.reviewQueue.put(ReviewItem(RawSmsId("m-IN_REVIEW"), ReviewReason.BACKEND_UNAVAILABLE, null, T0, 1, null, null))
+        for (status in ParseStatus.entries) {
+            val unread = status == ParseStatus.PENDING || status == ParseStatus.IN_REVIEW
+            assertEquals("$status", unread, data.rawSms.deleteUnread(RawSmsId("m-$status")))
+        }
+        assertEquals(setOf(ParseStatus.PARSED, ParseStatus.DISMISSED), data.rawSms.getAll().map { it.status }.toSet())
+        assertTrue(data.reviewQueue.open().isEmpty())
+        assertFalse(data.rawSms.deleteUnread(RawSmsId("gone")))
     }
 }

@@ -21,13 +21,14 @@ import gen  # noqa: E402
 
 # --- reference rules, from the spec text ---------------------------------------------------------------
 
-MONEY = re.compile(r"(?:\brs\.?|\binr|₹) ?[0-9]|[0-9] ?(?:inr|rs)\b")
+MONEY = re.compile(r"(?:\brs[.:]?|\binr|₹) ?[0-9]|[0-9] ?(?:inr|rs)\b")
 VERB = re.compile(
     r"\b(?:spent|debited|credited|withdrawn|paid|sent|received|deposited|refunded|reversed|charged|purchase|"
     r"txn of|transaction of)\b"
 )
 # A mask is x, X, * or • (one or more) or two or more dots; "Rs.500" is not a masked tail.
 TAIL = re.compile(r"(?:[x*•]+|\.{2,}|\bending (?:with |in )?)([0-9]+)")
+OUT = re.compile(r"\b(?:spent|debited|withdrawn|paid|sent|charged|purchase|txn of|transaction of)\b")
 INSTRUMENT_WORD = re.compile(r"\b(?:card|cc|a/c|ac|acct|account)\b")
 FAILED = re.compile(
     r"declined|failed|unsuccessful|not successful|not processed|could not be|couldn't be|unable to|was blocked|"
@@ -50,20 +51,21 @@ PROMO = re.compile(r"pre-?approved|apply now|click here|offer valid|exclusive of
 EVENT_WORDS = re.compile(
     r"\bstatement\b|\bemis?\b|\bpoints?\b|\bfee\b|\brefund|\brevers(?:ed|al)\b|due (?:on|by|date)|is due|pay by|"
     r"\breminder\b|\bspent\b|\bdebited\b|\bwithdrawn\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btransaction of\b|"
-    r"\bcharged\b|\bcredited\b|\breceived\b|(?:avl|available) (?:bal|balance|limit)\b|\boutstanding\b"
+    r"\bcharged\b|\bcredited\b|\breceived\b|(?:avl|available) (?:bal|balance|(?:credit )?limit)\b|\bbalance is\b|\boutstanding\b"
 )
 
 
 def sentences(text: str) -> list[str]:
     """8.5: a sentence ends at . ! or ? before a space or the end; not at a dot after rs, inr, no, a/c, ac, acct,
-    ref, txn or a single letter (a dot inside a number is never before a space)."""
+    ref, txn or a single letter (a dot inside a number is never before a space); and at a dot between a digit and a
+    letter, where the space was left out."""
     out, start = [], 0
-    for m in re.finditer(r"[.!?](?= |$)", text):
+    for m in re.finditer(r"[.!?](?= |$)|(?<=[0-9])\.(?=[A-Za-z])", text):
         i = m.start()
         if text[i] == "." and re.search(r"(?:\b(?:rs|inr|no|a/c|ac|acct|ref|txn)|\b[a-z])$", text[:i].lower()):
             continue
         out.append(text[start : i + 1])
-        start = i + 2
+        start = i + 2 if text[i + 1 : i + 2] == " " else i + 1
     if start < len(text):
         out.append(text[start:])
     return out
@@ -82,21 +84,25 @@ def masked_tails(text: str) -> set[str]:
 CARD_OR_ACCOUNT = r"(?:your |the )?(?:credit card|debit card|card|a/c|account)\b"
 OTHER_SIDE = [
     re.compile(rf"\breceived\b.* (?:from|via|using|by) {CARD_OR_ACCOUNT}"),
-    re.compile(r"\breceived (?:for|towards|against) (?:your )?(?:a/c|account)\b"),
+    re.compile(r"\breceived (?:for|towards|against) (?:your )?(?:a/c|account)\b(?!.*\b(?:neft|imps|rtgs)\b)"),
     re.compile(rf"\b(?:paid|sent) (?:to|towards) {CARD_OR_ACCOUNT}"),
+    re.compile(rf"\bbill paid\b.* (?:for|to|towards) {CARD_OR_ACCOUNT}"),
+    re.compile(r"\b(?:consumer|customer|policy|order) (?:no\.?|id) x+[0-9]"),
     re.compile(r"\bcredited to your (?:wallet|loan|gift card|policy|folio)\b"),
 ]
-TO_ACT_ON = re.compile(r"\b(?:call|contact) (?:\+91 ?)?[6-9][0-9]{9}\b|\bvisit (?:www|http)")
 
 
 def reference_gate(body: str) -> bool:
     t = body.lower()
-    if any(p.search(t) for p in OTP_DELIVERY) or PROMO.search(t) or TO_ACT_ON.search(t):
+    if any(p.search(t) for p in OTP_DELIVERY):
+        return False
+    # An offer's line after a payment from the card or account hides nothing; an offer is not admitted.
+    if PROMO.search(t) and not any(OUT.search(s) and MONEY.search(s) and masked_tails(s) and not PROMO.search(s) for s in sentences(t)):
         return False
     if any(p.search(s) for s in sentences(t) for p in OTHER_SIDE):
         return False
     # A marker counts unless another money sentence states a completed payment.
-    money = [s for s in sentences(t) if MONEY.search(s)]
+    money = [re.split(r", if ", s)[0] for s in sentences(t) if MONEY.search(s)]
     clean = [s for s in money if not FAILED.search(s) and not NOT_YET.search(s)]
     if len(clean) < len(money) and not any(VERB.search(s) for s in clean):
         return False
@@ -158,7 +164,7 @@ class Format(unittest.TestCase):
                 self.assertRegex(case["id"], r"^[a-z0-9-]+$")
                 ids.append(case["id"])
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertTrue(700 <= len(ids) <= 850, len(ids))
+        self.assertGreaterEqual(len(ids), 880)
 
 
 class Headers(unittest.TestCase):
@@ -230,10 +236,11 @@ class Bodies(unittest.TestCase):
                 continue
             self.assertTrue(case.body.event, js["id"])
             self.assertTrue(EVENT_WORDS.search(t), js["id"])
-            if group != "footers":  # there the marker is the footer's
+            if group not in ("footers", "bank-alerts"):  # there the marker is the footer's
                 self.assertFalse(FAILED.search(t) or NOT_YET.search(t), f"{js['id']}: {t}")
             self.assertFalse(any(p.search(t) for p in OTP_DELIVERY), js["id"])
-            self.assertFalse(PROMO.search(t), js["id"])
+            if group != "bank-alerts":
+                self.assertFalse(PROMO.search(t), js["id"])
 
     def test_negatives_store_nothing(self):
         n = 0
@@ -313,9 +320,10 @@ class Bodies(unittest.TestCase):
         """In the main clause the party follows the only cue word of its kind and runs to an ending 8.6 lists."""
         ends = (" on ", " ref", " upi", " avl", " bal", " not you")
         checked = 0
-        for _, case, js in all_cases():
+        for group, case, js in all_cases():
             st = case.body.structural
-            if st is None or st["event_type"] not in ("spend", "refund", "payment_received"):
+            # The alerts are written as banks write them, not composed to be easy; their answers are by hand.
+            if group == "bank-alerts" or st is None or st["event_type"] not in ("spend", "refund", "payment_received"):
                 continue
             amount = case.body.raws["amount"]
             main = [s for s in sentences(case.body.text) if gen.literal_and_isolated(s, amount)][0]

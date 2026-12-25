@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.settings.CycleRow
 import dev.thecodepapaya.cardmaxxing.ui.settings.SettingsPresenter
 import dev.thecodepapaya.cardmaxxing.ui.source.nowListedOffers
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -170,6 +171,24 @@ data class TxnRow(
     val payment: Boolean = false,
 )
 
+/** One sender that reports payments on the card: whether its messages count, and what the user can change about that. */
+@Immutable
+data class SenderRow(
+    /** The sender as the phone's messages show it, "NWBALT". */
+    val key: String,
+    /** "Counted" or "Not counted". */
+    val status: String,
+    /** "3 messages". */
+    val messages: String,
+    val counts: Boolean,
+    /** "Count" or "Stop counting"; null when there is nothing to change. */
+    val action: String?,
+)
+
+/** Who reports on a card, shown only when some of it is left out or the user has added a sender ("Who tells us about this card"). */
+@Immutable
+data class SendersSection(val note: String, val rows: List<SenderRow>)
+
 @Immutable
 data class CardDetailUiState(
     val loading: Boolean = true,
@@ -226,6 +245,8 @@ data class CardDetailUiState(
     val details: CardDetailsForm? = null,
     /** The credit limit the user typed, "₹2,00,000". Shown beside what the bank's messages give, never worked into it. */
     val creditLimit: String? = null,
+    /** Null while every message about the card counts and there is no choice to make. */
+    val senders: SendersSection? = null,
 ) {
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
     /** Bank accounts have no benefits section. */
@@ -490,6 +511,32 @@ object CardDetailPresenter {
         else -> "$days days to next bill"
     }
 
+    /** Null unless someone's messages are left out, or more than one sender counts because the user said so. */
+    internal fun senders(reporters: List<CardReporter>): SendersSection? {
+        val listed = reporters.any { it.listed }
+        val counting = reporters.count { it.counts }
+        if (reporters.all { it.counts } && (listed || counting < 2)) return null
+        return SendersSection(
+            note = if (listed) "Only messages from your bank's known senders count. The others may repeat the same payments."
+            else "Count a sender only if it is this card's bank. A shop or app may repeat the same payments.",
+            rows = reporters.map { r ->
+                SenderRow(
+                    key = r.senderKey,
+                    status = if (r.counts) "Counted" else "Not counted",
+                    messages = "${r.messages} " + if (r.messages == 1) "message" else "messages",
+                    counts = r.counts,
+                    action = when {
+                        listed -> null
+                        !r.counts -> "Count"
+                        // Somebody has to be left to count.
+                        counting > 1 -> "Stop counting"
+                        else -> null
+                    },
+                )
+            },
+        )
+    }
+
     fun build(
         id: InstrumentId,
         catalog: CatalogSnapshot?,
@@ -500,6 +547,7 @@ object CardDetailPresenter {
         entitlements: EntitlementState?,
         now: Instant,
         today: LocalDate,
+        reporters: List<CardReporter> = emptyList(),
     ): CardDetailUiState {
         val names = Names(catalog, instruments)
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
@@ -605,6 +653,7 @@ object CardDetailPresenter {
             unlisted = i.isCard && i.unlisted && !listed,
             details = detailsForm(i, names, name).takeIf { i.isCard && i.unlisted && !listed },
             creditLimit = typedLimit?.let(Format::money),
+            senders = senders(reporters),
             perks = catalog?.let { CardPerks(it, today) },
             billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),
         )

@@ -34,7 +34,7 @@ or can get, it does not belong on a main screen.
 | observed or estimated balance | "Updated 2 hours ago"; "Last bank update yesterday" with `≈` and "Estimated" |
 | unmapped card; map or match to a product | "Which card is this?", "Which Northwind card is this?" |
 | a card the list of cards does not have (`unlisted`) | "not listed yet": "My card isn't listed", "We don't have benefits for this card yet." and "Its spending and bills are tracked." Never "unsupported", "unknown", "unmapped" or "other" |
-| a bank the list does not have | "My bank isn't here", then the name the user typed. Before that, "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown: it is a code, not a name |
+| a bank the list does not have | "My bank isn't here", then the name the user typed. Before that, "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown as a bank's or card's name: it is a code. The one place it is shown is Card detail's "Who tells us about this card", where it is what the user has to recognise |
 | a card or bank the list has since gained | "We now list Northwind cards. Is yours one of them?" |
 | sender admission, learned sender, structural extractor, issuer key | never shown. A card from a bank nobody listed simply appears, like any other |
 | archive, restore | "Not my card, hide it", "Show again" |
@@ -734,6 +734,14 @@ also after the app was closed in the background, a card page never ends on "This
 the limit left that the bank's messages give; the app never works one out from the other. For a card whose bank is not
 on the list, the bill date sheet has a second, optional field, "Pay by" (a day of the month, "Set by you"), so an
 expected bill can have a date; without it an expected bill shows no pay-by date, and none is ever assumed.
+
+"Who tells us about this card" (`SendersSection`, phone-data-model.md 8.7, "Own reports") follows recent activity, and only
+when some sender's messages are left out or more than one counts because the user said so. One row per sender, the counted
+ones first: its id as the messages show it, "Counted" or "Not counted", "3 messages", and a text action: "Count", or "Stop
+counting" while another one still counts. Below, one line: "Count a sender only if it is this card's bank. A shop or app may
+repeat the same payments." Where the bank's own sender is on the list there is no action, and the line is "Only messages
+from your bank's known senders count. The others may repeat the same payments." A tap applies at once, can be taken back the
+same way, and changes every total with it.
 
 **Card glyph row** (`CardGlyphRow`, `ui/design/GlyphRow.kt`). A compact "these cards" summary: up to three
 `CardGlyph`s (`GlyphFace(last4, id)`) 4dp apart, never overlapping (so every card's digits stay readable), then a faint

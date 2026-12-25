@@ -44,6 +44,8 @@ import kotlinx.coroutines.sync.withLock
 class StoreInstrumentResolver(
     private val store: InstrumentStore,
     private val notifier: NewInstrumentNotifier,
+    /** [DerivedViewsRefresher.reportsNoCard]. */
+    private val countsNowhere: suspend (senderKey: String) -> Boolean = { false },
 ) : InstrumentResolver {
     private val mutex = Mutex()
 
@@ -62,6 +64,8 @@ class StoreInstrumentResolver(
             unannounced.remove(instrument.id)
         }
     }
+
+    override suspend fun reportsNoCard(senderKey: String): Boolean = countsNowhere(senderKey)
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
         mutex.withLock {

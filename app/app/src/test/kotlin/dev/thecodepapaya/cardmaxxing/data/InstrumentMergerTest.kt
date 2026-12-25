@@ -82,8 +82,8 @@ class InstrumentMergerTest {
 
         assertEquals(RekeyResult.Rekeyed(found.id), merger.rekey(found.id, northwind))
 
-        // Same row, same id, every field as it was; only the issuer key moved. Nothing else was touched.
-        assertEquals(found.copy(issuerId = northwind), data.instruments.get(found.id))
+        // Same row, same id, every field as it was; only the issuer key moved, and the sender it named still reports (8.7).
+        assertEquals(found.copy(issuerId = northwind, countedSenders = listOf("ZZTEST")), data.instruments.get(found.id))
         assertEquals(other, data.instruments.get(other.id))
         assertEquals(listOf<Event>(manual("m-1", found).event, spend("raw-1", found)), data.events.getAll().sortedBy { it.id.value })
         assertNull(data.instruments.find(senderKey, found.kind, found.last4))
@@ -153,7 +153,7 @@ class InstrumentMergerTest {
         val expected = mapped.copy(
             discoveredAt = t0, discoveredFrom = found.discoveredFrom, cardSince = LocalDate.of(2024, 2, 29), dueDayOverride = 5,
             bankName = "Northwind Bank", cardName = "Signature", network = Network.VISA, creditLimit = Paise(25_000_000),
-            declinedProductIds = listOf("p-1", "p-2"),
+            declinedProductIds = listOf("p-1", "p-2"), countedSenders = listOf("ZZTEST"),
         )
         // Survivor's own values win (nickname, bill day); the other fills the gaps; a product ends "not listed".
         assertEquals(expected, data.instruments.get(mapped.id))
@@ -217,12 +217,24 @@ class InstrumentMergerTest {
             assertEquals(RekeyResult.Merged(older.id, removed = younger.id), result)
             val target = if (olderMoves) "user:meridian" else senderKey
             // "Not listed" is an answer the user gave: it is kept while there is no product.
-            assertEquals(older.copy(issuerId = target, nickname = "Mine", cardName = "One"), data.instruments.get(older.id))
+            assertEquals(older.copy(issuerId = target, nickname = "Mine", cardName = "One", countedSenders = listOf("ZZTEST")), data.instruments.get(older.id))
             assertNull(data.instruments.get(younger.id))
             assertEquals(setOf(older.id), listOf("raw-o-$suffix", "raw-y-$suffix").flatMap { data.events.forRawSms(RawSmsId(it)) }.map { it.instrumentId }.toSet())
             assertEquals(3, data.derivedCaches.billingCycle(older.id)?.statementDay)
             assertNull(data.derivedCaches.billingCycle(younger.id))
         }
+    }
+
+    @Test
+    fun whoeverCountedOnEitherCardStillCountsOnTheOne() = run {
+        // The user had handed the first card from the shop that made it to the bank's two senders; the second was found from a third.
+        val chosen = card("a", senderKey).copy(countedSenders = listOf("TDWTRB", "TDWALT"))
+        val found = card("b", IssuerKeys.forSender("TDWNEW"), at = t0.plusSeconds(1))
+        listOf(chosen, found).forEach { data.instruments.insert(it) }
+        merger.rekey(chosen.id, northwind)
+        assertEquals(listOf("TDWTRB", "TDWALT"), data.instruments.get(chosen.id)!!.countedSenders)
+        merger.rekey(found.id, northwind)
+        assertEquals(listOf("TDWTRB", "TDWALT", "TDWNEW"), data.instruments.getAll().single().countedSenders)
     }
 
     @Test
@@ -296,7 +308,7 @@ class InstrumentMergerTest {
         data.instruments.insert(card("c", senderKey, kind = InstrumentKind.DEBIT_CARD))
         assertTrue(runCatching { data.instruments.insert(card("d", senderKey)) }.isFailure)
         assertTrue(runCatching { data.instruments.insert(card("e", typed)) }.isFailure)
-        assertTrue(runCatching { db.instrumentDao().setIssuer("b", senderKey) }.isFailure)
+        assertTrue(runCatching { db.instrumentDao().update(card("b", senderKey).toEntity()) }.isFailure)
         assertEquals(listOf("a", "b", "c"), data.instruments.getAll().map { it.id.value })
         assertEquals("a", data.instruments.find(senderKey, InstrumentKind.CREDIT_CARD, "4821")?.id?.value)
         assertEquals("b", data.instruments.find(typed, InstrumentKind.CREDIT_CARD, "4821")?.id?.value)

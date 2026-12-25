@@ -23,8 +23,9 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 | `declined-types.json` | 24 | fee, EMI and reward points: stored, never answered by the structural extractor |
 | `unanswerable.json` | 16 | two amounts, two tails, two directions, a credit card beside an account balance, a foreign currency, no tail: stored when the sender is known, extractor answers null |
 | `footers.json` | 14 | a payment with a line after it about an EMI offer, points or cashback to come; a card of no stated kind: answered from the payment's own sentence |
-| `other-side.json` | 56 | what senders that are no bank (telecom, insurer, fund, bill-payment app, utility, wallet, lender, shop, cab) write about the user's card or account, in every directory: told from the other side, dropped by the body test and never answered; worded like a bank, answered, and left to the rule for whose card it is (8.7) |
-| `negatives.json` | 92 | codes with an amount, every failed and not-yet marker of 8.5, mandates, offers, shop order confirmations, a mobile number to call, a link to follow, a personal number: nothing stored |
+| `bank-alerts.json` | 150 | the common shapes of Indian bank alerts, from banks nobody listed: card spend, POS, ATM, UPI, NEFT and IMPS, card payment received, statement, reminder; with greetings, dispute lines ("Not you? Call …", "SMS BLOCK …", a link), balance lines and run-together sentences. Every payment is admitted and read |
+| `other-side.json` | 68 | what senders that are no bank (telecom, insurer, fund, bill-payment app, utility, wallet, lender, shop, cab) write about the user's card or account, in every directory: told from the other side, dropped by the body test and never answered; worded like a bank, answered, and left to the rule for whose card it is (8.7) |
+| `negatives.json` | 89 | codes with an amount, every failed and not-yet marker of 8.5, mandates, offers, shop order confirmations, a personal number: nothing stored |
 
 ## Format
 
@@ -54,7 +55,7 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 
 ## How the messages are kept unambiguous
 
-The expected values are known from how each message was put together, so the wording avoids anything 8.6 could read two ways:
+The expected values are known from how each message was put together, so the wording avoids anything 8.6 could read two ways (`bank-alerts.json` apart: its wordings are the point, and each expected value is written out by hand):
 
 - In a spend or refund only one of "at", "to", "towards", "for" appears in the sentence with the amount, and only before the merchant; in a payment received only one of "from", "by". A message with no merchant has none of them there. The merchant is followed by " on ", " Ref", " UPI", " Avl", " Bal" or the end of the sentence.
 - A date written with a space or without a year (`05 Nov 2026`, `05-Nov`) ends its sentence and has no time after it.

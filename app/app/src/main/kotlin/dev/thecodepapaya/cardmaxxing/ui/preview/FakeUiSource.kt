@@ -26,6 +26,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
@@ -68,6 +69,12 @@ class FakeUiSource(
     override val instruments = MutableStateFlow(instruments)
     override val movedCards = MutableStateFlow(emptyMap<InstrumentId, InstrumentId>())
     override val events = MutableStateFlow(events)
+    override val cardReporters = MutableStateFlow(emptyMap<InstrumentId, List<CardReporter>>())
+
+    override suspend fun setSenderCounted(id: InstrumentId, senderKey: String, counted: Boolean) {
+        actions += "count ${id.value} $senderKey $counted"
+        cardReporters.update { all -> all + (id to all[id].orEmpty().map { if (it.senderKey == senderKey) it.copy(counts = counted) else it }) }
+    }
     override val balances = MutableStateFlow(balances)
     override val billingCycles = MutableStateFlow(cycles)
     override val entitlements = MutableStateFlow(entitlements)
@@ -114,6 +121,7 @@ class FakeUiSource(
             network = keep.network ?: drop.network, unlisted = product == null && (keep.unlisted || drop.unlisted),
             creditLimit = keep.creditLimit ?: drop.creditLimit, dueDayOverride = keep.dueDayOverride ?: drop.dueDayOverride,
             declinedProductIds = (keep.declinedProductIds + drop.declinedProductIds).distinct(),
+            countedSenders = (keep.countedSenders + drop.countedSenders).distinct(),
         )
         instruments.update { list -> list.filterNot { it.id == drop.id }.map { if (it.id == keep.id) one else it } }
         return keep.id

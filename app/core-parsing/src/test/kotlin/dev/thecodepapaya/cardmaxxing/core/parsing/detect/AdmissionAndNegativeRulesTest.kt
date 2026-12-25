@@ -88,6 +88,59 @@ class AdmissionAndNegativeRulesTest {
     }
 
     @Test
+    fun `a greeting is never read as somebody's account`() {
+        val greetings = listOf(
+            "Dear Customer,", "Dear Customer", "Dear Cardmember,", "Dear Member,", "Hello Member,", "Dear Sir/Madam,", "Dear TEST USER,",
+            "Dear Subscriber,", "Dear Consumer,", "Dear Valued Customer -", "DEAR CUSTOMER:", "Hi Customer!", "Dear UPI user", "Dear Merchant,",
+            "Greetings from Tidewater Bank!", "Dear Policy holder,",
+        )
+        val alerts = listOf(
+            "A/c XX1234 debited by Rs 500.00 on 24-Dec-26. Avl Bal Rs 10,000.00",
+            "Acct XX123 is credited with Rs 500.00 on 12-Dec-26 from TEST USER. UPI:600112345678",
+            "Account XX1234 has been credited with INR 5,000.00 on 24-Dec-26. Avl Bal INR 15,000.00",
+            "Card ending 4321 was charged Rs 500 at ACME STORE.",
+            "Credit Card XX4321 has been used for a transaction of Rs 500 at ACME STORE.",
+            "Rs 500 debited from a/c XX1234",
+        )
+        for (g in greetings) for (a in alerts) assertTrue(gate.admits("$g $a"), "$g $a")
+    }
+
+    @Test
+    fun `a dispute line after the payment changes nothing, whatever it asks for`() {
+        val payment = "Rs 500 spent on Credit Card XX4321 at ACME STORE on 24-12-26"
+        listOf(
+            ". Not you? Call 9000000001.", ". If not done by you, call +91 9000000001.", ". To dispute click https://example.com/d",
+            ". To dispute, call 18000000002/SMS BLOCK 4321 to 9000000001", ".Not you? SMS BLOCK 4321 to 919000000001", ". Report at www.example.com",
+            ", if not you call 9000000001", ". Not done by you? To dispute click here example.com/d", ", if you are unable to recognise it call us",
+        ).forEach { line -> assertTrue(gate.admits(payment + line), payment + line) }
+        // A made-up alert reads the same: that one message opens nothing is what holds it back (AnySenderPipelineTest).
+        assertTrue(gate.admits("Dear customer, your a/c XX1234 debited Rs 49,999. If not you call 9000000001 immediately."))
+    }
+
+    @Test
+    fun `money that reached the account is the bank's own report, whatever the narration names`() {
+        listOf(
+            "Rs 500 received from TEST USER to your a/c XX1234",
+            "You have received Rs 500 to your a/c XX1234 from TEST USER",
+            "Rs 500 received for a/c XX1234 by NEFT",
+            "Rs 50,000 credited to your a/c XX1234 by NEFT from EPFO PF claim",
+            "Rs 50,000 credited to your a/c XX1234 towards policy maturity",
+            "A/c XX1234 credited with Rs 500, wallet refund.",
+            "Rs 500 received via UPI, A/c XX1234. Avl Bal Rs 900",
+        ).forEach { sms -> assertTrue(gate.admits(sms), sms) }
+        listOf(
+            "Rs 500 received towards your account XX1234.",
+            "Rs 500 received for your account XX1234 via UPI.",
+            "Payment of Rs 500 received towards account XX1234 by NEFT.",
+            "Credit card bill paid: Rs 5,000 for card ending 4321.",
+            "Your EPF contribution of Rs 3,600 has been credited to your account XX5566",
+            "Rs 500 received. Consumer no. XX1234 of your account.",
+            "Rs 5,000 credited to your folio from a/c XX1234.",
+            "Rs 500 credited to your rewards a/c XX1234.",
+        ).forEach { sms -> assertFalse(gate.admits(sms), sms) }
+    }
+
+    @Test
     fun `one-time codes are never admitted`() {
         listOf(
             "123456 is the OTP for txn of Rs.2,500.00 on card XX4321 at ACME STORE. Do not share.",
@@ -99,15 +152,19 @@ class AdmissionAndNegativeRulesTest {
     }
 
     @Test
-    fun `promotional wording always fails the gate, even beside a real payment`() {
+    fun `an offer fails the gate, and a line of one after a payment from the card does not hide the payment`() {
         listOf(
             "Rs 500 spent on card XX4321 at ACME STORE. Apply now for a pre-approved loan",
             "Rs 500 spent on card XX4321. To dispute click here https://example.com/d",
             "You have paid Rs 99 on card XX4321. Win exciting rewards!",
+        ).forEach { sms -> assertTrue(gate.admits(sms), sms) }
+        listOf(
+            "Pre-approved offer: Rs 500 cashback on Rs 2,400 spent on card XX4321. Apply now.",
+            "Rs 5,000 cashback credited to A/c XX556. Click here to claim.",
+            "Rs 500 spent. Get a pre-approved loan on your card XX4321.",
             "Get a pre-approved loan of up to Rs.5,00,000 on your Card XX4321! Rs 0 charged as fee.",
         ).forEach { sms ->
             assertFalse(gate.admits(sms), sms)
-            // The detector keeps the first three for a sender the phone already knows: there the footer hides nothing.
         }
         assertTrue(detector.detect("NWBANK", "Rs 500 spent on card XX4321 at ACME STORE. Apply now for a pre-approved loan").likelyEvent)
     }

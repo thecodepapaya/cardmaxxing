@@ -1,6 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.anycard
 
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import java.time.Instant
@@ -77,13 +79,6 @@ data class GenMessage(
     val promotional: Boolean = false,
 ) {
     val key: String? get() = card?.bank?.keys?.firstOrNull { k -> card.bank.headers.getValue(k).contains(header) }
-
-    /** It states the available balance or limit, which only the card's own bank knows (8.7, "Own reports"). */
-    val provesCard: Boolean get() = effect != null && effect != Effect.KeptUnread && AVAILABLE.containsMatchIn(body)
-
-    private companion object {
-        val AVAILABLE = Regex("""(?:Avl|Available) (?:bal|balance|limit) |Bal """)
-    }
 }
 
 /**
@@ -97,16 +92,19 @@ class Kept(private val read: List<GenMessage>, val held: List<GenMessage>, val w
     override fun toString(): String = read.toString()
 }
 
-/** The messages of [read] whose money counts (8.7, "Own reports"): per card, those of senders in [listed] or proven on it; else of the one that reports most. */
-fun counted(read: List<GenMessage>, listed: Set<String>): List<GenMessage> {
-    fun movesMoney(m: GenMessage) = m.effect is Effect.Spend || m.effect is Effect.Refund || m.effect is Effect.Payment || m.effect == Effect.Balance
-    val money = read.filter(::movesMoney)
-    val counts = money.groupBy { it.card }.mapValues { (_, all) ->
-        val byKey = all.groupBy { it.key!! }
-        val trusted = byKey.filter { (key, ms) -> key in listed || ms.any { it.provesCard } }.keys
-        trusted.ifEmpty { setOf(byKey.entries.minWith(compareBy({ -it.value.size }, { e -> e.value.minOf { it.at } }, { it.key })).key) }
+/**
+ * The messages of [read] that count (8.7, "Own reports"): per card, those of senders in [listed] when one of them wrote; else of
+ * the senders the card among [cards] names, or was found from; else of the one that wrote first.
+ */
+fun counted(read: List<GenMessage>, cards: List<Instrument>, listed: Set<String>): List<GenMessage> {
+    fun hasEvent(m: GenMessage) = m.effect != null && m.effect != Effect.KeptUnread
+    val counts = read.filter(::hasEvent).groupBy { it.card!! }.mapValues { (card, all) ->
+        val keys = all.mapTo(HashSet()) { it.key!! }
+        val stored = cards.firstOrNull { it.last4 == card.digits }
+        val named = stored?.countedSenders.orEmpty().ifEmpty { listOfNotNull(IssuerKeys.senderOf(stored?.issuerId)) }
+        keys.intersect(listed).ifEmpty { keys.intersect(named.toSet()) }.ifEmpty { setOf(all.minWith(compareBy({ it.at }, { it.key })).key!!) }
     }
-    return read.filter { !movesMoney(it) || it.key in counts.getValue(it.card) }
+    return read.filter { !hasEvent(it) || it.key in counts.getValue(it.card!!) }
 }
 
 class GenWorld(val seed: Int, val banks: List<GenBank>, val messages: List<GenMessage>) {
@@ -282,7 +280,9 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
     private fun ref(): String = "60011" + (1_000_000 + (refs++)).toString()
     private fun cardMask(c: GenCard): String = pick(listOf("XX", "x", "*", "**", "ending ", "ending with ")) + c.digits
     private fun accountMask(c: GenCard): String = pick(listOf("A/c XX", "A/c *", "A/c ending ")) + c.digits
-    private fun footer(): String = pick(listOf("", "", " Not you? Call 18000000002.", " Never share your OTP or PIN with anyone."))
+    private fun footer(): String = pick(listOf("", "", " Not you? Call 18000000002.", " Never share your OTP or PIN with anyone.",
+        " If not done by you, call 18000000002.", " Not you? SMS BLOCK to 5600000.", " To dispute, visit https://bank.example/d"))
+    private fun greeting(): String = pick(listOf("", "", "", "Dear Customer, ", "Dear Cardmember, ", "Hello Member, ", "Dear Sir/Madam, "))
     private fun signOff(c: GenCard): String = if (chance(25)) " - ${c.bank.name}" else ""
 
     // ------------------------------------------------------------------------------------------ messages
@@ -316,7 +316,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
                 else -> "${accountMask(c)}: $m spent at $shop on $d. Bal ${money(amount(900_000))}."
             }
         }
-        return Draft(body + footer() + signOff(c), Effect.Spend(a), true, "spend")
+        return Draft(greeting() + body + footer() + signOff(c), Effect.Spend(a), true, "spend")
     }
 
     private fun refund(c: GenCard, on: LocalDate): Draft {
@@ -328,7 +328,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
             InstrumentKind.DEBIT_CARD -> "$m refunded on debit card ${cardMask(c)} at $shop on ${date(on)}. Avl bal ${money(amount(900_000))}."
             InstrumentKind.BANK_ACCOUNT -> "Refunded at $shop on ${date(on)} in ${accountMask(c)}: $m."
         }
-        return Draft(body + footer(), Effect.Refund(a), true, "refund")
+        return Draft(greeting() + body + footer(), Effect.Refund(a), true, "refund")
     }
 
     private fun received(c: GenCard, on: LocalDate): Draft {
@@ -343,7 +343,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
                 "${accountMask(c)}: $m credited on ${date(on)}. Bal ${money(amount(900_000))}."
             }
         }
-        return Draft(body + footer(), Effect.Payment(a), true, "payment received")
+        return Draft(greeting() + body + footer(), Effect.Payment(a), true, "payment received")
     }
 
     private fun statement(c: GenCard, on: LocalDate, due: LocalDate): Draft {

@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
+import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
@@ -42,7 +43,7 @@ interface DerivedStore {
  * (RepositoryUiSource), so what is stored and what is shown agree. An event that is nobody's own report has no mark:
  * it is not a duplicate of anything.
  *
- * [isListed] says whether the installed catalog lists a sender key (EventOrigin.listed). With [crossSender] null
+ * [listedSenders] are the sender keys a catalog lists or once listed (EventOrigin.listed). With [crossSender] null
  * payments reported by two senders are both kept.
  */
 class DerivedViewsRefresher(
@@ -50,7 +51,7 @@ class DerivedViewsRefresher(
     dedup: UpiDeduplicator,
     private val balances: BalanceTracker,
     crossSender: CrossSenderDeduplicator? = null,
-    private val isListed: (senderKey: String) -> Boolean = { true },
+    private val listedSenders: suspend () -> Set<String> = { emptySet() },
 ) {
     private val mutex = Mutex()
     private val counted = CountedEvents(dedup, crossSender)
@@ -58,13 +59,22 @@ class DerivedViewsRefresher(
     suspend fun refresh() = mutex.withLock {
         val instruments = store.instruments()
         val events = store.allEvents()
-        val messages = events.mapNotNull { e -> (e.source as? EventSource.Sms)?.let { e.id to it.rawSmsId } }.toMap()
-        val arrivals = if (messages.isEmpty()) emptyMap() else store.arrivals(messages.values.distinct())
-        val result = counted.of(events, instruments) { id ->
-            messages[id]?.let(arrivals::get)?.let { EventOrigin(it.senderKey, isListed(it.senderKey), it.receivedAt) }
-        }
+        val result = counted.of(events, instruments, origins(events))
         store.markDuplicates(result.duplicateOf)
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).
         store.replaceAnchors(balances.estimateAll(instruments, result.kept + result.readingsFromRemoved).map { it.anchor })
+    }
+
+    /** InstrumentResolver.reportsNoCard: [senderKey] has reported on cards, and none of it counts (8.7, "Own reports"). */
+    suspend fun reportsNoCard(senderKey: String): Boolean {
+        val events = store.allEvents()
+        return OwnReports.countsNowhere(senderKey, events, store.instruments(), origins(events))
+    }
+
+    private suspend fun origins(events: List<Event>): (EventId) -> EventOrigin? {
+        val messages = events.mapNotNull { e -> (e.source as? EventSource.Sms)?.let { e.id to it.rawSmsId } }.toMap()
+        val arrivals = if (messages.isEmpty()) emptyMap() else store.arrivals(messages.values.distinct())
+        val listed = listedSenders()
+        return { id -> messages[id]?.let(arrivals::get)?.let { EventOrigin(it.senderKey, it.senderKey in listed, it.receivedAt) } }
     }
 }

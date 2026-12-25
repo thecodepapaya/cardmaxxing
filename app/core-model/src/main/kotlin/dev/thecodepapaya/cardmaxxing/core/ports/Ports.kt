@@ -365,6 +365,12 @@ interface InstrumentResolver {
 
     /** The parse that [resolve] gave [instrument] for was refused at the save: a card created for it alone goes again. */
     suspend fun onRefused(instrument: Instrument) = Unit
+
+    /**
+     * True when every event of [senderKey] is on a card where only other senders' reports count (8.7, "Own reports"): it is
+     * not the bank of any card here. False for a sender with no event yet.
+     */
+    suspend fun reportsNoCard(senderKey: String): Boolean = false
 }
 
 /**
@@ -390,8 +396,8 @@ interface MerchantNormaliser {
 /**
  * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
  * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
- * promotional. SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored and
- * nothing is read from it until a second, different one passes too (8.5).
+ * promotional. SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored
+ * once and nothing is read from it until a second, different one passes too; it is deleted after 45 days (8.5).
  */
 enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED, SENDER_NOT_CONFIRMED }
 
@@ -513,7 +519,10 @@ fun interface UpiDeduplicator {
     fun dedupe(events: List<Event>, instruments: List<Instrument>): DedupResult
 }
 
-/** Where an SMS-derived event came from. [listed] is false for a TEMPLATE or LEARNED sender (8.5). */
+/**
+ * Where an SMS-derived event came from. [listed]: a catalog installed on this phone lists, or once listed, the sender; false
+ * for a TEMPLATE or LEARNED one (8.5).
+ */
 data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedAt: Instant)
 
 /**

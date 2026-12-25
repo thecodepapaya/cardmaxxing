@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -257,6 +258,20 @@ interface UiSource {
      * that is not more than zero or not on a credit card, or a card name or network on a bank account.
      */
     suspend fun setCardDetails(id: InstrumentId, details: CardDetails): InstrumentId
+
+    /**
+     * The senders whose messages gave each card its payments, and which of them count (phone-data-model.md 8.7, "Own
+     * reports"). [events] and everything worked out from it hold the counted ones only.
+     */
+    val cardReporters: Flow<Map<InstrumentId, List<CardReporter>>> get() = flowOf(emptyMap())
+
+    /**
+     * The user says sender [senderKey] is (or is not) card [id]'s bank, so its messages count (or stop counting). Changes
+     * nothing on a card a listed sender reports on, for a sender with no message about the card, or when nobody would be
+     * left to count.
+     */
+    suspend fun setSenderCounted(id: InstrumentId, senderKey: String, counted: Boolean): Unit =
+        throw UnsupportedOperationException("choosing which senders count is not available from this source")
 
     suspend fun renameInstrument(id: InstrumentId, nickname: String?)
     suspend fun setStatementDayOverride(id: InstrumentId, day: Int?)

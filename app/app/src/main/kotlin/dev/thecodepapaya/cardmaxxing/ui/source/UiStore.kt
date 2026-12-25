@@ -77,6 +77,9 @@ interface UiStore {
      */
     suspend fun dismiss(id: RawSmsId, at: Instant)
 
+    /** Sender keys a list installed here names or once named (8.7, "Own reports"). */
+    fun observeListedSenders(): Flow<Set<String>> = flowOf(emptySet())
+
     fun observeLastDailySyncAt(): Flow<Instant?>
     suspend fun templateSetVersion(): Long
     suspend fun templateCount(): Int
@@ -101,6 +104,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun updateInstrument(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? =
         data().instruments.update(id, change)
     override suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult = data().instrumentMerger.rekey(id, issuerKey)
+    override fun observeListedSenders(): Flow<Set<String>> = observe { it.syncState.observeListedSenders() }
     override fun observeMerges(): Flow<Map<InstrumentId, InstrumentId>> = observe { it.instrumentMerger.merged }
     override suspend fun <T> transaction(block: suspend () -> T): T {
         val data = data()

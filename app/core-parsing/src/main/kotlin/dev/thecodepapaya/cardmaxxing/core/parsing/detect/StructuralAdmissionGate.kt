@@ -13,11 +13,12 @@ import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
  * 3. the masked tail of a card or account, with a card or account word in the message, that is not a wallet's, a
  *    policy's, a loan's and so on ([PaymentSide.isOfHolding]);
  *
- * and none of: a one-time code being delivered, promotional wording (which always fails here, even beside a real
- * payment), a payment that failed, a payment that has not happened yet ([NegativeRules]), a payment told from the
- * other party's side ([PaymentSide]), a call to a mobile number or to a link ([Lexicon.callsToAction]).
+ * and none of: a one-time code being delivered, an offer ([isOffer]), a payment that failed, a payment that has not
+ * happened yet ([NegativeRules]), a payment told from the other party's side ([PaymentSide]). What a footer says ("Not
+ * you? Call …", a link to dispute it) decides nothing: made-up alerts look the same, and what holds those back is that
+ * one message never opens a sender.
  *
- * [admitsFromLearned], for a sender the phone learned: the same without the last one, or a bill or balance message: a
+ * [admitsFromLearned], for a sender the phone learned: the same, or a bill or balance message: a
  * statement, a due date or a labelled balance, with a figure or a date and the masked tail, or "credit card" where a
  * bill names no number. A learned sender may be a shop, so every one of its messages is tested.
  *
@@ -26,7 +27,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 class StructuralAdmissionGate : AdmissionGate {
     override fun admits(canonicalText: String): Boolean {
         val t = Lexicon.fold(canonicalText)
-        return isTransaction(t) && !Lexicon.callsToAction(t)
+        return isTransaction(t)
     }
 
     override fun admitsFromLearned(canonicalText: String): Boolean {
@@ -40,11 +41,25 @@ class StructuralAdmissionGate : AdmissionGate {
         if (money.isEmpty()) return false
         if (!Lexicon.hasCompletedVerb(t)) return false
         if (!hasBankTail(t)) return false
-        if (Lexicon.deliversOtp(t) || Lexicon.hasPromotionalWording(t)) return false
+        if (Lexicon.deliversOtp(t) || isOffer(t, money)) return false
         if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return false
         return Lexicon.sentences(t).none { s ->
             // "Recharge of Rs 125 done. Payment received using credit card XX4321." has its figure in the other sentence.
             PaymentSide.isOtherParty(t, s) || (money.any { it.range.first in s } && PaymentSide.creditsHolding(t, s))
+        }
+    }
+
+    /**
+     * Offer wording, unless it is a line beside a payment ("To dispute click here", "Apply now for a loan"): another
+     * sentence, free of it, says that money left a card or account. A credit beside an offer is mostly the offer.
+     */
+    private fun isOffer(t: String, money: List<Lexicon.Money>): Boolean {
+        if (!Lexicon.hasPromotionalWording(t)) return false
+        return Lexicon.sentences(t).none { s ->
+            val text = t.substring(s)
+            val verbs = Lexicon.verbs(text).filter { it.completed }
+            verbs.isNotEmpty() && verbs.all { it.direction == Lexicon.Direction.OUT } && money.any { it.range.first in s } &&
+                Lexicon.maskedTails(t).any { it.range.first in s } && !Lexicon.hasPromotionalWording(text)
         }
     }
 
