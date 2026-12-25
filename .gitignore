@@ -54,3 +54,7 @@ __pycache__/
 
 # The operators' header list (76 MB, names every registered business): never committed; tools/sender-headers/README.md
 /tools/sender-headers/source/header-list.pdf
+
+# Local secrets, never committed
+/temp_scraping_bee_key.txt
+*_key.txt
