@@ -11,7 +11,9 @@ and every loader applies only the top-level NNNN_*.sql files, in lexical order:
     02xx  lounges/   -> 0200_lounges.sql, 0210_lounge_seed_documents.sql, and
                         0312_moved_source_urls.sql (lounges/build_seed.py)
     03xx  templates/, templates-more/banks/, templates-more/cards/
-                     -> 0300_sms_senders_templates.sql (this file)
+                     -> 0300_sms_senders_templates.sql (this file), and one synthetic sample
+                        message per template for the review page, which is built into the API:
+                        api/internal/review/template_examples.json
           issuers/   -> 0310_issuer_registry.sql (issuers/registry.py: the issuer registry,
                         checked against the regulator's bank-wise table) and
                         0314_index_sources_update.sql (its later index source changes)
@@ -55,6 +57,7 @@ sys.path.insert(0, str(HERE / "senders"))
 import seed as header_senders  # noqa: E402  (db/seeds/senders/seed.py)
 
 SMS_SQL = HERE / "0300_sms_senders_templates.sql"
+EXAMPLES_JSON = REPO / "api" / "internal" / "review" / "template_examples.json"
 CATALOG_SEED = HERE / "catalog" / "catalog_seed.json"
 LOUNGE_SOURCES = HERE / "lounges" / "sources.json"
 REGISTRY_SQL = HERE / issuer_registry.REGISTRY_SQL_NAME
@@ -264,15 +267,34 @@ def render_sms_sql(m: dict[str, Any]) -> str:
     return "".join(out)
 
 
+def render_examples(m: dict[str, Any], libraries=LIBRARIES) -> str:
+    """The first sample message of every seeded template, by template id. A seeded row has no
+    scrubbed_sample of its own (the column cannot change after the insert), so the review
+    page shows this one. The samples are synthetic."""
+    first: dict[str, dict[str, str]] = {}
+    for _, registry_path, _ in libraries:
+        for f in sorted((registry_path.parent / "samples").glob("*.json")):
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            for s in doc["samples"] if isinstance(doc, dict) else doc:
+                if s.get("template_id"):
+                    first.setdefault(s["template_id"], {"received_at": s["received_at"], "sms": s["sms"]})
+    ids = sorted(t["id"] for _, t in m["templates"])
+    missing = [f"template {i} has no sample message" for i in ids if i not in first]
+    if missing:
+        raise BuildError(missing)
+    return json.dumps({i: first[i] for i in ids}, ensure_ascii=False, indent=1) + "\n"
+
+
 def build_sms(check: bool) -> list[str]:
     """Returns the names of stale files (check) or writes them."""
-    text = render_sms_sql(merge())
-    if check:
-        if not SMS_SQL.exists() or SMS_SQL.read_text(encoding="utf-8") != text:
-            return [SMS_SQL.name]
-        return []
-    SMS_SQL.write_text(text, encoding="utf-8")
-    return []
+    m = merge()
+    stale = []
+    for path, text in ((SMS_SQL, render_sms_sql(m)), (EXAMPLES_JSON, render_examples(m))):
+        if not check:
+            path.write_text(text, encoding="utf-8")
+        elif not path.exists() or path.read_text(encoding="utf-8") != text:
+            stale.append(path.name)
+    return stale
 
 
 def registry_outputs(m: dict[str, Any] | None = None, *, registry_json: Path = issuer_registry.REGISTRY_JSON,
@@ -379,9 +401,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"build.py: stale: {', '.join(stale)}; run python3 db/seeds/build.py", file=sys.stderr)
         failed = True
     elif args.check:
-        print(f"build.py: {SMS_SQL.name} up to date")
+        print(f"build.py: {SMS_SQL.name}, {EXAMPLES_JSON.name} up to date")
     else:
-        print(f"build.py: wrote {SMS_SQL.name}")
+        print(f"build.py: wrote {SMS_SQL.name}, {EXAMPLES_JSON.name}")
 
     names = f"{REGISTRY_SQL.name}, {BLOCKED_SQL.name}, {INDEX_UPDATE_SQL.name}, {SITEMAP_RULES_SQL.name}"
     try:

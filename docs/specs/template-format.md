@@ -453,7 +453,7 @@ The template is run against the original canonical text on the phone, never agai
 
 1. Each placeholder in the scrubbed text must be matched in the pattern by a capture group or by a general sub-pattern, never by the placeholder text. A pattern that contains a placeholder is invalid (rule T09): remove every `\` from the pattern; if the result contains `{` followed by one of the names above followed by `}` or `:`, reject.
 2. Text outside placeholders is copied into the pattern as literals (escaped where the grammar requires).
-3. Sub-patterns for placeholders must accept every value of the type, not the sample: for example `[0-9,]+(?:\.[0-9]{1,2})?` for `{AMT}`, `[0-9]{4}` for `{CARD4}`, `[0-9]{3,6}` for `{ACCT}`, `[A-Za-z0-9]+` for `{REF}`, `.+?` for `{MERCHANT}` and `{NAME}` (followed by the next literal), `[A-Za-z0-9._-]+@[A-Za-z0-9.]+` for `{VPA}`.
+3. Sub-patterns for placeholders must accept every value of the type, not the sample: for example `[0-9,]+(?:\.[0-9]{1,2})?` for `{AMT}`, `[0-9]{4}` for `{CARD4}`, `[0-9]{3,6}` for `{ACCT}`, `[A-Za-z0-9]+` for `{REF}`, `.+?` for `{MERCHANT}` and `{NAME}` (followed by the next literal), `[A-Za-z0-9._\-]+@[A-Za-z0-9.]+` for `{VPA}` (a `-` in a class is escaped, 6.1).
 4. The phone tests the returned template against the original SMS (D43). It passes only if the outcome is `matched`. A failure sends the SMS to the review queue.
 
 ### 9.3 Rehydration check on the server

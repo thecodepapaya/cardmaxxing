@@ -212,6 +212,9 @@ func TestDeriveTemplateUPIBankAccount(t *testing.T) {
 			t.Fatalf("missing field %s in %v", f, fields)
 		}
 	}
+	if p := got["pattern"].(string); strings.Contains(p, "._-]") { // rule T02: a - in a class is escaped
+		t.Fatalf("pattern outside the dialect: %s", p)
+	}
 	re := regexp.MustCompile(got["pattern"].(string))
 	sms := "Rs.1,234.56 debited from A/c XX5566 to merchant01@ybl on 05-Nov-26. UPI Ref 600112345678. Bal Rs.98,765.43"
 	m := re.FindStringSubmatch(sms)

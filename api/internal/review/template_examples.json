@@ -1,0 +1,522 @@
+{
+ "au-acct-credit-v1": {
+  "received_at": "2026-12-12T09:00:00+05:30",
+  "sms": "Cr INR 5,000.00 to A/c X1111 12-DEC-2026\n"
+ },
+ "au-acct-debit-v1": {
+  "received_at": "2026-12-01T09:00:00+05:30",
+  "sms": "Debited INR 1,249.00 from A/c X1234 on 01-DEC-2026\n"
+ },
+ "au-cc-spend-v1": {
+  "received_at": "2026-12-21T17:50:00+05:30",
+  "sms": "INR 749.00 spent at SAMPLE MESSENGER PREMIUM on AU Bank Credit Card x4821 21-12-2026 07:15:00 PM. Not you? Call 18000000000 or SMS PBLOCK 4821 to 9000000000"
+ },
+ "axis-cc-spend-v1": {
+  "received_at": "2026-12-24T17:32:00+05:30",
+  "sms": "Spent INR 845 \nusing Axis Bank Credit Card no. XX1234 on 24-12-26 18:20:00 IST at \nSAMPLE FOOD APP. \nAvl limit: INR 49155.00. Not you? SMS BLOCK 1234 to 9000000000."
+ },
+ "axis-debit-card-spend-v1": {
+  "received_at": "2026-12-04T13:14:00+05:30",
+  "sms": "INR 350.00 debited from A/c no. XX123456 on SAMPLE GRILL 04-12-2026 13:00:00 IST. Avl bal: INR 10,000.00. Not you? SMS BLOCKCARD XX4321 to 9000000000 - Axis Bank"
+ },
+ "axis-upi-credit-v1": {
+  "received_at": "2026-12-12T10:16:00+05:30",
+  "sms": "INR 500.00 credited\nA/c no. XX1234\n12-12-26, 10:15:30 IST\nUPI/P2A/612345678902/SAMPLE PERSON\nNot you? SMS BLOCKUPI Cust ID to 9000000000\nAxis Bank"
+ },
+ "axis-upi-debit-v1": {
+  "received_at": "2026-12-12T10:16:00+05:30",
+  "sms": "INR 100.00 debited\nA/c no. XX1234\n12-12-26, 10:15:30\nUPI/P2M/612345678901/SAMPLE STORE\nNot you? SMS BLOCKUPI Cust ID to 9000000000\nAxis Bank"
+ },
+ "bandhan-acct-interest-credit-v1": {
+  "received_at": "2026-12-01T09:00:00+05:30",
+  "sms": "Dear Customer, your account XXXXXXXXXX1234 is credited with INR 3.00 on 01-DEC-2026 towards interest. Bandhan Bank"
+ },
+ "bandhan-acct-upi-credit-v1": {
+  "received_at": "2026-12-03T12:00:00+05:30",
+  "sms": "INR 25,000.00 deposited to A/c XXXXXXXXXX1234 towards UPI/CR/C600112345002/TEST USER/u on 03-DEC-2026 . Clear Bal is INR 30,123.00 . Bandhan Bank."
+ },
+ "bandhan-acct-upi-debit-v1": {
+  "received_at": "2026-12-16T12:00:00+05:30",
+  "sms": "INR 180.00 debited from A/c XXXXXXXXXX1234 towards UPI/DR/D600112345001/Acme Store Value 16-DEC-2026 . Clear Bal is INR 9999.99. Bandhan Bank"
+ },
+ "bobcard-cc-payment-received-v1": {
+  "received_at": "2026-12-17T11:00:00+05:30",
+  "sms": "Payment of Rs 1317.80 received for your BOBCARD ending 3307 on 2026-12-17. Visit the bobcard app or your online card account for details."
+ },
+ "bobcard-cc-spend-v1": {
+  "received_at": "2026-11-25T10:31:00+05:30",
+  "sms": "ALERT: INR 1,500.00 is spent on your BOBCARD ending 3307 at ACME ELECTRONICS on 25-11-2026 10:30:00. Available credit limit is Rs 42,981.46 -Bank of Baroda"
+ },
+ "bobcard-cc-statement-v1": {
+  "received_at": "2026-11-12T09:00:00+05:30",
+  "sms": "Statement for BOBCARD **3307 for NOV26 is generated. Pay Total: Rs 4,520.00 or Min Due: Rs 226.00 by 02-12-26. View/Download Statement on Mobile App. Avoid 3rd-party apps for timely processing."
+ },
+ "boi-acct-cash-deposit-v1": {
+  "received_at": "2026-12-14T12:00:00+05:30",
+  "sms": "BOI -  Cash Rs. 500 deposited in your account XX7046 from Cash Acceptor Machine T0000001 at  SAMPLE MAIN ROAD ON 14-12-2026. Available balance Rs. 16704.37"
+ },
+ "boi-acct-neft-credit-v1": {
+  "received_at": "2026-12-04T12:00:00+05:30",
+  "sms": "BOI - Rs 15,000.00 Credited in your Ac XX7046 on 04-12-2026 By NEFTINWARD TEST00000000001/ACME MUTUAL F .Avl Bal 16204.37"
+ },
+ "boi-acct-upi-debit-v1": {
+  "received_at": "2026-12-23T09:00:00+05:30",
+  "sms": "Rs.340.00 debited A/cXX7046 and credited to TEST USER via UPI Ref No 600112343001 on 23Dec26. Call 1800000000, if not done by you. -BOI"
+ },
+ "canara-acct-rtgs-credit-long-v1": {
+  "received_at": "2026-12-02T11:00:00+05:30",
+  "sms": "An amount of INR 2,14,380.25 has been credited to XXXX2209 on 02/12/2026 towards RTGS by Sender ACME MUTUAL FUND REDEMPTION, IFSC TEST0000001, Sender A/c XXXX0001, TEST BANK, SAMPLE BRANCH, UTR TESTR72026120200000001, Total Avail. Bal INR 352104.60- Canara Bank"
+ },
+ "canara-acct-transfer-credit-v1": {
+  "received_at": "2026-11-30T15:00:00+05:30",
+  "sms": "A/c XX123 Cr INR 1,00,000.00 on 30/11/26 from TEST PAYER; IMPS: 600112341005; Bal INR 1,05,000.00-CanaraBank"
+ },
+ "canara-acct-upi-credit-v1": {
+  "received_at": "2026-12-18T10:00:00+05:30",
+  "sms": "Dear Customer, Acct XX123 credited with INR 1,000.00 on 18-12-26 from TEST PAYEE; UPI:600112341004; Bal INR 5,000.00-CanaraBank"
+ },
+ "canara-acct-upi-debit-v1": {
+  "received_at": "2026-12-06T14:00:00+05:30",
+  "sms": "Dear Customer, Acct XXX123 Dr. INR 260.00 on 06/12/26 to SAMPLE MART; UPI: 600112341001; Bal INR 12,345.67.Not you? SMS BLOCKUPI to 9000000000-CanaraBank"
+ },
+ "canara-acct-upi-debit-yyyy-v1": {
+  "received_at": "2026-12-18T18:00:00+05:30",
+  "sms": "Dear Customer, Acct XX123 Dr. ₹64.00 on 18/12/2026 to M. K. STORES; UPI: 600112341003; Bal INR 4,215.40. Not you? SMS BLOCKUPI to 9000000000-CanaraBank"
+ },
+ "canara-cc-payment-received-v1": {
+  "received_at": "2026-12-05T12:00:00+05:30",
+  "sms": "Payment of INR 1500.0 received for CanaraBank CreditCard 4321 on 05-12-2026. Avl limit: INR 50000.0"
+ },
+ "centralbank-acct-neft-credit-v1": {
+  "received_at": "2026-12-12T12:00:00+05:30",
+  "sms": "Rs. 2,500.00 credited to your A/c xxxxxx2958 on 12/12/2026 through NEFT vide Ref No./XUTR/TEST00000000001 By.ACME PAYROLL SERVICES-CBoI"
+ },
+ "equitas-acct-upi-credit-v1": {
+  "received_at": "2026-12-18T12:00:00+05:30",
+  "sms": "INR 2,000.00 credited via UPI to Equitas A/c 9012 -Ref:600112346002 on 18-12-26 from ACME PAYROLL. Avl Bal is INR 25,000.00.Not U?Call 1800000000."
+ },
+ "equitas-acct-upi-debit-short-v1": {
+  "received_at": "2026-12-20T12:00:00+05:30",
+  "sms": "INR 615.00 debited from Equitas-1234 via UPI -Ref:600112346003 to Blue Kettle Cafe Pvt on 20-12-26.Bal INR 25,000.00.Not U?SMS BLOCK UPI to 9000000000"
+ },
+ "equitas-acct-upi-debit-v1": {
+  "received_at": "2026-12-19T12:00:00+05:30",
+  "sms": "INR 500.00 debited via UPI from Equitas A/c 1234 -Ref:600112346001 on 19-12-26 to TEST USER. Avl Bal is INR 15,000.50.Not U?Call 1800000000/SMS BLOCK UPI/BLOCK ACT 1234 to 9000000000."
+ },
+ "federal-acct-cdm-credit-compact-v1": {
+  "received_at": "2026-12-15T13:04:00+05:30",
+  "sms": "Hi,Rs.1100credited in your A/c XX4410 on 15DEC2026 13:03:07 using cash deposit machine at FBL-SAMPLETOWN. Current Bal: Rs.1181.90 - Federal Bank"
+ },
+ "federal-acct-cdm-deposit-v1": {
+  "received_at": "2026-12-19T10:31:00+05:30",
+  "sms": "Rs 5000.00 deposited to your A/c XX4410 via CDM on 19DEC2026 10:30:15. Bal:Rs 25000.00 -Federal Bank"
+ },
+ "federal-acct-credit-fedsms-v1": {
+  "received_at": "2026-12-01T12:01:00+05:30",
+  "sms": "Dear Customer, Rs.123 credited to your A/c XX4410 on 01DEC2026 12:00:00. BAL-Rs.1234.56-Federal Bank"
+ },
+ "federal-acct-imps-credit-v1": {
+  "received_at": "2026-12-18T11:45:40+05:30",
+  "sms": "Rs 3500.50 credited to your A/c XX4567 via IMPS on 18DEC2026 11:45:30 IMPS Ref no 600112347002 Bal:Rs 25000.75 -Federal Bank"
+ },
+ "federal-acct-neft-out-v1": {
+  "received_at": "2026-12-10T14:23:00+05:30",
+  "sms": "ACME Gold Private Limited has received Rs 315.00 from your A/c 3317 via NEFT on 10-Dec-2026 14:22:41. Ref no. TEST260000000001 - Federal Bank"
+ },
+ "federal-acct-received-v1": {
+  "received_at": "2026-12-19T12:00:00+05:30",
+  "sms": "Test, you've received INR 6,842.30 in your Account XXXXXXXX0420. Woohoo! It was sent by SAMPLE PERSON on December 19, 2026. -Federal Bank"
+ },
+ "federal-acct-upi-debit-v1": {
+  "received_at": "2026-12-10T12:34:30+05:30",
+  "sms": "Debited Rs 123.45 from a/c X9999 on 10Dec26 12:34 via UPI to sampleshop@o. Ref 600112347001.Bal Rs 1245.46. Not you?Call 1800000000 -Federal Bank"
+ },
+ "federal-cc-spend-v1": {
+  "received_at": "2026-12-09T15:30:30+05:30",
+  "sms": "INR 1200.00 spent on your credit card ending with 5678 at ACME STORE on 09-12-2026 15:30:15. Available limit Rs.38000.00 -Federal Bank"
+ },
+ "federal-debitcard-emandate-v1": {
+  "received_at": "2026-12-05T08:00:00+05:30",
+  "sms": "Hi, payment of INR 199.00 for ACME Streaming via e-mandate ID: TST789XYZABC on Federal Bank Debit Card 3456 is processed successfully. To manage, visit: https://example.com/a1 T&CA - Federal Bank"
+ },
+ "federal-debitcard-spend-v1": {
+  "received_at": "2026-12-14T15:31:00+05:30",
+  "sms": "Rs 1500.00 debited via card XX**7703 at SAMPLE MART on 14-12-2026 15:30:45. Current Bal: Rs.250.75 -Federal Bank"
+ },
+ "hdfc-acct-deposit-v1": {
+  "received_at": "2026-12-01T11:00:00+05:30",
+  "sms": "Update! INR 2,000.00 deposited in HDFC Bank A/c XX1111 on 01-DEC-26 for rent due on 01-DEC-26.Avl bal INR 9,000.00"
+ },
+ "hdfc-acct-neft-credit-v1": {
+  "received_at": "2026-12-01T10:30:00+05:30",
+  "sms": "Update! INR 1,500.00 deposited in HDFC Bank A/c XX9999 on 01-DEC-26 for NEFT Cr-SAMP0000001-SAMPLE EMPLOYER-SAMPLE PERSON-SAMPN000000001.Avl bal INR 18,500.00. Cheque deposits in A/C are subject to clearing"
+ },
+ "hdfc-acct-upi-debit-v1": {
+  "received_at": "2026-12-20T09:00:00+05:30",
+  "sms": "Rs.500.00 debited from A/c XX1234 on 20-Dec-26 to Sample.Shop@okaxis (UPI Ref No 612345678905)"
+ },
+ "hdfc-cc-due-reminder-v1": {
+  "received_at": "2026-12-28T09:00:00+05:30",
+  "sms": "Payment of Rs.34,567.80 for HDFC Bank Credit Card XX4821 is due on 01-JAN-27. Minimum Amount Due: Rs.1,730.00. Please ignore if paid."
+ },
+ "hdfc-cc-payment-received-v1": {
+  "received_at": "2026-12-18T12:00:00+05:30",
+  "sms": "DEAR CARDMEMBER, PAYMENT OF Rs. 15,000.00 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 4821 ON 18-12-2026. YOUR AVAILABLE LIMIT IS Rs. 1,85,000.00"
+ },
+ "hdfc-cc-reversal-v1": {
+  "received_at": "2026-12-21T05:21:00+05:30",
+  "sms": "Transaction Reversed!On HDFC Bank CREDIT Card xx4821 Amt: Rs.499.00 By SAMPLE ONLINE STORE        000 On 2026-12-21:10:30:00"
+ },
+ "hdfc-cc-reward-points-v1": {
+  "received_at": "2026-12-20T09:00:00+05:30",
+  "sms": "Congratulations! 500 Reward Points have been credited to your HDFC Bank Credit Card XX4821 on 20-12-2026. Total Reward Points: 12,345"
+ },
+ "hdfc-cc-spend-v1": {
+  "received_at": "2026-12-20T19:42:40+05:30",
+  "sms": "Spent Rs.1,249.00 On HDFC Bank Card 4821 At ..SAMPLE BOOKSTORE On 2026-12-20:19:42:11.Not You? To Block+Reissue Call 18000000000/SMS BLOCK CC 4821 to 9000000000"
+ },
+ "hdfc-cc-statement-v1": {
+  "received_at": "2026-12-12T09:00:00+05:30",
+  "sms": "HDFC Bank Credit Card XX4821 Statement: Total Amt Due Rs.34,567.80, Min Amt Due Rs.1,730.00, Payment Due Date 01-JAN-27. Pay via NetBanking or the app."
+ },
+ "hdfc-cc-upi-spend-v1": {
+  "received_at": "2026-12-14T10:00:00+05:30",
+  "sms": "Sent Rs.35.00\nFrom HDFC Bank Card x7788\nTo SAMPLE TEA STALL\nOn 14/12/26\nRef 612345678903\nNot You?\nCall 18000000000/SMS BLOCK CC 7788 to 9000000000"
+ },
+ "hdfc-cc-upi-txn-v1": {
+  "received_at": "2026-11-16T21:38:00+05:30",
+  "sms": "A transaction of Rs. 1,875.50 was made using your HDFC Bank Sample Play Credit Card at payee.travel@axis via UPI 600000000004 on 16/11/26 at 21:30. Not you? Block your Card: https://example.invalid/b or SMS BLOCKPCC 2468 to 9000000000"
+ },
+ "hdfc-netbanking-payment-v1": {
+  "received_at": "2026-12-05T16:00:00+05:30",
+  "sms": "Payment Successful! Rs. 3,456.70 from A/c ****4321 to SAMPLEPOWERCO via HDFC Bank NetBanking. Not you?Call 18000000000"
+ },
+ "hdfc-upi-debit-v1": {
+  "received_at": "2026-12-12T13:10:00+05:30",
+  "sms": "Sent Rs.450.00\nFrom HDFC Bank A/C *1234\nTo SAMPLE CAFE\nOn 12/12/26\nRef 612345678901\nNot You?\nCall 18000000000/SMS BLOCK UPI to 9000000000"
+ },
+ "hsbc-acct-payment-v1": {
+  "received_at": "2026-12-20T10:00:00+05:30",
+  "sms": "HSBC: INR 1000.50 is paid from account XXXXXX4321 to SAMPLE ELECTRICITY BOARD on 20DEC with ref 612345678906. Your available bal is INR 8000.00."
+ },
+ "hsbc-acct-transfer-credit-v1": {
+  "received_at": "2026-11-27T06:34:00+05:30",
+  "sms": "HSBC: A/c 123-456***-001 is credited with INR 5000.00 on 27NOV at 09.15.00 with UTR SAMPH1000000000 as NEFT from SAMP A/c ***9999 of SAMPLE PERSON . Your Avl Bal is INR 15000.50."
+ },
+ "hsbc-cc-spend-v1": {
+  "received_at": "2026-12-15T15:00:00+05:30",
+  "sms": "Your HSBC creditcard xxxxx1234 used at SAMPLE ONLINE MART for INR 300.00 on 15-12-26."
+ },
+ "icici-acct-credit-v1": {
+  "received_at": "2026-11-30T10:00:00+05:30",
+  "sms": "ICICI Bank Account XX321 credited:Rs. 20,000.00 on 30-Nov-26. Info NEFT-SAMP0000001-SAMPLE EMPLOYER. Available Balance is Rs. 30,000.00."
+ },
+ "icici-acct-debit-v1": {
+  "received_at": "2026-11-10T09:00:00+05:30",
+  "sms": "ICICI Bank Acc XX042 debited Rs. 4,500.00 on 10-Nov-26 InfoACH*SAMPLE FINANCE EMI.Avl Bal Rs. 50,000.00.To dispute call 18000000000"
+ },
+ "icici-acct-upi-credit-v1": {
+  "received_at": "2026-12-24T12:00:00+05:30",
+  "sms": "Dear Customer, Acct XX123 is credited with Rs 500.00 on 24-Dec-26 from SAMPLE PERSON. UPI:612345678907-ICICI Bank."
+ },
+ "icici-acct-upi-debit-v1": {
+  "received_at": "2026-12-10T18:34:00+05:30",
+  "sms": "ICICI Bank Acct XX123 debited for Rs 180.00 on 10-Dec-26; SAMPLE TIFFIN CENTRE credited. UPI:612345678901. Call 18000000000 for dispute. SMS BLOCK 123 to 9000000000. 06:30 PM"
+ },
+ "icici-atm-withdrawal-v1": {
+  "received_at": "2026-12-20T11:00:00+05:30",
+  "sms": "ICICI Bank Acc XX567 debited Rs. 10,000.00 on 20-Dec-26 NFS*CASH WDL*. Avb Bal Rs. 4,000.00. To dispute Call 18000000000 or SMS BLOCK 567 to 9000000000 ."
+ },
+ "icici-cc-due-reminder-v1": {
+  "received_at": "2026-12-29T09:00:00+05:30",
+  "sms": "Your ICICI Bank Credit Card XX5678 payment of INR 12,345.67 is due on 02-Jan-27. Minimum amount due is INR 620.00. Ignore if paid."
+ },
+ "icici-cc-lounge-voucher-v1": {
+  "received_at": "2026-12-02T09:00:00+05:30",
+  "sms": "Dear Customer, your complimentary airport lounge access voucher SMPL2026AB for ICICI Bank Credit Card XX5678 is valid till 31-Mar-27. T&C apply."
+ },
+ "icici-cc-payment-received-v1": {
+  "received_at": "2026-12-06T15:00:00+05:30",
+  "sms": "Payment of Rs 25,000.00 has been received on your ICICI Bank Credit Card XX5678 through Bharat Bill Payment System on 06-DEC-26."
+ },
+ "icici-cc-spend-v1": {
+  "received_at": "2026-12-06T20:00:00+05:30",
+  "sms": "INR 500.00 spent using ICICI Bank Card XX5678 on 06-Dec-26 on SAMPLE FOODS. Avl Limit: INR 1,50,000.00. If not you, call 18000000000/SMS BLOCK 5678 to 9000000000."
+ },
+ "icici-cc-statement-v1": {
+  "received_at": "2026-12-15T09:00:00+05:30",
+  "sms": "Statement of ICICI Bank Credit Card XX5678 has been generated. Total Amount Due is INR 12,345.67, Minimum Amount Due is INR 620.00, Payment Due Date is 02-JAN-27."
+ },
+ "idbi-acct-credit-v1": {
+  "received_at": "2026-12-06T10:00:00+05:30",
+  "sms": "IDBI Bank Acct XX5832 credited with Rs 500.00 on 06-Dec-26. Bal Rs 4194.38 -IDBI Bank"
+ },
+ "idbi-acct-upi-credit-v1": {
+  "received_at": "2026-11-24T17:00:00+05:30",
+  "sms": "Dear Customer, Acct XX5832 is credited with Rs 500.00 on 24-Nov-26 from TEST USER. UPI:600112340079 Avl Bal Rs 5000.00-IDBI Bank"
+ },
+ "idbi-acct-upi-debit-v1": {
+  "received_at": "2026-11-30T12:00:00+05:30",
+  "sms": "IDBI Bank Acct XX5832 debited for Rs 500.00 on 30-Nov-26; Bal Rs 50000.00 TEST MERCHANT credited. UPI:600112340077. To Block UPI send SMS UPIBLOCK <Mob. No> to 00000000000  or call 18000000000-IDBI Bank"
+ },
+ "idfc-acct-credit-v1": {
+  "received_at": "2026-12-01T09:00:00+05:30",
+  "sms": "Your A/C XXXXXXX1234 is credited by INR 125.50 on 01/12/26 for monthly interest. New Bal :INR 15125.50"
+ },
+ "idfc-acct-debit-v1": {
+  "received_at": "2026-12-06T17:37:00+05:30",
+  "sms": "Your A/C XXXXXXX1234 is debited by INR 70.00 on 06/12/26 17:30. New Bal :INR 5000.00"
+ },
+ "idfc-acct-upi-debit-v1": {
+  "received_at": "2026-12-15T10:00:00+05:30",
+  "sms": "Your A/c XX2468 debited by Rs. 1,150.00 on 15/12/26; SAMPLE BUS CO credited. RRN 612345678908. Available balance Rs. 9,000.00. Team IDFC FIRST Bank"
+ },
+ "idfc-cc-spend-v1": {
+  "received_at": "2026-12-08T13:30:00+05:30",
+  "sms": "Transaction Successful! EUR 50.00 spent on your IDFC FIRST Bank Credit Card ending XX1234 at SAMPLE SHOP EU on 08-DEC-2026 at 01:30 PM Avbl Limit: INR 4000.00 If not done by you, call 18000000000"
+ },
+ "indianbank-acct-deposit-v1": {
+  "received_at": "2026-12-10T12:00:00+05:30",
+  "sms": "Rs. 5000.00 deposited to a/c *0731 on 10/12/2026.Indian Bank"
+ },
+ "indianbank-acct-neft-credit-v1": {
+  "received_at": "2026-12-20T20:41:30+05:30",
+  "sms": "Rs. 18,400 credited to A/c XX1234 on 20/12/2026 at 20:41:00 UTR:TESTN00000000001/NEFT/ACME TECH / Avl Bal- Rs. 19,047.36 CR -Indian Bank"
+ },
+ "indianbank-acct-upi-credit-vpa-v1": {
+  "received_at": "2026-12-07T12:00:00+05:30",
+  "sms": "Rs.45.00 credited to a/c *0731 on 07/12/2026 by a/c linked to VPA sample.payee-2@oksbi (UPI Ref no 600112344001).Indian Bank"
+ },
+ "indianbank-acct-upi-sent-v1": {
+  "received_at": "2026-12-17T13:00:00+05:30",
+  "sms": "Sent Rs.1,275.00 from A/c *6604 on 17-12-26 to ACME FOODS.RRN 600112344002.Avl Bal Rs.8310.20.Not you? SMS BLOCK to 9000000000-Indian Bank"
+ },
+ "indusind-balance-v1": {
+  "received_at": "2026-12-05T04:11:00+05:30",
+  "sms": "Your A/C 123***12345 has Avl BAL of INR 1,234.56 as on 05/12/26 04:10 AM. Download the app from PlayStore - IndusInd Bank"
+ },
+ "indusind-cc-refund-v1": {
+  "received_at": "2026-12-11T10:00:00+05:30",
+  "sms": "Dear Customer, refund of INR 250 from Sample Foods Limited has been credited to your IndusInd Bank Credit Card XXXX5678 on 11-Dec-26 and the refund amount has been adjusted against the outstanding on your card account - IndusInd Bank"
+ },
+ "indusind-cc-spend-v1": {
+  "received_at": "2026-12-14T16:22:00+05:30",
+  "sms": "INR 1,250.00 spent on IndusInd Card XX1234 on 14-12-2026 04:21:45 pm at SAMPLE GROCER. Avl Lmt: INR 48,750.00. To dispute, call 18000000000/SMS BLOCK 1234 to 9000000000"
+ },
+ "indusind-debit-card-purchase-v1": {
+  "received_at": "2026-12-10T10:00:00+05:30",
+  "sms": "INR 1,249.00 debited from your A/C 123***123456 towards Debit Card Purchase. Avl BAL INR 500.00 - Not you? Call 18000000000 to report issue - IndusInd Bank."
+ },
+ "indusind-upi-credit-v1": {
+  "received_at": "2026-12-10T10:00:00+05:30",
+  "sms": "A/C *XX1234 credited by Rs 25000.00 from sample.payer@ybl. RRN:612345678910. Avl Bal:100000.00. Not you? Call 18000000000 - IndusInd bank."
+ },
+ "indusind-upi-debit-v1": {
+  "received_at": "2026-12-10T10:00:00+05:30",
+  "sms": "A/c *XX1234 debited by Rs 1234.00 towards sample.payee@icici. RRN: 612345678909. Not You? call 18000000000- IndusInd Bank."
+ },
+ "jupiter-edge-cc-upi-spend-v1": {
+  "received_at": "2026-12-18T19:52:30+05:30",
+  "sms": "Rs.86.00 debited to your Edge CSB Bank RuPay Credit Card ending 7712 on 12/18/26, 7:52 PM - (UPI Ref no.600112348001). To dispute, call 9000000000."
+ },
+ "kotak-acct-imps-credit-v1": {
+  "received_at": "2026-12-15T10:00:00+05:30",
+  "sms": "Received Rs. 300.00 on 15-12-26 in your Kotak Bank A/C x2468 by an A/C linked to mobile x111. IMPS Ref no 612345678915."
+ },
+ "kotak-cc-due-reminder-v1": {
+  "received_at": "2027-01-08T09:00:00+05:30",
+  "sms": "Payment of INR 1500 on Kotak Credit Card xx2222 is due on 13-01-27. Min due: INR 100. Tap to pay: https://example.invalid/pay Ignore if paid"
+ },
+ "kotak-cc-refund-v1": {
+  "received_at": "2026-12-17T10:00:00+05:30",
+  "sms": "INR 5 from Airport Lounge refunded to your Kotak Credit Card x7788 on 17-Dec-2026. Opted for EMI? Please call 18000000000 to cancel."
+ },
+ "kotak-cc-spend-v1": {
+  "received_at": "2026-12-23T12:00:00+05:30",
+  "sms": "INR 1,249.00 spent on Kotak Credit Card x7788 on 23-DEC-2026 at SAMPLE.SHOP.IN. Avl limit INR 48751.00 Fraud? https://example.invalid/q"
+ },
+ "kotak-cc-upi-spend-v1": {
+  "received_at": "2026-12-23T12:00:00+05:30",
+  "sms": "INR 30 spent on Kotak Credit Card x7788 on 23-DEC-2026 at UPI-612345678914-SAMPLE CORNER. Avl limit INR 50000.00 Fraud? https://example.invalid/q"
+ },
+ "kotak-upi-credit-v1": {
+  "received_at": "2026-12-14T10:00:00+05:30",
+  "sms": "Received Rs.250.00 in your Kotak Bank AC X3333 from sample.person@oksbi on 14-12-26.UPI Ref 612345678912. Not you, https://example.invalid/Fraud"
+ },
+ "kotak-upi-debit-v1": {
+  "received_at": "2026-12-14T10:00:00+05:30",
+  "sms": "Sent Rs.15.00 from Kotak Bank AC X1234 to sampleqr000111@paytm on 14-12-26.UPI Ref 612345678911. Not you, https://example.invalid/Fraud"
+ },
+ "kotak-upi-debit-v2": {
+  "received_at": "2026-12-01T10:00:00+05:30",
+  "sms": "Sent Rs.50.00 from XXXXXX9999 to SAMPLE PERSON on 01/12/2026. UPI ref no. 612345678913. Not you? Tap https://example.invalid/r to report -Kotak"
+ },
+ "onecard-cc-bill-cleared-v1": {
+  "received_at": "2026-12-05T07:00:00+05:30",
+  "sms": "Your bill of Rs. 49.00 at SampleSubs Monthly has been cleared with your BOBCARD One Credit Card ending in XX5521. To dispute this payment, click: https://example.invalid/w"
+ },
+ "onecard-cc-card-ending-v1": {
+  "received_at": "2026-12-07T10:00:00+05:30",
+  "sms": "You've made a booking of Rs. 1,250.00 on TEST TRAVELS on card ending XX5521"
+ },
+ "onecard-cc-spent-at-v1": {
+  "received_at": "2026-12-02T20:10:00+05:30",
+  "sms": "Tasty choice! Rs. 123.00 spent at SampleFoods on your BOBCARD One Credit Card xxXX5521. Reward points added. To dispute, click: https://example.invalid/x"
+ },
+ "onecard-cc-statement-v1": {
+  "received_at": "2026-11-20T09:00:00+05:30",
+  "sms": "Hi, Hope you love using your BOBCARD One Credit Card! Your November-2026 bill of Rs.7,777.77 is ready. Please pay by 05 Dec, 2026 through the OneCard app.  View statement: https://example.invalid/bill"
+ },
+ "onecard-cc-transfer-v1": {
+  "received_at": "2026-12-06T16:45:00+05:30",
+  "sms": "Transfer of Rs. 1,234.60 on Paypal *samplestore completed via your BOBCARD One Credit Card xxXX5521. To dispute, click: https://example.invalid/v"
+ },
+ "onecard-cc-youve-spent-v1": {
+  "received_at": "2026-12-03T11:00:00+05:30",
+  "sms": "Fresh picks! You've spent Rs. 1,234.00 at QuickGroceries Marketplace with your BOBCARD One Credit Card ending in XX5521. Reward points are now in your basket. To dispute this payment, click: https://example.invalid/y"
+ },
+ "pnb-acct-debit-bal-v1": {
+  "received_at": "2026-12-14T11:38:05+05:30",
+  "sms": "Ac XX6630 Debited with Rs.1180.00, 14-12-2026 11:37:44. Aval Bal Rs.16920.45 CR. Helpline 1800000000/1800000001-PNB"
+ },
+ "pnb-acct-imps-credit-v1": {
+  "received_at": "2026-12-06T11:00:00+05:30",
+  "sms": "Your a/c no XX736 is credited by Rs 2310.00 on 06-12-2026 (IMPS Ref no 600112340006)-PNB"
+ },
+ "pnb-acct-imps-debit-v1": {
+  "received_at": "2026-12-05T15:42:40+05:30",
+  "sms": "Your a/c no XX736 is debited for Rs 3650 on 05-12-26 15:42:18 and a/c XX214 credited (IMPS Ref no 600112340005) .If not done by you, pl. forward this SMS from registered mobile to 9000000000 to report unauthorized txn & block IBS/MBS. Download PNB ONE.-PNB"
+ },
+ "pnb-acct-upi-credit-inr-v1": {
+  "received_at": "2026-12-04T19:45:00+05:30",
+  "sms": "A/c X1907 credited INR 1,200.00 From Sample Person/UPI:600112340004. Bal INR 8855.50-PNB"
+ },
+ "pnb-acct-upi-credit-v1": {
+  "received_at": "2026-12-11T09:14:55+05:30",
+  "sms": "Ac XX8053 Credited with Rs.2850.00 11-12-2026 09:14:36 thru UPI . Aval Bal Rs.33175.20 CR. (UPI Ref ID:600112340001) Helpline 1800000000/1800000001-PNB"
+ },
+ "pnb-acct-upi-debit-inr-v1": {
+  "received_at": "2026-12-02T12:00:20+05:30",
+  "sms": "A/c X1907 debited INR 245.00 Dt 02-12-26 12:00:05 to ACME FOODS thru UPI:600112340002..Bal INR 7755.00-PNB"
+ },
+ "pnb-cc-payment-received-v1": {
+  "received_at": "2026-12-09T13:00:00+05:30",
+  "sms": "Thank you Rs.3,140.25/- has been received as payment towards your PNB credit card  XX2847 via Online Payment. Your available credit limit is Rs.50000. - PNB"
+ },
+ "pnb-cc-upi-spend-v1": {
+  "received_at": "2026-12-08T19:26:30+05:30",
+  "sms": "PNB Credit Card 2847 debited with Rs.1,275 [CODE:TS0001] at merchant01@ybl on 08-12-2026 19:26 through UPI: 600112340007 Avl limit Rs. 48725.5. -PNB"
+ },
+ "pnb-debitcard-merchant-spend-v1": {
+  "received_at": "2026-12-07T17:30:00+05:30",
+  "sms": "Ac XX6630 Debited by INR 585.00 thru Debitcard XXXX4069 at ACME STORE on 07-12-2026. Aval Bal INR 16335.45-PNB"
+ },
+ "rbl-cc-spend-v1": {
+  "received_at": "2026-11-02T14:10:00+05:30",
+  "sms": "INR1,470.08 spent at SAMPLE AGENCIES on RBL Bank credit card (2846) on 02-11-2026.AVL limit- INR38,529.92. Not you? Call 00000000000"
+ },
+ "sbi-acct-debit-v1": {
+  "received_at": "2026-12-13T09:00:00+05:30",
+  "sms": "Rs.500 debited from A/c X0042 on 13Dec26. Avl Bal Rs.1,000.00. If not done by you, contact customer care."
+ },
+ "sbi-acct-imps-credit-v1": {
+  "received_at": "2026-11-12T12:00:00+05:30",
+  "sms": "Dear Customer, Your a/c no. XXXXXXXX1234 is credited by Rs.2500.50 on 12-11-26 by a/c linked to mobile XXXXXXXXXX-SAMPLE USER (IMPS Ref no 612345678916).If not done by you, call 18000000000. -SBI"
+ },
+ "sbi-debit-card-spend-v1": {
+  "received_at": "2026-12-13T21:39:00+05:30",
+  "sms": "Dear Customer, transaction number 5555 for Rs.400.00 by SBI Debit Card 4321 done at SAMPLE SUPERMART on 13Dec26 at 21:30:00. Your updated available balance is Rs.12,345.00. If not done by you, forward this SMS to 9000000000/ call 18000000000 to block card."
+ },
+ "sbi-upi-debit-v1": {
+  "received_at": "2026-12-12T12:00:00+05:30",
+  "sms": "Dear UPI user A/C X1234 debited by 500.0 on date 12Dec26 trf to SAMPLE PERSON Refno 612345678901. If not u? call 18000000000. -SBI"
+ },
+ "sbicard-cc-reversal-v1": {
+  "received_at": "2026-12-05T13:40:00+05:30",
+  "sms": "Rs. 1200 has been credited to your SBI Credit Card xxxx4417, towards reversal/cashback from BLUE KETTLE CAFE for trxn. dated 01/12/2026"
+ },
+ "sbicard-payment-received-v1": {
+  "received_at": "2026-12-16T10:00:00+05:30",
+  "sms": "Your payment of Rs.1,500.00 has been credited to your SBI Credit Card ending with 5678. Your available limit is Rs.48,500.00."
+ },
+ "sbicard-spend-limit-v1": {
+  "received_at": "2026-12-15T19:00:00+05:30",
+  "sms": "Rs.259.00 spent on your SBI Credit Card ending with 1234 on 15Dec26. Your available limit is Rs.1,235.00. If not done by you, call 18000000000."
+ },
+ "sbicard-spend-merchant-v1": {
+  "received_at": "2026-12-15T19:00:00+05:30",
+  "sms": "Rs.499.00 spent on your SBI Credit Card ending with 1234 at SAMPLEPOSTPAID on 15/12/26. Trxn. not done by you? Report at https://example.invalid/Dispute"
+ },
+ "sbicard-statement-v1": {
+  "received_at": "2026-12-12T10:00:00+05:30",
+  "sms": "E-statement of SBI Credit Card ending XX1234 dated 12/12/2026 has been mailed. Total Amt Due Rs 12,345.00; Min Amt Due Rs 620.00; Payable by 01/01/2027."
+ },
+ "scb-acct-transfer-credit-v1": {
+  "received_at": "2026-12-01T11:00:00+05:30",
+  "sms": "Dear Customer, there is an NEFT credit of INR 48,796.00 in your account 510xxxx2468 on 1/12/2026.Available Balance:INR 97,885.05 -StanChart"
+ },
+ "scb-acct-upi-debit-v1": {
+  "received_at": "2026-12-03T15:50:00+05:30",
+  "sms": "Your a/c XX7781 is debited for Rs. 302.00 on 03-12-2026 15:49 and credited to a/c XX2210 (UPI Ref no 600112345601).Plz call 18000000000 if not done by you."
+ },
+ "slice-acct-imps-debit-v1": {
+  "received_at": "2026-11-30T18:00:00+05:30",
+  "sms": "IMPS payment of Rs. 40,000 from A/c xx8842 done on 30-Nov-26 to TEST USER is successful (Ref ID: 600112340105). Not you? Call 00000000000 - slice"
+ },
+ "slice-acct-transfer-credit-v1": {
+  "received_at": "2026-12-11T14:00:00+05:30",
+  "sms": "Rs. 45,000 received in A/c xx8842 on 11-Dec-26 from SAMPLE PERSON via IMPS (Ref ID: 600112340103). Avl. Bal. Rs. 1,23,456.78 - slice"
+ },
+ "slice-acct-upi-credit-v1": {
+  "received_at": "2026-12-03T09:00:00+05:30",
+  "sms": "Rs. 12,000 received in slice A/c xx8842 on 03-Dec-26 from TEST USER via UPI (Ref ID: 600112340102). Avl. Bal. Rs. 50,000.00 - slice"
+ },
+ "slice-acct-upi-debit-v1": {
+  "received_at": "2026-12-05T19:00:00+05:30",
+  "sms": "Rs. 7,500.00 sent from a/c xx8842 on 05-Dec-26 to SAMPLE PERSON (UPI Ref: 600112340104). Not you? Call 00000000000 - slice"
+ },
+ "slice-cc-card-spend-v1": {
+  "received_at": "2026-12-07T23:00:00+05:30",
+  "sms": "USD 12.00 | Rs. 1,000.00 spent on your credit card xx6610 at SAMPLEVENDOR, INC        NEW YORK       US on 07-Dec-26. Not you? Call 00000000000 - slice"
+ },
+ "slice-cc-refund-v1": {
+  "received_at": "2026-12-09T10:00:00+05:30",
+  "sms": "Refund of Rs. 500 from SampleMerchant has been successfully processed to your credit card xxxx6610 - slice"
+ },
+ "slice-cc-upi-spend-v1": {
+  "received_at": "2026-12-12T13:00:00+05:30",
+  "sms": "Rs. 100 spent on your credit card xx6610 at SampleMerchant on 12-Dec-26 (UPI Ref: 600112340101). Not you? Call 00000000000 - slice"
+ },
+ "uco-acct-upi-credit-v1": {
+  "received_at": "2026-12-21T12:00:00+05:30",
+  "sms": "A/c XX1234 Credited with Rs.2,000.00 on 21-12-2026 by UCO-UPI.Avl Bal Rs.13,111.11. Report Dispute https://example.com/a1 -UCO Bank"
+ },
+ "uco-acct-upi-debit-v1": {
+  "received_at": "2026-12-21T12:00:00+05:30",
+  "sms": "A/c XX1234 Debited with Rs.2000.00 on 21-12-2026 by UCO-UPI.Avl Bal Rs.11111.11. Report Dispute https://example.com/a1"
+ },
+ "union-acct-cr-short-v1": {
+  "received_at": "2026-12-15T10:05:30+05:30",
+  "sms": "Union Bank of India A/c*4362 Cr Rs500.00 on 15-12-26 10:05 by MB 5600000001 SAMPLE SENDER, Bal Rs788.40 Not U?Call 1800000000"
+ },
+ "union-acct-debit-ref-v1": {
+  "received_at": "2026-12-11T17:46:40+05:30",
+  "sms": "A/c *4362 Debited for Rs:100.00 on 11-12-2026 17:46:19 by Mob Bk ref no 600112342001 Avl Bal Rs:12345.67"
+ },
+ "union-acct-dr-short-v1": {
+  "received_at": "2026-12-15T20:53:30+05:30",
+  "sms": "Union Bank of India A/c*4362 Dr Rs212.00 on 15-12-26 20:53 by MB 5600000000 SAMPLE STORE, Bal Rs288.40 Not U?Call 1800000000/SMS BLOCK 4362 to 9000000000"
+ },
+ "yes-cc-due-reminder-v1": {
+  "received_at": "2026-12-20T09:00:00+05:30",
+  "sms": "Your Yes Bank Credit Card payment of INR 10,000 is due by 25-12-2026"
+ },
+ "yes-cc-spend-v1": {
+  "received_at": "2026-12-23T11:52:00+05:30",
+  "sms": "INR 1,000.00 spent on YES BANK Card X1234 @SAMPLE PHARMACY 23-12-2026 11:45:00 am. Avl Lmt INR 210,000.00. SMS BLKCC 1234 to 9000000000 if not you"
+ },
+ "yes-cc-upi-spend-v1": {
+  "received_at": "2026-12-24T18:18:00+05:30",
+  "sms": "INR 400.00 spent on YES BANK Card X1234 @UPI_SAMPLE FUEL STATION 24-12-2026 06:15:00 pm. Avl Lmt INR 200,000.00. SMS BLKCC 1234 to 9000000000 if not you"
+ }
+}

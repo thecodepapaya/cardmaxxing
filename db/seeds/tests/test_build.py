@@ -103,6 +103,13 @@ class MergeTest(unittest.TestCase):
 class RealDataTest(unittest.TestCase):
     def test_sms_seed_is_current(self):
         self.assertEqual(build.SMS_SQL.read_text(encoding="utf-8"), build.render_sms_sql(build.merge()))
+        self.assertEqual(build.EXAMPLES_JSON.read_text(encoding="utf-8"), build.render_examples(build.merge()))
+
+    def test_a_template_without_a_sample_message_fails(self):
+        m = build.merge()
+        m["templates"].append(("x", {"id": "no-sample-v1"}))
+        with self.assertRaisesRegex(build.BuildError, "no-sample-v1 has no sample"):
+            build.render_examples(m)
 
     def test_only_generated_sql_and_in_order(self):
         names = [p.name for p in load.seed_files()]

@@ -1,97 +1,35 @@
 package review
 
+// What the owner's decisions on /templates do; the page itself is templates_page.go.
+
 import (
 	"errors"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"thecodepapaya.dev/cardmaxxing/api/internal/templates"
 )
 
-type tplRow struct {
-	ID          string
-	Version     int64
-	Senders     []string
-	EventType   string
-	Rail        *string
-	Funding     string
-	Pattern     string
-	Fields      string
-	Priority    int
-	Status      string
-	Origin      string
-	Description *string
-	Sample      *string
-	ReviewNote  *string
-	CreatedAt   time.Time
-	Requests    int
-	Cached      int
-}
-
-var tplStatuses = []string{"candidate", "active", "withdrawn"}
-
-func (s *server) templates(r *http.Request) (string, any, error) {
-	status := r.URL.Query().Get("status")
-	if status == "" {
-		status = "candidate"
-	}
-	valid := false
-	for _, v := range tplStatuses {
-		valid = valid || v == status
-	}
-	if !valid {
-		return "", nil, badRequest("status must be candidate, active or withdrawn")
-	}
-	rows, err := s.db.Query(r.Context(), `
-SELECT t.id, t.version, t.senders, t.event_type, t.rail, t.funding_source, t.pattern, t.fields::text,
-       t.priority, t.status, t.origin, t.description, t.scrubbed_sample, t.review_note, t.created_at,
-       count(g.id) FILTER (WHERE NOT g.served_from_cache),
-       count(g.id) FILTER (WHERE g.served_from_cache)
-FROM sms_templates t LEFT JOIN template_generation_requests g ON g.template_id = t.id
-WHERE t.status = $1
-GROUP BY t.id ORDER BY t.created_at DESC, t.id LIMIT 200`, status)
-	if err != nil {
-		return "", nil, err
-	}
-	defer rows.Close()
-	var out []tplRow
-	for rows.Next() {
-		var t tplRow
-		var fields string
-		if err := rows.Scan(&t.ID, &t.Version, &t.Senders, &t.EventType, &t.Rail, &t.Funding, &t.Pattern, &fields,
-			&t.Priority, &t.Status, &t.Origin, &t.Description, &t.Sample, &t.ReviewNote, &t.CreatedAt,
-			&t.Requests, &t.Cached); err != nil {
-			return "", nil, err
-		}
-		t.Fields = compactJSON([]byte(fields))
-		out = append(out, t)
-	}
-	if err := rows.Err(); err != nil {
-		return "", nil, err
-	}
-	return "templates", map[string]any{
-		"Nav": "templates", "Status": status, "Statuses": tplStatuses, "Rows": out,
-		"Msg": r.URL.Query().Get("msg"),
-	}, nil
-}
-
 func (s *server) setTemplateStatus(target string) postFunc {
 	allowedFrom := map[string][]string{
 		"active":    {"candidate", "withdrawn"},
 		"withdrawn": {"candidate", "active"},
 	}[target]
-	msg := map[string]string{"active": "activated", "withdrawn": "withdrawn"}[target]
 	return func(r *http.Request) (string, error) {
 		id := r.PathValue("id")
 		note := trimNote(r.PostFormValue("note"))
-		var cur string
+		t := templates.Template{ID: id}
 		var oldNote *string
-		err := s.db.QueryRow(r.Context(), `SELECT status, review_note FROM sms_templates WHERE id = $1`, id).Scan(&cur, &oldNote)
+		err := s.db.QueryRow(r.Context(), `
+SELECT status, review_note, version, format_version, senders, event_type, rail, funding_source, pattern, fields, priority,
+       origin, coalesce(description, ''), coalesce(scrubbed_sample, '') FROM sms_templates WHERE id = $1`, id).Scan(
+			&t.Status, &oldNote, &t.Version, &t.FormatVersion, &t.Senders, &t.EventType, &t.Rail, &t.FundingSource,
+			&t.Pattern, &t.Fields, &t.Priority, &t.Origin, &t.Description, &t.ScrubbedSample)
+		cur := t.Status
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", notFound("template")
 		}
@@ -103,6 +41,13 @@ func (s *server) setTemplateStatus(target string) postFunc {
 		}
 		if cur == "active" && r.PostFormValue("confirm") == "" {
 			return "", badRequest("this template is active: tick the box to confirm that phones should stop using it")
+		}
+		if target == "active" {
+			// A template that misreads its own example would misread real messages
+			// on every phone (P61). A sender without a bank is no reason (P38).
+			if e := s.exampleOf(t); e.Problem != "" {
+				return "", conflictErr("this template cannot go to phones: it fails its example. %s", e.Problem)
+			}
 		}
 		text := ""
 		if note != nil {
@@ -116,7 +61,11 @@ func (s *server) setTemplateStatus(target string) postFunc {
 			}
 			return "", err
 		}
-		return "/templates?status=candidate&msg=" + msg, nil
+		msg := "activated"
+		if target == "withdrawn" {
+			msg = map[string]string{"candidate": "tpl_rejected", "active": "withdrawn"}[cur]
+		}
+		return "/templates?msg=" + msg, nil
 	}
 }
 
@@ -167,9 +116,8 @@ func (s *server) setSenders(r *http.Request) (string, error) {
 	if len(retired) > 0 {
 		return "", badRequest("sender(s) %s are retired", strings.Join(retired, ", "))
 	}
-	var status string
 	var current []string
-	err = s.db.QueryRow(ctx, `SELECT status, senders FROM sms_templates WHERE id = $1`, id).Scan(&status, &current)
+	err = s.db.QueryRow(ctx, `SELECT senders FROM sms_templates WHERE id = $1`, id).Scan(&current)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", notFound("template")
 	}
@@ -183,11 +131,11 @@ func (s *server) setSenders(r *http.Request) (string, error) {
 			same = same && seen[c]
 		}
 		if same {
-			return "/templates?status=" + status + "&msg=senders", nil
+			return "/templates?msg=senders", nil
 		}
 	}
 	if _, err := s.db.Exec(ctx, `UPDATE sms_templates SET senders = $2 WHERE id = $1`, id, senders); err != nil {
 		return "", err
 	}
-	return "/templates?status=" + status + "&msg=senders", nil
+	return "/templates?msg=senders", nil
 }

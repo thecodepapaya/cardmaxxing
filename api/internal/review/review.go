@@ -9,6 +9,7 @@
 // /discovered (discovered.go), which also only records decisions for publish;
 // its edits of a card row write owner_review ledger rows too. Senders that
 // template generation recorded are assigned or retired on /senders (senders.go).
+// SMS templates are approved or withdrawn on /templates (templates.go).
 // /banks (banks.go) only reads: every bank with its pages, cards and senders.
 package review
 
@@ -48,6 +49,8 @@ type server struct {
 	now   func() time.Time
 	tmpl  *template.Template
 	ist   *time.Location
+	// examples are the seeded templates' messages, by template id.
+	examples map[string]seedExample
 }
 
 // Register mounts the review routes on m.Internal, where cmd/server wraps the
@@ -114,6 +117,9 @@ func newServer(base string, d platform.Deps) (*server, error) {
 	if s.now == nil {
 		s.now = time.Now
 	}
+	if s.examples, err = loadSeedExamples(); err != nil {
+		return nil, err
+	}
 	funcs := template.FuncMap{
 		"ts": func(t time.Time) string {
 			if t.IsZero() {
@@ -142,6 +148,7 @@ func newServer(base string, d platform.Deps) (*server, error) {
 		"msg":     messageText,
 		"network": networkLabel,
 		"base":    func() string { return base },
+		"day":     func(t time.Time) string { return t.In(ist).Format("2 Jan 2006") },
 		"title":   func(nav string) string { return pageTitles[nav] },
 		"long":    func(s string) bool { return len([]rune(s)) > 140 },
 		"short":   shortURL,
@@ -163,9 +170,9 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("POST /conflicts/{id}/resolve", s.post(s.resolveConflict))
 	mux.Handle("POST /conflicts/{id}/map-lounge", s.post(s.mapLounge))
 	mux.Handle("GET /templates", s.page(s.templates))
-	mux.Handle("POST /templates/{id}/activate", s.post(s.setTemplateStatus("active")))
-	mux.Handle("POST /templates/{id}/withdraw", s.post(s.setTemplateStatus("withdrawn")))
-	mux.Handle("POST /templates/{id}/senders", s.post(s.setSenders))
+	mux.Handle("POST /templates/{id}/activate", s.post(keepTemplates(s.setTemplateStatus("active"))))
+	mux.Handle("POST /templates/{id}/withdraw", s.post(keepTemplates(s.setTemplateStatus("withdrawn"))))
+	mux.Handle("POST /templates/{id}/senders", s.post(keepTemplates(s.setSenders)))
 	mux.Handle("GET /seeded", s.page(s.seeded))
 	mux.Handle("POST /seeded/programmes/{programme}/{action}", s.post(s.programmeBulk))
 	mux.Handle("POST /seeded/lounges/{id}/{action}", s.post(s.loungeRowAction))
@@ -362,9 +369,10 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 var messages = map[string]string{
 	"resolved":       "Conflict resolved. The decision takes effect at the next nightly publish.",
 	"mapped":         "Lounge alias added and conflict resolved.",
-	"activated":      "Template activated.",
-	"withdrawn":      "Template withdrawn.",
-	"senders":        "Senders updated.",
+	"activated":      "Approved. Phones get it with their next update.",
+	"withdrawn":      "Withdrawn. Phones stop using it with their next update.",
+	"tpl_rejected":   "Rejected. It is kept under Withdrawn.",
+	"senders":        "Senders saved.",
 	"confirmed":      "Confirmed by owner review. It is published in the next nightly snapshot.",
 	"rejected":       "Rejected by owner review. It stays out of the snapshot.",
 	"undoed":         "Owner decision withdrawn. The next nightly snapshot follows.",

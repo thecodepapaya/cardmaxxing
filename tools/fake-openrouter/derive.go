@@ -179,7 +179,7 @@ func DeriveTemplate(text, eventTypeHint string) (map[string]any, error) {
 		case "MERCHANT", "NAME":
 			capture("merchant", "merchant", ".+?", nil)
 		case "VPA":
-			capture("vpa", "vpa", "[A-Za-z0-9._-]+@[A-Za-z0-9.]+", nil)
+			capture("vpa", "vpa", `[A-Za-z0-9._\-]+@[A-Za-z0-9.]+`, nil)
 		case "NUM":
 			pat.WriteString("[0-9,]+")
 		case "PHONE":

@@ -86,7 +86,8 @@ Then open the [review page](#review-page): confirm the seeded lounges on **Loung
 
 Using it (P48; rules in docs/specs/server-interfaces.md 3.5):
 
-- **Search** on Cards, Banks and Senders works together with the filters.
+- **Templates:** each row is one kind of bank message with an example; the coloured parts are what phones take from it. Approve it if they are right. **Problems** lists those that fail their example (they cannot be approved) or whose sender has no bank yet.
+- **Search** on Cards, Banks, Senders and Templates works together with the filters.
 - **Several cards at once:** tick cards of one bank, or "All ... listed here" under a filter or search, then Confirm, Reject or Set network. What cannot be decided is left and named with the reason.
 - **Taking a decision back:** a rejected card or bank is under **Rejected** on Cards, a confirmed one under **Confirmed, not published yet** until the next nightly run. A published card cannot be taken back.
 - More than 5 rows at once, "Undo all decisions" and "Discontinued" ask first, with the list of what would change.

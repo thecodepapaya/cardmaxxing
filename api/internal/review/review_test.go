@@ -473,10 +473,11 @@ func (e *env) seedTemplates() {
 	e.exec(`INSERT INTO senders (id, issuer_id, display_name) VALUES ('FAKEBK', 'example-bank', 'Example Bank'), ('FAKEBX', 'example-bank', 'Example Bank 2')`)
 	e.exec(`INSERT INTO sms_templates (id, senders, event_type, rail, funding_source, pattern, fields, priority, origin, description, scrubbed_sample)
 	VALUES ('gen-0000000000000001', '{FAKEBK}', 'spend', 'card', 'credit_card',
-	  '^Spent Rs (?P<amount>[0-9.]+) at (?P<merchant>.+)$', '{"amount": {"group": "amount"}}', 90, 'generated',
-	  'Card spend', 'Spent Rs <AMOUNT> at <MERCHANT>')`)
+	  '^Spent Rs (?<amount>[0-9,]+(?:\.[0-9]{1,2})?) on (?<card>[0-9]{4}) at (?<merchant>.+)$',
+	  '{"amount": {"group": "amount"}, "card_last4": {"group": "card"}, "merchant": {"group": "merchant"}}', 90, 'generated',
+	  'Card spend', 'Spent Rs {AMT} on {CARD4} at {MERCHANT}')`)
 	e.exec(`INSERT INTO template_generation_requests (sender_id, scrubbed_text, scrubbed_sha256, status, template_id, served_from_cache, completed_at)
-	SELECT 'FAKEBK', 'Spent Rs <AMOUNT> at <MERCHANT>', encode(sha256(convert_to('Spent Rs <AMOUNT> at <MERCHANT>', 'UTF8')), 'hex'), 'succeeded', 'gen-0000000000000001', c, now()
+	SELECT 'FAKEBK', 'Spent Rs {AMT} on {CARD4} at {MERCHANT}', encode(sha256(convert_to('Spent Rs {AMT} on {CARD4} at {MERCHANT}', 'UTF8')), 'hex'), 'succeeded', 'gen-0000000000000001', c, now()
 	FROM (VALUES (false), (true), (true)) v(c)`)
 }
 
@@ -485,8 +486,8 @@ func TestTemplatesListActivateWithdraw(t *testing.T) {
 	e.seedBase()
 	e.seedTemplates()
 	l := e.get("/templates")
-	contains(t, l, "gen-0000000000000001", "Spent Rs &lt;AMOUNT&gt; at &lt;MERCHANT&gt;", "Model calls: 1, served from cache: 2",
-		"Approve (activate)", "Reject (withdraw)", "FAKEBK")
+	contains(t, l, "gen-0000000000000001", "Spent Rs <mark", "Asked for 3 times", "Credit card spend",
+		"waiting for you", "reads its example", ">Approve</button>", ">Reject</button>", "FAKEBK")
 	if r := e.get("/templates?status=bogus"); r.Code != 400 {
 		t.Errorf("bogus status: %d", r.Code)
 	}

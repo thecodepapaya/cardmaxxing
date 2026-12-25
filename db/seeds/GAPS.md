@@ -276,7 +276,7 @@ For the spec and scraper owners; nothing here was worked around in the seed.
 3. **Five-digit card suffixes** (Amex): `card_last4` cannot express them.
 4. **Messages with no instrument.** `spend`, `refund` and `payment_received` require one; Scapia, Jupiter Edge, OneCard payments and SBI Card BBPS payments print none, so they always fall through to the LLM or review.
 5. **Sender normalisation** (5.1): `JM-HDFC-BK` normalises to `HDFC-BK`, which fails the sender pattern.
-6. **Section 9.2 example class** `[A-Za-z0-9._-]` breaks the 6.1 grammar (an unescaped `-` that is not a range). The conformance fixtures correctly use `[A-Za-z0-9._\-]`.
+6. **Section 9.2 example class** `[A-Za-z0-9._-]` breaks the 6.1 grammar (an unescaped `-` that is not a range). The conformance fixtures correctly use `[A-Za-z0-9._\-]`. Resolved on 2026-12-25: section 9.2 has the escaped form.
 7. **Unicode letters** (5.2): canonical text is not Unicode-normalised, so RCS messages in "Mathematical Sans-Serif" letters need separate templates.
 8. **Citations for seeded lounges** (server-interfaces.md 4.4): resolved by D70. An owner-confirmed seeded row is cited from its seed document record (`seed_documents`) with the alias's raw name as the quote.
 9. **Lounge identity has no zone:** resolved on 2026-12-25 for `lounges_identity_uq` (migration 0005) and the stage's lookup. `lounge_aliases_identity_uq` still has none. The seed keeps its "(International)" names and alias qualifiers, because published lounge ids must not change.

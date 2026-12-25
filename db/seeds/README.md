@@ -13,7 +13,7 @@ The SQL that loaders apply sits at the top level and is generated. The hand-edit
 | `0100_catalog_spend_categories.sql`, `0101_catalog_spend_categories_d85.sql`, `0102_catalog_spend_categories_d86.sql`, `0110_catalog_issuers.sql` … `0140_catalog_sources.sql` | `catalog/catalog_seed.json` | `catalog/seedtool.py generate` |
 | `0200_lounges.sql` | `lounges/sources.json`, `lounges/lists/*.csv` | `lounges/build_seed.py` |
 | `0210_lounge_seed_documents.sql` | `lounges/sources.json` (each list's `url`, `document_sha256`, `retrieved_on`) | `lounges/build_seed.py` |
-| `0300_sms_senders_templates.sql` | `templates/` (`senders.json`, `library/*.json`), `templates-more/banks/` and `templates-more/cards/` (`senders.json`, `templates/*.json`) | `build.py` |
+| `0300_sms_senders_templates.sql` | `templates/` (`senders.json`, `library/*.json`), `templates-more/banks/` and `templates-more/cards/` (`senders.json`, `templates/*.json`) | `build.py`, which also copies one sample message per template to `api/internal/review/template_examples.json` for the review page |
 | `0310_issuer_registry.sql` | `issuers/registry.json`, `issuers/rbi_bankwise.csv` | `build.py` (`issuers/registry.py`) |
 | `0311_blocked_sources_inactive.sql` | `catalog/catalog_seed.json` (sources with `url_status` `blocked`) | `build.py` (`issuers/registry.py`) |
 | `0312_moved_source_urls.sql` | `lounges/sources.json` (each list's `former_urls`) | `lounges/build_seed.py` |

@@ -46,7 +46,7 @@
 <a class="tile" href="{{base}}/discovered"><b>{{.Waiting}}</b>Cards waiting<span class="muted">{{with .ListedWaiting}}{{.}} of them already listed. {{end}}{{.Confirmed}} confirmed, {{.Rejected}} rejected</span></a>
 <div class="tile"><b>{{.PagesAnswering}}</b>Listing pages answer<span class="muted">{{.PagesRefusing}} refuse or fail, {{.PagesRender}} need a browser, {{.PagesNever}} not fetched yet{{with .PagesOff}}, {{.}} off{{end}}</span></div>
 <a class="tile" href="{{base}}/senders"><b>{{.SendersActive}}</b>Active senders<span class="muted">{{.SendersUnverified}} unverified</span></a>
-<a class="tile" href="{{base}}/templates?status=active"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
+<a class="tile" href="{{base}}/templates?show=phones"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
 <div class="tile"><b>{{.Rules}}</b>Benefit rules<span class="muted">published</span></div>
 <a class="tile" href="{{base}}/seeded"><b>{{.LoungesConfirmed}}</b>Lounges confirmed<span class="muted">{{$.Counts.Seeded}} to confirm</span></a>
 <a class="tile" href="{{base}}/snapshots"><b>{{with .SnapshotVersion}}v{{.}}{{else}}none{{end}}</b>Snapshot on phones{{with .SnapshotAt}}<span class="muted">{{tsp .}}</span>{{end}}</a>
@@ -153,30 +153,59 @@
 {{template "foot"}}{{end}}
 
 {{define "templates"}}{{template "head" .}}
-<h1>SMS templates</h1>
-<p class="lead">A template tells phones how to read one kind of bank message. Check that the message type fits the sample, then approve it: every phone gets it with its next daily update.</p>
-<div class="tabs">{{range .Statuses}}<a href="{{base}}/templates?status={{.}}"{{if eq . $.Status}} class="on" aria-current="true"{{end}}>{{if eq . "candidate"}}To check{{else if eq . "active"}}Active{{else}}Withdrawn{{end}}</a>{{end}}</div>
-{{if not .Rows}}<p class="empty">No {{.Status}} templates.</p>{{end}}
-{{range .Rows}}
-<div class="card">
-<h3>{{with .Description}}{{.}}{{else}}Template{{end}}</h3>
-<p><span class="tag">{{words .EventType}}</span>{{with .Rail}}<span class="tag">{{.}}</span>{{end}}<span class="tag">{{words .Funding}}</span><span class="tag">{{.Origin}}</span><span class="tag">{{.Status}}</span></p>
-{{with .Sample}}<p class="muted">Sample, personal details removed</p><blockquote>{{.}}</blockquote>{{end}}
-{{with .ReviewNote}}<p class="muted">Review note: {{.}}</p>{{end}}
-<details><summary>Pattern and details</summary>
-<pre>{{.Pattern}}</pre>
-<dl><dt>Fields</dt><dd><code>{{.Fields}}</code></dd><dt>Id</dt><dd><code>{{.ID}}</code>, v{{.Version}}, priority {{.Priority}}</dd><dt>Created</dt><dd>{{ts .CreatedAt}}. Model calls: {{.Requests}}, served from cache: {{.Cached}}.</dd></dl>
-</details>
-<form class="do" method="post" action="{{base}}/templates/{{.ID}}/senders" style="margin-top:12px"><label class="muted" for="s-{{.ID}}">Senders</label><input class="grow" type="text" id="s-{{.ID}}" name="senders" value="{{range $i, $s := .Senders}}{{if $i}}, {{end}}{{$s}}{{end}}"><button type="submit">Save senders</button></form>
-<form class="do" method="post" style="margin-top:8px">
-<input class="grow" type="text" name="note" placeholder="Note (optional)" aria-label="Note">
-{{if ne .Status "active"}}<button class="approve" type="submit" formaction="{{base}}/templates/{{.ID}}/activate">Approve (activate)</button>{{end}}
-{{if eq .Status "active"}}<label class="muted"><input type="checkbox" name="confirm" value="1" required> phones stop using it</label>{{end}}
-{{if ne .Status "withdrawn"}}<button class="reject" type="submit" formaction="{{base}}/templates/{{.ID}}/withdraw">Reject (withdraw)</button>{{end}}
-</form>
+<h1>Message templates</h1>
+<p class="lead">A template teaches phones to read one kind of bank message. Approve it if the coloured parts are right: the check only knows that a value is a valid amount or date, not that it is the right one.</p>
+<form class="do find" method="get" action="{{base}}/templates" role="search">{{if ne .Show "waiting"}}<input type="hidden" name="show" value="{{.Show}}">{{end}}<input class="grow" type="search" name="q" value="{{.Q}}" maxlength="80" placeholder="Bank, sender or kind of message" aria-label="Search templates"><button type="submit">Search</button>{{if .Q}}<a class="btn" href="{{base}}/templates{{if ne .Show "waiting"}}?show={{.Show}}{{end}}">Clear</a>{{end}}</form>
+<div class="tabs">
+<a href="{{base}}/templates{{.View.With "waiting"}}"{{if eq .Show "waiting"}} class="on" aria-current="true"{{end}}>Waiting for you ({{index .Need "waiting"}})</a>
+<a href="{{base}}/templates{{.View.With "phones"}}"{{if eq .Show "phones"}} class="on" aria-current="true"{{end}}>On phones ({{index .Need "phones"}})</a>
+<a href="{{base}}/templates{{.View.With "withdrawn"}}"{{if eq .Show "withdrawn"}} class="on" aria-current="true"{{end}}>Withdrawn ({{index .Need "withdrawn"}})</a>
+<a href="{{base}}/templates{{.View.With "problems"}}"{{if eq .Show "problems"}} class="on" aria-current="true"{{end}}>Problems ({{index .Need "problems"}})</a>
 </div>
+{{if .Q}}<p class="muted">Showing what matches “{{.Q}}”; the numbers on the filters count matches only.</p>{{end}}
+{{if not .Banks}}<p class="empty">{{if .Q}}Nothing here matches “{{.Q}}”.{{else if eq .Show "waiting"}}Nothing waits for you.{{else if eq .Show "phones"}}Phones have no template yet.{{else if eq .Show "withdrawn"}}Nothing is withdrawn.{{else}}No problems.{{end}}</p>{{end}}
+{{if gt .Pages 1}}{{template "sender-pages" .}}{{end}}
+{{range .Banks}}
+<details class="fold" id="b-{{or .ID "none"}}"{{if .Open}} open{{end}}><summary><b>{{if .ID}}{{.Name}}{{else}}Sender not assigned to a bank{{end}}</b> <span class="muted">{{.Total}} {{if eq .Total 1}}template{{else}}templates{{end}}{{if ne .Here .Total}}, {{.Here}} on this page{{end}}</span></summary>
+<table class="stack fixed">
+<thead><tr><th style="width:21%">Kind of message</th><th style="width:36%">Example</th><th style="width:25%">What phones read from it</th><th>Decision</th></tr></thead>
+{{range .Groups}}<tbody>
+<tr class="group"><th colspan="4"><span class="muted">Sender</span> {{range $i, $s := .Senders}}{{if $i}}, {{end}}{{$s}}{{end}}</th></tr>
+{{range .Rows}}{{$state := .State}}
+<tr id="t-{{.ID}}"><td>{{with .Anchor}}<span class="at" id="t-{{.}}"></span>{{end}}<b>{{.Kind}}</b>
+<span class="row">{{template "template-state" $state}}</span>
+<span class="row muted">{{if eq .Origin "generated"}}Written by the model{{else}}Written by hand{{end}}, {{day .CreatedAt}}</span>
+{{if .Asked}}<span class="row muted">Asked for {{if eq .Asked 1}}once{{else}}{{.Asked}} times{{end}}, last on {{day .LastAsked}}</span>{{end}}
+{{if .FromMemory}}<span class="row warn">Wording from memory: nobody has seen the real message yet.</span>{{end}}</td>
+<td data-l="Example">{{with .Example}}{{if .Parts}}<p class="sms">{{range .Parts}}{{if .Label}}<mark class="{{.Class}}">{{.Text}}&nbsp;<i>{{.Label}}</i></mark>{{else}}{{.Text}}{{end}}{{end}}</p>
+<span class="row muted">{{if .FromPhone}}A message from a phone, with invented values.{{else}}An invented message.{{end}}</span>{{else}}<span class="muted">{{if .Hidden}}Not shown: it may hold personal details.{{else}}No example is kept for this one.{{end}}</span>{{end}}{{end}}</td>
+<td data-l="What phones read from it">{{with .Example}}{{if .Values}}<dl class="reads">{{range .Values}}<dt>{{.Label}}</dt><dd><mark class="{{.Class}}">{{.Text}}</mark>{{with .Inside}} <span class="muted">inside {{.}}</span>{{end}}</dd>{{end}}</dl>{{end}}
+{{if .Problem}}<span class="tag bad">fails its example</span><span class="row">{{.Problem}}</span>{{else if .Values}}<span class="tag ok">reads its example</span>{{end}}{{end}}</td>
+<td><div class="do">
+{{if eq $state "phones"}}<details><summary class="btn">Withdraw</summary><form class="do fields" method="post" action="{{base}}/templates/{{.ID}}/withdraw{{$.Back}}"><label class="tickline"><input type="checkbox" name="confirm" value="1" required> Phones stop using it</label><input type="text" name="note" placeholder="Note (optional)" aria-label="Note"><button class="reject" type="submit">Withdraw it</button></form></details>
+{{else if .Blocked}}{{if and .Unassigned (not .Example.Problem)}}<a class="btn approve" href="{{base}}/senders?q={{index .Unassigned 0}}">Assign the sender first</a>{{end}}
+{{else}}<form method="post" action="{{base}}/templates/{{.ID}}/activate{{$.Back}}"><button class="approve" type="submit">{{if eq $state "withdrawn"}}Put back on phones{{else}}Approve{{end}}</button></form>{{end}}
+{{if eq $state "waiting"}}<form method="post" action="{{base}}/templates/{{.ID}}/withdraw{{$.Back}}"><button class="reject" type="submit">Reject</button></form>{{end}}</div>
+{{if .Retired}}<span class="row muted">Sender {{index .Retired 0}} is retired. <a href="{{base}}/senders?q={{index .Retired 0}}">Restore it</a></span>
+{{else if and .Unassigned (or .Example.Problem (eq $state "phones"))}}<span class="row muted">Sender {{index .Unassigned 0}} has no bank. <a href="{{base}}/senders?q={{index .Unassigned 0}}">Assign it</a></span>{{end}}</td></tr>
+<tr class="sub"><td colspan="4"><details class="help more"><summary>Show the pattern and senders</summary>
+{{if .Example.Hidden}}<p class="muted">The pattern is not shown either: it was written from that text.</p>{{else}}<pre>{{.Pattern}}</pre>{{end}}
+<dl>{{with .Description}}<dt>About</dt><dd>{{.}}</dd>{{end}}
+{{with .Example.Detail}}<dt>Check</dt><dd><code>{{.}}</code></dd>{{end}}
+{{with .ReviewNote}}<dt>Your note</dt><dd>{{.}}</dd>{{end}}
+<dt>Fields</dt><dd><code>{{.FieldsJSON}}</code></dd>
+<dt>Id</dt><dd><code>{{.ID}}</code>, version {{.Version}}, priority {{.Priority}}</dd></dl>
+<form class="do" method="post" action="{{base}}/templates/{{.ID}}/senders{{$.Back}}"><label class="field grow">Senders, separated by commas<input type="text" name="senders" value="{{range $i, $s := .Senders}}{{if $i}}, {{end}}{{$s}}{{end}}"></label><button type="submit">Save senders</button></form>
+{{if or (eq $state "waiting") (and (ne $state "phones") (not .Example.Problem))}}<form class="do" method="post"><label class="field grow">Note<input type="text" name="note" placeholder="Optional"></label>{{if not .Example.Problem}}<button type="submit" formaction="{{base}}/templates/{{.ID}}/activate{{$.Back}}">Approve {{if .Blocked}}anyway{{else}}with this note{{end}}</button>{{end}}{{if eq $state "waiting"}}<button class="reject" type="submit" formaction="{{base}}/templates/{{.ID}}/withdraw{{$.Back}}">Reject with this note</button>{{end}}</form>{{end}}
+</details></td></tr>
+{{end}}</tbody>{{end}}
+</table>
+</details>
 {{end}}
+{{if gt .Pages 1}}{{template "sender-pages" .}}{{end}}
 {{template "foot"}}{{end}}
+
+{{define "template-state"}}{{if eq . "waiting"}}<span class="tag warn">waiting for you</span>{{else if eq . "phones"}}<span class="tag ok">on phones</span>{{else}}<span class="tag bad">{{.}}</span>{{end}}{{end}}
 
 {{define "ledger"}}{{template "head" .}}
 <h1>Changes</h1>
@@ -401,8 +430,8 @@
 {{range .Waiting}}
 <tr><td><label class="nw"><input type="checkbox" name="id" value="{{.ID}}" form="retire-many" aria-label="Tick {{.ID}}"> <code>{{.ID}}</code></label><span class="row muted">first seen {{ts .CreatedAt}}</span></td>
 <td data-l="Template requests">{{.Requests}}{{with .LastRequest}}<span class="row muted">last {{tsp .}}</span>{{end}}</td>
-<td data-l="Templates">{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<span class="row"><a href="{{base}}/templates?status=candidate">Review templates</a></span>{{end}}
-{{if .Others}}<span class="row muted">Its messages also match active templates that do not name it:</span> {{range .Others}}<code>{{.}}</code> {{end}}<span class="row"><a href="{{base}}/templates?status=active">Add it there</a> once you know the bank.</span>{{end}}</td>
+<td data-l="Templates">{{range .Templates}}<code>{{.}}</code> {{else}}<span class="muted">none</span>{{end}}{{if .Templates}}<span class="row"><a href="{{base}}/templates?q={{.ID}}">Review templates</a></span>{{end}}
+{{if .Others}}<span class="row muted">Its messages also match active templates that do not name it:</span> {{range .Others}}<a href="{{base}}/templates?show=phones&amp;q={{.}}"><code>{{.}}</code></a> {{end}}<span class="row muted">Add it there once you know the bank.</span>{{end}}</td>
 <td><form class="do" method="post" action="{{base}}/senders/{{.ID}}/assign{{$.Back}}">
 <select class="grow" name="issuer_id" required aria-label="Bank of {{.ID}}"><option value="">Bank</option>{{range $.Issuers}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
 {{$k := .Kind}}<select name="kind" aria-label="Kind of message">{{range $.Kinds}}<option value="{{.}}"{{if eq . $k}} selected{{end}}>{{.}}</option>{{end}}</select>
