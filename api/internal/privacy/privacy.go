@@ -19,7 +19,7 @@ import (
 //
 // OWNER: PUT THE CONTACT EMAIL HERE. While it is empty the page leaves the
 // email out and names only the public issue tracker.
-const contactEmail = ""
+const contactEmail = "hello@thecodepapaya.dev"
 
 // Path is the page's address. The Google Play listing links to it, so it must
 // not change.
