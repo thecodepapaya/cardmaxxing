@@ -1,0 +1,18 @@
+CardMaxxing keeps track of your credit cards, debit cards and UPI payments using the SMS your bank already sends you. See what you spent, what you owe and which card benefits you still have, all in one app. Made for India.
+
+SEE WHERE YOUR MONEY GOES
+Your spending adds up on its own as bank messages arrive. Look at the month by category, by card or by payment method. If a payment is in the wrong category, you can change it.
+
+STAY ON TOP OF YOUR BILLS
+See how much is left to pay on each credit card, when it is due and what you have spent since the last bill.
+
+USE THE BENEFITS YOU ALREADY HAVE
+Find out how many airport and railway lounge visits you have left and which card to use. If a benefit needs a minimum spend, CardMaxxing shows how much more you need to spend to unlock it. You can also follow cashback, bonus points and fee waivers on supported cards.
+
+WORKS WITH ANY BANK
+CardMaxxing finds your cards from your bank messages, and you can add one yourself in a few taps. If your card is not in our list yet, you can still track its spends and bills.
+
+PRIVATE BY DESIGN
+Your messages are read and processed on your phone, and messages from personal numbers are never read. If the app cannot understand a bank message, it can ask to send us a copy with your personal details hidden; you see that copy first, and it is sent only if you agree.
+
+There is no account to create. Allow SMS access, and your cards and spends start to fill in. You can also use the app without SMS access and add your cards by hand.

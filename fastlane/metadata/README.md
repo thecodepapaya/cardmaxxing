@@ -2,6 +2,9 @@
 
 This directory holds the Google Play "What's new" text for English (`en-US`). The store listing itself (description, screenshots, other languages) is managed in Play Console; nothing here uploads it.
 
+The listing assets are in `android/en-US/`: `title.txt`, `short_description.txt`, `full_description.txt`, and `images/` (icon, feature graphic, phone screenshots).
+Add them in Play Console by hand; the images are rebuilt with [design/store/build.py](../../design/store/README.md).
+
 ## One file per release
 
 ```text
