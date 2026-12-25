@@ -648,6 +648,49 @@ error and get no row.
 station") over the lounges the user's cards open, in "Airport lounges" and "Railway lounges" groups, with a chip per card
 that carries its last four digits and speaks up only when no visit is left. Closing it clears the search.
 
+**Lounges and premium benefits** (target, not built yet, D108; data: [lounges-and-benefits.md](lounges-and-benefits.md)). It changes the
+Benefits layout, the lounge finder and Card detail as follows; everything not named stays.
+
+1. *Hero "Lounge visits left".* One figure per kind the cards have: "Domestic", "International", "Railway". Two sit side by
+   side as now; three are three rows, each label, count and meter. A count good for both airport kinds is a row "Any airport
+   lounge". Unlimited on any card reads "Unlimited", with no meter, and under it "on 1 card"; the counted visits of other
+   cards are then in the list below. Guest visits are not in the hero. An unlimited benefit has no "Mark a visit used".
+2. *Ready to use* and *Spend to unlock* need no new part: golf, spa, airport pick-up and the like are counted benefits and
+   sit there under their own name. The reason stays one tap away ("Unlocked because you spent ₹61,000 last quarter.").
+   A spend that counts over past months reads "₹42,000 of ₹50,000 in the last 3 months"; those months are over, so it is
+   never drawn as progress. Where a second limit holds visits back: "1 left this quarter", and with a tap "3 of 8 used this
+   year, at most 2 a quarter". The bank's own condition (`note`) stands under the reason, as it is.
+3. *"Also with your cards"*, folded, after "Earned from your spending": what is not counted (concierge, insurance,
+   memberships, offers), grouped by kind, one row per card with what it gives and the source line on a tap. It has no
+   count, no status and no button. "N other benefits" keeps only what is used up or out of reach.
+4. *Card detail.* The benefits in the same order: lounge visits first, then ready, to unlock, earning, "Also with this
+   card". Under the lounge visits one row, "Lounges this card opens", "23 in 14 cities", which opens the finder for that card.
+   When its list is not known, or is known and has no lounges yet: "We don't have this card's lounge list yet. Check with your
+   bank." and no row. Visits that only work abroad: "Use these at Priority Pass lounges outside India." (the list's name).
+   Both have "Find one" when the list has a page of its own; it opens in the browser. A benefit that runs by card year
+   without the card's start date keeps today's wording for that.
+   Below "Doesn't earn on", one quiet line of the same kind when known: "Paying in another currency: 3.5% extra, plus tax"
+   (0: "No extra charge for paying in another currency"). A benefit that leaves a payment out because its rupees are not
+   known says so under its figure with the line used for totals: "+ USD 25.00 not in rupees yet".
+5. *Find a lounge.* Under the search, chips: "All", "Domestic", "International", "Railway", only those that have rows.
+   Rows are grouped by city, A to Z; each shows name, airport, terminal and the cards with what is left on each. Opened from a
+   card it starts with that card's chip, which can be removed. A lounge for both departures shows under both chips.
+6. *Marking a use.* The button names the thing: "Mark a visit used", "Mark a round used", "Mark a lesson used", else "Mark
+   one used". The message after it has "Undo". The details list this period's uses ("Used 12 Dec", "Remove").
+7. *"Did you visit a lounge?"* At most one quiet row, on Benefits and that card's page: "Aurora ··4401 was charged ₹2 at a
+   lounge on 17 Dec." "Mark a visit used", "No". Either answer ends it. Never a notification.
+
+| In the code | What users see |
+|---|---|
+| lounge programme, card link, zone, terminal `T1`, `T1C`, `PF16` | "lounge list" only where one is missing; "Domestic", "International", for both "Domestic and international"; "Terminal 1", "Terminal 1C", "Platform 16"; any other terminal as it is |
+| `airport_lounge` | "Airport lounge visits" |
+| `golf_round`, `golf_lesson` | "Golf rounds", "Golf lessons" |
+| `meet_and_greet`, `airport_transfer`, `spa_visit` | "Airport assistance", "Airport pick-up or drop", "Spa visits" |
+| `lounge_guest_visit` | "Lounge visits for a guest" |
+| `membership_card` delivery | "Use your Priority Pass card. Ask your bank for one if you don't have it." with the name of the rule's list; with no list "Use the membership card from your bank." |
+| `concierge`, `insurance_cover`, `membership`, `movie_offer`, `dining_offer` | "Concierge", "Insurance", "Memberships", "Movie offers", "Dining offers" |
+| forex markup | "extra for paying in another currency", never "forex markup" |
+
 **Cards layout** (`ui/cards/CardsScreen.kt`). Sections in this order, each only when it has rows: "New card found",
 "Credit cards", "Debit cards", "Bank accounts", "Hidden · 2" (folded). One rule decides "new" on every screen (P36): a
 card *needs an answer* while it has no card from the list, the user has not said "My card isn't listed", and it is not

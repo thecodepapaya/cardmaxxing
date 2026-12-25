@@ -67,7 +67,7 @@ An issuer may have no product at all (P37). Its citation is then its identity fa
 - `network` is required and must be cited or set by the owner on the review page. A card whose network is not known is not in the snapshot; there is no "unknown" value.
 - **One product per network (P45).** A card issued on several networks is one product for each, with the same `name` and `short_name` and its own `id`, `network` and rules. Two products of one issuer may therefore differ only by `id` and `network`; a reader shows the network next to the name when it offers them. Nothing in the data links them.
 - **Target, not in the schema yet (D107):** optional `not_earned` `{categories, mcc, citations}`: what the bank says the card as a whole earns nothing on. For display (4.2). [data-pack.md](data-pack.md) section 9.
-- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup has no benefit type or field (decisions.md Q27).
+- **Foreign spend is not a category.** A rule can say "international spends only" in its title and nowhere else, and a forex markup has no benefit type or field (decisions.md Q27). Target (P60): a rule's `spend_region` and a card's `forex_markup_bp`, [lounges-and-benefits.md](lounges-and-benefits.md) section 7.
 
 ### Citation
 
@@ -151,6 +151,7 @@ Notes:
   - The scraper merges the same lounge across provider lists by `location_code`, `terminal`, `zone` and `normalised_name`, and unions the programme ids and citations.
   - `normalised_name`: lower case, every run of non-alphanumeric characters replaced by one space, trimmed. The scraper computes it with `normalise_lounge_name` ([server-interfaces.md](server-interfaces.md) 4.4), which also folds accents and writes `&` as `and`.
 - **Card programme:** `product_id`, `programme_id`, `rule_series`, `effective_from`, `effective_to`, `citations`. It says that the quota of rule series `rule_series` can be spent at the lounges of `programme_id`. To answer "which of my cards gets me into lounge L on date D": find card programmes effective on D whose programme is in L's `programme_ids`, then the effective rule of `rule_series` for availability.
+- **Target, not built yet (D108):** programmes and lounges move to a data pack part of their own, `lounges`; card programmes stay here and gain `zones` and `except`. [lounges-and-benefits.md](lounges-and-benefits.md) sections 3 and 4.
 
 ### Sender
 
@@ -193,6 +194,8 @@ A rule is one dated version of one benefit on one product.
 | `reward_description` | What a milestone, waiver or welcome benefit gives, for display. |
 | `effective_from`, `effective_to` | Inclusive dates. |
 | `citations` | At least one. |
+
+**Target, not built yet (D108):** more benefit types (golf, concierge, insurance and others), `unlimited`, `quota_limit`, a gate over the previous months, `spend_region` and `note`. [lounges-and-benefits.md](lounges-and-benefits.md) section 4 has them with their engine rules and explanations.
 
 ### Shapes
 

@@ -11,7 +11,7 @@ Conclusions from idea, context and brainstorming sessions. Skim these to get up 
 | [product-scope.md](product-scope.md) | What the app does, and the backlog of feature ideas |
 | [system-design.md](system-design.md) | Mermaid diagrams of the whole system, build and release, the nightly pipeline, card discovery, SMS parsing and sender admission |
 | [architecture.md](architecture.md) | How the system is put together, and why, including "Any bank, any card" (P34 to P41) |
-| [decisions.md](decisions.md) | What is decided (D1 to D107), what is only proposed (P1 to P54), what is still open (Q1 to Q28) |
+| [decisions.md](decisions.md) | What is decided (D1 to D108), what is only proposed (P1 to P60), what is still open (Q1 to Q31) |
 | [existing-apps.md](existing-apps.md) | Apps that already cover parts of this, and the gap |
 | [user-cards.md](user-cards.md) | The cards the user holds (product names only), which seed the catalog; every other card comes from `discover`. Not sensitive; stays in the repo (decisions.md D69) |
 

@@ -1971,6 +1971,8 @@ Confidence is internal: it is shown only in settings or advanced settings (D23).
 
 ### 8.4 BenefitsEngine
 
+**Target, not built yet (D108):** which lounges a card opens, uses marked by rule series with undo, and the entry charge as a hint: [lounges-and-benefits.md](lounges-and-benefits.md) section 8.
+
 `BenefitsEngine.evaluate` must reproduce every `expected` in [fixtures/benefits/](fixtures/benefits/) exactly, explanations included. The rules are catalog-schema.md section 4. The engine reads no clock: the caller passes `asOf` (normally today's India date).
 
 A card with no product, with a product id the catalog does not hold, or with a product that has no benefit in the catalog (no rule, or none that is a benefit by catalog-schema.md 4.2) contributes nothing and is never an error. The last case is a card the catalog knows by name only (catalog-schema.md, Product): the phone derives "no benefits listed yet" from the absence of rules, because the snapshot has no field for it (P39).

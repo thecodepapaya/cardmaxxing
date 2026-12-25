@@ -208,7 +208,7 @@ All templates for these banks rest on one source each. Statement, due-reminder, 
 - `SBICRD` and the `sbi-card` issuer are registered once (the templates and cards libraries both listed them with identical values). Spend, payment-received and statement templates live in `templates/library/sbicard.json`; `templates-more/cards` adds only the reversal.
 - **Candidate template:** `sbicard-statement-v1`.
 - **Missing (templates):** BBPS and RuPay-debit payments ("credited to your SBI Credit Card", no card digits; negative sample); "payment ... successfully processed" (no digits); Bill Pay alerts for linked billers (not a card statement); spend alerts sent over RCS in Unicode "Mathematical Sans-Serif" letters (the canonical text is not Unicode-normalised, so the ASCII pattern cannot match).
-- **Lounges:** SBI Card's domestic list is dated "w.e.f. 10 Jan'26". The railway FAQ gives no platform for Madurai; PF1 comes from the RBL, ICICI and DreamFolks lists (`inferred`).
+- **Lounges:** SBI Card's domestic list is dated "w.e.f. 10 Jan'26". The seed has Set A only (16 lounges, from the PDF). SBI Card's [lounge page](https://www.sbicard.com/en/personal/benefits/airport-lounge-access.page), read on 2026-12-25, also prints Set B: 30 lounges and its own cards. Not loaded yet (docs/specs/lounges-and-benefits.md 5.3). The railway FAQ gives no platform for Madurai; PF1 comes from the RBL, ICICI and DreamFolks lists (`inferred`).
 
 ### slice
 

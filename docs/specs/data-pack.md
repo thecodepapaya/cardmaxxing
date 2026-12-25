@@ -25,6 +25,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 |---|---|---|---|---|---|
 | `bank_senders` | `bank_senders.json` | Banks' SMS headers with issuer id and name (D104) | `$defs/bank_senders`; no id and no header twice | `tools/sender-headers/gen.py` | 64 KiB |
 | `catalog` | `catalog.json` | The latest catalog snapshot | [catalog-schema.md](catalog-schema.md) sections 1 to 3, and section 9 here | `catalog_snapshots` | 8 MiB |
+| `lounges` (target, D108) | `lounges.json` | Every reviewed lounge, its place, and the lounge lists that name it | [data-pack/lounges.schema.json](data-pack/lounges.schema.json); section 14 | the lounge tables | 1 MiB |
 | `mcc` | `mcc.json` | Merchant category codes with our name and spend category (D106) | `$defs/mcc`; section 9 | edited by hand | 128 KiB |
 | `merchant_rules` | `merchant_rules.json` | Merchant dictionary | `$defs/merchant_rules`; the phone also runs `MerchantRules.validate`, and an app test runs it on the committed file | edited by hand | 256 KiB |
 | `scrub_rules` | `scrub_rules.json` | Scrubbed-text rules (D68) | [scrub-check.md](scrub-check.md), [scrub-check.schema.json](scrub-check.schema.json) | edited by hand | 64 KiB |
@@ -367,3 +368,15 @@ The text that describes these stays until then, marked, because it is what the c
 | Files | `bank-senders.bin` and `sender-headers.bin` in `core-parsing`; `merchant-rules.json` in `core-merchant`; `docs/specs/scrub-check/` (its file moves to `data/pack/scrub_rules.json`); `*.sig.json` and the tampered copy in `fixtures/catalog/` |
 | Privacy policy | that the scrubbed copy goes with a template in the public download: it no longer does (the direct answer of `/generate` is unchanged) |
 | Specs | catalog-schema.md: `snapshot_version` as an install rule, the v0.1.0 freeze, section 6 but for the algorithm; template-format.md section 11's delta feed; phone-data-model.md: the bank-sender file, `catalog_snapshots`, `SnapshotVerifier`, `TemplateSync` |
+
+## 14. The part `lounges` (D108)
+
+> **Target, not built yet, and not part of the build of sections 1 to 13.** Wherever those say "seven parts", it is eight once this is built. Contract: [lounges-and-benefits.md](lounges-and-benefits.md).
+
+1. **An eighth part, `lounges`,** format 1, canonical JSON, written by `scraper pack` from the reviewed lounge tables. Only rows the owner confirmed or a published fact backs are in it (D70).
+2. **Lounges and lounge lists leave the `catalog` part** for this one. The links from a card's rule to a list (`card_programmes`) stay in `catalog`, with the rule they name.
+3. **Third rule across parts** (section 2): every list a card link names is in `lounges`. The writer puts it there, with no lounges if need be, whatever has happened to the list since the snapshot, so one bad list never stops a pack; its check only guards against a bug. The phone stands a miss.
+4. **A changed `lounges` part sets off nothing** on the phone (section 8).
+5. **Before the freeze** (section 4). It changes the shape of `catalog`, so after the freeze it would need `catalog` format 2 beside format 1.
+6. **`pack-refresh`** also writes `lounges.json`. The first bundle has the lists that the committed catalog's card links name, and no lounges; the committed catalog is brought into the new shape in the same commit.
+7. **Regenerated with it,** once, by package 1 of lounges-and-benefits.md section 11: the golden pack, its tampered copy and the example manifest; `manifest.schema.json` gets the name and `minItems` 8, and the scraper's copies of the schemas follow. In `parts.py`, `lounges` is one of the canonical parts.

@@ -112,6 +112,7 @@ The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12
 - The app ships a pack, so a fresh install works offline from the first minute. A newer signed one replaces it whole, daily.
 - The scraper assembles and signs it as its last stage; the API only serves it. Unchanged parts are not downloaded again.
 - It replaces the catalog and template downloads described here, and the separate bundled files. One path to verify, one to store, one version to report.
+- An eighth part is specified for later, `lounges` (D108): every reviewed lounge and the lists that name it. A card's rule links to a list, and the list to its lounges; the phone joins them without a model. The same spec carries golf, concierge, insurance and other card benefits: [lounges-and-benefits.md](../specs/lounges-and-benefits.md).
 - Merchant codes named in card terms are kept with their citation and mapped to our spend categories on the server. The phone still decides by category, because an SMS carries no code.
 
 ### Merchants and spend categories
