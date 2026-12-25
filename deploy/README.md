@@ -5,8 +5,8 @@ The server side runs on one Oracle Cloud free-tier ARM VM with Docker Compose:
 ```
 phone ──https──> Cloudflare ──https──> Nginx Proxy Manager (already on the VM, Docker)
                                              │  Docker network ${NPM_NETWORK}
-                                             ├─> cardmaxxing-api:8080   public API
-                                             └─> cardmaxxing-api:8081   review page (Basic auth)
+                                             └─> cardmaxxing-api:8080   public API, and the review page
+                                                                       under /review/ (Basic auth)
                                    api ──(internal network "db")──> Postgres
            systemd timer (03:00 IST) ──> deploy/scripts/nightly.sh ──> scraper run + backup
 ```
@@ -15,7 +15,7 @@ phone ──https──> Cloudflare ──https──> Nginx Proxy Manager (alre
 - **This stack:** Postgres, the Go API, and the scraper (Compose profile `jobs`, run only by the nightly timer).
 - **Not in this stack:** TLS, certificates, ports 80/443, HSTS, security headers and compression. They belong to the existing Nginx Proxy Manager (NPM) and Cloudflare.
 
-Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Review page login](#review-page-login) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [TLS to the VM](#tls-to-the-vm) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Postgres major upgrade](#postgres-major-upgrade) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
+Contents: [Files](#files) · [Commands](#commands) · [First deploy](#first-deploy) · [Review page](#review-page) · [Nginx Proxy Manager](#nginx-proxy-manager) · [Cloudflare](#cloudflare) · [TLS to the VM](#tls-to-the-vm) · [Origin lock-down](#origin-lock-down) · [Operations](#operations) · [Postgres major upgrade](#postgres-major-upgrade) · [Secret rotation](#secret-rotation) · [Production checklist](#production-checklist)
 
 ## Local development (not this stack)
 
@@ -70,7 +70,7 @@ The VM runs published images, so it needs no git checkout and builds nothing. It
    ```
 
    The rest runs on the VM in `/opt/cardmaxxing`, as a user in the `docker` group.
-3. **Settings:** `cp deploy/.env.example deploy/.env`, then set `NPM_NETWORK` (`docker network ls`, often `<npm project>_default`), `API_HOST` and `REVIEW_HOST`.
+3. **Settings:** `cp deploy/.env.example deploy/.env`, then set `NPM_NETWORK` (`docker network ls`, often `<npm project>_default`), `API_HOST` and, for the [review page](#review-page), `REVIEW_PUBLIC_PATH=/review`.
 4. **Secrets:** `make secrets`. It asks for the OpenRouter key and generates the rest. It prints the snapshot **public** key, which the app release needs.
 5. **Start:** `make deploy`. The API applies migrations and seeds on its first start. If the first deploy fails there is nothing to roll back to: fix the cause it prints, then `deploy/scripts/deploy.sh pull sha-<commit>`.
 6. **Timers:** `deploy/scripts/bootstrap-vm.sh` (uses sudo, safe to repeat). It checks Docker and the NPM network, installs the four `cardmaxxing-*` systemd units, and turns on the nightly timer (once the OpenRouter key is a real one) and, with `AUTO_DEPLOY=pull`, the deploy timer, which first checks 5 minutes later. With `--no-enable` it installs the units and leaves the timers as they are. It changes nothing else on the VM: no packages, swap or firewall.
@@ -78,22 +78,40 @@ The VM runs published images, so it needs no git checkout and builds nothing. It
 8. **First catalog:** `make nightly`, or wait for 03:00 IST. Then `make status` should say OK.
 9. **App release,** only once [TLS to the VM](#tls-to-the-vm) is done: set the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables) and push a `v*` tag.
 
-The review page is not reachable from outside until it has its own proxy host, so that can wait. When you want it: a DNS record for `REVIEW_HOST`, the second proxy host, then confirm the seeded lounges on **Seeded**, the banks and cards the scraper found on **Discovered** (`/discovered`), and assign unverified senders on **Senders** (`/senders`).
+Then open the [review page](#review-page): confirm the seeded lounges on **Seeded**, the banks and cards the scraper found on **Discovered**, and assign unverified senders on **Senders**.
 
-## Review page login
+## Review page
+
+`https://$API_HOST/review/`, on the API's own hostname: no DNS record, proxy host or certificate of its own (D103).
+
+- **Turn it on:** add `REVIEW_PUBLIC_PATH=/review` to `deploy/.env`, check that `API_HOST` there is the real hostname, then `docker compose up -d api`. Empty turns it off.
+- **Check:** `curl -s -o /dev/null -w '%{http_code}\n' https://$API_HOST/review/` says `401`, and a browser asks for the login. `404` means it is off. "unexpected host name" (403) means `API_HOST` is wrong.
+- **TLS first, if you can.** Until [TLS to the VM](#tls-to-the-vm) is done, the password crosses the internet from Cloudflare to the VM unencrypted. If you used the page before that, change the password afterwards.
+  Until **Force SSL** is on, type `https://` yourself: an `http://` address would send the password unencrypted from your browser too.
+
+What guards it:
+
+- Every page needs the login, `/review/healthz` and `/review/status` included. With the path set, the API refuses to start without a password, or with a short one or one published in this repo.
+- Ten wrong passwords lock that client out; then it gets one try every 90 s. The client is Cloudflare's `CF-Connecting-IP`, so this holds only with the [Origin lock-down](#origin-lock-down) in place.
+  If you are locked out yourself: `docker compose restart api` clears it.
+- It answers only to `API_HOST` (and `REVIEW_HOST`). A form sent from another site gets 403.
+- Nothing is cached, indexed or framed, and no script runs.
+- Optional, stronger: **Cloudflare Access** (Zero Trust, free for a few users) on `$API_HOST/review`, which adds an e-mail code or SSO before a request reaches the VM. Limit it to that path, or the app is locked out too.
+
+### Review page login
 
 HTTP Basic auth, user `owner` (`REVIEW_USER` in `deploy/.env`). `init-secrets.sh` generates the password; read it on the VM with `cat deploy/secrets/review_password`.
 
 - **Choose your own:** `REVIEW_PASSWORD=... make secrets` before the file exists, 16 characters or more.
 - **Change it:** `umask 027; printf '%s\n' '<new password>' > deploy/secrets/review_password; chgrp $SECRETS_GID deploy/secrets/review_password`, then `docker compose up -d --force-recreate api`.
 - The old default (`cardmaxxing-review-default`, D82) is in this public repo's history. `deploy.sh` refuses to start with it.
-- The API keeps its own guard: with no password it refuses to start on a non-loopback review listener, and it rejects passwords under 16 characters.
+- The API also refuses to start with no password on a non-loopback review listener, and rejects passwords under 16 characters.
 
 ## Nginx Proxy Manager
 
 NPM forwards to the api over the shared Docker network. The api publishes no host port.
 
-**Proxy host 1: the API** (`API_HOST`)
+**The proxy host** (`API_HOST`): the API and, under `/review/`, the review page.
 
 - Details:
   - Scheme `http`
@@ -105,7 +123,8 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
 - Advanced, custom Nginx configuration:
 
   ```nginx
-  # The API's largest request body is 8 KiB (POST /v1/templates/generate answers 413 above it).
+  # The API's largest request body is 8 KiB (POST /v1/templates/generate answers 413 above it);
+  # the review page's forms fit in 16k too.
   client_max_body_size 16k;
   proxy_connect_timeout 5s;
   proxy_send_timeout 30s;
@@ -118,28 +137,9 @@ NPM forwards to the api over the shared Docker network. The api publishes no hos
   # Then the block from "Origin lock-down": allow Cloudflare, deny all.
   ```
 
-  NPM's default log format records no request headers, so the `X-App-Token` header is never logged. With `access_log off` nothing is logged at all. Errors still go to NPM's error log.
+  NPM's default log format records no request headers, so the `X-App-Token` and `Authorization` headers are never logged. With `access_log off` nothing is logged at all. Errors still go to NPM's error log.
 
-**Proxy host 2: the review page** (`REVIEW_HOST`)
-
-- Forward to `cardmaxxing-api`, port `8081`, scheme `http`, with the same SSL settings.
-- Advanced:
-
-  ```nginx
-  client_max_body_size 64k;
-  add_header X-Frame-Options "DENY" always;
-  add_header X-Content-Type-Options "nosniff" always;
-  add_header Referrer-Policy "same-origin" always;
-  # Then the block from "Origin lock-down": allow Cloudflare, deny all.
-  ```
-
-- What the API does on this listener:
-  - Every page needs **HTTP Basic auth** ([Review page login](#review-page-login)). Wrong passwords are rate limited per client (10, then about one try every 90 s).
-  - It answers only to `REVIEW_HOST`. Cross-origin form POSTs get 403.
-  - The API refuses to start without a review password, because the listener is not loopback-only in Docker. `init-secrets.sh` always writes one.
-- Optional, stronger:
-  - An NPM **Access List** with a second password. Not with client IPs: NPM sees Cloudflare's addresses, and an Access List's own allow rules replace the [Origin lock-down](#origin-lock-down) block.
-  - **Cloudflare Access** (Zero Trust, free for a few users) in front of `REVIEW_HOST`, which adds SSO or email OTP before the request reaches the VM.
+**A hostname of its own for the review page** is possible and not needed: set `REVIEW_HOST` in `deploy/.env`, add a DNS record, and a second proxy host with the same settings to `cardmaxxing-api`, port `8081`. The page is at its root there.
 
 NPM must pass the original `Host` header through (its default). The API's `REVIEW_ALLOWED_HOSTS` check depends on it.
 
@@ -147,8 +147,8 @@ NPM must pass the original `Host` header through (its default). The API's `REVIE
 
 The chain is client → Cloudflare → NPM → api.
 
-- **DNS:** `API_HOST` and `REVIEW_HOST` as proxied (orange cloud) A/AAAA records to the VM's public IP.
-- **SSL/TLS: Full (strict)** for our hostnames. See [TLS to the VM](#tls-to-the-vm).
+- **DNS:** `API_HOST` as a proxied (orange cloud) A/AAAA record to the VM's public IP.
+- **SSL/TLS: Full (strict)** for our hostname. See [TLS to the VM](#tls-to-the-vm).
 - **Client address:** Cloudflare sets `CF-Connecting-IP` to the real client and overwrites any value the client sent. The API uses it for rate limiting (`CLIENT_IP_HEADER=CF-Connecting-IP`, the default in `.env.example`). It trusts the header only when the direct peer is a private address (NPM on the Docker network).
   - Without Cloudflare's header, the last `X-Forwarded-For` entry would be a Cloudflare edge address, and every user would share one rate-limit bucket.
   - The header is only trustworthy if nobody can reach NPM without going through Cloudflare: see [Origin lock-down](#origin-lock-down).
@@ -158,9 +158,9 @@ The chain is client → Cloudflare → NPM → api.
     - `/v1/catalog/{version}` and its `/signature` are `public, max-age=31536000, immutable`; the snapshot also has an ETag.
     - `/v1/catalog/latest`, `/changelog` and `/v1/templates` are `no-cache`.
     - `POST /v1/templates/generate` (every status) is `no-store`, and so are `/healthz`, the review page and its 401/429 responses.
-  - Cloudflare does not cache JSON on extension-less paths by default. Leave it that way: **no Cache Rules for API paths**. The only safe optional one is "Cache Everything" for `/v1/catalog/[0-9]+*`, which is immutable and needs no token.
+  - Cloudflare does not cache JSON on extension-less paths by default. Leave it that way: **no Cache Rules for API paths or `/review`**. The only safe optional one is "Cache Everything" for `/v1/catalog/[0-9]+*`, which is immutable and needs no token.
   - Nothing that depends on `X-App-Token` is cacheable.
-- **Review hostname:** turn off **Rocket Loader** and **Email Address Obfuscation** (Speed / Scrape Shield, or a Configuration Rule for `REVIEW_HOST`). They rewrite HTML. Auto Minify no longer exists.
+- **HTML pages** (`/review/`, `/privacy-policy.html`): turn off **Rocket Loader** and **Email Address Obfuscation** for `API_HOST` (a Configuration Rule). They add scripts, which these pages refuse to run. Auto Minify no longer exists.
 - **Bots and WAF:** the app cannot solve challenges.
   - **Bot Fight Mode must be off.** On the free plan, WAF rules cannot exempt traffic from it.
   - Add a WAF custom rule *Skip* (all remaining custom rules, rate limiting, managed rules, Super Bot Fight Mode where available) for `http.host eq "api.example.com"`.
@@ -169,24 +169,24 @@ The chain is client → Cloudflare → NPM → api.
 
 ## TLS to the VM
 
-The zone's current mode is Flexible: Cloudflare calls the VM over plain HTTP, so the app token and scrubbed messages would cross the internet unencrypted. **Do not point phones at the API (no app release, no `ApiTarget.PRODUCTION` build) until step 3 is done.**
+The zone's current mode is Flexible: Cloudflare calls the VM over plain HTTP, so the app token, scrubbed messages and the review page's password cross the internet unencrypted. **Do not point phones at the API (no app release, no `ApiTarget.PRODUCTION` build) until step 3 is done.**
 
 These steps touch only CardMaxxing's own proxy host. Other sites on the VM and the zone's setting stay as they are, and the API stays reachable throughout.
 
-1. **Certificate.** Cloudflare → SSL/TLS → Origin Server → Create Certificate. Hostnames: `cardmaxxing.thecodepapaya.dev` and, for later, `cardmaxxing-review.thecodepapaya.dev`; remove the wildcard it suggests. Keep the page open: the private key is shown once.
+1. **Certificate.** Cloudflare → SSL/TLS → Origin Server → Create Certificate. Hostname: `cardmaxxing.thecodepapaya.dev`; remove the wildcard it suggests. Keep the page open: the private key is shown once.
 2. **NPM.** SSL Certificates → Add → Custom: paste the certificate and key, name it `cardmaxxing-origin`. Then edit **only** the `cardmaxxing.thecodepapaya.dev` proxy host → SSL → choose it. Leave **Force SSL off**: while Cloudflare still calls over HTTP, a redirect to HTTPS would loop.
 3. **Cloudflare.** Rules → Configuration Rules → Create: when *Hostname equals* `cardmaxxing.thecodepapaya.dev`, set **SSL** to **Full (strict)**. Do not change SSL/TLS → Overview, which is for the whole zone. The VM's port 443 must be open to Cloudflare.
 4. **Check, then force.** `curl -i https://cardmaxxing.thecodepapaya.dev/healthz` must say `200` and `ok`.
    - `526`: the proxy host has another certificate. `521` or `522`: port 443 is closed. Turn the rule off while you fix it.
    - When it is right, turn on **Force SSL** and **HSTS** (without subdomains) on that proxy host and check again.
 
-For the review page, repeat steps 2 to 4 with its own proxy host and rule. The Origin CA certificate lasts up to 15 years and is trusted only by Cloudflare, so a browser that goes straight to the VM shows a warning; that is expected.
+The Origin CA certificate lasts up to 15 years and is trusted only by Cloudflare, so a browser that goes straight to the VM shows a warning; that is expected.
 
 ## Origin lock-down
 
-Anyone who knows the VM's address can send it a request with our `Host` header, skip Cloudflare and forge `CF-Connecting-IP`, which the API uses for rate limits. So the proxy host must accept only Cloudflare.
+Anyone who knows the VM's address can send it a request with our `Host` header, skip Cloudflare and forge `CF-Connecting-IP`, which the API uses for rate limits and for the review page's lockout. So the proxy host must accept only Cloudflare.
 
-**Recommended, touches only our proxy hosts:** add this to the Advanced box of the API's proxy host, and of the review page's when it exists. Ranges as published on 2026-12-24:
+**Recommended, touches only our proxy host:** add this to its Advanced box. Ranges as published on 2026-12-24:
 
 ```nginx
 # Cloudflare only: https://www.cloudflare.com/ips-v4 and /ips-v6
@@ -271,7 +271,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   - nightly status older than 36h;
   - newest backup older than 36h.
 
-  The same data is on the review page: `https://$REVIEW_HOST/status` (JSON).
+  The same data is on the review page: `https://$API_HOST/review/status` (JSON).
 - **Backups:** `backup.sh` (inside nightly, or `make backup`):
   - `pg_dump -Fc` to `deploy/backups/catalog-<UTC>.dump` plus `.sha256`, checked with `pg_restore --list`;
   - keeps the newest `BACKUP_KEEP_DAILY` (7);
@@ -353,7 +353,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
   - multi-stage builds; distroless static API; slim non-root scraper without uv;
   - OCI labels (source, revision);
   - built natively for the VM's CPU type, arm64 (CD).
-- [x] Review page: Basic auth is required off loopback, failed logins are rate limited, it answers to an allowed host only, and CSRF checks stay.
+- [x] Review page: Basic auth is required off loopback, failed logins are rate limited, it answers to an allowed host only, and forms from other sites are refused; tested on its own port and under `/review/`.
 - [x] Client address behind Cloudflare: `CF-Connecting-IP`, trusted only from a private peer; spoofing is tested.
 - [x] Migrations run once, under an advisory lock.
 - [x] Backups:
@@ -368,11 +368,12 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 
 **The owner must do by hand:**
 
-- [ ] DNS: proxied records for `API_HOST` and `REVIEW_HOST`.
+- [ ] DNS: a proxied record for `API_HOST`.
 - [ ] [TLS to the VM](#tls-to-the-vm): Origin CA certificate, Full (strict) for our hostname, Force SSL. **Before any phone uses the API.**
-- [ ] [Origin lock-down](#origin-lock-down): the Cloudflare-only block on our proxy hosts.
-- [ ] Cloudflare: Bot Fight Mode off, WAF *Skip* rule for the API host, Rocket Loader and Email Obfuscation off for the review host.
-- [ ] NPM: a proxy host for the API, and one for the review page when wanted.
+- [ ] [Origin lock-down](#origin-lock-down): the Cloudflare-only block on our proxy host. The review page's lockout depends on it.
+- [ ] Cloudflare: Bot Fight Mode off, WAF *Skip* rule for the API host, Rocket Loader and Email Obfuscation off for the API host.
+- [ ] NPM: a proxy host for the API.
+- [ ] [Review page](#review-page): `REVIEW_PUBLIC_PATH=/review` in `deploy/.env`.
 - [ ] VM: [First deploy](#first-deploy).
 - [ ] App release: the secrets and variables in [.github/README.md](../.github/README.md#secrets-and-variables).
 
@@ -381,7 +382,7 @@ Each secret is a file in `deploy/secrets/`. Services read their secrets at start
 - One VM, no high availability. A reboot or a reclaimed free-tier VM means downtime. The app keeps working offline from its last catalog.
 - Backups sit on the same disk as the database. An off-VM copy is not set up (owner skipped on 2026-12-23), so a lost or reclaimed VM loses them too.
 - `CF-Connecting-IP` is only as trustworthy as the origin lock-down.
-- Once it has a proxy host, the review page is reachable from the internet behind a password (owner decision, 2026-12-23). Add an Access List or Cloudflare Access for more.
+- With `REVIEW_PUBLIC_PATH` set, the review page is reachable from the internet behind one password (owner, D103). Cloudflare Access adds a second step.
 - Not verified locally:
   - the arm64 runtime on the real VM (images build for arm64, and the local test host is arm64 Docker Desktop);
   - real Cloudflare and NPM behaviour (stood in by an nginx in the smoke test);

@@ -88,6 +88,11 @@ type muxes struct{ m platform.Muxes }
 // newEnv creates a fresh migrated database and registers the review routes.
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, platform.Config{})
+}
+
+func newEnvWith(t *testing.T, cfg platform.Config) *env {
+	t.Helper()
 	if noDocker != "" {
 		t.Skip(noDocker)
 	}
@@ -115,7 +120,7 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	mx := platform.NewMuxes()
-	if err := Register(mx, platform.Deps{DB: db, Logger: log, Now: func() time.Time { return fixedNow }}); err != nil {
+	if err := Register(mx, platform.Deps{Config: cfg, DB: db, Logger: log, Now: func() time.Time { return fixedNow }}); err != nil {
 		t.Fatal(err)
 	}
 	return &env{t: t, db: db, mux: muxes{mx}}
@@ -638,10 +643,8 @@ func TestSecurityHeaders(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Host = "localhost:8081"
 	rec := httptest.NewRecorder()
-	e.mux.m.Internal.ServeHTTP(rec, req)
-	if rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Errorf("headers: %v", rec.Header())
-	}
+	Protect(platform.Config{}, time.Now, e.mux.m.Internal).ServeHTTP(rec, req)
+	checkSecurityHeaders(t, "internal /", rec.Header())
 	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 		t.Errorf("content type %q", rec.Header().Get("Content-Type"))
 	}

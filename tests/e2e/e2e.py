@@ -642,6 +642,7 @@ def phase_infrastructure(ctx: Ctx) -> None:
             TEMPLATE_DAILY_CAP="50",
             LOG_LEVEL="debug",
             REVIEW_PASSWORD=REVIEW_PASSWORD,
+            REVIEW_PUBLIC_PATH="/review",
         )
         ctx.api_env = env
         ctx.api = ctx.stack.start("api", [str(ctx.api_bin)], env=env, cwd=REPO)
@@ -1328,7 +1329,7 @@ def phase_api(ctx: Ctx) -> None:
             for path in ("/v1/catalog/latest", "/v1/templates"):
                 resp = c.get(ctx.internal + path)
                 check(resp.status_code == 404, f"internal listener serves public {path}")
-    r.run("A16", "the review page is served only on the internal listener", internal_only,
+    r.run("A16", "the review page is on the internal listener, and nowhere on the public one outside its path", internal_only,
           needs=api_needs)
 
     def review_auth() -> None:
@@ -1365,6 +1366,37 @@ def phase_api(ctx: Ctx) -> None:
         check(REVIEW_PASSWORD not in sc.stdout + sc.stderr, "server status printed the password")
     r.run("A16b", "review listener needs Basic auth except /healthz; /status, `server healthcheck` "
           "and `server status` work", review_auth, needs=["I4", "I5"])
+
+    def review_public_path() -> None:
+        base = ctx.public + "/review"
+        with http_client(auth=False) as c:
+            for path in ("", "/", "/status", "/healthz", "/templates"):
+                resp = c.get(base + path)
+                check(resp.status_code == 401, f"no credentials /review{path} -> {resp.status_code}")
+                check(resp.headers.get("cache-control") == "no-store" and "noindex" in resp.headers.get("x-robots-tag", ""),
+                      f"/review{path} 401 headers {dict(resp.headers)}")
+            resp = c.get(base + "/", auth=(REVIEW_USER, REVIEW_PASSWORD + "x"))
+            check(resp.status_code == 401, f"wrong password -> {resp.status_code}")
+        with http_client() as c:
+            for path in REVIEW_PATHS:
+                resp = c.get(base + path)
+                check(resp.status_code == 200, f"/review{path} -> {resp.status_code}")
+                check("frame-ancestors 'none'" in resp.headers.get("content-security-policy", "") or path == "/status",
+                      f"/review{path} CSP")
+                outside = re.findall(r'\b(?:href|action|formaction)="(/(?!review/)[^"]*)"', resp.text)
+                check(not outside, f"/review{path} links outside the path: {outside[:3]}")
+            for headers in ({}, {"Origin": "http://evil.example"}, {"Sec-Fetch-Site": "cross-site"}):
+                resp = c.post(base + "/templates/none/activate", data={"note": "x"}, headers=headers)
+                check(resp.status_code == 403, f"forged POST {headers} -> {resp.status_code}")
+            # The review login opens nothing else, and the app token does not open the review page.
+            resp = c.post(ctx.public + "/v1/templates/generate", json={})
+            check(resp.status_code == 401 and resp.json()["error"]["code"] == "unauthorized",
+                  f"generate with the review login -> {resp.status_code}")
+        with http_client(auth=False) as c:
+            resp = c.get(base + "/", headers={"X-App-Token": ctx.app_token})
+            check(resp.status_code == 401, f"app token on /review/ -> {resp.status_code}")
+    r.run("A16c", "REVIEW_PUBLIC_PATH: the review page under /review/ of the public listener needs its login, "
+          "keeps its links there, and refuses forged POSTs", review_public_path, needs=["I5"])
 
     def review_flow() -> None:
         t = ctx.generated["template"]

@@ -22,16 +22,16 @@ input[type=text],textarea,select{font:inherit;padding:.2rem;max-width:100%}
 form.inline{display:inline-block;margin-right:.5rem}
 </style></head><body>
 <nav>
-<a href="/"{{if eq .Nav "home"}} class="on"{{end}}>Overview</a>
-<a href="/conflicts"{{if eq .Nav "conflicts"}} class="on"{{end}}>Conflicts</a>
-<a href="/templates"{{if eq .Nav "templates"}} class="on"{{end}}>Templates</a>
-<a href="/seeded"{{if eq .Nav "seeded"}} class="on"{{end}}>Seeded</a>
-<a href="/discovered"{{if eq .Nav "discovered"}} class="on"{{end}}>Discovered</a>
-<a href="/senders"{{if eq .Nav "senders"}} class="on"{{end}}>Senders</a>
-<a href="/ledger"{{if eq .Nav "ledger"}} class="on"{{end}}>Ledger</a>
-<a href="/runs"{{if eq .Nav "runs"}} class="on"{{end}}>Runs</a>
-<a href="/signals"{{if eq .Nav "signals"}} class="on"{{end}}>Signals</a>
-<a href="/snapshots"{{if eq .Nav "snapshots"}} class="on"{{end}}>Snapshots</a>
+<a href="{{base}}/"{{if eq .Nav "home"}} class="on"{{end}}>Overview</a>
+<a href="{{base}}/conflicts"{{if eq .Nav "conflicts"}} class="on"{{end}}>Conflicts</a>
+<a href="{{base}}/templates"{{if eq .Nav "templates"}} class="on"{{end}}>Templates</a>
+<a href="{{base}}/seeded"{{if eq .Nav "seeded"}} class="on"{{end}}>Seeded</a>
+<a href="{{base}}/discovered"{{if eq .Nav "discovered"}} class="on"{{end}}>Discovered</a>
+<a href="{{base}}/senders"{{if eq .Nav "senders"}} class="on"{{end}}>Senders</a>
+<a href="{{base}}/ledger"{{if eq .Nav "ledger"}} class="on"{{end}}>Ledger</a>
+<a href="{{base}}/runs"{{if eq .Nav "runs"}} class="on"{{end}}>Runs</a>
+<a href="{{base}}/signals"{{if eq .Nav "signals"}} class="on"{{end}}>Signals</a>
+<a href="{{base}}/snapshots"{{if eq .Nav "snapshots"}} class="on"{{end}}>Snapshots</a>
 </nav>
 {{with .Msg}}{{with msg .}}<p class="flash">{{.}}</p>{{end}}{{end}}
 {{end}}

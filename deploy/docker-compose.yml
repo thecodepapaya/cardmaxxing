@@ -6,8 +6,9 @@
 # TLS, certificates and ports 80/443 belong to the existing Nginx Proxy Manager
 # (NPM) on the VM, which runs in Docker. The api joins NPM's Docker network
 # (${NPM_NETWORK}) and publishes no host port; NPM forwards
-#   https://${API_HOST}    -> http://cardmaxxing-api:8080  (public API)
-#   https://${REVIEW_HOST} -> http://cardmaxxing-api:8081  (review page, HTTP Basic auth)
+#   https://${API_HOST} -> http://cardmaxxing-api:8080  (public API, and the review page
+#                                under ${REVIEW_PUBLIC_PATH} with HTTP Basic auth, when set)
+# Port 8081 serves the review page alone, for `server status` or a hostname of its own.
 # Cloudflare sits in front of NPM (client -> Cloudflare -> NPM -> api).
 #
 # Secrets are files in ${SECRETS_DIR} (default deploy/secrets, directory 0700,
@@ -117,7 +118,9 @@ services:
       # HTTP Basic credentials. Default user "owner"; init-secrets.sh generates the password.
       REVIEW_USER: ${REVIEW_USER:-owner}
       REVIEW_PASSWORD_FILE: /run/secrets/review_password
-      REVIEW_ALLOWED_HOSTS: ${REVIEW_HOST:?set REVIEW_HOST in deploy/.env (hostname NPM serves the review page on)}
+      # The review page on the public listener, e.g. /review. Empty: only on :8081.
+      REVIEW_PUBLIC_PATH: ${REVIEW_PUBLIC_PATH:-}
+      REVIEW_ALLOWED_HOSTS: "${API_HOST:-},${REVIEW_HOST:-}"
       # Cloudflare -> NPM -> api: Cloudflare's CF-Connecting-IP is the client.
       # Trusted only from a private peer (NPM); see deploy/README.md "Origin lock-down".
       CLIENT_IP_HEADER: ${CLIENT_IP_HEADER-CF-Connecting-IP}

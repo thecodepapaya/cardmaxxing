@@ -24,7 +24,7 @@ flowchart LR
         PG[("Postgres<br/>raw docs, facts, staging, ledger,<br/>snapshots, senders, SMS templates")]
         API["Go API"]
         NPM["Nginx Proxy Manager<br/>(existing, not part of this repo)<br/>TLS"]
-        REV["Internal review page<br/>Basic auth; hostname: not yet"]
+        REV["Review page<br/>API hostname, /review/<br/>Basic auth"]
         BAK[("Local dumps<br/>deploy/backups, on the VM only")]
     end
 
@@ -48,10 +48,9 @@ flowchart LR
     SCR -- "facts, ledger,<br/>Ed25519-signed snapshot" --> PG
     SEED -- "applied by the API at start-up" --> PG
     PG --> API
-    API --> REV
+    API -- "same listener,<br/>REVIEW_PUBLIC_PATH" --> REV
     REV -- "owner confirms seeded lounges, card programmes,<br/>discovered banks and cards, senders (ledger rows)" --> PG
     API --- NPM
-    NPM --- REV
     NPM --- CF
     PG -. "nightly dump" .-> BAK
 
@@ -98,7 +97,7 @@ flowchart TD
     C -- "yes" --> DV["Discover: listing pages only<br/>(next diagram)"]
     DV --> E["Extract facts with citations<br/>via OpenRouter, one issuer per prompt,<br/>calls and cost capped per night"]
     E --> F{"Quoted citation appears<br/>literally in the document?"}
-    F -- "no" --> R["Internal review page"]
+    F -- "no" --> R["Review page"]
     F -- "yes" --> G["Reconcile against existing facts<br/>by tier and effective date"]
     G --> H{"Tier 1 and<br/>no conflict?"}
     H -- "no" --> R

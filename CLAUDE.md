@@ -15,15 +15,15 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 **Last verified, 2026-12-25:**
 
 - App: 2,986 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
-- Server side: scraper 1,723 tests, end-to-end 59 of 59, contract checker 732 with a database (711 without), Compose smoke 101, deploy smoke 87.
+- Server side: scraper 1,723 tests, end-to-end 60 of 60, contract checker 732 with a database (711 without), Compose smoke 111, deploy smoke 87.
 - Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
 
 **Waits on the owner:**
 
-- TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16).
-- The review page has no hostname or proxy host yet (Q19). Discovered banks and cards are confirmed on `/discovered` and senders on `/senders`, so until it exists nothing new reaches "Add a card".
+- TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
+- The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
 - Confirm P34 to P41 (built, not confirmed).
 - The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`).
@@ -119,7 +119,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 
 **Components.**
 
-- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page (conflicts, templates, `/seeded`, `/discovered`, `/senders`, `/runs`) on its own listener (`127.0.0.1:8081` by default; in Compose `:8081`, served by Nginx Proxy Manager on its own hostname and then HTTP Basic auth is mandatory; `init-secrets.sh` generates the password, and `deploy.sh` refuses the old committed default). `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
+- `api/`: one Go module. `cmd/server` wires feature packages in `internal/` (`catalog`, `templates`, `templating`, `review`, `ratelimit`, `openrouter`), each with a `Register` function; `internal/platform` holds config, the database pool, the migrations runner and HTTP helpers. Public API on `:8080`; the review page (conflicts, templates, `/seeded`, `/discovered`, `/senders`, `/runs`) on its own listener (`127.0.0.1:8081` by default, `:8081` in Compose) and, when `REVIEW_PUBLIC_PATH` is set, under that path of the public one (`/review/` in production, D103). Off loopback HTTP Basic auth is mandatory; on the public path the password may not be one published in the repo, ten wrong ones lock a client out, and a POST must prove it comes from the page. Links in its templates start with `{{base}}`, and redirects in handlers are written without it. `init-secrets.sh` generates the password, and `deploy.sh` refuses the old committed default. `cmd/server` also has `healthcheck` and `status` subcommands for the distroless image.
 - `scraper/`: one uv project. `scraper run` runs the stages in order: `fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges`, `snapshot` (the last is in `scraper/publish`). `scraper/core` holds config, db, the OpenRouter client, keys and the CLI.
 - `app/`: one Gradle build. Plain JVM modules `core-model` (types, ports, JSON), `core-parsing`, `core-domain` (balances, billing cycles, UPI and cross-sender dedup, spend, which senders count on a card), `core-benefits`, `core-merchant`; the Android module `app` has packages `data`, `sms`, `llm`, `net`, `ui`.
 - `deploy/`: Compose (db on an internal network, api on NPM's network, scraper under profile `jobs`), secrets as files, hardened containers, Dockerfiles, scripts (init-secrets, deploy with rollback, nightly with lock, backup, restore, status, smoke, keygen), systemd timer. `.github/` builds images to GHCR (the VM pulls them) and publishes app releases.

@@ -200,6 +200,9 @@ func TestAllowedHostAndSameOrigin(t *testing.T) {
 		{"subdomain of allowed", "x.review.example.com", nil, false, true},
 		{"cross-origin post", "review.example.com", map[string]string{"Origin": "https://evil.example"}, true, false},
 		{"origin null", "review.example.com", map[string]string{"Origin": "null"}, true, false},
+		{"origin null, browser says same-origin", "review.example.com", map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}, true, true},
+		{"origin null, cross-site", "review.example.com", map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}, true, false},
+		{"foreign origin, same-origin fetch", "review.example.com", map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "same-origin"}, true, false},
 		{"cross-site fetch", "review.example.com", map[string]string{"Sec-Fetch-Site": "cross-site"}, true, false},
 		{"same-site fetch", "review.example.com", map[string]string{"Sec-Fetch-Site": "same-site"}, true, false},
 		{"origin port differs", "review.example.com", map[string]string{"Origin": "https://review.example.com:8443"}, true, false},
@@ -214,7 +217,7 @@ func TestAllowedHostAndSameOrigin(t *testing.T) {
 			if got := s.allowedHost(r); got != c.wantHost {
 				t.Errorf("allowedHost = %v, want %v", got, c.wantHost)
 			}
-			if got := sameOrigin(r); got != c.wantOrigin {
+			if got := s.sameOrigin(r); got != c.wantOrigin {
 				t.Errorf("sameOrigin = %v, want %v", got, c.wantOrigin)
 			}
 		})

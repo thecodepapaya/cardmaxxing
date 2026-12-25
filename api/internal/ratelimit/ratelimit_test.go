@@ -82,6 +82,30 @@ func TestIdleEviction(t *testing.T) {
 	}
 }
 
+// A slow bucket outlives IdleTTL: dropping it half full would hand the client a
+// fresh budget early (failed review logins refill in 15 minutes).
+func TestIdleEvictionWaitsForRefill(t *testing.T) {
+	c := newClock()
+	l := NewPer(10, 15*time.Minute, 10, c.now)
+	for range 10 {
+		l.Allow("a")
+	}
+	c.add(IdleTTL + time.Second)
+	l.Allow("b") // sweeps
+	n := 0
+	for ok, _ := l.Allow("a"); ok; ok, _ = l.Allow("a") {
+		n++
+	}
+	if n != 6 {
+		t.Fatalf("%d tokens after 10 of 15 minutes, want 6", n)
+	}
+	c.add(15*time.Minute + time.Second)
+	l.Allow("c")
+	if l.Len() != 1 {
+		t.Fatalf("full buckets not evicted, len = %d", l.Len())
+	}
+}
+
 func TestMiddleware(t *testing.T) {
 	c := newClock()
 	l := New(6, 1, c.now)

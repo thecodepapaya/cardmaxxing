@@ -44,7 +44,7 @@ These came from the owner and shape most of the design.
 
 | Part | What | Where |
 |---|---|---|
-| API | One Go service (Go 1.27, pgx v5). Public API on `:8080`, owner review page on its own listener with HTTP Basic auth. | `api/` |
+| API | One Go service (Go 1.27, pgx v5). Public API on `:8080`; owner review page with HTTP Basic auth under `/review/` of it (`REVIEW_PUBLIC_PATH`, D103) and on its own listener. | `api/` |
 | Scraper | Python 3.15, uv. Nightly stages: fetch, discover, extract, reconcile, publish, lounges, snapshot. | `scraper/` |
 | Database | Postgres 19. Migrations plus generated seed SQL. | `db/` |
 | App | Kotlin, Jetpack Compose, Room, SQLCipher, WorkManager, ML Kit GenAI. JVM modules `core-model`, `core-parsing`, `core-domain`, `core-benefits`, `core-merchant`; Android module `app`. | `app/` |
@@ -174,7 +174,7 @@ Not verified:
 1. Nothing has been verified on a physical phone: motion and haptics, TalkBack, Gemini Nano, real SMS, themed and round icon, the release app.
 2. The 12 instrumented emulator tests have not been re-run since the UI rewrite.
 3. Templates, sender admission and the structural extractor have not been checked against a real inbox; their proof is the synthetic fixture matrix.
-4. `discover`, the fetch budgets and D100 are in production, but no discovered bank or card has been confirmed: the review page has no hostname (section 9).
+4. `discover`, the fetch budgets and D100 are in production, but no discovered bank or card has been confirmed: the review page was not reachable before D103 (section 9).
 5. The Card switch in the Spend breakdown has unit tests but no screenshot.
 6. Two sources returned 403 during the D86 audit (the AU ixigo page and the YES Uni document), so AU rules rest on a partner page and YES Uni was not checked.
 
@@ -202,7 +202,7 @@ From [docs/notes/decisions.md](docs/notes/decisions.md) and the last sessions. T
    - HDFC "Govt related" and Axis "Government Institutions" are read as covering tax.
    - HDFC Millennia's 1% rule keeps gift cards eligible, because its terms contradict themselves and the newer page was followed.
    - ICICI Amazon Pay now excludes only tax, not other government payments.
-5. **Production** (runbook: [deploy/README.md](deploy/README.md)): TLS from Cloudflare to the VM set to Full (strict) (Q16); the review page's hostname and proxy host (Q19). Discovered banks and cards are confirmed on `/discovered` and senders on `/senders`, so without it nothing new reaches "Add a card". The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`) need a working address each.
+5. **Production** (runbook: [deploy/README.md](deploy/README.md)): TLS from Cloudflare to the VM set to Full (strict) (Q16); the review page at `/review/` (D103), once `REVIEW_PUBLIC_PATH=/review` is in the VM's `deploy/.env`. Discovered banks and cards are confirmed on `/discovered` and senders on `/senders`, so until the owner does that nothing new reaches "Add a card". The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`) need a working address each.
 6. **Also open:** NPM admin port 81 (Q17), a licence (Q18), and Q20 to Q25 from the any-bank work (a benefit typed by the user, a "cover this card" signal, automatic template activation, identities published without review, what admission leaves out, a tolerant catalog reader).
 7. **Pixel 10 install** and a check of templates against the real inbox.
 8. **Go module path** `thecodepapaya.dev/cardmaxxing/...` was chosen without asking; change it if wanted.

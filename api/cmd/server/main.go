@@ -1,5 +1,5 @@
 // Command server runs the API: a public listener for the app and an internal
-// listener for the review page. See docs/specs/server-interfaces.md section 3.
+// listener for the review page, which REVIEW_PUBLIC_PATH also puts on the public one. See docs/specs/server-interfaces.md section 3.
 //
 //	server              run the API
 //	server healthcheck  exit 0 when GET /healthz on PUBLIC_ADDR answers 200
@@ -98,6 +98,10 @@ func run(ctx context.Context, getenv func(string) string) error {
 	if cfg.ReviewPassword == "" {
 		logger.Warn("REVIEW_PASSWORD is empty; the review listener has no password (allowed only on loopback)",
 			"internal_addr", cfg.InternalAddr)
+	}
+	if cfg.ReviewPublicPath != "" {
+		logger.Info("review page is on the public listener too, behind its password",
+			"path", cfg.ReviewPublicPath+"/", "allowed_hosts", cfg.ReviewAllowedHosts)
 	}
 	servers := []*http.Server{
 		newServer(cfg.PublicAddr, muxes.Public, logger),

@@ -18,7 +18,8 @@ import (
 // minute, yet far above float64 rounding error on a bucket of a few tokens.
 const tokenEpsilon = 1e-9
 
-// IdleTTL is how long an untouched bucket is kept before eviction.
+// IdleTTL is how long an untouched bucket is kept before eviction, or longer
+// when it takes longer to refill.
 const IdleTTL = 10 * time.Minute
 
 // Limiter is a set of token buckets, one per key. Each bucket holds up to
@@ -27,6 +28,7 @@ type Limiter struct {
 	mu        sync.Mutex
 	perSecond float64
 	burst     float64
+	idle      time.Duration // eviction age: IdleTTL or the full refill time
 	now       func() time.Time
 	buckets   map[string]*bucket
 	lastSweep time.Time
@@ -63,9 +65,12 @@ func NewPer(n int, period time.Duration, burst int, now func() time.Time) *Limit
 	if now == nil {
 		now = time.Now
 	}
+	perSecond := float64(n) / period.Seconds()
+	refill := time.Duration(math.Ceil(float64(burst) / perSecond * float64(time.Second)))
 	return &Limiter{
-		perSecond: float64(n) / period.Seconds(),
+		perSecond: perSecond,
 		burst:     float64(burst),
+		idle:      max(IdleTTL, refill),
 		now:       now,
 		buckets:   map[string]*bucket{},
 	}
@@ -125,16 +130,15 @@ func RetryAfterSeconds(d time.Duration) string {
 	return strconv.Itoa(secs)
 }
 
-// sweep evicts idle buckets at most once per minute. A bucket idle for
-// IdleTTL has refilled completely whenever the refill takes under ten minutes,
-// so dropping it changes nothing for the client.
+// sweep evicts idle buckets at most once per minute. A bucket idle that long
+// has refilled completely, so dropping it changes nothing for the client.
 func (l *Limiter) sweep(now time.Time) {
 	if now.Sub(l.lastSweep) < time.Minute {
 		return
 	}
 	l.lastSweep = now
 	for k, b := range l.buckets {
-		if now.Sub(b.last) >= IdleTTL {
+		if now.Sub(b.last) >= l.idle {
 			delete(l.buckets, k)
 		}
 	}

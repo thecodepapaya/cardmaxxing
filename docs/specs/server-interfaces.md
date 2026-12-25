@@ -42,9 +42,10 @@ Where this file and one of those specs disagree about a shape they own, that spe
 | `TEMPLATE_RATE_BURST` | api | no | `3` | Per-client bucket size |
 | `TEMPLATE_DAILY_CAP` | api | no | `200` | Model calls per India-time day, across all clients |
 | `LOG_LEVEL` | api, scraper | no | `info` | `debug`, `info`, `warn`, `error` |
-| `REVIEW_USER` | api | no | `owner` | HTTP Basic user name of the review listener; no `:` |
-| `REVIEW_PASSWORD` | api | when `INTERNAL_ADDR` is not loopback | | HTTP Basic password of the review listener, at least 16 characters. Empty means no auth, which the API allows only on a loopback `INTERNAL_ADDR` (it refuses to start otherwise) |
-| `REVIEW_ALLOWED_HOSTS` | api | no | | Comma-separated host names (no scheme or port; case-insensitive) the review page answers to besides loopback names, e.g. the hostname a reverse proxy serves it under |
+| `REVIEW_USER` | api | no | `owner` | HTTP Basic user name of the review page; no `:` |
+| `REVIEW_PASSWORD` | api | when `INTERNAL_ADDR` is not loopback or `REVIEW_PUBLIC_PATH` is set | | HTTP Basic password of the review page, at least 16 characters. Empty means no auth, which the API allows only on a loopback `INTERNAL_ADDR` (it refuses to start otherwise) |
+| `REVIEW_ALLOWED_HOSTS` | api | no | | Comma-separated host names (no scheme or port; case-insensitive) the review page answers to besides loopback names, e.g. the hostname a reverse proxy serves it under. With `REVIEW_PUBLIC_PATH` it must name the API's public hostname |
+| `REVIEW_PUBLIC_PATH` | api | no | empty (off) | Path under which the review page is also served on the public listener, e.g. `/review` (D103). One segment of lower-case letters, digits and single hyphens, a trailing `/` allowed; not `/v1` or `/healthz`. When set, the API refuses to start without a `REVIEW_PASSWORD`, and with one committed in this public repo (the old default, the dev stack's) |
 | `CLIENT_IP_HEADER` | api | no | | Header holding the client address set by the edge, e.g. `CF-Connecting-IP`. Trusted only from a loopback or private peer and only when it holds exactly one valid IP; see `ClientKeyFunc` in 3.4 |
 | `STATUS_MAX_SNAPSHOT_AGE` | api | no | `36h` | Go duration; `GET /status` reports `stale` when the catalog was last proven current longer ago |
 | `SHUTDOWN_TIMEOUT` | api | no | `10s` | Go duration; how long SIGTERM/SIGINT waits for in-flight requests |
@@ -85,7 +86,7 @@ api/
   internal/privacy/            GET /privacy-policy.html, embedded page   (public)
   internal/openrouter/         OpenRouter client implementing platform.LLM (library, no routes)
   internal/ratelimit/          in-memory token buckets                   (library, no routes)
-  internal/review/             review page                               (internal listener only)
+  internal/review/             review page       (internal listener; public under REVIEW_PUBLIC_PATH)
 ```
 
 Import rule: `platform` imports no other internal package. Feature packages import `platform`; `templating` and `review` also import `templates`; `templating` and `review` import `ratelimit`. `cmd/server` imports everything. No cycles.
@@ -114,6 +115,7 @@ type Config struct {
     ReviewUser            string            // default "owner"
     ReviewPassword        string            // empty = no review auth (loopback INTERNAL_ADDR only)
     ReviewAllowedHosts    []string          // lower-cased host names
+    ReviewPublicPath      string            // "/review" form, no trailing slash; empty = not on the public listener
     ClientIPHeader        string            // canonical header name; empty = X-Forwarded-For rule only
     StatusMaxSnapshotAge  time.Duration     // default 36h
     ShutdownTimeout       time.Duration     // default 10s
@@ -126,6 +128,10 @@ func LoadConfig(getenv func(string) string) (Config, error)
 
 // IsLoopbackAddr reports whether a listen address binds only to loopback.
 func IsLoopbackAddr(addr string) bool
+
+// CheckPublicReviewPassword is what REVIEW_PUBLIC_PATH demands of REVIEW_PASSWORD:
+// set, long enough and not a value committed in this repo.
+func CheckPublicReviewPassword(password string) error
 
 // NoStore sets Cache-Control: no-store before calling next.
 func NoStore(next http.Handler) http.Handler
@@ -200,7 +206,7 @@ func Register(m platform.Muxes, d platform.Deps) error
 ```
 
 - Routes use Go `ServeMux` patterns with method and wildcards, e.g. `m.Public.Handle("GET /v1/catalog/{version}", h)`.
-- A package registers only the routes listed for it below. Public packages never touch `m.Internal`; `review` never touches `m.Public`.
+- A package registers only the routes listed for it below. Public packages never touch `m.Internal`; `review` touches `m.Public` only to mount itself under `REVIEW_PUBLIC_PATH` when that is set (3.5).
 - A package wraps its own handlers with the middleware it needs (`RequireAppToken`, `LimitBody`, rate limiting). `cmd/server` wraps each whole mux with `Recover` and `AccessLog`, and registers `GET /healthz` on both muxes with `platform.HealthHandler`. On the public mux it also answers `GET /` (the root path only, `GET /{$}`) with 200 `{"status":"ok"}`, `Cache-Control: no-store`, with no token, rate limit or database call; every other unknown public route answers 404 with the `Error` body.
 - `Register` returns an error for bad configuration; it does no I/O beyond preparing handlers.
 
@@ -299,7 +305,7 @@ func ClientKey(r *http.Request) string // = ClientKeyFunc("")
 func RetryAfterSeconds(d time.Duration) string
 ```
 
-Keys live only in memory, idle buckets are evicted after 10 minutes, and keys are never logged or stored.
+Keys live only in memory, idle buckets are evicted after 10 minutes or once they have refilled, whichever is later, and keys are never logged or stored.
 
 `ClientKeyFunc(header)` picks the client address. A public direct peer (host part of `r.RemoteAddr`) is always the key and every header is ignored, so a client cannot choose its bucket. From a loopback or private peer (a reverse proxy on the host or the Docker network): the IP in `header` (`CLIENT_IP_HEADER`, e.g. `CF-Connecting-IP`) when the request carries that header once with exactly one valid IP; else the last `X-Forwarded-For` entry (the one the nearest proxy appends) when it is a valid IP; else the peer. Production is client → Cloudflare → Nginx Proxy Manager → API, where the last `X-Forwarded-For` entry is a Cloudflare edge address, so `CLIENT_IP_HEADER=CF-Connecting-IP` is what separates clients. The header is only as trustworthy as the proxy: it must accept traffic from Cloudflare only (or overwrite the header), or a client reaching it directly could pick its own key.
 
@@ -321,7 +327,7 @@ func (c *Client) Chat(ctx context.Context, req platform.ChatRequest) (platform.C
 
 ### 3.5 Internal review package
 
-`review.Register` mounts server-rendered HTML (`html/template`, no JavaScript needed) on `m.Internal` only:
+`review.Register` mounts server-rendered HTML (`html/template`, no JavaScript needed) on `m.Internal`, and, when `REVIEW_PUBLIC_PATH` is set, the same routes under that path on `m.Public` (Access, below):
 
 | Route | Does | Reads | Writes |
 |---|---|---|---|
@@ -367,14 +373,20 @@ Review decisions on facts take effect at the next nightly `publish` stage; the r
 
 **Owner review of seeded rows (D70).** Seeded `programme_lounges` rows, and card programme mappings no document states, have no fact to publish, so the owner decides on the row itself and the review page writes the change ledger for it: `reason = 'owner_review'`, `change_kind` `owner_confirmed` / `owner_rejected` / `owner_cleared`, `entity_type` `programme_lounge` (`entity_id` `<programme_id>:<lounge_id>`, `field` `membership`) or `card_programme` (`<product_id>:<programme_id>`, `rule_series`), `old_value` / `new_value` `{owner_decision, decided_by, effective_from, effective_to[, rule_series]}`, `night` = today in Asia/Kolkata, no run, fact, source or citation, `note` = the form note or a default. These rows are unsnapshotted, so the next nightly `snapshot` builds a new version (4.4). Only rows with `fact_id` NULL take a decision; a fact-backed row is governed by its citation. Template activation and withdrawal are immediate (the version bump makes them reach phones on their next daily sync). Withdrawing a candidate puts it in the shared feed as `withdrawn`, which phones store and never use.
 
-**Access (owner decision 2026-12-23).** The review page is no longer loopback-only by rule: it may be served through a reverse proxy on its own hostname, protected by a password.
+**Access (owner decisions 2026-12-23 and 2026-12-25, D103).** The page is served in two places, with the same routes, login and checks:
 
-- `review.Protect(cfg, now, next)` wraps the whole internal listener. With `REVIEW_PASSWORD` set, every request except `GET`/`HEAD /healthz` needs HTTP Basic auth as `REVIEW_USER` / `REVIEW_PASSWORD`; user and password are compared in constant time over SHA-256 digests. Otherwise 401 with `WWW-Authenticate: Basic realm="review", charset="UTF-8"` and `Cache-Control: no-store`.
-- Failed logins are rate limited per client (key from `ClientKeyFunc(CLIENT_IP_HEADER)`): 10 failures, refilling 10 per 15 minutes (one every 90 s). A client with no budget left gets 429 with `Retry-After` and `Cache-Control: no-store` before its credentials are checked, so even the right password waits. Successful requests and requests without credentials (a browser's first visit) use no budget.
-- With `REVIEW_PASSWORD` empty, `Protect` does nothing; `LoadConfig` allows that only when `INTERNAL_ADDR` is loopback (local runs, tests, e2e).
+- **Its own listener,** `INTERNAL_ADDR`, at the root: local runs, `server status`, the tests, and a second hostname if anyone wants one.
+- **The public listener,** under `REVIEW_PUBLIC_PATH` (off when empty; `/review` in production), so the owner opens `https://<API hostname>/review/` with no second hostname. Every link, form action and redirect carries the path. The bare path redirects to the one with a slash, after login. There is no login-free route under it: `/review/healthz` needs the password too. The routes of 3.4, their app token and their rate limits are not touched, and no public answer mentions the path. The access log records only the pattern (`/review/`) for these requests.
+
+What protects both:
+
+- `review.Protect(cfg, now, next)` wraps the whole internal listener, and a second instance wraps the public path. With `REVIEW_PASSWORD` set, every request except `GET`/`HEAD /healthz` needs HTTP Basic auth as `REVIEW_USER` / `REVIEW_PASSWORD`; user and password are compared in constant time over SHA-256 digests. Otherwise 401 with `WWW-Authenticate: Basic realm="review", charset="UTF-8"` and `Cache-Control: no-store`.
+- Failed logins are rate limited per client (key from `ClientKeyFunc(CLIENT_IP_HEADER)`): 10 failures, refilling 10 per 15 minutes (one every 90 s). An IPv6 client is its /64, because one subscriber holds a whole /64. A client with no budget left gets 429 with `Retry-After` and `Cache-Control: no-store` before its credentials are checked, so even the right password waits. Successful requests and requests without credentials (a browser's first visit) use no budget.
+- With `REVIEW_PASSWORD` empty, `Protect` only sets the headers below; `LoadConfig` allows that only when `INTERNAL_ADDR` is loopback (local runs, tests, e2e) and `REVIEW_PUBLIC_PATH` is empty; `Register` checks the password again before it mounts the public path.
 - Every page, POST and `/status` answers 403 unless the `Host` header's host name is `localhost`, a loopback IP or one of `REVIEW_ALLOWED_HOSTS` (against DNS rebinding). The proxy must pass the original `Host` through (Nginx Proxy Manager does).
-- POST handlers reject requests whose `Origin` header is present and does not name the request host (host and port compared case-insensitively; the scheme is ignored, since TLS ends at the proxy), or whose `Sec-Fetch-Site` is present and not `same-origin` (403). This CSRF check stays with auth on, because browsers send Basic credentials on cross-site requests too.
-- Every response is `Cache-Control: no-store`.
+- POST handlers reject requests whose `Origin` header is present and does not name the request host (host and port compared case-insensitively; the scheme is ignored, since TLS ends at the proxy), or whose `Sec-Fetch-Site` is present and not `same-origin` (403). `Origin: null` passes only together with `Sec-Fetch-Site: same-origin`: browsers send it on the page's own forms when a proxy adds `Referrer-Policy: no-referrer`, as the API's proxy host does. On the public path a POST with neither header is refused too. This CSRF check stays with auth on, because browsers send Basic credentials on cross-site requests too.
+- Every response, errors and 401/429 included, carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` (no script at all).
+- The `Authorization` header is never logged.
 
 **`GET /status`** answers 200 with `Cache-Control: no-store` whenever the database answers (500 `internal` otherwise); the verdict is in the body:
 
@@ -391,7 +403,7 @@ Review decisions on facts take effect at the next nightly `publish` stage; the r
 ### 3.6 Listeners and Docker
 
 - Bare process: `INTERNAL_ADDR=127.0.0.1:8081` keeps the review page on the machine; no password is required there.
-- In Compose, a container's loopback is not the VM's, so the API needs `INTERNAL_ADDR=:8081`, which is not loopback, so `REVIEW_PASSWORD` (or `REVIEW_PASSWORD_FILE`) is required or the API refuses to start. The deploy component always supplies one: `deploy/scripts/init-secrets.sh` writes a random password (user `owner`) to the `review_password` secret unless the operator gives `REVIEW_PASSWORD`, and `deploy/scripts/deploy.sh` refuses the old committed default (decisions.md D82, P27). The API itself has no default password. The reverse proxy (Nginx Proxy Manager on a shared Docker network) can then serve the review page on its own hostname; list that hostname in `REVIEW_ALLOWED_HOSTS`, and set `CLIENT_IP_HEADER=CF-Connecting-IP` when Cloudflare is in front. Secrets can be Compose secrets via the `_FILE` variables. The deploy component owns this.
+- In Compose, a container's loopback is not the VM's, so the API needs `INTERNAL_ADDR=:8081`, which is not loopback, so `REVIEW_PASSWORD` (or `REVIEW_PASSWORD_FILE`) is required or the API refuses to start. The deploy component always supplies one: `deploy/scripts/init-secrets.sh` writes a random password (user `owner`) to the `review_password` secret unless the operator gives `REVIEW_PASSWORD`, and `deploy/scripts/deploy.sh` refuses the old committed default (decisions.md D82, P27). The API itself has no default password. The reverse proxy (Nginx Proxy Manager on a shared Docker network) serves the review page on the API's hostname when `REVIEW_PUBLIC_PATH` is set (`deploy/.env`; off by default), or on a hostname of its own from `:8081`; list the hostname in `REVIEW_ALLOWED_HOSTS` (Compose passes `API_HOST` and `REVIEW_HOST`), and set `CLIENT_IP_HEADER=CF-Connecting-IP` when Cloudflare is in front. Secrets can be Compose secrets via the `_FILE` variables. The deploy component owns this.
 - The runtime image is distroless (no shell or curl), so the binary has probes:
   - `/app/server healthcheck`: GET `http://127.0.0.1:<port of PUBLIC_ADDR>/healthz` (a specific non-wildcard host in `PUBLIC_ADDR` is used as is), 3 s timeout, exit 0 on 200 else 1. Reads only `PUBLIC_ADDR` (default `:8080`), so it needs no secrets; suitable for the Compose `healthcheck`.
   - `/app/server status`: loads the full configuration (so `_FILE` secrets work), GETs `/status` on `INTERNAL_ADDR` the same way, with Basic auth when `REVIEW_PASSWORD` is set, 10 s timeout, prints the JSON body to stdout and exits 0 when `status` is `ok`, else 1 (also on any error, reported on stderr).

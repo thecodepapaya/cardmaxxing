@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,7 @@ type Config struct {
 	ReviewUser            string            // REVIEW_USER, default "owner"
 	ReviewPassword        string            // REVIEW_PASSWORD; empty = no review auth (loopback INTERNAL_ADDR only)
 	ReviewAllowedHosts    []string          // REVIEW_ALLOWED_HOSTS, lower-cased host names
+	ReviewPublicPath      string            // REVIEW_PUBLIC_PATH as "/review", no trailing slash; empty = not on the public listener
 	ClientIPHeader        string            // CLIENT_IP_HEADER, canonical header name; empty = X-Forwarded-For rule only
 	StatusMaxSnapshotAge  time.Duration     // STATUS_MAX_SNAPSHOT_AGE, default 36h
 	ShutdownTimeout       time.Duration     // SHUTDOWN_TIMEOUT, default 10s
@@ -68,7 +70,28 @@ const (
 	MinReviewPasswordLength = 16
 )
 
+// publishedReviewPasswords are committed in this public repo, so everyone knows
+// them: the old production default (deploy/scripts/lib.sh) and the dev stack's
+// (dev/compose.yaml).
+var publishedReviewPasswords = []string{"cardmaxxing-review-default", "local-dev-review"}
+
+// CheckPublicReviewPassword reports why password may not guard the review page
+// on the public listener (REVIEW_PUBLIC_PATH), or nil. Errors never echo it.
+func CheckPublicReviewPassword(password string) error {
+	switch {
+	case password == "":
+		return errors.New("REVIEW_PASSWORD is required when REVIEW_PUBLIC_PATH is set " +
+			"(the review page would be public without a password)")
+	case utf8.RuneCountInString(password) < MinReviewPasswordLength:
+		return fmt.Errorf("REVIEW_PASSWORD must be at least %d characters when REVIEW_PUBLIC_PATH is set", MinReviewPasswordLength)
+	case slices.Contains(publishedReviewPasswords, password):
+		return errors.New("REVIEW_PASSWORD is a value published in the repo; REVIEW_PUBLIC_PATH needs a private one")
+	}
+	return nil
+}
+
 var (
+	publicPathPattern = regexp.MustCompile(`^/[a-z0-9]+(-[a-z0-9]+)*$`)
 	keyIDPattern      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 	headerNamePattern = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 	hostNamePattern   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
@@ -207,6 +230,16 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if c.ReviewPassword == "" && !IsLoopbackAddr(c.InternalAddr) {
 		errs = append(errs, errors.New("REVIEW_PASSWORD is required when INTERNAL_ADDR is not loopback "+
 			"(the review page would be reachable without a password)"))
+	}
+	if p := strings.TrimSuffix(get("REVIEW_PUBLIC_PATH"), "/"); get("REVIEW_PUBLIC_PATH") != "" {
+		if !publicPathPattern.MatchString(p) || p == "/v1" || p == "/healthz" {
+			errs = append(errs, errors.New("REVIEW_PUBLIC_PATH must be one path segment such as /review "+
+				"(lower-case letters, digits, single hyphens), and not /v1 or /healthz"))
+		}
+		if err := CheckPublicReviewPassword(c.ReviewPassword); err != nil {
+			errs = append(errs, err)
+		}
+		c.ReviewPublicPath = p
 	}
 	for _, h := range strings.Split(get("REVIEW_ALLOWED_HOSTS"), ",") {
 		h = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")

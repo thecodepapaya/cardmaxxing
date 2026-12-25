@@ -1,5 +1,6 @@
-// Package review serves the internal review page: server-rendered HTML on the
-// internal listener only. It never publishes facts; decisions on facts are
+// Package review serves the owner's review page: server-rendered HTML on the
+// internal listener and, when REVIEW_PUBLIC_PATH is set, under that path of the
+// public one. It never publishes facts; decisions on facts are
 // recorded here and applied by the nightly publish stage. The one exception to
 // "the ledger is written by publish" is owner review of seeded lounge data
 // (seeded.go), which has no fact to publish: those actions write their own
@@ -36,6 +37,7 @@ import (
 var templateFS embed.FS
 
 type server struct {
+	base  string // "" on the internal listener, REVIEW_PUBLIC_PATH on the public one
 	db    *pgxpool.Pool
 	hosts map[string]bool // REVIEW_ALLOWED_HOSTS, lower-cased
 	cfg   platform.Config
@@ -45,7 +47,9 @@ type server struct {
 	ist   *time.Location
 }
 
-// Register mounts the review routes on m.Internal only.
+// Register mounts the review routes on m.Internal, where cmd/server wraps the
+// whole listener in Protect, and, when REVIEW_PUBLIC_PATH is set, under that path
+// of m.Public, wrapped in Protect here.
 func Register(m platform.Muxes, d platform.Deps) error {
 	if m.Internal == nil {
 		return errors.New("review: internal mux is nil")
@@ -53,11 +57,51 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	if d.DB == nil {
 		return errors.New("review: database pool is nil")
 	}
+	internal, err := newServer("", d)
+	if err != nil {
+		return err
+	}
+	internal.routes(m.Internal)
+	if d.Config.ReviewPublicPath == "" {
+		return nil
+	}
+	if m.Public == nil {
+		return errors.New("review: public mux is nil")
+	}
+	return mountPublic(m.Public, d)
+}
+
+// mountPublic serves the page under d.Config.ReviewPublicPath on pub. LoadConfig
+// has already checked the password; it is checked again here because Protect
+// lets everyone in when there is none.
+func mountPublic(pub *http.ServeMux, d platform.Deps) error {
+	if err := platform.CheckPublicReviewPassword(d.Config.ReviewPassword); err != nil {
+		return fmt.Errorf("review: %w", err)
+	}
+	base := d.Config.ReviewPublicPath
+	s, err := newServer(base, d)
+	if err != nil {
+		return err
+	}
+	inner := http.NewServeMux()
+	s.routes(inner)
+	site := http.NewServeMux()
+	site.Handle(base+"/", http.StripPrefix(base, inner))
+	// Without this ServeMux would answer the bare path itself, before the login.
+	site.Handle(base, http.RedirectHandler(base+"/", http.StatusPermanentRedirect))
+	h := Protect(d.Config, s.now, site) // one, so there is one budget of failed logins
+	pub.Handle(base, h)
+	pub.Handle(base+"/", h)
+	return nil
+}
+
+// newServer prepares the handlers for a page whose links start with base.
+func newServer(base string, d platform.Deps) (*server, error) {
 	ist, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
-		return fmt.Errorf("review: load Asia/Kolkata: %w", err)
+		return nil, fmt.Errorf("review: load Asia/Kolkata: %w", err)
 	}
-	s := &server{db: d.DB, log: d.Logger, now: d.Now, ist: ist, cfg: d.Config, hosts: map[string]bool{}}
+	s := &server{base: base, db: d.DB, log: d.Logger, now: d.Now, ist: ist, cfg: d.Config, hosts: map[string]bool{}}
 	for _, h := range d.Config.ReviewAllowedHosts {
 		s.hosts[strings.ToLower(h)] = true
 	}
@@ -92,14 +136,18 @@ func Register(m platform.Muxes, d platform.Deps) error {
 			}
 			return *p
 		},
-		"msg": messageText,
+		"msg":  messageText,
+		"base": func() string { return base },
 	}
 	s.tmpl, err = template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
-		return fmt.Errorf("review: parse templates: %w", err)
+		return nil, fmt.Errorf("review: parse templates: %w", err)
 	}
+	return s, nil
+}
 
-	mux := m.Internal
+// routes registers every route on mux, without base.
+func (s *server) routes(mux *http.ServeMux) {
 	mux.Handle("GET /{$}", s.page(s.index))
 	mux.Handle("GET /conflicts", s.page(s.conflicts))
 	mux.Handle("GET /conflicts/{id}", s.page(s.conflict))
@@ -127,7 +175,6 @@ func Register(m platform.Muxes, d platform.Deps) error {
 	mux.Handle("GET /signals", s.page(s.signals))
 	mux.Handle("GET /snapshots", s.page(s.snapshots))
 	mux.Handle("GET /status", http.HandlerFunc(s.status))
-	return nil
 }
 
 // httpError is a handler failure that is the caller's fault or a known state.
@@ -166,10 +213,11 @@ func (s *server) page(f pageFunc) http.Handler {
 
 type postFunc func(r *http.Request) (redirect string, err error)
 
-// post runs a form action behind the CSRF check, then redirects (303).
+// post runs a form action behind the CSRF check, then redirects (303) to the
+// path f returns, under s.base.
 func (s *server) post(f postFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.allowedHost(r) || !sameOrigin(r) {
+		if !s.allowedHost(r) || !s.sameOrigin(r) {
 			s.fail(w, r, &httpError{http.StatusForbidden, "cross-site request rejected"})
 			return
 		}
@@ -183,7 +231,7 @@ func (s *server) post(f postFunc) http.Handler {
 			s.fail(w, r, err)
 			return
 		}
-		http.Redirect(w, r, to, http.StatusSeeOther)
+		http.Redirect(w, r, s.base+to, http.StatusSeeOther)
 	})
 }
 
@@ -219,17 +267,23 @@ func localName(h string) bool {
 // proxy turns https into http), and Sec-Fetch-Site, when present, must be
 // same-origin. Basic auth credentials are sent by the browser on cross-site
 // requests too, so this check stays when a password is set.
-func sameOrigin(r *http.Request) bool {
-	if o := r.Header.Get("Origin"); o != "" {
+//
+// "Origin: null" is what a browser sends with the page's own forms when a proxy
+// adds Referrer-Policy: no-referrer (the API's proxy host does), so it passes
+// when Sec-Fetch-Site, which no page can forge, says same-origin. On the public
+// path a request with neither header is refused as well.
+func (s *server) sameOrigin(r *http.Request) bool {
+	o, sfs := r.Header.Get("Origin"), r.Header.Get("Sec-Fetch-Site")
+	if o == "" && sfs == "" {
+		return s.base == ""
+	}
+	if o != "" && (o != "null" || sfs != "same-origin") {
 		u, err := url.Parse(o)
 		if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
 			return false
 		}
 	}
-	if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" {
-		return false
-	}
-	return true
+	return sfs == "" || sfs == "same-origin"
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -251,9 +305,6 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }

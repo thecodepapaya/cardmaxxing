@@ -154,6 +154,16 @@ func TestLoadConfigReviewAuth(t *testing.T) {
 		{"private ip, no password", map[string]string{"INTERNAL_ADDR": "10.0.0.5:8081"}, "REVIEW_PASSWORD is required"},
 		{"all interfaces with password", map[string]string{"INTERNAL_ADDR": ":8081", "REVIEW_PASSWORD": pw}, ""},
 		{"short password", map[string]string{"REVIEW_PASSWORD": "short"}, "REVIEW_PASSWORD must be at least 16"},
+		{"public path with password", map[string]string{"REVIEW_PUBLIC_PATH": "/review", "REVIEW_PASSWORD": pw}, ""},
+		{"public path, no password", map[string]string{"REVIEW_PUBLIC_PATH": "/review"}, "REVIEW_PASSWORD is required when REVIEW_PUBLIC_PATH is set"},
+		{"public path, old default password", map[string]string{"REVIEW_PUBLIC_PATH": "/review", "REVIEW_PASSWORD": "cardmaxxing-review-default"}, "published in the repo"},
+		{"public path, dev password", map[string]string{"REVIEW_PUBLIC_PATH": "/review", "REVIEW_PASSWORD": "local-dev-review"}, "published in the repo"},
+		{"public path is the root", map[string]string{"REVIEW_PUBLIC_PATH": "/", "REVIEW_PASSWORD": pw}, "REVIEW_PUBLIC_PATH must be"},
+		{"public path without slash", map[string]string{"REVIEW_PUBLIC_PATH": "review", "REVIEW_PASSWORD": pw}, "REVIEW_PUBLIC_PATH must be"},
+		{"public path over the API", map[string]string{"REVIEW_PUBLIC_PATH": "/v1/", "REVIEW_PASSWORD": pw}, "REVIEW_PUBLIC_PATH must be"},
+		{"public path over health", map[string]string{"REVIEW_PUBLIC_PATH": "/healthz", "REVIEW_PASSWORD": pw}, "REVIEW_PUBLIC_PATH must be"},
+		{"public path with a wildcard", map[string]string{"REVIEW_PUBLIC_PATH": "/{x}", "REVIEW_PASSWORD": pw}, "REVIEW_PUBLIC_PATH must be"},
+		{"two segments", map[string]string{"REVIEW_PUBLIC_PATH": "/a/b", "REVIEW_PASSWORD": pw}, "REVIEW_PUBLIC_PATH must be"},
 		{"user with colon", map[string]string{"REVIEW_USER": "a:b"}, "REVIEW_USER must be"},
 		{"bad internal addr", map[string]string{"INTERNAL_ADDR": "8081"}, "INTERNAL_ADDR must be host:port"},
 		{"bad public addr", map[string]string{"PUBLIC_ADDR": "localhost"}, "PUBLIC_ADDR must be host:port"},
@@ -183,6 +193,17 @@ func TestLoadConfigReviewAuth(t *testing.T) {
 				t.Errorf("error leaks the password")
 			}
 		})
+	}
+}
+
+func TestLoadConfigReviewPublicPath(t *testing.T) {
+	for in, want := range map[string]string{"": "", "/review": "/review", "/review/": "/review", "/my-page2": "/my-page2"} {
+		env := validEnv()
+		env["REVIEW_PASSWORD"], env["REVIEW_PUBLIC_PATH"] = "0123456789abcdef", in
+		c, err := LoadConfig(lookup(env))
+		if err != nil || c.ReviewPublicPath != want {
+			t.Errorf("REVIEW_PUBLIC_PATH=%q: %q, %v", in, c.ReviewPublicPath, err)
+		}
 	}
 }
 

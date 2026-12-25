@@ -8,7 +8,8 @@
 # synthetic issuer documents, under the Compose project cardmaxxing-smoke. Then:
 #   - migrations, seeds, restart idempotence
 #   - public API through the proxy, cache headers
-#   - review page through the proxy: Basic auth, CSRF, allowed host
+#   - review page through the proxy, on its own host and under REVIEW_PUBLIC_PATH of
+#     the API's: Basic auth, CSRF, allowed host, lockout
 #   - client address: CF-Connecting-IP from the proxy is the rate-limit key and a
 #     client cannot spoof it (or X-Forwarded-For)
 #   - hardening: no host ports, read-only root, cap_drop ALL, no-new-privileges,
@@ -70,7 +71,9 @@ pass "cardmaxxing-api:latest and cardmaxxing-scraper:latest built"
 step "throwaway settings, secrets through init-secrets.sh"
 NPM_PORT="$(free_port)"
 cat >"$ENV_FILE" <<EOF
+API_HOST=api.localhost
 REVIEW_HOST=review.localhost
+REVIEW_PUBLIC_PATH=/review
 NPM_NETWORK=$NPM_NET
 NPM_STANDIN_PORT=$NPM_PORT
 SECRETS_DIR=$SECRETS_DIR
@@ -188,6 +191,28 @@ c="$(code review -u "owner:$REVIEW_PW" -X POST -H 'Origin: https://evil.example'
 [ "$c" = 403 ] && pass "cross-origin POST -> 403 (CSRF)" || fail "cross-origin POST -> $c"
 c="$(curl -s -o /dev/null -w '%{http_code}' -u "owner:$REVIEW_PW" -H 'Host: other.localhost' "$PROXY/" || true)"
 [ "$c" != 200 ] && pass "unknown host name refused by the proxy/api ($c)" || fail "review answered on another host"
+
+step "review page under the API's hostname (api.localhost/review/)"
+c="$(code api "$PROXY/review/")"; [ "$c" = 401 ] && pass "no credentials -> 401" || fail "/review/ without credentials -> $c"
+H="$(api -D - -o "$WORK/review.html" -u "owner:$REVIEW_PW" "$PROXY/review/")"
+head -1 <<<"$H" | grep -q ' 200' && grep -q 'href="/review/discovered"' "$WORK/review.html" && pass "correct password -> 200, links stay under /review/" || fail "/review/ -> $(head -1 <<<"$H")"
+missing=""
+for h in 'cache-control: no-store' 'x-robots-tag: noindex' 'x-frame-options: DENY' "content-security-policy: default-src 'none'"; do grep -qi "^$h" <<<"$H" || missing="$missing [$h]"; done
+[ -z "$missing" ] && pass "no-store, noindex, frame denial and CSP survive the proxy" || fail "missing headers:$missing"
+c="$(code api -u "owner:$REVIEW_PW" -X POST -H 'Origin: https://evil.example' -d 'note=x' "$PROXY/review/templates/1/withdraw")"
+[ "$c" = 403 ] && pass "cross-origin POST -> 403 (CSRF)" || fail "cross-origin POST under /review/ -> $c"
+c="$(code api -u "owner:$REVIEW_PW" -X POST -H 'Origin: null' -H 'Sec-Fetch-Site: same-origin' -d 'note=x' "$PROXY/review/templates/none/withdraw")"
+[ "$c" = 404 ] && pass "the page's own form behind Referrer-Policy: no-referrer passes the CSRF check (404, no such template)" || fail "own form under /review/ -> $c"
+codes=""
+for i in 1 2 3 4 5 6 7 8 9 10 11; do
+  codes="$codes $(code api -u "owner:wrong-password-123456" -H 'X-Smoke-Client: 203.0.113.99' -H "CF-Connecting-IP: 198.51.100.$i" -H "X-Forwarded-For: 192.0.2.$i" "$PROXY/review/")"
+done
+case "$codes" in *"401 429") pass "11th wrong password from one client -> 429, spoofed addresses do not help";; *) fail "login lockout (codes:$codes)";; esac
+c="$(code api -u "owner:$REVIEW_PW" "$PROXY/review/")"; [ "$c" = 200 ] && pass "another client still gets in" || fail "other client during a lockout -> $c"
+c="$(code api -u "owner:$REVIEW_PW" -X POST -H 'Content-Type: application/json' -d '{}' "$PROXY/v1/templates/generate")"
+[ "$c" = 401 ] && pass "the review login is no app token (generate -> 401)" || fail "generate with the review login -> $c"
+api_log="$("${DC[@]}" logs api 2>/dev/null || true)"
+grep -qF -e "$REVIEW_PW" -e "$(printf 'owner:%s' "$REVIEW_PW" | base64 | tr -d '\n')" <<<"$api_log" && fail "the review login is in the api log" || pass "the review login is not in the api log"
 
 step "hardening"
 for s in db api; do
