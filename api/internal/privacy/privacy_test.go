@@ -116,3 +116,15 @@ func TestContactEmail(t *testing.T) {
 		t.Error("the contact email is not on the page")
 	}
 }
+
+// Cloudflare must leave every address alone: its replacement needs a script the CSP blocks.
+func TestEmailOptsOutOfCloudflareObfuscation(t *testing.T) {
+	_, body := do(t, http.MethodGet, newTestServer(t).URL+Path, "")
+	wrapped := `<!--email_off--><a href="mailto:` + contactEmail + `">` + contactEmail + `</a><!--/email_off-->`
+	if n := strings.Count(body, wrapped); n != 2 {
+		t.Errorf("wrapped address appears %d times, want 2", n)
+	}
+	if rest := strings.ReplaceAll(body, wrapped, ""); strings.Contains(rest, contactEmail) {
+		t.Error("the address also appears outside the email_off comments")
+	}
+}

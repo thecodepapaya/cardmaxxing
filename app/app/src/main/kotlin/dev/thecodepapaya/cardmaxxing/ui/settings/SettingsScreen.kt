@@ -68,6 +68,9 @@ import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.theme.ThemeController
 import dev.thecodepapaya.cardmaxxing.theme.ThemeMode
 import dev.thecodepapaya.cardmaxxing.ui.common.isOnline
+import dev.thecodepapaya.cardmaxxing.ui.common.PRIVACY_POLICY_FAILED
+import dev.thecodepapaya.cardmaxxing.ui.common.PRIVACY_POLICY_LABEL
+import dev.thecodepapaya.cardmaxxing.ui.common.openPrivacyPolicy
 import dev.thecodepapaya.cardmaxxing.ui.design.ActionRow
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
@@ -143,6 +146,7 @@ fun SettingsRoute(onOpenReview: () -> Unit = {}, onBack: (() -> Unit)? = null) {
         onOpenReview = onOpenReview,
         onOpenAppPermissions = { context.openAppPermissions() },
         onOpenNotifications = { context.openNotificationSettings() },
+        onOpenPrivacyPolicy = { context.openPrivacyPolicy() },
         onBack = onBack ?: if (TopLevelDestination.SETTINGS.inBottomBar) null else nav.back,
         saveFailed = saveFailed,
         onSaveFailureShown = vm::saveFailureShown,
@@ -196,7 +200,7 @@ fun parseOverride(text: String): Result<Int?> {
 /**
  * Settings (ui-design.md "Settings"): the things a cardholder would change, in the order they matter. Your messages
  * (SMS access, what could not be read, the privacy promise), Bill dates, Notifications, Appearance, About. About
- * is the one quiet place for the version, the check for new card details and the licences. In debug builds seven taps
+ * is the one quiet place for the version, the check for new card details, the privacy policy and the licences. In debug builds seven taps
  * on the version ([onVersionTap], true on the tap that turned it on) add a diagnostics group at the very bottom (cycle
  * confidence, D23, versions, the on-device model); users never see it.
  */
@@ -214,6 +218,7 @@ fun SettingsScreen(
     theme: ThemeController = LocalThemeController.current,
     onOpenAppPermissions: () -> Boolean = { true },
     onOpenNotifications: () -> Boolean = { true },
+    onOpenPrivacyPolicy: () -> Boolean = { true },
     onBack: (() -> Unit)? = null,
     saveFailed: Boolean = false,
     onSaveFailureShown: () -> Unit = {},
@@ -313,6 +318,7 @@ fun SettingsScreen(
         item(key = "about", contentType = "card") {
             AboutCard(
                 state.about, state.sync, checkForUpdates,
+                onPrivacyPolicy = { if (!onOpenPrivacyPolicy()) say(PRIVACY_POLICY_FAILED) },
                 onLicences = { showLicences = true },
                 modifier = Modifier.animateItem().gutter(),
                 onVersionTap = onVersionTap?.let { tap -> { if (tap()) say("Diagnostics on") } },
@@ -584,12 +590,13 @@ private fun LlmCard(llm: LlmRow, onRefresh: () -> Unit, modifier: Modifier = Mod
     }
 }
 
-/** App name and version, the check for new card details, and the open-source licences. */
+/** App name and version, the check for new card details, the privacy policy and the open-source licences. */
 @Composable
 private fun AboutCard(
     about: AboutRow,
     sync: SyncRow?,
     onSyncNow: () -> Unit,
+    onPrivacyPolicy: () -> Unit,
     onLicences: () -> Unit,
     modifier: Modifier = Modifier,
     onVersionTap: (() -> Unit)? = null,
@@ -608,6 +615,15 @@ private fun AboutCard(
             UpdateRow(sync, onSyncNow)
             Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         }
+        ListRow(
+            headline = PRIVACY_POLICY_LABEL,
+            supporting = "Opens in your browser",
+            leading = { IconTile(CcIcons.Shield) },
+            showChevron = true,
+            onClick = onPrivacyPolicy,
+            onClickLabel = "Open the privacy policy",
+        )
+        Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         ListRow(
             headline = "Open-source licences",
             supporting = "Fonts used in the app",

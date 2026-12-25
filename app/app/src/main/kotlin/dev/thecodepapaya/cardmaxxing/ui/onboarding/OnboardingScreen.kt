@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -106,9 +107,12 @@ import dev.thecodepapaya.cardmaxxing.ui.design.popIn
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
+import dev.thecodepapaya.cardmaxxing.ui.common.PRIVACY_POLICY_FAILED
+import dev.thecodepapaya.cardmaxxing.ui.common.PRIVACY_POLICY_LABEL
 import dev.thecodepapaya.cardmaxxing.ui.common.answeredWithoutDialog
 import dev.thecodepapaya.cardmaxxing.ui.common.appSettingsIntent
 import dev.thecodepapaya.cardmaxxing.ui.common.findActivity
+import dev.thecodepapaya.cardmaxxing.ui.common.openPrivacyPolicy
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 import kotlin.coroutines.cancellation.CancellationException
@@ -189,6 +193,7 @@ fun OnboardingRoute(onDone: () -> Unit) {
         onOpenSystemSettings = {
             context.startActivity(context.appSettingsIntent())
         },
+        onOpenPrivacyPolicy = { context.openPrivacyPolicy() },
         onFinish = { vm.finish(onDone) },
         onRetry = vm::retry,
         offerAlerts = !canNotify && !alertsAsked,
@@ -229,6 +234,7 @@ fun OnboardingScreen(
     startStep: Int = STEP_WELCOME,
     offerAlerts: Boolean = false,
     onAllowAlerts: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Boolean = { true },
 ) {
     var step by rememberSaveable { mutableIntStateOf(startStep) }
     // The example's animation plays once, not again after a rotation or a step back.
@@ -312,7 +318,7 @@ fun OnboardingScreen(
             ) {
                 when (p.index) {
                     PAGE_EXAMPLE -> ExamplePage(p.state, act, examplePlayed) { examplePlayed = true }
-                    PAGE_PRIVACY -> PrivacyPage(p.state, act, onBack = if (p.state.notice == null) ({ step = STEP_WELCOME }) else null)
+                    PAGE_PRIVACY -> PrivacyPage(p.state, act, onOpenPrivacyPolicy, onBack = if (p.state.notice == null) ({ step = STEP_WELCOME }) else null)
                     PAGE_WITHOUT -> WithoutSmsPage(p.state, act, onBack = { step = STEP_ASK })
                     else -> SetupPage(p.state, act, offerAlerts, onAllowAlerts, shownSpend)
                 }
@@ -429,12 +435,20 @@ private const val ROOMY_HEIGHT_DP = 640
 private const val LARGE_FONT = 1.3f
 
 @Composable
-private fun PrivacyPage(state: OnboardingUiState, dispatch: (OnboardingAction) -> Unit, onBack: (() -> Unit)?) {
+private fun PrivacyPage(
+    state: OnboardingUiState,
+    dispatch: (OnboardingAction) -> Unit,
+    onOpenPrivacyPolicy: () -> Boolean,
+    onBack: (() -> Unit)?,
+) {
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     ScreenScaffold(
         title = OnboardingPresenter.ASK_TITLE,
         subtitle = OnboardingPresenter.ASK_SUBTITLE,
         onBack = onBack,
         bottomBar = { BottomActions(state.primary, state.primaryEmphasis, state.secondary, dispatch) },
+        snackbarHostState = snackbar,
     ) {
         noticeItem(state, dispatch)
         item(key = "privacy", contentType = "group") {
@@ -449,6 +463,23 @@ private fun PrivacyPage(state: OnboardingUiState, dispatch: (OnboardingAction) -
             item(key = "permission-note", contentType = "footnote") {
                 Footnote(CcIcons.Info, OnboardingPresenter.PERMISSION_NOTE, Modifier.animateItem())
             }
+        }
+        // Always beside the request, also after a refusal.
+        item(key = "privacy-policy", contentType = "link") {
+            // The label lines up with what is above it: the footnote's text, or the icon tiles in the card.
+            val labelStart = if (state.notice == null) Spacing.xs + Sizes.iconSmall + Spacing.sm else Spacing.lg
+            TextAction(
+                PRIVACY_POLICY_LABEL,
+                {
+                    if (!onOpenPrivacyPolicy()) {
+                        scope.launch {
+                            snackbar.currentSnackbarData?.dismiss()
+                            snackbar.showSnackbar(PRIVACY_POLICY_FAILED)
+                        }
+                    }
+                },
+                Modifier.animateItem().gutter().padding(start = labelStart - Spacing.md),
+            )
         }
     }
 }

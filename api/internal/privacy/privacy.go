@@ -21,6 +21,14 @@ import (
 // email out and names only the public issue tracker.
 const contactEmail = "hello@thecodepapaya.dev"
 
+// Cloudflare rewrites addresses in pages it proxies into links that need its
+// own script, which the page's CSP blocks. These comments opt an address out.
+// They are values because html/template drops comments written in a template.
+const (
+	emailOff template.HTML = "<!--email_off-->"
+	emailOn  template.HTML = "<!--/email_off-->"
+)
+
 // Path is the page's address. The Google Play listing links to it, so it must
 // not change.
 const Path = "/privacy-policy.html"
@@ -33,7 +41,11 @@ var pageTemplate = template.Must(template.New("privacy-policy").Parse(pageSource
 // render fills the page. email "" leaves the email line out.
 func render(email string) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := pageTemplate.Execute(&buf, struct{ ContactEmail string }{email}); err != nil {
+	data := struct {
+		ContactEmail      string
+		EmailOff, EmailOn template.HTML
+	}{email, emailOff, emailOn}
+	if err := pageTemplate.Execute(&buf, data); err != nil {
 		return nil, fmt.Errorf("render privacy policy: %w", err)
 	}
 	return buf.Bytes(), nil

@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-25 (cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-25 ("Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -813,7 +813,10 @@ credit cards show here once you add them or we find them in your bank SMS."), No
 opening Android's settings), Appearance (Theme segmented control),
 About (brand mark, app name and version; an "Update card info" row with when it was last checked, which shows busy
 ("Checking…") when tapped and ends with a snackbar and `confirm()` / `reject()`; offline it says "You're
-offline. We'll check when you're connected.", and after a failure the row says "Couldn't check. Tap to try again."; Open-source licences, a sheet with one
+offline. We'll check when you're connected.", and after a failure the row says "Couldn't check. Tap to try again."; "Privacy
+policy", "Opens in your browser", which opens https://cardmaxxing.thecodepapaya.dev/privacy-policy.html (`PRIVACY_POLICY_URL`,
+the same page in every build; the app holds none of its text) and, when nothing can open it, says "Couldn't open the privacy
+policy. Check that your phone has a browser."; Open-source licences, a sheet with one
 disclosure row per bundled font whose OFL text, read from `assets/licenses/fonts/`, springs open). Say "Checked",
 never "Up to date": later checks may have failed unseen. A failure says what to do, never the cause.
 When the app's data can't be read, the whole screen is an `ErrorState`: "Couldn't open your settings", "Give it another try."
@@ -852,8 +855,9 @@ rises in, then the "No sign-up. No bank login." caption fades in (`ui/onboarding
 
 1. *Welcome*: "Your cards, in one place", the SMS → transaction moment, "Get started".
 2. *SMS access*: "Your bank's texts do the work", two privacy points (`PointRow`: nothing is shared unless you say so;
-   your messages stay on this phone), "Allow SMS access" or "Continue without SMS". Only SMS is requested here. A refusal
-   shows a warning `Banner` on this page.
+   your messages stay on this phone), a "Privacy policy" `TextAction` under them (the same page and the same words when it
+   can't be opened as in Settings; it stays after a refusal), "Allow SMS access" or "Continue without SMS". Only SMS is
+   requested here. A refusal shows a warning `Banner` on this page.
 3. *Without SMS*, only if chosen: what still works (cards added in the Cards tab), what stays empty, and that SMS access
    can be turned on from Home later. "Open the app", with the SMS request as the secondary action.
 4. *Finding your spending*: the hero is the user's own money. While messages are being read only this month's figure is

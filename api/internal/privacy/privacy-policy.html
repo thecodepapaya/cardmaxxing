@@ -138,7 +138,8 @@ section h2 { margin-top: 1.5rem; }
 <ul>
 <li><strong>On your phone:</strong> data stays until you delete it. Clearing the app's storage in Android settings, or uninstalling the app, deletes everything it saved on the phone. The SMS in your messaging app are not affected.</li>
 <li><strong>Stop reading SMS:</strong> withdraw the SMS permission in Android settings. What the app saved earlier stays until you clear it.</li>
-<li><strong>On our server:</strong> contact us to ask for a copy you sent to be deleted. We do not know who sent which copy, so tell us the bank and roughly when you sent it, so that we can look for it. Phones that have already downloaded a template may still hold the copy that came with it. Please do not include the message itself or any personal details in a public request.</li>
+<li><strong>On our server:</strong> the app hides the personal details it finds before a copy leaves your phone, and nothing we store ties a copy to you or your phone. So we have no record of you to look up or delete. Phones that have already downloaded a template may still hold the copy that came with it.</li>
+<li><strong>If you ever believe a copy you sent contains personal details:</strong> write to {{if .ContactEmail}}{{.EmailOff}}<a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a>{{.EmailOn}}{{else}}us (see "Contact" below){{end}}. Please do not put the message itself or any personal details in a public issue.</li>
 </ul>
 </section>
 
@@ -156,7 +157,7 @@ section h2 { margin-top: 1.5rem; }
 <h2>Contact</h2>
 <p>For questions or requests about privacy, open an issue at <a href="https://github.com/thecodepapaya/cardmaxxing/issues">github.com/thecodepapaya/cardmaxxing/issues</a>. Issues are public, so please leave out personal details.</p>
 {{- if .ContactEmail}}
-<p>You can also write to <a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a>.</p>
+<p>You can also write to {{.EmailOff}}<a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a>{{.EmailOn}}.</p>
 {{- end}}
 </section>
 </main>
