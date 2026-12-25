@@ -34,6 +34,9 @@ DEFAULT_LLM_MAX_COST_USD = 2.00
 # The paid steps of the stepped fetch (decisions.md D110, P64); used only with a key.
 DEFAULT_SCRAPINGBEE_BASE_URL = "https://app.scrapingbee.com/api/v1"
 DEFAULT_SCRAPINGBEE_MAX_CREDITS = 0  # no cap: until the account has none left
+DEFAULT_SCRAPINGBEE_PREMIUM = True
+# As date.weekday() counts them.
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 LOG_LEVELS = ("debug", "info", "warn", "error")
 KEY_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Variables that may instead be read from a file named by NAME_FILE (Docker
@@ -84,6 +87,8 @@ class Settings:
     scrapingbee_api_key: str = ""  # empty: the paid steps do not exist
     scrapingbee_base_url: str = DEFAULT_SCRAPINGBEE_BASE_URL
     scrapingbee_max_credits: int = DEFAULT_SCRAPINGBEE_MAX_CREDITS
+    scrapingbee_premium: bool = DEFAULT_SCRAPINGBEE_PREMIUM
+    scrapingbee_weekday: int | None = None  # the one paid night, 0 = Monday; None: every night
 
     def __repr__(self) -> str:  # never print secrets
         return (
@@ -111,7 +116,9 @@ class Settings:
             f"llm_max_cost_usd={self.llm_max_cost_usd}, "
             f"scrapingbee_api_key={'<set>' if self.scrapingbee_api_key else '<empty>'}, "
             f"scrapingbee_base_url={self.scrapingbee_base_url!r}, "
-            f"scrapingbee_max_credits={self.scrapingbee_max_credits})"
+            f"scrapingbee_max_credits={self.scrapingbee_max_credits}, "
+            f"scrapingbee_premium={self.scrapingbee_premium}, "
+            f"scrapingbee_weekday={self.scrapingbee_weekday})"
         )
 
     __str__ = __repr__
@@ -155,6 +162,17 @@ def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
     if raw.lower() in ("0", "false", "no", "off"):
         return False
     raise ConfigError(f"{name} must be true or false")
+
+
+def _weekday(env: Mapping[str, str], name: str) -> int | None:
+    """A day of the week by name, or None when unset. Not a number: 0 is Sunday to some."""
+    raw = (_get(env, name) or "").lower()
+    if not raw:
+        return None
+    for i, day in enumerate(WEEKDAYS):
+        if raw in (day[:3], day):
+            return i
+    raise ConfigError(f"{name} must be a day of the week by name, e.g. sun")
 
 
 def _resolve_files(env: Mapping[str, str]) -> dict[str, str]:
@@ -275,4 +293,6 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
         scrapingbee_max_credits=_int(
             env, "SCRAPINGBEE_MAX_CREDITS", DEFAULT_SCRAPINGBEE_MAX_CREDITS
         ),
+        scrapingbee_premium=_bool(env, "SCRAPINGBEE_PREMIUM", DEFAULT_SCRAPINGBEE_PREMIUM),
+        scrapingbee_weekday=_weekday(env, "SCRAPINGBEE_WEEKDAY"),
     )

@@ -264,6 +264,39 @@ def test_fetch_retry_failed_reaches_the_stage_and_dry_run_only_lists(env, pg_con
     assert run_cli(["fetch", "--dry-run"], env, stages=stages)[0] == 2
 
 
+def test_issuer_narrows_retry_failed_and_must_exist(env, pg_conn, capsys):
+    pg_conn.execute(
+        "INSERT INTO issuers (id, name, short_name) VALUES ('nw', 'Northwind', 'NW'), ('tw', 'T', 'T')"
+    )
+    pg_conn.execute(
+        "INSERT INTO sources (url, tier, source_type, format, cadence, issuer_id, consecutive_errors)"
+        " VALUES ('https://nw.test/c', 2, 'issuer_page', 'html', 'daily', 'nw', 1),"
+        " ('https://tw.test/c', 2, 'issuer_page', 'html', 'daily', 'tw', 1)"
+    )
+    pg_conn.commit()
+    seen = []
+    stages = {**recording_stages([]), "fetch": lambda ctx: seen.append(ctx.extras[cli.ISSUERS])}
+    retry = ["fetch", "--retry-failed", "--issuer", "nw"]
+    assert run_cli(retry, env, stages=stages)[0] == 0 and seen == [["nw"]]
+    code, out = run_cli([*retry, "--dry-run"], env, stages=stages)
+    assert code == 0 and "nw.test" in str(out) and "tw.test" not in str(out)
+    assert run_cli([*retry, "--issuer", "nope"], env, stages=stages)[0] == 2
+    assert "no such issuer: nope" in capsys.readouterr().err
+    assert run_cli(["fetch", "--issuer", "nw"], env, stages=stages)[0] == 2
+    assert len(seen) == 1
+
+
+def test_paid_reaches_the_fetch_stage_and_needs_a_key(env, pg_conn, capsys):
+    seen = []
+    stages = {**recording_stages([]), "fetch": lambda ctx: seen.append(ctx.extras[cli.PAID])}
+    keyed = {**env, "SCRAPINGBEE_API_KEY": "bee-test"}
+    for args in (["fetch", "--paid"], ["run", "--paid"], ["fetch"]):
+        assert run_cli(args, keyed, stages=stages)[0] == 0
+    assert seen == [True, True, False]
+    assert run_cli(["fetch", "--paid"], env, stages=stages)[0] == 2
+    assert "needs SCRAPINGBEE_API_KEY" in capsys.readouterr().err
+
+
 def fake_module(monkeypatch, name, **functions):
     module = types.ModuleType(name)
     module.__dict__.update(functions)

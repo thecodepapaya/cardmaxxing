@@ -634,6 +634,7 @@ def test_fetch_stage_result_adds_the_politeness_counts():
         "stored_bytes", "robots_unreadable", "partial_reason", "robots_ignored",
         "sitemaps_walked", "sitemaps_failed", "sitemaps_left", "sitemap_pages_added",
         "sitemap_pages_left", "scrapingbee", "waiting_pages_left",
+        "paid_pages_left",
     ]  # fmt: skip
     assert summarise_result(result) == {
         "changed": 0, "unchanged": 1, "errors": 0, "skipped": 2, "signals": 0,
@@ -642,6 +643,7 @@ def test_fetch_stage_result_adds_the_politeness_counts():
         "partial_reason": None, "robots_ignored": 0,
         "sitemaps_walked": 0, "sitemaps_failed": 0, "sitemaps_left": 0, "sitemap_pages_added": 0,
         "sitemap_pages_left": 0, "scrapingbee": None, "waiting_pages_left": 0,
+        "paid_pages_left": 0,
     }  # fmt: skip
     plain = FetchStageResult(changed=[], unchanged=0, errors=0, skipped=0, signals=0)
     assert plain.budget_reached is None and plain.requests == 0

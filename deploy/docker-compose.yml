@@ -177,9 +177,11 @@ services:
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-6-luna}
       SNAPSHOT_SIGNING_KEY_FILE: /run/secrets/snapshot_signing_key
       # Optional. Empty (no key installed): pages that refuse us are not asked for through
-      # ScrapingBee. Credits a night: 0 = no cap, until the account has none left.
+      # ScrapingBee. Credits a night, runs by hand included: 0 = no cap, until the account has none left.
       SCRAPINGBEE_API_KEY_FILE: /run/secrets/scrapingbee_api_key
-      SCRAPINGBEE_MAX_CREDITS: ${SCRAPINGBEE_MAX_CREDITS:-0}
+      SCRAPINGBEE_MAX_CREDITS: ${SCRAPINGBEE_MAX_CREDITS:-300}
+      SCRAPINGBEE_PREMIUM: ${SCRAPINGBEE_PREMIUM:-true}
+      SCRAPINGBEE_WEEKDAY: ${SCRAPINGBEE_WEEKDAY-sun}   # one paid night a week; set but empty: every night
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardmaxxing-scraper/1.0}
       SCRAPER_ENABLE_PLAYWRIGHT: ${SCRAPER_ENABLE_PLAYWRIGHT:-}   # no effect unless playwright is added to the image

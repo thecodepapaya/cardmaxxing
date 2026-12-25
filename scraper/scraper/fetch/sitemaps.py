@@ -180,6 +180,7 @@ def walk(
     rules: SiteRules,
     may_ask: Callable[[], bool],
     bee: ScrapingBee | None = None,
+    paid_later: bool = False,
 ) -> Walk:
     """Read `website`'s sitemap: the files `rules` name, or those robots.txt names, else
     the usual addresses; an index leads to its children, the likeliest first.
@@ -187,7 +188,8 @@ def walk(
     Raises _CutShort when `may_ask` says no before the walk is done, BudgetReached, and
     HostHeld when the host was left alone before the walk began. Everything the site
     itself gets wrong is in ``Walk.result``. With `bee`, up to MAX_PAID_FILES files the
-    site refuses us are read through ScrapingBee."""
+    site refuses us are read through ScrapingBee; with `paid_later` (another night has it)
+    a walk whose first files are refused is cut short, to be done that night."""
     out = Walk()
     site = "{0.scheme}://{0.netloc}".format(urlsplit(website))
     secure = site.startswith("https:")
@@ -201,7 +203,7 @@ def walk(
             return None
         return https(url) if secure else url
 
-    paid = 0
+    paid = parsed = 0
 
     def ask(url: str) -> HttpResponse:
         nonlocal paid
@@ -210,6 +212,8 @@ def walk(
         except (HostHeld, FetchError) as exc:
             if isinstance(exc, FetchError) and not exc.escalate:
                 raise
+            if paid_later and not parsed:
+                raise _CutShort from exc
             if bee is None or paid >= MAX_PAID_FILES or not bee.affords(PLAIN):
                 raise
             paid += 1
@@ -240,7 +244,7 @@ def walk(
         add(url, 0, chosen=bool(rules.sitemaps))
     usual = [f"{site}{p}" for p in USUAL_PATHS]
     found: list[tuple[str, str]] = []
-    size = parsed = 0
+    size = 0
     while True:
         if not queue:
             if parsed or not usual:
@@ -327,6 +331,7 @@ def walk_sitemaps(
     max_requests: int,
     out_of_time: Callable[[], bool],
     bee: ScrapingBee | None = None,
+    paid_later: bool = False,
 ) -> SitemapCounts:
     """Walk the sitemaps of `issuers` with at most `max_requests` requests in all, one
     transaction per issuer and none open while the network works. What does not fit
@@ -352,9 +357,10 @@ def walk_sitemaps(
                 rules=SiteRules.of(issuer["rules"]),
                 may_ask=may_ask,
                 bee=bee,
+                paid_later=paid_later,
             )
         except _CutShort, BudgetReached, HostHeld:
-            counts.left += 1  # a held host was not asked: another night
+            counts.left += 1  # a held host was not asked, or needs a paid step: another night
             continue
         except FetchError as exc:
             found = Walk(result=f"failed: {exc}"[:200])

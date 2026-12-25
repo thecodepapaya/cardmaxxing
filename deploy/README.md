@@ -248,7 +248,9 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   | `FETCH_MAX_PER_HOST` | 60 | requests a night to one host |
   | `FETCH_HOST_DELAY_S` | 5 | seconds between two requests to one host |
   | `FETCH_OBEY_ROBOTS` | false | `true` enforces the sites' `robots.txt` rules; `false` requests every source regardless (below) |
-  | `SCRAPINGBEE_MAX_CREDITS` | 0 | ScrapingBee credits a night; 0 is no cap (below) |
+  | `SCRAPINGBEE_MAX_CREDITS` | 300 | ScrapingBee credits a night; 0 is no cap (below). A `deploy/.env` that still says 0 has no cap |
+  | `SCRAPINGBEE_WEEKDAY` | sun | the one night of the week that may spend credits; set but empty is every night |
+  | `SCRAPINGBEE_PREMIUM` | true | `false` leaves out the premium proxy, 10 and 25 credits a page |
   | `FETCH_MAX_STORE_MB` | 100 | MB of new documents stored a night, counted as downloaded (the database compresses them) |
   | `DATABASE_MAX_MB` | 800 | size of the whole database at which fetch and discover add nothing more |
   | `DISCOVER_MAX_CALLS` | 30 | model calls a night for listing pages |
@@ -264,7 +266,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   - Politeness: one user agent, the budgets above, no retry of a refusal by our own requests. A source that failed 6 nights in a row, whatever the reason (a dead link too), is set `blocked` and stays off until you turn it on (below). The scraper reads each site's `robots.txt` first and honours a longer `Crawl-delay`, but does not enforce its rules unless `FETCH_OBEY_ROBOTS=true` ("robots.txt is not enforced", below); then a disallowed source is set `disallowed` and inactive, and a site whose `robots.txt` cannot be read is left alone that night. Do not lower `FETCH_HOST_DELAY_S` for real sites.
   - Sitemaps (P47): each bank's sitemap is read about once a week, without the model, and the card pages it names a few a night, so the first two to three weeks find new cards every night. Those cards say "found in the bank's sitemap" on `/discovered`; many are old cards the bank no longer sells, so the bank's confirm button leaves them out and each is confirmed on its own row. Their pages are large (0.5 to 2 MB each before the database compresses them), so watch the database size against `DATABASE_MAX_MB`. How each walk went: `SELECT issuer_id, result, card_pages, walked_at FROM issuer_sitemaps ORDER BY 1`.
   - The first nights: about 97 listing pages are due at once (18 of them on sites that refuse the scraper: errors, which do not make a run `partial`) and discover makes 30 model calls a night (a long page takes several), so the first nights end `partial` until every bank's page has been read. Cards found wait on the review page under **Cards** (`/discovered`); senders phones asked a template for wait under **Senders** (`/senders`). Nothing found reaches a snapshot before you confirm it there, and a card can be confirmed only once the nightly run has read a page or document of its own that states its fees, benefits or terms (P63): usually the night after it is found, until then it is "On hold: no terms page". **Banks** (`/banks`) shows which listing pages answer, refuse or were not read yet.
-- **ScrapingBee** (optional; decisions.md D110). A bank's page that refuses the scraper is asked for through ScrapingBee: 1 credit, or 5 with JavaScript. Without a key this is simply off. To install the key, on the VM in `/opt/cardmaxxing`:
+- **ScrapingBee** (optional; decisions.md D110, D112). A bank's page that refuses the scraper is asked for through ScrapingBee: 1 credit, then 5 with JavaScript, then through the premium proxy 10, and 25 with JavaScript. Without a key this is simply off. To install the key, on the VM in `/opt/cardmaxxing`:
 
   ```sh
   (umask 077; read -rs KEY; printf '%s\n' "$KEY" > deploy/secrets/scrapingbee_api_key)   # paste the key, Enter
@@ -274,8 +276,36 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   ```
 
   - `make secrets` is needed: the scraper is not root in its container and cannot read a file of mode 600.
-  - The last command gives every `blocked`, script-only or failing page one try, whatever its hold. Without it a page on hold waits up to 7 days and a `blocked` one for ever. It refuses to start while another scraper run is going, and a nightly run that starts while it is going fails for that night, so keep clear of the nightly hour. What it read is used by the next nightly run.
-  - **Credits.** No cap: `SCRAPINGBEE_MAX_CREDITS=0` in `deploy/.env`. A number there caps one night. When the account is empty the scraper goes on without it. A page is bought at most once a week. What to expect: at most 6 credits a page, about 150 for one try of every listing page known to fail; but from the next nights on also up to 8 sitemap pages a night for each refusing bank, up to 480 credits a night in all; and up to 5 pages a night for each refusing bank of cards you have not confirmed yet, each bought once, up to 30 credits a bank and night (270 for nine banks). To keep a trial account from going on those, set `SCRAPINGBEE_MAX_CREDITS` after the first pass.
+  - The last command gives every `blocked`, script-only, failing or waiting page one try, premium included, on any day and whatever its hold. Without it a page on hold waits up to 7 days and a `blocked` one for ever. It refuses to start while another scraper run is going, and a nightly run that starts while it is going fails for that night, so keep clear of the nightly hour. What it read is used by the next nightly run.
+  - **One paid night a week.** The nightly run spends credits only on the night of `SCRAPINGBEE_WEEKDAY` (Sunday, 03:00 IST). On the others a page that needs ScrapingBee waits, which is no failure; `/runs` says how many. When the VM was off that night, the next nightly run is the paid one. By hand, on any day: `fetch --retry-failed` as above, or `fetch --paid` (`run --paid` for all stages) for what is due.
+  - **Credits.** `SCRAPINGBEE_MAX_CREDITS` in `deploy/.env` caps one night, runs by hand on the same date included; 0 is no cap, 300 the default. When the account is empty the scraper goes on without it. A page is bought at most once a week. For one run with another cap (0: none), leaving `deploy/.env` as it is:
+
+    ```sh
+    docker compose --profile jobs run --rm -e SCRAPINGBEE_MAX_CREDITS=500 scraper fetch --retry-failed
+    ```
+
+    For some banks only, first the list (asks nothing, costs nothing), then the run:
+
+    ```sh
+    docker compose --profile jobs run --rm scraper fetch --retry-failed --issuer federal --issuer kvb --issuer nsdl-payments-bank --dry-run
+    docker compose --profile jobs run --rm -e SCRAPINGBEE_MAX_CREDITS=300 scraper fetch --retry-failed --issuer federal --issuer kvb --issuer nsdl-payments-bank
+    ```
+
+    A run by hand asks again, and pays again, for what still fails: run it once.
+
+  - **The worst paid night.** A page costs at most 1 + 5 + 10 + 25 = 41 credits, a PDF 11, and only if every step is billed: refusals are free, block pages that answer 200 are not. With the nine refusing banks:
+
+    | What | Pages | Credits at most |
+    |---|---|---|
+    | listing pages | 18 | 738 |
+    | pages from sitemaps, 8 a bank | 72 | 2,952 |
+    | pages of cards you have not confirmed, 5 a bank | 45 | 1,845 |
+    | refused sitemap files, 5 a bank, 1 credit each | 45 | 45 |
+    | **together** | | **5,580** |
+
+    Pages and documents of confirmed cards at those banks come on top, 41 or 11 each. Without premium (6 a page) the same night is 855. Without a cap, one such night can empty a small account.
+  - **The cap decides.** With 300 the worst paid night is 300: 7 pages for which every step is billed, 30 that premium reads after free refusals, or 300 that need the first step. No page is begun that the cap could cut short; what it leaves out waits for the next paid night. The trial of 1,000 credits ends on 2027-01-09 and has two paid Sundays left, 27 December and 3 January: 600 credits at most.
+  - **A page nobody can read stops costing.** After premium credits brought nothing it rests 4 weeks, and after the third time it is `blocked` until you retry it by hand.
   - `/runs` shows requests, credits, pages read and credits left; `/banks` marks a listing page that is read "through ScrapingBee".
   - New key: replace the file, then `make secrets`. Stop using it: delete the file, then `make secrets`.
 - **When the database is full.** Stored documents are never deleted, so the database only grows. At `DATABASE_MAX_MB` the run ends `partial` with that name in `pipeline_runs.error`; extract, publish and snapshot still work on what is there. Look first: `df -h /`, and `docker compose exec db psql -U app -d catalog -c "SELECT pg_size_pretty(pg_database_size(current_database()))"`. Then raise `DATABASE_MAX_MB` in `deploy/.env` (no restart needed). Leave room for the dumps: documents hardly compress, so one dump is about as large as the database, and with `BACKUP_MAX_MB` (1024) below two dumps' worth only the newest is kept. If the disk is short, turn off sources you do not need instead (`UPDATE sources SET active = false WHERE id = ...`).

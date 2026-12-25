@@ -1,4 +1,5 @@
-"""The stepped fetch: our own request, then ScrapingBee without and with JavaScript
+"""The stepped fetch: our own request, then ScrapingBee without and with JavaScript, then
+both through its premium proxy
 (server-interfaces.md 4.4, "Stepped fetch"). ScrapingBee is faked: its host answers from
 a mock transport, and nothing here can reach the real one. Banks are invented."""
 
@@ -43,9 +44,11 @@ SETTINGS = Settings(
     openrouter_api_key="",
     scrapingbee_api_key=KEY,
     scrapingbee_base_url=BASE,
+    scrapingbee_premium=False,  # on in the tests of the premium steps
     sitemap_max_requests=0,
 )
-PLAIN, JS = (s.name for s in STEPS)
+PREMIUM = dataclasses.replace(SETTINGS, scrapingbee_premium=True)
+PLAIN, JS, PLUS, PLUS_JS = (s.name for s in STEPS)
 SHELL = "<html><body><div id='root'></div><script src='/app.js'></script></body></html>"
 CLOUDFLARE = (
     "<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>"
@@ -81,13 +84,14 @@ def refused(status: int = 403) -> httpx.Response:
 
 
 class Bee:
-    """A ScrapingBee account. `pages` maps (path, with JavaScript?) to an answer: a
-    response, an exception, or a function of the URL and the flag."""
+    """A ScrapingBee account. `pages` maps (path, with JavaScript?), or for the premium
+    proxy (path, with JavaScript?, True), to an answer: a response, an exception, or a
+    function of the URL and the flag. `log` holds the same keys."""
 
     def __init__(self, pages=None, *, left: int | None = 1000, usage: int = 200) -> None:
         self.pages = dict(pages or {})
         self.left, self.usage = left, usage
-        self.log: list[tuple[str, bool]] = []
+        self.log: list[tuple] = []
         self.usage_calls = 0
         self.requests: list[httpx.Request] = []
         self.client = httpx.Client(transport=httpx.MockTransport(self._handle))
@@ -102,11 +106,14 @@ class Bee:
                 return httpx.Response(self.usage, text="no")
             return httpx.Response(200, json={"max_api_credit": self.left, "used_api_credit": 0})
         asked = dict(request.url.params)
+        premium = asked.pop("premium_proxy", None) == "true"
+        assert asked.pop("country_code", None) == ("in" if premium else None)
         assert set(asked) == {"url", "render_js"} and asked["render_js"] in ("true", "false")
         js = asked["render_js"] == "true"
         path = httpx.URL(asked["url"]).path
-        self.log.append((path, js))
-        answer = self.pages[(path, js)]
+        key = (path, js, True) if premium else (path, js)
+        self.log.append(key)
+        answer = self.pages[key]
         if isinstance(answer, list):
             answer = answer.pop(0)
         if isinstance(answer, Exception):
@@ -591,7 +598,7 @@ def test_a_source_switched_off_during_the_run_stays_off(conn):
 def test_a_rendered_page_is_read_as_utf8_whatever_its_meta_tag_says():
     body = '<html><head><meta charset="windows-1252"></head><body>₹499 a year</body></html>'
     bee = Bee({("/c", False): ok(body), ("/c", True): ok(body)})
-    kinds = [bare(bee).get(step, f"https://{NW}/c", [NW]).content_type for step in STEPS]
+    kinds = [bare(bee).get(step, f"https://{NW}/c", [NW]).content_type for step in STEPS[:2]]
     assert kinds == ["text/html", "text/html; charset=utf-8"]
 
 
@@ -696,3 +703,456 @@ def test_a_refused_sitemap_is_read_without_javascript(conn):
 def test_block_pages_are_known_by_their_marks(html, whose):
     assert challenge_in(html, "short") == whose
     assert challenge_in(html, "x" * 2000) is None  # a page that says much is a page
+
+
+# -- the premium steps -------------------------------------------------------
+
+
+def test_the_steps_are_cheapest_first_and_never_stealth():
+    assert [s.credits for s in STEPS] == [1, 5, 10, 25]
+    assert not any("stealth_proxy" in s.params for s in STEPS)
+    assert SETTINGS.scrapingbee_premium is False and Settings("x", "").scrapingbee_premium
+
+
+def test_premium_comes_after_both_cheaper_steps_were_refused(conn):
+    web = Web({(NW, "/c"): 403})
+    unread = httpx.Response(500)  # ScrapingBee could not read it and does not say why
+    bee = Bee({("/c", False): ok(CLOUDFLARE), ("/c", True): unread,
+               ("/c", False, True): refused(), ("/c", True, True): ok(cost=25)})  # fmt: skip
+    sid = add(conn, "/c")
+    r, f = go(conn, 0, web, bee, settings=PREMIUM)
+    assert bee.log == [("/c", False), ("/c", True), ("/c", False, True), ("/c", True, True)]
+    assert r.scrapingbee["credits_by_step"] == {PLAIN: 1, PLUS_JS: 25}  # refusals are free
+    assert (f[sid]["fetch_step"], r.scrapingbee["rescued"]) == (PLUS_JS, {PLUS_JS: 1})
+    # Remembered: a week later the free request, then that step alone.
+    go(conn, 7, web, bee, settings=PREMIUM)
+    assert bee.log[4:] == [("/c", True, True)] and spent(conn) == 51
+    # Every four weeks all of them.
+    go(conn, 28, web, bee, settings=PREMIUM)
+    assert len(bee.log) == 9
+
+
+def test_a_page_costs_41_credits_at_most(conn):
+    blocked = {k: ok(CLOUDFLARE, cost=s.credits) for k, s in zip(
+        [("/c", False), ("/c", True), ("/c", False, True), ("/c", True, True)], STEPS, strict=True
+    )}  # fmt: skip
+    sid = add(conn, "/c")
+    r, f = go(conn, 0, Web({(NW, "/c"): 403}), Bee(blocked), settings=PREMIUM)
+    assert (spent(conn), r.errors, f[sid]["fetch_step"]) == (41, 1, PLUS_JS)
+
+
+@pytest.mark.parametrize("js", [ok(SHELL), httpx.Response(404)])
+def test_premium_is_not_bought_for_what_is_no_refusal(conn, js):
+    bee = Bee({("/c", False): refused(), ("/c", True): js})
+    add(conn, "/c")
+    go(conn, 0, Web({(NW, "/c"): 403}), bee, settings=PREMIUM)
+    assert bee.log == [("/c", False), ("/c", True)]
+
+
+def test_a_page_that_needs_scripts_skips_premium_without_them(conn):
+    bee = Bee({("/c", True): refused(), ("/c", True, True): ok(cost=25)})
+    add(conn, "/c")
+    r, _ = go(conn, 0, Web({(NW, "/c"): SHELL}), bee, settings=PREMIUM)
+    assert bee.log == [("/c", True), ("/c", True, True)] and len(r.changed) == 1
+
+
+def test_a_pdf_gets_premium_without_scripts_only(conn):
+    bee = Bee({("/a.pdf", False): refused(), ("/a.pdf", False, True): refused()})
+    add(conn, "/a.pdf", tier=1, source_type="issuer_document", format="pdf")
+    go(conn, 0, Web({(NW, "/a.pdf"): 403}), bee, settings=PREMIUM)
+    assert bee.log == [("/a.pdf", False), ("/a.pdf", False, True)]
+
+
+def test_a_remembered_premium_step_is_no_first_try(conn):
+    """Premium switched off, or a site that lets us in again but wants scripts run."""
+    _, now = night(conn, 0)
+    cols = {"fetch_step": PLUS_JS, "cheaper_tried_at": now, "last_fetched_at": now}
+    add(conn, "/off", **cols)
+    bee = Bee({("/off", False): ok()})
+    go(conn, 7, Web({(NW, "/off"): 403}), bee)
+    assert bee.log == [("/off", False)]
+    add(conn, "/shell", TW, **cols)
+    bee = Bee({("/shell", True): ok()})
+    go(conn, 7, Web({(TW, "/shell"): SHELL}), bee, settings=PREMIUM)
+    assert bee.log == [("/shell", True)]
+
+
+def test_a_climb_cut_short_after_it_cost_something_waits_a_week(conn):
+    """Else each night would pay for the cheap steps again and never reach the dear one."""
+    capped = dataclasses.replace(PREMIUM, scrapingbee_max_credits=20)
+    bee = Bee({("/c", False): ok(CLOUDFLARE), ("/c", True): ok(CLOUDFLARE),
+               ("/c", False, True): ok(CLOUDFLARE, cost=10)})  # fmt: skip
+    add(conn, "/c")
+    for n in range(7):
+        go(conn, n, Web({(NW, "/c"): 403}), bee, settings=capped)
+    assert spent(conn) == 16
+
+
+# -- one paid night a week ---------------------------------------------------
+
+# Night 0 is Thursday 2026-12-24; the paid night is Sunday, night 3.
+SUNDAY = dataclasses.replace(PREMIUM, scrapingbee_weekday=6)
+
+
+def test_on_the_other_nights_a_refused_page_waits_and_has_not_failed(conn):
+    web = Web({(NW, "/c"): 403, (TW, "/s"): SHELL, (MR, "/fine"): CARD})
+    bee = Bee({("/c", False): ok(), ("/s", True): ok()})
+    c, s, fine = add(conn, "/c"), add(conn, "/s", TW), add(conn, "/fine", MR)
+    r, f = go(conn, 0, web, bee, settings=SUNDAY)
+    assert bee.requests == [] and r.scrapingbee is None
+    assert [x.source_id for x in r.changed] == [fine]
+    assert (r.errors, r.needs_render, r.paid_pages_left, r.partial_reason) == (0, 0, 2, None)
+    for sid in (c, s):
+        assert (f[sid]["outcome"], f[sid]["fetch_step"]) == ("skipped", "waits_paid")
+        row = source(conn, sid)
+        assert (row["consecutive_errors"], row["fetch_state"], row["last_fetched_at"]) == (
+            0, "ok", None,
+        )  # fmt: skip
+    asked = len(web.log)
+    r, _ = go(conn, 0, web, bee, settings=SUNDAY)  # a second pass of the night asks nothing
+    assert len(web.log) == asked and r.paid_pages_left == 2
+    r, _ = go(conn, 3, web, bee, settings=SUNDAY)
+    assert {x.source_id for x in r.changed} >= {c, s} and r.paid_pages_left == 0
+
+
+def test_weeks_of_direct_nights_block_nothing_and_ask_little(conn):
+    web, bee = Web({(NW, "/c"): 403}), Bee()
+    sid = add(conn, "/c")
+    monday = dataclasses.replace(SUNDAY, scrapingbee_weekday=2)  # Wednesday, night 6
+    for n in range(6):
+        r, _ = go(conn, n, web, bee, settings=monday)
+        assert r.paid_pages_left == 1
+    row = source(conn, sid)
+    assert (row["active"], row["fetch_state"], row["consecutive_errors"]) == (True, "ok", 0)
+    assert len(web.paths(NW)) == 3 and bee.requests == []  # asked three nights, then not
+    bee.pages[("/c", False)] = ok()
+    r, _ = go(conn, 6, web, bee, settings=monday)
+    assert len(r.changed) == 1
+
+
+def test_a_dead_link_still_fails_on_a_direct_night(conn):
+    sid = add(conn, "/c")
+    r, _ = go(conn, 0, Web({(NW, "/c"): 404}), Bee(), settings=SUNDAY)
+    assert r.errors == 1 and source(conn, sid)["consecutive_errors"] == 1
+
+
+def test_a_page_read_by_a_paid_step_is_bought_every_paid_night(conn):
+    web, bee = Web({(NW, "/c"): 403}), Bee({("/c", False): ok()})
+    sid = add(conn, "/c")  # cadence daily
+    run, now = night(conn, 3)
+    late = now + timedelta(hours=9)  # the VM was off; the next one is on time again
+    plain_go(conn, run, web, late, scrapingbee=bee.client, settings=SUNDAY)
+    for n in range(4, 25):
+        go(conn, n, web, bee, settings=SUNDAY)
+    assert spent(conn) == 4 and len(web.paths(NW)) == 4  # nights 3, 10, 17 and 24
+    assert source(conn, sid)["consecutive_errors"] == 0
+
+
+def all_blocked(path: str = "/c") -> Bee:
+    """Every step brings a block page, and every one is billed."""
+    keys = [(path, False), (path, True), (path, False, True), (path, True, True)]
+    return Bee(
+        {k: ok(CLOUDFLARE, cost=s.credits) for k, s in zip(keys, STEPS, strict=True)}, left=9999
+    )
+
+
+def test_a_page_no_step_reads_is_tried_three_times_four_weeks_apart(conn):
+    web, bee = Web({(NW, "/c"): 403}), all_blocked()
+    sid = add(conn, "/c")
+    paid_on = []
+    for n in range(3, 130):
+        before = spent(conn) or 0
+        go(conn, n, web, bee, settings=SUNDAY)
+        if spent(conn) > before:
+            paid_on.append(n)
+    assert paid_on == [3, 31, 59] and spent(conn) == 3 * 41
+    s = source(conn, sid)
+    assert (s["active"], s["fetch_state"], s["consecutive_errors"]) == (False, "blocked", 6)
+    go(conn, 130, web, bee, settings=SUNDAY, retry_failed=True)  # only the owner's word
+    assert spent(conn) == 4 * 41 and not source(conn, sid)["active"]
+
+
+def test_pages_that_fail_without_premium_count_once_a_week(conn):
+    web, bee = Web({(NW, "/c"): 403}), all_blocked()
+    cheap = dataclasses.replace(SUNDAY, scrapingbee_premium=False)
+    sid = add(conn, "/c")
+    for n in range(3, 60):
+        go(conn, n, web, bee, settings=cheap)
+    assert spent(conn) == 6 * 6 and not source(conn, sid)["active"]
+
+
+def test_a_shell_that_was_paid_for_is_not_bought_for_ever(conn):
+    web, bee = Web({(NW, "/c"): SHELL}), Bee({("/c", True): ok(SHELL)})
+    sid = add(conn, "/c")
+    for n in range(3, 80):
+        go(conn, n, web, bee, settings=SUNDAY)
+    assert spent(conn) == 6 * 5 and source(conn, sid)["fetch_state"] == "blocked"
+    go(conn, 80, web, bee, settings=SUNDAY, retry_failed=True)
+    go(conn, 87, web, bee, settings=SUNDAY)
+    assert spent(conn) == 7 * 5 and not source(conn, sid)["active"]
+
+
+def test_a_plain_no_through_premium_is_not_asked_again_with_scripts(conn):
+    no = "<title>Access Denied</title>Reference #18"
+    bee = Bee({("/c", False): ok(no), ("/c", True): ok(no), ("/c", False, True): ok(no, cost=10)})
+    add(conn, "/c")
+    go(conn, 0, Web({(NW, "/c"): 403}), bee, settings=PREMIUM)
+    # Premium only once all three cheaper ways have failed, whatever they said.
+    assert bee.log == [("/c", False), ("/c", True), ("/c", False, True)] and spent(conn) == 16
+
+
+@pytest.mark.parametrize("status", [500, 502, 504])
+def test_a_broken_site_gets_no_premium(conn, status):
+    bee = Bee({("/c", False): refused(status), ("/c", True): refused(status)})
+    add(conn, "/c")
+    go(conn, 0, Web({(NW, "/c"): httpx.ConnectError("certificate")}), bee, settings=PREMIUM)
+    assert bee.log == [("/c", False), ("/c", True)]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(401, text="no"),
+        httpx.Response(403, json={"error": "premium_proxy is not part of your plan"}),
+    ],
+)
+def test_an_account_without_premium_loses_only_premium(conn, answer):
+    web = Web({(NW, "/a"): 403, (TW, "/b"): 403, (MR, "/c"): 403})
+    bee = Bee({("/a", False): refused(), ("/a", True): refused(), ("/a", False, True): answer,
+               ("/b", False): refused(), ("/b", True): refused(), ("/c", False): ok()})  # fmt: skip
+    a, b, c = add(conn, "/a", priority=9), add(conn, "/b", TW), add(conn, "/c", MR)
+    r, f = go(conn, 0, web, bee, settings=PREMIUM)
+    assert [x.source_id for x in r.changed] == [c] and r.errors == 0
+    assert sum(len(k) == 3 for k in bee.log) == 1  # asked once for the whole run
+    assert "may not use the premium proxy" in r.scrapingbee["stopped"]
+    for sid in (a, b):
+        assert f[sid]["fetch_step"] == "waits_paid" and source(conn, sid)["consecutive_errors"] == 0
+
+
+def premium_site(paths: list[str]) -> tuple[Web, Bee]:
+    """Pages of one site that only premium reads, and whose block pages are billed."""
+    web, bee = Web({(NW, p): 403 for p in paths}), Bee(left=9999)
+    for p in paths:
+        bee.pages |= {(p, False): ok(CLOUDFLARE), (p, True): ok(CLOUDFLARE),
+                      (p, False, True): ok(page(p), cost=10)}  # fmt: skip
+    return web, bee
+
+
+def climb_of(path: str) -> list[tuple]:
+    return [(path, False), (path, True), (path, False, True)]
+
+
+def test_two_pages_that_agree_save_their_step_for_the_site(conn):
+    paths = ["/c0", "/c1", "/c2"]
+    web, bee = premium_site(paths)
+    ids = [add(conn, p) for p in paths]
+    go(conn, 3, web, bee, settings=SUNDAY)
+    # One page is no proof for a site, two are. Our own request is made for each.
+    assert bee.log == [*climb_of("/c0"), *climb_of("/c1"), ("/c2", False, True)]
+    assert web.paths(NW) == paths and spent(conn) == 16 + 16 + 10
+    assert {source(conn, i)["fetch_step"] for i in ids} == {PLUS}
+    # From then on the free request, then the saved step.
+    before = len(bee.log)
+    go(conn, 10, web, bee, settings=SUNDAY)
+    assert sorted(bee.log[before:]) == [(p, False, True) for p in paths]
+    assert web.paths(NW) == paths * 2
+    # After four weeks every page looks again whether a cheap step will do.
+    for n in (17, 24):
+        go(conn, n, web, bee, settings=SUNDAY)
+    before = len(bee.log)
+    go(conn, 31, web, bee, settings=SUNDAY)
+    assert sum(len(k) == 2 for k in bee.log[before:]) == 6
+
+
+@pytest.mark.parametrize("other", ["one page", "a cheaper step", "our own request"])
+def test_a_site_whose_pages_do_not_agree_saves_nothing_for_new_ones(conn, other):
+    web, bee = premium_site(["/c0", "/c1", "/new"])
+    if other != "one page":
+        add(conn, "/easy")  # read before the site has two that agree
+        add(conn, "/c1")
+        web.routes[(NW, "/easy")] = CARD if other == "our own request" else 403
+        bee.pages[("/easy", False)] = ok()
+    add(conn, "/c0")
+    go(conn, 3, web, bee, settings=SUNDAY)
+    add(conn, "/new")
+    before = len(bee.log)
+    go(conn, 4, web, bee, settings=SUNDAY, paid=True)
+    assert bee.log[before:] == climb_of("/new")
+
+
+def test_the_step_saved_for_a_site_is_any_paid_one_and_fits_the_page(conn):
+    paths = ["/c0", "/c1", "/c2"]
+    web = Web({(NW, p): 403 for p in [*paths, "/d.pdf"]})
+    bee = Bee({(p, False): refused() for p in paths} | {(p, True): ok(page(p)) for p in paths})
+    bee.pages[("/d.pdf", False)] = ok(PDF)
+    for p in paths:
+        add(conn, p)
+    add(conn, "/d.pdf", tier=1, source_type="issuer_document", format="pdf")
+    go(conn, 0, web, bee, settings=PREMIUM)
+    assert bee.log[4:] == [("/c2", True), ("/d.pdf", False)]  # no scripts for a PDF
+
+
+def test_a_page_the_saved_step_of_its_site_fails_climbs_from_the_start_next(conn):
+    web, bee = premium_site(["/c0", "/c1", "/new"])
+    bee.pages[("/new", False)] = ok()
+    bee.pages |= {("/new", False, True): refused(), ("/new", True, True): refused()}
+    add(conn, "/c0"), add(conn, "/c1")
+    go(conn, 3, web, bee, settings=SUNDAY)
+    new = add(conn, "/new")
+    before = len(bee.log)
+    go(conn, 10, web, bee, settings=SUNDAY)
+    assert [k for k in bee.log[before:] if k[0] == "/new"] == [
+        ("/new", False, True), ("/new", True, True)]  # fmt: skip
+    go(conn, 17, web, bee, settings=SUNDAY)
+    assert source(conn, new)["fetch_step"] == PLAIN
+
+
+def test_a_run_killed_after_it_paid_does_not_buy_the_page_again(conn, monkeypatch):
+    from scraper.fetch import stage
+
+    web, bee = Web({(NW, "/c"): 403}), Bee({("/c", False): ok()})
+    sid = add(conn, "/c")
+
+    def killed(*args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr(stage, "_record_steps", killed)
+        with pytest.raises(KeyboardInterrupt):
+            go(conn, 0, web, bee)
+    assert spent(conn) == 1 and source(conn, sid)["last_fetched_at"] is None
+    go(conn, 0, web, bee)
+    go(conn, 6, web, bee)
+    assert spent(conn) == 1
+    go(conn, 7, web, bee)
+    assert spent(conn) == 2 and source(conn, sid)["next_fetch_after"] is None
+
+
+def test_no_page_is_begun_that_the_cap_could_cut_short(conn):
+    """300 credits are 7 whole climbs of 41, not 7 and a page left without its last step."""
+    web = Web({(f"bank{i}.test", f"/c{i}"): 403 for i in range(9)})
+    bee = Bee(left=9999)
+    for i in range(9):
+        bee.pages |= all_blocked(f"/c{i}").pages
+        add(conn, f"/c{i}", f"bank{i}.test")
+    capped = dataclasses.replace(SUNDAY, scrapingbee_max_credits=300)
+    r, _ = go(conn, 3, web, bee, settings=capped)
+    assert (spent(conn), r.errors, r.paid_pages_left) == (7 * 41, 7, 2)
+    r, _ = go(conn, 10, web, bee, settings=capped)  # the two that waited, and no other
+    assert (r.scrapingbee["credits"], r.errors) == (2 * 41, 2)
+
+
+def test_out_of_time_is_no_failure_of_the_page(conn):
+    web, bee = Web({(NW, "/c"): 403}), Bee()
+    sid = add(conn, "/c")
+    ticks = iter([0.0] * 3)
+    run, now = night(conn, 3)
+    r = plain_go(conn, run, web, now, scrapingbee=bee.client, settings=SUNDAY,
+                 deadline=5.0, clock=lambda: 9.0 if web.log else next(ticks, 0.0))  # fmt: skip
+    assert bee.log == [] and r.paid_pages_left == 1 and r.errors == 0
+    assert source(conn, sid)["consecutive_errors"] == 0
+
+
+def test_a_missed_paid_night_is_made_up_by_the_next_one(conn):
+    web, bee = Web({(NW, "/c"): 403}), Bee({("/c", False): ok()})
+    add(conn, "/c")
+    for n in (0, 1):
+        go(conn, n, web, bee, settings=SUNDAY)
+    r, _ = go(conn, 4, web, bee, settings=SUNDAY)  # no run on Saturday or Sunday
+    assert len(r.changed) == 1 and spent(conn) == 1
+    add(conn, "/late", TW)
+    web.routes[(TW, "/late")] = 403
+    bee.pages[("/late", False)] = ok()
+    for n in range(5, 10):
+        assert go(conn, n, web, bee, settings=SUNDAY)[0].scrapingbee is None  # made up once
+    go(conn, 10, web, bee, settings=SUNDAY)
+    assert spent(conn) == 3
+
+
+def test_a_site_that_answers_again_is_read_nightly_again(conn):
+    web, bee = Web({(NW, "/c"): 403}), Bee({("/c", False): refused()})
+    add(conn, "/c")
+    for n in (4, 5, 6):  # Monday to Wednesday: asked three times
+        go(conn, n, web, bee, settings=dataclasses.replace(SUNDAY, scrapingbee_weekday=3))
+    web.routes[(NW, "/c")] = CARD
+    weekly = dataclasses.replace(SUNDAY, scrapingbee_weekday=3)  # Thursday, night 7
+    assert len(go(conn, 7, web, bee, settings=weekly)[0].changed) == 1
+    assert go(conn, 8, web, bee, settings=weekly)[0].unchanged == 1
+
+
+def test_retry_failed_of_one_bank_asks_nobody_else(conn):
+    web, bee, where = refusing(3)
+    for h, p in where:
+        add(conn, p, h, consecutive_errors=1)
+    r, _ = go(conn, 0, web, bee, retry_failed=True, issuers=["bank1"])
+    assert len(r.changed) == 1 and bee.log == [("/c1", False)]
+    assert [s["issuer_id"] for s in failed_sources(conn, ["bank0"])] == ["bank0"]
+
+
+@pytest.mark.parametrize("how", [{"paid": True}, {"retry_failed": True}])
+def test_asked_for_by_hand_the_paid_steps_run_on_any_night(conn, how):
+    """Also after that night's own run left the page, or its held host, waiting."""
+    paths = [f"/c{i}" for i in range(5)]
+    web = Web({(NW, p): 403 for p in paths})
+    bee = Bee({(p, False): ok(page(p)) for p in paths})
+    ids = [add(conn, p) for p in paths]
+    _, f = go(conn, 0, web, bee, settings=SUNDAY)
+    steps = [f[i]["fetch_step"] for i in ids]
+    assert set(steps) == {"waits_paid", "held"}
+    r, _ = go(conn, 0, web, bee, settings=SUNDAY, **how)
+    # --retry-failed takes what was refused; a page nobody asked for has not failed.
+    expected = 5 if "paid" in how else steps.count("waits_paid")
+    assert len(r.changed) == expected == spent(conn)
+
+
+def test_cards_nobody_confirmed_keep_their_limit_and_come_on_the_paid_night(conn):
+    n = WAITING_PAID_PER_ISSUER + 2
+    web, bee, ids = waiting_cards(conn, n)
+    for night_ in range(3):
+        r, _ = go(conn, night_, web, bee, settings=SUNDAY)
+        assert r.errors == 0 and bee.requests == []
+    assert failed_sources(conn) == []  # so --retry-failed does not buy them all
+    r, _ = go(conn, 3, web, bee, settings=SUNDAY)
+    assert len(bee.log) == WAITING_PAID_PER_ISSUER and r.waiting_pages_left == 2
+    assert all(source(conn, i)["consecutive_errors"] == 0 for i in ids)
+    go(conn, 10, web, bee, settings=SUNDAY)
+    assert len(bee.log) == n
+
+
+def test_a_refused_sitemap_waits_for_the_paid_night(conn):
+    issuer(conn, "northwind", NW)
+    conn.execute(
+        "UPDATE issuers SET website = %s, issuer_type = 'private' WHERE id = 'northwind'",
+        (f"https://{NW}/",),
+    )
+    conn.commit()
+    web = Web({(NW, p): 403 for p in ("/robots.txt", "/sitemap.xml", "/sitemap_index.xml")})
+    settings = dataclasses.replace(SUNDAY, sitemap_max_requests=20)
+    xml = (
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"<url><loc>https://{NW}/credit-cards/azure</loc></url></urlset>"
+    )
+    bee = Bee({("/sitemap.xml", False): ok(xml)})
+    r, _ = go(conn, 0, web, bee, settings=settings)
+    assert (r.sitemaps_walked, r.sitemaps_failed, r.sitemaps_left) == (0, 0, 1)
+    assert web.paths(NW) == ["/sitemap.xml"]
+    r, _ = go(conn, 3, web, bee, settings=settings)
+    assert (r.sitemaps_walked, r.sitemap_pages_added, spent(conn)) == (1, 1, 1)
+
+
+def test_without_a_key_the_weekday_means_nothing(conn):
+    sid = add(conn, "/c")
+    keyless = dataclasses.replace(SUNDAY, scrapingbee_api_key="")
+    r, _ = go(conn, 0, Web({(NW, "/c"): 403}), Bee(), settings=keyless)
+    assert r.errors == 1 and source(conn, sid)["consecutive_errors"] == 1
+
+
+def test_a_page_over_the_cap_of_the_weekly_night_waits_for_the_next(conn):
+    web, bee, where = refusing(5)
+    ids = [add(conn, p, h) for h, p in where]
+    capped = dataclasses.replace(SUNDAY, scrapingbee_max_credits=3)
+    r, _ = go(conn, 3, web, bee, settings=capped)
+    assert (len(r.changed), r.errors, r.paid_pages_left) == (3, 0, 2)
+    r, _ = go(conn, 10, web, bee, settings=capped)  # those left out come first
+    assert (len(r.changed), r.errors) == (2, 0) and r.paid_pages_left == 2
+    assert all(source(conn, i)["consecutive_errors"] == 0 for i in ids)

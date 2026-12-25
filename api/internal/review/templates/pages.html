@@ -44,7 +44,7 @@
 <div class="tile"><b>{{.Banks}}</b>Banks known<span class="muted">{{.BanksInSnapshot}} with a card on phones{{with .BanksWaiting}}, {{.}} waiting for you{{end}}</span></div>
 <div class="tile"><b>{{.SnapshotCards}}</b>Cards on phones<span class="muted">{{.Listed}} listed in the catalog</span></div>
 <a class="tile" href="{{base}}/discovered"><b>{{.Waiting}}</b>Cards waiting<span class="muted">{{with .NoTerms}}{{.}} on hold: no terms page. {{end}}{{with .ListedWaiting}}{{.}} of them already listed. {{end}}{{.Confirmed}} confirmed, {{.Rejected}} rejected</span></a>
-<div class="tile"><b>{{.PagesAnswering}}</b>Listing pages answer<span class="muted">{{.PagesRefusing}} refuse or fail, {{.PagesRender}} need a browser, {{.PagesNever}} not fetched yet{{with .PagesOff}}, {{.}} off{{end}}</span></div>
+<div class="tile"><b>{{.PagesAnswering}}</b>Listing pages answer<span class="muted">{{.PagesRefusing}} refuse or fail, {{.PagesRender}} need a browser, {{.PagesNever}} not fetched yet{{with .PagesWaiting}}, {{.}} waiting for ScrapingBee{{end}}{{with .PagesOff}}, {{.}} off{{end}}</span></div>
 <a class="tile" href="{{base}}/senders"><b>{{.SendersActive}}</b>Active senders<span class="muted">{{.SendersUnverified}} unverified</span></a>
 <a class="tile" href="{{base}}/templates?show=phones"><b>{{.TemplatesActive}}</b>Active templates<span class="muted">{{.TemplatesCandidate}} to check</span></a>
 {{template "from-phones-tile" $.FromPhones}}
@@ -247,6 +247,7 @@
 {{range $row := .Rows}}<tr><td class="nw"><b>{{.Date.Format "2006-01-02"}}</b></td><td data-l="Result"><span class="tag{{if eq .Status "failed"}} bad{{else if eq .Status "succeeded"}} ok{{else if eq .Status "partial"}} warn{{end}}">{{.Status}}</span></td><td class="nw" data-l="Started">{{ts .Started}}</td><td class="nw" data-l="Finished">{{with .Finished}}{{tsp .}}{{else}}not yet{{end}}</td><td class="n" data-l="New pages">{{.New}}</td><td class="n" data-l="Unchanged">{{.Unchanged}}</td><td class="n" data-l="Errors">{{.Errors}}</td><td class="n" data-l="Skipped">{{.Skipped}}</td></tr>
 <tr class="sub"><td colspan="8">{{with .Error}}<p class="bad">{{.}}</p>{{end}}
 {{with .Bee}}<p>ScrapingBee: {{.Requests}} {{if eq .Requests 1}}request{{else}}requests{{end}}, {{$row.BeeNight}} credits this night{{range $step, $n := .CreditsByStep}}, {{$n}} {{beeStep $step}}{{end}}. Pages it read{{range $step, $n := .Rescued}}, {{$n}} {{beeStep $step}}{{else}}: none{{end}}.{{with .Unserved}} {{.}} went without.{{end}} Credits left: {{with .CreditsLeft}}{{.}}{{else}}not known{{end}}.{{with .Stopped}} <span class="warn">{{.}}</span>{{end}}</p>{{else}}{{with .BeeNight}}<p>ScrapingBee: {{.}} credits this night. No report: the fetch is still going, or was cut short.</p>{{end}}{{end}}
+{{with .PaidLeft}}<p>Waiting for the weekly ScrapingBee night: {{.}} {{if eq . 1}}page{{else}}pages{{end}}.</p>{{end}}
 <div class="do"><details><summary>All figures</summary><pre>{{.Stats}}</pre></details>
 {{if .Failures}}<details><summary>Pages that failed ({{.Errors}})</summary><table class="stack"><tbody>{{range .Failures}}<tr><td>{{template "link" .URL}}</td><td>{{.Error}}</td></tr>{{end}}</tbody></table></details>{{end}}</div></td></tr>
 {{end}}</tbody></table></div>{{end}}

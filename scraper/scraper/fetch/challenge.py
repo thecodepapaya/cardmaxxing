@@ -22,6 +22,9 @@ _MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("access denied", re.compile(r"<title>\s*access denied\s*</title>", re.I)),
 )
 
+# Block pages that are a plain "no": running their scripts leads nowhere.
+FINAL = frozenset({"F5", "access denied"})
+
 
 def challenge_in(html: str, text: str) -> str | None:
     """Whose block page `html` is (`text` is its main text), or None for a real page."""

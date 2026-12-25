@@ -40,6 +40,16 @@ func TestBanksPageCounts(t *testing.T) {
 	  SELECT 7, 1, c, length(c), encode(sha256(c), 'hex')
 	  FROM (SELECT convert_to('{"issuers":[{"id":"example-bank"},{"id":"tidewater"}],"products":[{"id":"example-gold","issuer_id":"example-bank"}]}', 'UTF8') c) x`)
 
+	// A page that waits for the weekly night with ScrapingBee says so.
+	e.exec(`INSERT INTO sources (url, tier, source_type, format, issuer_id, role) VALUES
+	  ('https://harbor.example/waits', 2, 'issuer_page', 'html', 'harbor', 'index')`)
+	e.exec(`INSERT INTO source_fetches (run_id, source_id, outcome, fetch_step)
+	  SELECT r.id, s.id, 'skipped', 'waits_paid' FROM pipeline_runs r, sources s
+	  WHERE r.run_date = '2027-01-10' AND s.url = 'https://harbor.example/waits'`)
+	contains(t, e.get("/banks"), "1 not fetched yet, 1 waiting for ScrapingBee", "1 waits for the weekly ScrapingBee night")
+	e.exec(`DELETE FROM source_fetches WHERE fetch_step = 'waits_paid'`)
+	e.exec(`DELETE FROM sources WHERE url = 'https://harbor.example/waits'`)
+
 	page := e.get("/banks")
 	if page.Code != 200 {
 		t.Fatalf("code %d\n%s", page.Code, page.Body)
@@ -177,18 +187,22 @@ func TestListingState(t *testing.T) {
 		fetched  *time.Time
 		failures int
 		read     bool
+		waits    bool
 		want     string
 	}{
-		{true, "ok", &at, 0, true, pageRead},
-		{true, "ok", &at, 0, false, pageUnread},
-		{true, "ok", nil, 0, false, pageNever},
-		{true, "ok", &at, 2, true, pageFailing},
-		{false, "blocked", &at, 6, true, pageRefused},
-		{false, "disallowed", nil, 0, false, pageRefused},
-		{true, "needs_render", &at, 0, false, pageRender},
-		{false, "ok", nil, 0, false, pageOff},
+		{true, "ok", &at, 0, true, false, pageRead},
+		{true, "ok", &at, 0, false, false, pageUnread},
+		{true, "ok", nil, 0, false, false, pageNever},
+		{true, "ok", nil, 0, false, true, pageWaits},
+		{true, "ok", &at, 0, true, true, pageRead},
+		{true, "ok", nil, 1, false, true, pageFailing},
+		{true, "ok", &at, 2, true, false, pageFailing},
+		{false, "blocked", &at, 6, true, false, pageRefused},
+		{false, "disallowed", nil, 0, false, false, pageRefused},
+		{true, "needs_render", &at, 0, false, false, pageRender},
+		{false, "ok", nil, 0, false, false, pageOff},
 	} {
-		if got := listingState(c.active, c.state, c.fetched, c.failures, c.read); got != c.want {
+		if got := listingState(c.active, c.state, c.fetched, c.failures, c.read, c.waits); got != c.want {
 			t.Errorf("%+v: %s", c, got)
 		}
 	}

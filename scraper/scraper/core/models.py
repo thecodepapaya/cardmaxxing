@@ -96,6 +96,7 @@ class FetchStageResult(FetchResult):
                     None without a key
     waiting_pages_left    pages and documents of cards not confirmed yet left for a later
                           night: the database is too full, or no paid step for them tonight
+    paid_pages_left       banks' pages that wait for the weekly night with paid steps
     """
 
     disallowed: int = 0
@@ -115,6 +116,7 @@ class FetchStageResult(FetchResult):
     sitemap_pages_left: int = 0
     scrapingbee: dict[str, Any] | None = None
     waiting_pages_left: int = 0
+    paid_pages_left: int = 0
 
 
 @dataclass(frozen=True)

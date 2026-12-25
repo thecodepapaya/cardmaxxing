@@ -152,7 +152,11 @@ func newServer(base string, d platform.Deps) (*server, error) {
 			return *p
 		},
 		"beeStep": func(step string) string { // fetch steps of the scraper (scrapingbee.py)
-			return map[string]string{"scrapingbee": "without JavaScript", "scrapingbee_js": "with JavaScript"}[step]
+			if name, ok := map[string]string{"scrapingbee": "without JavaScript", "scrapingbee_js": "with JavaScript",
+				"scrapingbee_premium": "premium without JavaScript", "scrapingbee_premium_js": "premium with JavaScript"}[step]; ok {
+				return name
+			}
+			return step // one this page does not know yet
 		},
 		"msg":     messageText,
 		"network": networkLabel,

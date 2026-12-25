@@ -21,6 +21,7 @@ const (
 	pageRead    = "read"    // discover has read it
 	pageUnread  = "unread"  // fetched, not read yet
 	pageNever   = "never"   // not requested yet
+	pageWaits   = "waits"   // never read; refused us, and waits for the weekly night with ScrapingBee
 	pageFailing = "failing" // the last request failed; tried again another night
 	pageRefused = "refused" // blocked after six failures in a row, or robots.txt
 	pageRender  = "render"  // the page is empty without a browser
@@ -28,6 +29,7 @@ const (
 )
 
 var pageStateLabels = map[string]string{pageRead: "read", pageUnread: "fetched, not read yet", pageNever: "not fetched yet",
+	pageWaits:   "waits for the weekly ScrapingBee night",
 	pageFailing: "last fetch failed", pageRefused: "refuses us", pageRender: "needs a full browser", pageOff: "switched off"}
 
 type listingPage struct {
@@ -47,7 +49,7 @@ func (p listingPage) Label() string {
 	return label
 }
 
-func listingState(active bool, fetchState string, fetched *time.Time, failures int, read bool) string {
+func listingState(active bool, fetchState string, fetched *time.Time, failures int, read, waits bool) string {
 	switch {
 	case fetchState == "blocked" || fetchState == "disallowed":
 		return pageRefused
@@ -57,6 +59,8 @@ func listingState(active bool, fetchState string, fetched *time.Time, failures i
 		return pageRender
 	case failures > 0:
 		return pageFailing
+	case fetched == nil && waits:
+		return pageWaits
 	case fetched == nil:
 		return pageNever
 	case !read:
@@ -136,7 +140,7 @@ func (b *bankRow) Kind() string {
 // PageCounts are the bank's listing pages by state, e.g. "2 read".
 func (b *bankRow) PageCounts() []pageCount {
 	var out []pageCount
-	for _, st := range []string{pageRead, pageUnread, pageNever, pageFailing, pageRefused, pageRender, pageOff} {
+	for _, st := range []string{pageRead, pageUnread, pageNever, pageWaits, pageFailing, pageRefused, pageRender, pageOff} {
 		n := 0
 		for _, p := range b.Pages {
 			if p.State == st {
@@ -174,6 +178,7 @@ func (b *bankRow) WhyNoCards() string {
 		{pageRead, "Its page was read and no card was found on it."},
 		{pageUnread, "Its page was fetched but not read yet."},
 		{pageNever, "Its page was not fetched yet."},
+		{pageWaits, "Its page refused us and waits for the weekly ScrapingBee night."},
 		{pageFailing, "The last fetch of its page failed. It is tried again."},
 		{pageRefused, "Its site refuses us."},
 		{pageRender, "Its page shows no cards without a full browser."},
@@ -192,6 +197,7 @@ type bankTotals struct {
 	ListedWaiting, BanksWaiting, NoTerms  int
 	PagesAnswering, PagesRefusing         int
 	PagesRender, PagesNever, PagesOff     int
+	PagesWaiting                          int
 	SendersActive, SendersUnverified      int
 	TemplatesActive, TemplatesCandidate   int
 	Rules, LoungesConfirmed               int
@@ -266,6 +272,8 @@ SELECT (SELECT count(*) FROM senders WHERE status = 'active'),
 				t.PagesRender++
 			case pageNever:
 				t.PagesNever++
+			case pageWaits:
+				t.PagesWaiting++
 			case pageOff:
 				t.PagesOff++
 			}
@@ -356,7 +364,9 @@ ORDER BY i.name, i.id`)
 func (s *server) bankPages(ctx context.Context, banks map[string]*bankRow) error {
 	rows, err := s.db.Query(ctx, `
 SELECT s.issuer_id, s.url, s.active, s.fetch_state, s.fetch_step, s.last_fetched_at, s.consecutive_errors,
-       s.discovered_text_sha256 IS NOT NULL, e.error
+       s.discovered_text_sha256 IS NOT NULL, e.error,
+       EXISTS (SELECT 1 FROM source_fetches w WHERE w.source_id = s.id AND w.fetch_step = 'waits_paid'
+               AND w.fetched_at > coalesce(s.last_fetched_at, '-infinity'))
 FROM sources s
 LEFT JOIN LATERAL (SELECT f.error FROM source_fetches f WHERE f.source_id = s.id AND f.outcome = 'error'
                    ORDER BY f.fetched_at DESC, f.id DESC LIMIT 1) e ON s.consecutive_errors > 0 OR s.fetch_state = 'blocked'
@@ -368,12 +378,12 @@ WHERE s.role = 'index' ORDER BY s.url`)
 	for rows.Next() {
 		var p listingPage
 		var issuer, fetchState string
-		var active, read bool
+		var active, read, waits bool
 		var failures int
-		if err := rows.Scan(&issuer, &p.URL, &active, &fetchState, &p.Step, &p.LastFetched, &failures, &read, &p.Error); err != nil {
+		if err := rows.Scan(&issuer, &p.URL, &active, &fetchState, &p.Step, &p.LastFetched, &failures, &read, &p.Error, &waits); err != nil {
 			return err
 		}
-		p.State = listingState(active, fetchState, p.LastFetched, failures, read)
+		p.State = listingState(active, fetchState, p.LastFetched, failures, read, waits)
 		if p.Error != nil {
 			c := clip(*p.Error, 200)
 			p.Error = &c

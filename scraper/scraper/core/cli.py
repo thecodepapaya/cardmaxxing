@@ -7,9 +7,11 @@ Commands (server-interfaces.md 4.3):
                        in one run record
   fetch | discover | extract | reconcile | publish | lounges | snapshot
                        one stage against tonight's run record
-  fetch --retry-failed [--dry-run]
+  fetch --retry-failed [--issuer ID ...] [--dry-run]
                        ask once, now, for every page whose last fetch failed,
                        through ScrapingBee when the direct request fails again
+  run | fetch --paid   with the paid fetch steps whatever SCRAPINGBEE_WEEKDAY says
+                       (--retry-failed always has them)
   pack                 assemble, sign and store the data pack when it changed,
                        with no run record (after a deploy, or to publish an
                        owner's decision at once)
@@ -82,6 +84,10 @@ EXIT_PARTIAL = 3
 DISCOVER_COST = "discover_cost_usd"
 # StageContext.extras key: fetch asks only for the sources whose last fetch failed.
 RETRY_FAILED = "retry_failed"
+# StageContext.extras key: fetch may use the paid steps whatever the weekday.
+PAID = "paid"
+# StageContext.extras key: with RETRY_FAILED, only the pages of these issuers.
+ISSUERS = "issuers"
 
 
 @dataclass
@@ -131,6 +137,8 @@ def _run_fetch(ctx: StageContext) -> Any:
             deadline=ctx.deadline("fetch"),
             scrapingbee=scrapingbee,
             retry_failed=bool(ctx.extras.get(RETRY_FAILED)),
+            paid=bool(ctx.extras.get(PAID)),
+            issuers=ctx.extras.get(ISSUERS),
         )
 
 
@@ -311,12 +319,19 @@ def build_parser() -> argparse.ArgumentParser:
         prog="scraper", description="Nightly CardMaxxing catalog pipeline."
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("run", aliases=["nightly"], help="run every stage in order for tonight")
+    paid = argparse.ArgumentParser(add_help=False)
+    paid.add_argument(
+        "--paid", action="store_true",
+        help="use the paid fetch steps (ScrapingBee) whatever SCRAPINGBEE_WEEKDAY says",
+    )  # fmt: skip
+    sub.add_parser(
+        "run", aliases=["nightly"], help="run every stage in order for tonight", parents=[paid]
+    )
     for name in PIPELINE:
         what = f"run only the {name} stage against tonight's run"
         if name == "pack":
             what = "assemble, sign and store the data pack when it changed"
-        stage = sub.add_parser(name, help=what)
+        stage = sub.add_parser(name, help=what, parents=[paid] if name == "fetch" else [])
         if name == "fetch":
             stage.add_argument(
                 "--retry-failed", action="store_true",
@@ -325,6 +340,10 @@ def build_parser() -> argparse.ArgumentParser:
             stage.add_argument(
                 "--dry-run", action="store_true", help="with --retry-failed: only list the pages"
             )
+            stage.add_argument(
+                "--issuer", dest="issuers", action="append", metavar="ID",
+                help="with --retry-failed: only this bank's pages; repeat for more",
+            )  # fmt: skip
     rb = sub.add_parser("rollback", help="re-issue an older snapshot as a new version")
     rb.add_argument("--to", dest="to_version", type=int, required=True, metavar="N")
     rb.add_argument("--reason", required=True, metavar="TEXT")
@@ -387,6 +406,10 @@ def main(
         print(f"scraper: configuration error: {exc}", file=sys.stderr)
         return 2
 
+    if getattr(args, "paid", False) and not settings.scrapingbee_api_key:
+        print("scraper: --paid needs SCRAPINGBEE_API_KEY", file=sys.stderr)
+        return 2
+
     try:
         conn = connect(settings)
     except psycopg.OperationalError as exc:
@@ -409,11 +432,23 @@ def main(
             return _requeue(conn, args.sources, args.dry_run, out)
 
         retry_failed = getattr(args, "retry_failed", False)
+        issuers = getattr(args, "issuers", None)
+        if issuers:
+            if not retry_failed:
+                print("scraper: --issuer needs --retry-failed", file=sys.stderr)
+                return 2
+            known = conn.execute("SELECT id FROM issuers WHERE id = ANY(%s)", (issuers,)).fetchall()
+            conn.commit()
+            unknown = sorted(set(issuers) - {row["id"] for row in known})
+            if unknown:
+                print(f"scraper: no such issuer: {', '.join(unknown)}", file=sys.stderr)
+                return 2
         if command == "fetch" and args.dry_run:
             if not retry_failed:
                 print("scraper: --dry-run needs --retry-failed", file=sys.stderr)
                 return 2
-            print(json.dumps(_stage_module("fetch").failed_sources(conn), indent=2), file=out)
+            pages = _stage_module("fetch").failed_sources(conn, issuers)
+            print(json.dumps(pages, indent=2), file=out)
             return 0
 
         if not lock_pipeline(conn):
@@ -427,7 +462,11 @@ def main(
                 names,
                 now=clock(),
                 stages=stages or DEFAULT_STAGES,
-                extras={RETRY_FAILED: retry_failed},
+                extras={
+                    RETRY_FAILED: retry_failed,
+                    PAID: getattr(args, "paid", False),
+                    ISSUERS: issuers,
+                },
             )
         except StageFailed:
             return 1

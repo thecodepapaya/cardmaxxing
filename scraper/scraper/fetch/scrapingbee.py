@@ -1,11 +1,13 @@
 """The paid steps of the stepped fetch: a page read through ScrapingBee
-(server-interfaces.md 4.4, "Stepped fetch"; decisions.md D110, P64).
+(server-interfaces.md 4.4, "Stepped fetch"; decisions.md D110, D112, P64, P77).
 
 API facts relied on (https://www.scrapingbee.com/documentation/, read 2026-12-25):
 
 - The key goes in an ``Authorization: Bearer`` header (the ``api_key`` parameter is
   deprecated), so no URL, and nothing that prints a URL, ever holds it.
 - ``render_js`` is on unless switched off: 1 credit without it, 5 with it.
+- ``premium_proxy``: 10 credits without JavaScript, 25 with it. ``country_code=in`` is
+  offered with it, at no stated extra cost. ``stealth_proxy`` (75) is never used.
 - Billed: 200, 404, 410, 413. Not billed: 400, 401, 403, 429, 500. ``Spb-Cost`` states it.
 - A target status other than 2xx, 404, 410 and 413 comes back as 500, the target's own
   in ``Spb-Initial-Status-Code``. ``transparent_status_code`` would bill refusals and is
@@ -20,6 +22,7 @@ Only the page's URL is sent: no cookie, no forwarded header.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
@@ -41,12 +44,20 @@ class Step:
     credits: int
     params: dict[str, str]
     renders: bool = False  # runs the page's scripts
+    premium: bool = False  # bought only when the site keeps the cheaper steps out too
 
 
-# After the direct request, cheapest first. One more step is one more line.
+_PREMIUM = {"premium_proxy": "true", "country_code": "in"}
+# After the direct request, cheapest first. One more step is one more line. Premium goes
+# without JavaScript first: a refusal is not billed, and a block looks at who asks more
+# often than at whether scripts run, so 10 credits often save 25.
 STEPS: tuple[Step, ...] = (
     Step("scrapingbee", 1, {"render_js": "false"}),
     Step("scrapingbee_js", 5, {"render_js": "true"}, renders=True),
+    Step("scrapingbee_premium", 10, {"render_js": "false", **_PREMIUM}, premium=True),
+    Step(
+        "scrapingbee_premium_js", 25, {"render_js": "true", **_PREMIUM}, renders=True, premium=True
+    ),
 )
 PLAIN = STEPS[0]
 
@@ -59,6 +70,15 @@ DEFAULT_RETRY_S = 5.0
 
 class ServiceError(FetchError):
     """ScrapingBee itself failed. Says nothing about the page."""
+
+
+class PremiumRefused(ServiceError):
+    """The account may not use the premium proxy. The cheaper steps still work."""
+
+
+# What an answer to a premium request says when it is the account that may not have it.
+# Only looked for: never logged or stored.
+_PLAN_WORDS = re.compile(rb"premium|\bplan\b|\btrial\b|upgrade", re.I)
 
 
 @dataclass
@@ -85,6 +105,7 @@ class ScrapingBee:
         *,
         key: str,
         base_url: str,
+        steps: tuple[Step, ...] = STEPS,
         max_credits: int = 0,
         spent_tonight: int = 0,
         on_spend: Callable[[int], None] = lambda _: None,
@@ -95,6 +116,7 @@ class ScrapingBee:
         self.http = http
         self._auth = {"Authorization": f"Bearer {key}", "User-Agent": "scraper"}
         self.base_url = base_url
+        self.steps = steps  # those that may be bought, cheapest first
         self.max_credits = max_credits
         self.stats = BeeStats(night_credits=spent_tonight)
         self._on_spend = on_spend
@@ -102,17 +124,21 @@ class ScrapingBee:
         self._sleep = sleep
         self._clock = clock
         self._down = False
+        self.premium_refused = False  # the account may not use the premium proxy
+        self.capped = False  # the last thing asked about was over `max_credits`
         self._usage_read = False
         self._troubles = 0
 
     def affords(self, step: Step) -> bool:
         """Whether `step` may be bought now. Asks for the account's credits on first use."""
+        self.capped = False
         if not self._usage_read:
             self._read_usage()
-        if self._down:
+        if self._down or (step.premium and self.premium_refused):
             return False
         left = self.stats.credits_left
         if self.max_credits and self.stats.night_credits + step.credits > self.max_credits:
+            self.capped = True
             why = f"SCRAPINGBEE_MAX_CREDITS ({self.max_credits}) reached"
         elif left is not None and left < step.credits:
             why = f"no credits left for {step.name} (account has {left})"
@@ -120,6 +146,15 @@ class ScrapingBee:
             return True
         self._note(why)
         return False
+
+    def has_room(self, credits: int) -> bool:
+        """Whether the night's cap leaves `credits`, the most one page may still cost: one
+        begun and cut short pays for the cheap steps and never gets to the dear one. A cap
+        smaller than that is no reason to buy nothing."""
+        self.capped = 0 < self.max_credits - self.stats.night_credits < credits <= self.max_credits
+        if self.capped:
+            self._note(f"SCRAPINGBEE_MAX_CREDITS ({self.max_credits}) nearly reached")
+        return not self.capped
 
     def _note(self, why: str) -> None:
         if self.stats.stopped is None:
@@ -217,10 +252,23 @@ class ScrapingBee:
                 raise FetchError(f"timed out: {kind}", escalate=True) from None
             raise ServiceError(f"not reached: {kind}") from None
 
+    def _refuses_premium(self, resp: httpx.Response) -> bool:
+        """Whether this answer to a premium request says that the account may not make one.
+        A 401 may also mean no credits: then the next cheap step gets one too."""
+        if resp.status_code == 401:
+            return True
+        if resp.status_code not in (400, 402, 403):
+            return False
+        return _PLAN_WORDS.search(read_body(resp, clock=self._clock, cut_at=2000)) is not None
+
     def _answer(
         self, resp: httpx.Response, step: Step, url: str, hosts: Collection[str]
     ) -> HttpResponse:
         status = resp.status_code
+        if step.premium and self._refuses_premium(resp):
+            self.premium_refused = True
+            self._note(f"the account may not use the premium proxy (HTTP {status})")
+            raise PremiumRefused("premium proxy not available")
         if status == 401:
             self._stop("the key was refused, or no credits are left")
             raise ServiceError("key refused or no credits")
@@ -257,7 +305,13 @@ def _is_utf8(body: bytes) -> bool:
     return True
 
 
-def steps_from(name: str) -> tuple[Step, ...]:
-    """The paid steps from the one called `name` on; all of them for the direct request."""
-    at = next((i for i, step in enumerate(STEPS) if step.name == name), 0)
-    return STEPS[at:]
+def ladder(premium: bool) -> tuple[Step, ...]:
+    """The paid steps there are, with or without the premium ones (SCRAPINGBEE_PREMIUM)."""
+    return tuple(step for step in STEPS if premium or not step.premium)
+
+
+def steps_from(steps: tuple[Step, ...], name: str) -> tuple[Step, ...]:
+    """`steps` from the one called `name` on; all of them when it is none of them (the
+    direct request, or a premium step while those are off)."""
+    at = next((i for i, step in enumerate(steps) if step.name == name), 0)
+    return steps[at:]

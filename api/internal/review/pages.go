@@ -134,6 +134,7 @@ type runRow struct {
 	Failures                        []fetchFailure
 	Bee                             *beeUse // nil when the fetch had no ScrapingBee key
 	BeeNight                        int     // credits of the whole night, every pass
+	PaidLeft                        int     // pages waiting for the weekly night with ScrapingBee
 }
 
 // beeUse is stats.fetch.scrapingbee: what the paid steps of the night's last fetch did
@@ -147,17 +148,19 @@ type beeUse struct {
 	Stopped       *string        `json:"stopped"`
 }
 
-// fetchBee reads it from a run's stats; nil when there is none.
-func fetchBee(stats []byte) *beeUse {
+// fetchBee reads it from a run's stats, nil when there is none, and how many pages wait
+// for the weekly night that has the paid steps.
+func fetchBee(stats []byte) (*beeUse, int) {
 	var s struct {
 		Fetch struct {
-			Bee *beeUse `json:"scrapingbee"`
+			Bee      *beeUse `json:"scrapingbee"`
+			PaidLeft int     `json:"paid_pages_left"`
 		} `json:"fetch"`
 	}
 	if json.Unmarshal(stats, &s) != nil {
-		return nil
+		return nil, 0
 	}
-	return s.Fetch.Bee
+	return s.Fetch.Bee, s.Fetch.PaidLeft
 }
 
 type fetchFailure struct {
@@ -189,7 +192,7 @@ GROUP BY p.id ORDER BY p.run_date DESC LIMIT 30`)
 			return "", nil, err
 		}
 		x.Stats = indentJSON([]byte(stats))
-		x.Bee = fetchBee([]byte(stats))
+		x.Bee, x.PaidLeft = fetchBee([]byte(stats))
 		runs = append(runs, x)
 	}
 	rows.Close()

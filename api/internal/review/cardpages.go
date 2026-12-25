@@ -89,7 +89,7 @@ func (s *server) cardSources(ctx context.Context, q querier, ids []string) (map[
 		}
 		switch {
 		case !read:
-			c.State = pageStateLabels[listingState(active, fetchState, fetched, failures, false)]
+			c.State = pageStateLabels[listingState(active, fetchState, fetched, failures, false, false)]
 		case again:
 			c.State = "shows only the bank's listing page"
 		default:

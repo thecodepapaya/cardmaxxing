@@ -663,7 +663,14 @@ func TestRunsSignalsSnapshots(t *testing.T) {
 	  "unserved": 4, "credits_left": 0, "stopped": "no credits left <x>"}}}' WHERE run_date = '2027-01-10'`)
 	contains(t, e.get("/runs"), "ScrapingBee: 7 requests, 19 credits this night, 3 without JavaScript, 10 with JavaScript.",
 		"Pages it read, 2 without JavaScript, 1 with JavaScript.", "4 went without.", "Credits left: 0.", "no credits left &lt;x&gt;")
-	e.exec(`UPDATE pipeline_runs SET stats = '{}' WHERE run_date = '2027-01-10'`) // killed before it could report
+	e.exec(`UPDATE pipeline_runs SET scrapingbee_credits = 41, stats = '{"fetch": {"scrapingbee": {"requests": 4, "credits": 41,
+	  "credits_by_step": {"scrapingbee": 1, "scrapingbee_js": 5, "scrapingbee_premium": 10, "scrapingbee_premium_js": 25},
+	  "rescued": {"scrapingbee_premium_js": 1}, "unserved": 0, "credits_left": 9, "stopped": null}}}' WHERE run_date = '2027-01-10'`)
+	contains(t, e.get("/runs"), "1 without JavaScript, 5 with JavaScript, 10 premium without JavaScript, 25 premium with JavaScript.",
+		"Pages it read, 1 premium with JavaScript.")
+	e.exec(`UPDATE pipeline_runs SET scrapingbee_credits = 0, stats = '{"fetch": {"scrapingbee": null, "paid_pages_left": 12}}' WHERE run_date = '2027-01-10'`)
+	contains(t, e.get("/runs"), "Waiting for the weekly ScrapingBee night: 12 pages.")
+	e.exec(`UPDATE pipeline_runs SET scrapingbee_credits = 19, stats = '{}' WHERE run_date = '2027-01-10'`) // killed before it could report
 	contains(t, e.get("/runs"), "ScrapingBee: 19 credits this night. No report")
 
 	e.exec(`UPDATE sources SET last_changed_at = $1 WHERE tier = 4`, fixedNow.Add(-24*time.Hour))
