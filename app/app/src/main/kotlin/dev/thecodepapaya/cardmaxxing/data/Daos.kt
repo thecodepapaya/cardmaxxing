@@ -30,10 +30,6 @@ interface InstrumentDao {
     @Upsert
     suspend fun upsert(entity: InstrumentEntity)
 
-    /** Every instrument with these digits and one of [kinds], under any issuer key, archived or not (8.7 steps 2, 3). */
-    @Query("SELECT * FROM instruments WHERE last4 = :last4 AND kind IN (:kinds) ORDER BY discovered_at, id")
-    suspend fun findByDigits(kinds: List<String>, last4: String): List<InstrumentEntity>
-
     @Query("SELECT * FROM instruments WHERE issuer_id = :issuerId ORDER BY discovered_at, id")
     suspend fun withIssuer(issuerId: String): List<InstrumentEntity>
 

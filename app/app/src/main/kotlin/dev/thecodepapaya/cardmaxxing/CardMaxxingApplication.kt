@@ -17,7 +17,8 @@ class CardMaxxingApplication : Application(), SyncGraphProvider, OnDeviceLlmProv
         super.onCreate()
         container = AppContainer(this)
         // Open the encrypted database and build the SMS graph off the main thread, before a receiver or worker needs it.
-        container.appScope.launch(Dispatchers.IO) { container.sms }
+        // After an update the accounts stored twice become one now, not with the next message.
+        container.appScope.launch(Dispatchers.IO) { container.sms?.settleAccounts() }
     }
 
     /** For DailySyncWorker. */

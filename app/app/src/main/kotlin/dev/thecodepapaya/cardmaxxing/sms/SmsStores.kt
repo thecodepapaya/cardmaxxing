@@ -70,17 +70,20 @@ interface InstrumentStore {
     /** The instrument with exactly this identity, hidden or not. */
     suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument?
 
-    /** Every instrument of one of [kinds] with these digits, under any issuer key, hidden ones included, oldest first. */
-    suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument>
-
     /** How many different messages have given [id] an event (8.7, step 5). */
     suspend fun smsMessageCount(id: InstrumentId): Int
 
     /**
-     * Gives [id] the issuer key [issuerId], merging it with the instrument that already has that identity, if any.
+     * Gives [id] the issuer key [issuerId], merging it with the instrument there that is the same one (8.7), if any.
      * Returns the instrument that has the identity now, or null when [id] is unknown.
      */
     suspend fun rekey(id: InstrumentId, issuerId: String): Instrument?
+
+    /** A message printed more of account [id]'s ending: [ending] replaces the shorter one. Returns the account, or null when unknown. */
+    suspend fun lengthen(id: InstrumentId, ending: String): Instrument?
+
+    /** After a new account of [issuerId]: messages that print only an ending it made ambiguous move to an account of that ending (8.7). */
+    suspend fun separateEndings(issuerId: String)
 
     /** Throws when an instrument with the same identity (issuer, kind, last4), or the same id, exists. */
     suspend fun insert(instrument: Instrument)

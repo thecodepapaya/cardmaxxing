@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
+import dev.thecodepapaya.cardmaxxing.core.domain.MaskedEndings
+import dev.thecodepapaya.cardmaxxing.core.domain.newInstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
@@ -20,14 +22,16 @@ import kotlinx.coroutines.sync.withLock
  * comes from the Instrument KDoc rules: credit_card + card_last4 -> CREDIT_CARD, bank_account + card_last4 ->
  * DEBIT_CARD, bank_account + account_suffix -> BANK_ACCOUNT. For a message with issuer key K, kind k and digits d:
  *
- * 1. the instrument (K, k, d), hidden or not;
+ * 1. the instrument of (K, k) that d names, hidden or not: for a card the one with these digits, for an account also one
+ *    known by a shorter or longer ending ([MaskedEndings], P42), which keeps the longest;
  * 2. for a parse with no template and a card kind, the card (K, other card kind, d): a rule-based or model parse can
  *    take credit for debit, a template cannot;
- * 3. the instrument with those digits under another issuer key (kind k; either card kind for a parse with no
+ * 3. the instrument that d names under another issuer key (kind k; either card kind for a parse with no
  *    template) that it can only be ([joined]): a card found under a sender nobody had listed, or added with a bank the
  *    user typed, is the same card. When K is a catalog issuer the joined card takes it as its issuer key. A hidden card
  *    is joined too, when no visible one is there, and stays hidden;
- * 4. otherwise a new instrument (K, k, d), unmapped (productId null).
+ * 4. otherwise a new instrument (K, k, d), unmapped (productId null). A new account can make an ending ambiguous that
+ *    another had taken; the messages that print only that move to an account of their own.
  *
  * Instruments are looked up by identity, never by a recomputed id: an id never changes once made, so after a card's
  * issuer key was rewritten its id no longer says what its identity is.
@@ -86,15 +90,20 @@ class StoreInstrumentResolver(
             InstrumentKind.BANK_ACCOUNT -> null
         }?.takeIf { noTemplate }
 
-        // 1. Exact, and 2. the same issuer's card of the other kind.
-        val existing = store.find(issuerId, kind, digits) ?: otherCardKind?.let { store.find(issuerId, it, digits) }
-        if (existing != null) return sighted(existing, seenAt, from)
+        // 1. The same, and 2. the same issuer's card of the other kind.
+        val all = store.all()
+        val here = all.filter { it.issuerId == issuerId && it.kind == kind }
+        val existing = named(here, digits) ?: otherCardKind?.let { store.find(issuerId, it, digits) }
+        if (existing != null) return sighted(knownBy(existing, digits), seenAt, from)
 
-        // 3. Join.
-        joined(store.findByDigits(setOfNotNull(kind, otherCardKind), digits), issuerId)?.let { card ->
+        // 3. Join: at most one candidate of each issuer and kind. Not one that could as well be another account here.
+        val elsewhere = all.filter { it.issuerId != issuerId && (it.kind == kind || it.kind == otherCardKind) }
+            .groupBy { it.issuerId to it.kind }.values.mapNotNull { named(it, digits) }
+            .filter { c -> here.none { MaskedEndings.agree(it.last4, c.last4) } }
+        joined(elsewhere, issuerId)?.let { card ->
             // The bank that sends a card's messages is its issuer; a catalog issuer is never replaced by a local key.
             val now = if (IssuerKeys.isLocal(issuerId)) card else store.rekey(card.id, issuerId) ?: card
-            return sighted(now, seenAt, from)
+            return sighted(knownBy(now, digits), seenAt, from)
         }
 
         // 4. Create.
@@ -120,8 +129,20 @@ class StoreInstrumentResolver(
             return store.find(issuerId, kind, digits) ?: throw e
         }
         unannounced[created.id] = 0
+        if (!created.isCard) store.separateEndings(issuerId)
         return created
     }
+
+    /** The one of [known], all of one issuer and kind, that [digits] names (8.7). */
+    private fun named(known: List<Instrument>, digits: String): Instrument? = when (val match = MaskedEndings.match(known, digits)) {
+        is MaskedEndings.Match.Same -> match.instrument
+        is MaskedEndings.Match.Longer -> match.instrument
+        MaskedEndings.Match.None -> null
+    }
+
+    /** An account keeps the longest ending a message printed. */
+    private suspend fun knownBy(found: Instrument, digits: String): Instrument =
+        if (digits.length <= found.last4.length) found else store.lengthen(found.id, digits) ?: found
 
     /** Backfill can meet older messages after newer ones: a card found in messages keeps its earliest sighting. */
     private suspend fun sighted(existing: Instrument, seenAt: Instant, from: RawSmsId): Instrument {
@@ -169,14 +190,7 @@ class StoreInstrumentResolver(
          * the same card the same id. Only for making one: never a way to find a card, whose issuer key may have changed
          * since ([InstrumentStore.find]).
          */
-        fun idFor(issuerId: String, kind: InstrumentKind, digits: String): InstrumentId {
-            val k = when (kind) {
-                InstrumentKind.CREDIT_CARD -> "cc"
-                InstrumentKind.DEBIT_CARD -> "dc"
-                InstrumentKind.BANK_ACCOUNT -> "acct"
-            }
-            return InstrumentId("$k:$issuerId:$digits")
-        }
+        fun idFor(issuerId: String, kind: InstrumentKind, digits: String): InstrumentId = InstrumentId(newInstrumentId(issuerId, kind, digits))
 
         private fun isValidDigits(kind: InstrumentKind, s: String): Boolean =
             s.all { it in '0'..'9' } && if (kind == InstrumentKind.BANK_ACCOUNT) s.length in 3..6 else s.length == 4

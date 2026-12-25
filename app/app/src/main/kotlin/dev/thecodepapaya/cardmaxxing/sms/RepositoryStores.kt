@@ -137,13 +137,17 @@ class RepositoryInstrumentStore(private val data: DataModule) : InstrumentStore 
     override suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument? =
         data.instruments.find(issuerId, kind, last4)
 
-    override suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
-        data.instruments.findByDigits(kinds, last4)
-
     override suspend fun smsMessageCount(id: InstrumentId): Int = data.instruments.smsMessageCount(id)
 
     override suspend fun rekey(id: InstrumentId, issuerId: String): Instrument? =
         data.instrumentMerger.rekey(id, issuerId).id?.let { data.instruments.get(it) }
+
+    override suspend fun lengthen(id: InstrumentId, ending: String): Instrument? =
+        if (data.instrumentMerger.lengthen(id, ending)) data.instruments.get(id) else null
+
+    override suspend fun separateEndings(issuerId: String) {
+        data.instrumentMerger.separateEndings(issuerId)
+    }
 
     override suspend fun insert(instrument: Instrument) {
         data.instruments.insert(instrument)
@@ -189,7 +193,8 @@ suspend fun rekeyForCatalog(data: DataModule, senders: List<Sender>): Boolean {
         val everListed = before - promotional + issuers.keys
         if (everListed != before) data.syncState.setListedSenders(everListed)
         var changed = everListed != before
-        val local = data.instruments.getAll().filter { IssuerKeys.isLocal(it.issuerId) }
+        // Longest endings first: an ending that could be two accounts' must find both there, not join the first (8.7).
+        val local = data.instruments.getAll().filter { IssuerKeys.isLocal(it.issuerId) }.sortedByDescending { it.last4.length }
         if (local.isEmpty()) return@withWriteTransaction changed
         val reachedBy = data.events.localCardSenders()
         for (card in local) {

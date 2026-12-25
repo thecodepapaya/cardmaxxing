@@ -284,4 +284,71 @@ class StoreInstrumentResolverTest {
         store.messages[found.id] = 2
         assertEquals(found, resolver.resolve(local, noDigits, T0, RawSmsId("x")))
     }
+
+    // ------------------------------------------------------------ 8.7: one account, several endings (P42)
+
+    private suspend fun account(ending: String, issuer: String = ISSUER) =
+        resolver.resolve(issuer, extraction(FundingSource.BANK_ACCOUNT, ParsedFields(amount = Paise(100), accountSuffix = ending)), T0, RawSmsId("$issuer-$ending"))!!
+
+    @Test
+    fun `an account printed with 4 and then 6 digits is one, and so is one printed with 6 and then 4`() = runTest {
+        val first = account("1301")
+        val longer = account("991301")
+        assertEquals("the id stays, the longest ending is kept", first.id to "991301", longer.id to longer.last4)
+        assertEquals(longer, account("1301"))
+        assertEquals(longer, account("301"))
+        assertEquals(1, store.items.size)
+
+        val other = account("456778")
+        assertEquals(other, account("6778"))
+        assertEquals(other, account("778"))
+        assertEquals(2, store.items.size)
+        resolver.onSaved(longer)
+        resolver.onSaved(other)
+        assertEquals("one account is announced once", 2, notifier.seen.size)
+    }
+
+    @Test
+    fun `an ending that could be two accounts is neither`() = runTest {
+        val one = account("991301")
+        val two = account("881301")
+        val either = account("1301")
+        assertEquals(3, setOf(one.id, two.id, either.id).size)
+        assertEquals("1301", either.last4)
+        assertEquals("a shorter one still is that one", either, account("301"))
+        assertEquals(listOf(one, two), listOf(account("991301"), account("881301")))
+        assertEquals(3, store.items.size)
+    }
+
+    @Test
+    fun `cards and accounts with one ending stay apart`() = runTest {
+        val account = account("994821")
+        val credit = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
+        val debitCard = resolver.resolve(ISSUER, debit.copy(templateId = "t", templateVersion = 1), T0, RawSmsId("b"))!!
+        assertEquals(3, setOf(account.id, credit.id, debitCard.id).size)
+        assertEquals(account, account("4821"))
+    }
+
+    @Test
+    fun `an account joins its bank's other sender whatever length each prints`() = runTest {
+        val found = account("1301", local)
+        val joined = account("991301")
+        assertEquals(Triple(found.id, ISSUER, "991301"), Triple(joined.id, joined.issuerId, joined.last4))
+        assertEquals("the unlisted sender goes on printing 4", joined, account("1301", local))
+        assertEquals(1, store.items.size)
+
+        // Another account of this bank fits the sender's short ending as well: no guess.
+        account("882402")
+        val short = card("2402", InstrumentKind.BANK_ACCOUNT, "sender:LKSHOR").also { store.items[it.id.value] = it }
+        val made = account("772402")
+        assertEquals(ISSUER, made.issuerId)
+        assertEquals(short, store.items[short.id.value])
+    }
+
+    @Test
+    fun `fewer than three digits name no account`() = runTest {
+        val two = extraction(FundingSource.BANK_ACCOUNT, ParsedFields(amount = Paise(100), accountSuffix = "01"))
+        assertNull(resolver.resolve(ISSUER, two, T0, RawSmsId("x")))
+        assertTrue(store.items.isEmpty())
+    }
 }

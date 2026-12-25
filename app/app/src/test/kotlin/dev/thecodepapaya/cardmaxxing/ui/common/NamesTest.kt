@@ -182,6 +182,19 @@ class NamesTest {
         assertEquals("Credit card ending 7001", Format.instrumentName(card(), null, null))
     }
 
+    @Test fun anAccountIsShownByItsLastFourUnlessAnotherOfItsBankSharesThem() {
+        val long = card(kind = InstrumentKind.BANK_ACCOUNT, last4 = "991301")
+        assertEquals("Northwind bank account ending 1301", names(long).withEnding(long))
+        assertEquals("Northwind ··1301", tight(long.id, names(long)))
+        assertEquals("301", names(long.copy(last4 = "301")).ending(long.copy(last4 = "301")))
+
+        val twin = long.copy(id = InstrumentId("twin"), last4 = "881301")
+        val either = long.copy(id = InstrumentId("either"), last4 = "1301")
+        val elsewhere = long.copy(id = InstrumentId("elsewhere"), issuerId = "lsb")
+        val n = Names(f.catalog, listOf(long, twin, either, elsewhere))
+        assertEquals(listOf("991301", "881301", "1301", "1301"), listOf(long, twin, either, elsewhere).map(n::ending))
+    }
+
     @Test fun aCardThatIsGoneIsNeverCalledUnknown() {
         val names = Names(f.catalog, f.instruments)
         val gone = InstrumentId("nope")

@@ -69,8 +69,8 @@ class InstrumentRepository(private val db: AppDatabase) {
 
     /**
      * Reads, changes and writes one instrument in one transaction, so two edits never lose each other's fields.
-     * [change] must keep the id and the identity (issuer key, kind, digits); an issuer key changes only through
-     * [InstrumentMerger]. Returns the stored result, or null when no such instrument exists.
+     * [change] must keep the id and the identity (issuer key, kind, digits); an issuer key and an ending change only
+     * through [InstrumentMerger]. Returns the stored result, or null when no such instrument exists.
      */
     suspend fun update(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? = db.withWriteTransaction {
         val current = dao.get(id.value)?.toModel() ?: return@withWriteTransaction null
@@ -81,13 +81,6 @@ class InstrumentRepository(private val db: AppDatabase) {
         if (changed != current) dao.update(changed.toEntity())
         changed
     }
-
-    /**
-     * Every instrument with these digits and one of [kinds], under any issuer key, archived or not, oldest first
-     * (phone-data-model.md 8.7, steps 2 and 3). The caller applies the step's own conditions.
-     */
-    suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
-        if (kinds.isEmpty()) emptyList() else dao.findByDigits(kinds.map { InstrumentKind.serializer().dbName(it) }, last4).map { it.toModel() }
 
     /** Every instrument under one issuer key, oldest first. */
     suspend fun withIssuer(issuerId: String): List<Instrument> = dao.withIssuer(issuerId).map { it.toModel() }

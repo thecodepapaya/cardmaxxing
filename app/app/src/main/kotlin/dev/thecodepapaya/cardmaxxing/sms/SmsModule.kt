@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import android.content.Context
+import android.util.Log
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
@@ -24,6 +25,9 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Clock
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -169,9 +173,32 @@ class SmsModule(
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart, isHeld = held::isHeld)
 
-    /** Before any message: what must be in memory, then the directory as it is now. */
+    private val settling = Mutex()
+    private var settled = false
+    private var settledUnseen = false
+
+    /**
+     * Accounts an older version stored twice, once per ending its bank prints, become one (8.7, P42). Done once per
+     * process, before any message is read. A failure is tried again next time and never stops a message.
+     */
+    suspend fun settleAccounts() = settling.withLock {
+        if (settled) return@withLock
+        try {
+            // The merge is stored before the views are: a refresh that fails is owed until one works.
+            if (data.instrumentMerger.settleEndings()) settledUnseen = true
+            if (settledUnseen) derived.refresh()
+            settled = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "accounts not settled: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Before any message: what must be in memory, the stored accounts, then the directory as it is now. */
     private suspend fun prepare() {
         beforeMessages()
+        settleAccounts()
         senders.refresh()
     }
 
@@ -230,5 +257,9 @@ class SmsModule(
     suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
         prepare()
         return ingestion.retryWithConsent(id, previewedText)
+    }
+
+    private companion object {
+        const val TAG = "SmsModule"
     }
 }

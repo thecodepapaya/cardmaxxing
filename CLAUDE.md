@@ -25,7 +25,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 - TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
-- Confirm P34 to P41 (built, not confirmed).
+- Confirm P34 to P42 (built, not confirmed).
 - The 19 issuer-registry listing pages seeded inactive (`verified: false` in `db/seeds/issuers/registry.json`).
 - Open questions and unconfirmed proposals: decisions.md.
 
@@ -137,6 +137,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 - An unknown business header is admitted on structure alone, in memory: a money figure, a completed-transaction verb and a masked ending; not an OTP, an offer, a failed or future payment, or one told from the other side. Personal numbers are never read.
 - Two-message rule: the first message to pass is held (no card, no event, no upload); a second, different one confirms the sender. Without one the held message is deleted after 45 days.
 - Own reports only (`OwnReports`): on each card only its bank's senders count (listed ones; else the sender it was found from and those the user counts). A payment told by a bank and by a shop is counted once (`CrossSenderDeduplicator`).
+- One account may be printed with 3 to 6 digits (`XXXX1301`, `XX991301`): endings of one bank and kind that end in each other are one account, the longest is kept, the last 4 are shown; a short one that could be several is an account of its own (`MaskedEndings`, P42).
 - A card the catalog lacks is a full card ("My card isn't listed", P36): added by hand or found in messages, tracked without benefits, merged when the list gains it.
 - The server writes a template for a sender it has not listed and records the header as `unverified` (P38); the owner assigns or retires it on `/senders`, and its templates stay candidates.
 

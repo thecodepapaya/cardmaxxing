@@ -57,7 +57,7 @@ data class Instrument(
     val kind: InstrumentKind,
     /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]). Null only in rows written before local keys existed. */
     @SerialName("issuer_id") val issuerId: String?,
-    /** Cards: the 4 digits of card_last4. Bank accounts: the 3 to 6 digits of account_suffix. */
+    /** Cards: the 4 digits of card_last4. Bank accounts: the longest ending seen, 3 to 6 digits of account_suffix (8.7, "One account, several endings"). */
     val last4: String,
     /** Catalog product the user mapped this card to. Always null for bank accounts. */
     @SerialName("product_id") val productId: String?,

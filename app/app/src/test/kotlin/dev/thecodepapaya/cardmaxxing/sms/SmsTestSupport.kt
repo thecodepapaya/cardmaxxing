@@ -166,9 +166,6 @@ class MemoryInstrumentStore : InstrumentStore {
     override suspend fun find(issuerId: String, kind: InstrumentKind, last4: String): Instrument? =
         items.values.firstOrNull { it.issuerId == issuerId && it.kind == kind && it.last4 == last4 }
 
-    override suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
-        items.values.filter { it.kind in kinds && it.last4 == last4 }.sortedBy { it.discoveredAt }
-
     override suspend fun smsMessageCount(id: InstrumentId): Int = messages[id] ?: 0
 
     override suspend fun rekey(id: InstrumentId, issuerId: String): Instrument? {
@@ -176,6 +173,12 @@ class MemoryInstrumentStore : InstrumentStore {
         check(find(issuerId, moving.kind, moving.last4) == null) { "the fake does not merge" }
         return moving.copy(issuerId = issuerId).also { items[id.value] = it }
     }
+
+    override suspend fun lengthen(id: InstrumentId, ending: String): Instrument? =
+        items[id.value]?.copy(last4 = ending)?.also { items[id.value] = it }
+
+    /** The fake holds no messages; AccountEndingsWiringTest runs this on the database. */
+    override suspend fun separateEndings(issuerId: String) {}
 
     override suspend fun insert(instrument: Instrument) {
         failNextInsertWith?.let {

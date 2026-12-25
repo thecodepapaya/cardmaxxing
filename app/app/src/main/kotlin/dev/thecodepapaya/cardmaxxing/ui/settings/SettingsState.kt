@@ -160,7 +160,7 @@ object SettingsPresenter {
                 nextDue = c?.nextDueDate?.let { upcomingDate(it, today) },
                 graceDays = c?.graceDays?.let { "$it days" },
                 overrideDay = i.statementDayOverride,
-                last4 = i.last4,
+                last4 = names.ending(i),
                 confidenceFraction = fraction.toFloat(),
                 confidenceLevel = level,
                 confidenceLabel = when (level) {

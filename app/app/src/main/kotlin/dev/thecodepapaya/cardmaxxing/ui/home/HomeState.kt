@@ -224,7 +224,7 @@ object HomePresenter {
                     CardDetailPresenter.benefitRow(it, ruleTitles[it.ruleId] ?: Format.benefitType(it.benefitType), today, rules[it.ruleId]).explanation
                 }.orEmpty()
                 val name = names.of(c.instrumentId)
-                val last4 = names.instrument(c.instrumentId)?.last4.orEmpty()
+                val last4 = names.instrument(c.instrumentId)?.let(names::ending).orEmpty()
                 ContributionRow(
                     instrumentId = c.instrumentId,
                     cardName = name,

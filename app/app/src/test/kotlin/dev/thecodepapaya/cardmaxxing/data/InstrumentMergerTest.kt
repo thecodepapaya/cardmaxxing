@@ -15,9 +15,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
@@ -314,21 +319,109 @@ class InstrumentMergerTest {
         assertEquals("b", data.instruments.find(typed, InstrumentKind.CREDIT_CARD, "4821")?.id?.value)
     }
 
-    @Test
-    fun byKindAndDigitsAcrossIssuers() = run {
-        val a = card("a", senderKey, at = t0.plusSeconds(2))
-        val b = card("b", northwind, kind = InstrumentKind.DEBIT_CARD, at = t0.plusSeconds(1))
-        val c = card("c", "user:meridian", at = t0).copy(archived = true)
-        val d = card("d", null, at = t0.plusSeconds(3))
-        val otherDigits = card("x", northwind, last4 = "0042")
-        val account = card("y", northwind, last4 = "4821", kind = InstrumentKind.BANK_ACCOUNT)
-        listOf(a, b, c, d, otherDigits, account).forEach { data.instruments.insert(it) }
+    // ------------------------------------------------------------------ one account, several endings (P42)
 
-        assertEquals(listOf(c, a, d), data.instruments.findByDigits(setOf(InstrumentKind.CREDIT_CARD), "4821"))
-        assertEquals(listOf(c, b, a, d), data.instruments.findByDigits(setOf(InstrumentKind.CREDIT_CARD, InstrumentKind.DEBIT_CARD), "4821"))
-        assertEquals(listOf(account), data.instruments.findByDigits(setOf(InstrumentKind.BANK_ACCOUNT), "4821"))
-        assertEquals(emptyList<Instrument>(), data.instruments.findByDigits(emptySet(), "4821"))
-        assertEquals(emptyList<Instrument>(), data.instruments.findByDigits(setOf(InstrumentKind.CREDIT_CARD), "9999"))
+    private fun account(id: String, last4: String, issuer: String? = northwind, at: Instant = t0) =
+        card(id, issuer, last4, InstrumentKind.BANK_ACCOUNT, at)
+
+    /** A stored message about [on] that prints the account as [printed], and its event. */
+    private suspend fun told(raw: String, printed: String, on: Instrument, at: Instant = t0) {
+        data.rawSms.insertIfAbsent(
+            RawSms(RawSmsId(raw), "AD-ZZTEST-S", "ZZTEST", at, "Rs 10.00 debited from A/c $printed at ACME STORE.", ParseStatus.PARSED, ParsedBy.STRUCTURAL, null, pv, at),
+        )
+        saveSms(spend(raw, on, at))
+    }
+
+    private suspend fun accountOf(raw: String) = data.events.forRawSms(RawSmsId(raw)).single().instrumentId
+
+    @Test
+    fun accountsStoredOncePerEndingBecomeOneWithEverythingOnThem() = run {
+        val short = account("short", "1301", at = t0).copy(nickname = "Salary", countedSenders = listOf("ZZTEST"))
+        val long = account("long", "991301", at = t0.plusSeconds(60)).copy(archived = true, bankName = "Northwind Bank", countedSenders = listOf("ZZALT"))
+        val card = card("card", northwind, last4 = "1301")
+        val debit = card("debit", northwind, last4 = "1301", kind = InstrumentKind.DEBIT_CARD)
+        val otherBank = account("other", "1301", issuer = "meridian")
+        listOf(short, long, card, debit, otherBank).forEach { data.instruments.insert(it) }
+        told("raw-1", "XXXX1301", short)
+        told("raw-2", "XX991301", long, t0.plusSeconds(60))
+        data.events.saveManual(manual("m-1", long))
+        data.derivedCaches.replaceAnchors(listOf(BalanceAnchor(long.id, BalanceKind.AVAILABLE_BALANCE, Paise(70_000), t0.plusSeconds(60), EventId("sms:raw-2:0"))))
+        data.reviewQueue.put(ReviewItem(RawSmsId("raw-2"), ReviewReason.INSTRUMENT_UNKNOWN, null, t0, 1, null, null))
+        val queue = data.reviewQueue.open()
+
+        assertTrue(merger.settleEndings())
+
+        val one = data.instruments.get(short.id)!!
+        assertEquals(short.copy(last4 = "991301", bankName = "Northwind Bank", countedSenders = listOf("ZZTEST", "ZZALT")), one)
+        assertFalse("one of them was shown", one.archived)
+        assertNull(data.instruments.get(long.id))
+        assertEquals(mapOf(long.id to short.id), merger.merged.value)
+        assertEquals("every event once, all on the one account", listOf(short.id, short.id, short.id), data.events.getAll().map { it.instrumentId })
+        assertEquals(short.id, data.events.manualEntries().single().event.instrumentId)
+        assertEquals(short.id, data.derivedCaches.anchors().single().instrumentId)
+        assertEquals("review items hang on the message, not on the account", queue, data.reviewQueue.open())
+        assertEquals("cards and another bank's account stand apart", setOf(short.id, card.id, debit.id, otherBank.id), data.instruments.getAll().map { it.id }.toSet())
+
+        val settled = data.instruments.getAll()
+        assertFalse(merger.settleEndings())
+        assertEquals(settled, data.instruments.getAll())
+    }
+
+    @Test
+    fun accountsUnderOneSenderKeyMergeWithoutAnyoneHavingChosenASender() = run {
+        listOf(account("a", "301", senderKey), account("b", "1301", senderKey), account("c", "991301", senderKey)).forEach { data.instruments.insert(it) }
+        assertTrue(merger.settleEndings())
+        val one = data.instruments.getAll().single()
+        assertEquals("991301" to emptyList<String>(), one.last4 to one.countedSenders)
+    }
+
+    @Test
+    fun anEndingThatCouldBeTwoAccountsStaysApart() = run {
+        val short = account("short", "1301")
+        val one = account("one", "991301")
+        val two = account("two", "881301")
+        listOf(short, one, two).forEach { data.instruments.insert(it) }
+        told("raw-1", "XX1301", short)
+        assertFalse(merger.settleEndings())
+        assertEquals(setOf("1301", "991301", "881301"), data.instruments.getAll().map { it.last4 }.toSet())
+        assertEquals(short.id, accountOf("raw-1"))
+    }
+
+    @Test
+    fun messagesASecondAccountMakesAmbiguousGetAnAccountOfTheirOwn() = run {
+        val one = account("one", "991301").copy(archived = true, bankName = "Northwind Bank", nickname = "Salary")
+        val two = account("two", "881301", at = t0.plusSeconds(60))
+        listOf(one, two).forEach { data.instruments.insert(it) }
+        told("raw-short", "XX1301", one, t0.plusSeconds(5))
+        told("raw-long", "XX991301", one)
+        told("raw-two", "XX881301", two)
+        data.events.saveManual(manual("m-1", one))
+
+        assertTrue(merger.separateEndings(northwind))
+
+        val apart = data.instruments.getAll().single { it.last4 == "1301" }
+        assertEquals(InstrumentId("acct:northwind:1301"), apart.id)
+        assertEquals(RawSmsId("raw-short"), apart.discoveredFrom)
+        assertEquals("the user named and hid the other one; it stays hidden", Triple(null, "Northwind Bank", true), Triple(apart.nickname, apart.bankName, apart.archived))
+        assertEquals(listOf(apart.id, one.id, two.id), listOf("raw-short", "raw-long", "raw-two").map { accountOf(it) })
+        assertEquals("what the user entered stays", one.id, data.events.getAll().single { it.source == EventSource.Manual }.instrumentId)
+        assertFalse(merger.separateEndings(northwind))
+        assertFalse(merger.settleEndings())
+    }
+
+    @Test
+    fun aListedBankTakesOverAnAccountKnownByAnotherLength() = run {
+        val found = account("found", "1301", senderKey)
+        val listed = account("listed", "991301", at = t0.plusSeconds(1))
+        listOf(found, listed).forEach { data.instruments.insert(it) }
+        assertEquals(RekeyResult.Merged(found.id, removed = listed.id), merger.rekey(found.id, northwind))
+        assertEquals("991301", data.instruments.getAll().single().last4)
+
+        // An ending that could be two of the sender's accounts joins neither, whichever was found first.
+        val key = IssuerKeys.forSender("ZZMANY")
+        listOf(account("s", "2402", key), account("l1", "772402", key), account("l2", "662402", key)).forEach { data.instruments.insert(it) }
+        merger.rekeyIssuer(key, "meridian")
+        assertEquals(setOf("2402", "772402", "662402"), data.instruments.withIssuer("meridian").map { it.last4 }.toSet())
     }
 
     @Test

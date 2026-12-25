@@ -21,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
  * - A product id the installed list does not hold counts as no product ([product], [needsAnswer]).
  * - [short]: [full] without the bank in front ("Aurora Credit", "Summit"), for rows that share their width with an
  *   amount (Home, Spend). Nicknames and generic names are already short.
+ * - The digits are the last four ([ending]), also for an account known by a longer ending.
  * - Next to a `CardGlyph` (which shows the last four) a name never repeats the digits. Text with no glyph beside it
  *   appends them as "ending 4401" ([withEnding], [of], [shortWithDigits]). The engine's own explanation strings keep
  *   `x4401`; no screen shows them.
@@ -32,6 +33,16 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
     private val products: Map<String, Product> = catalog?.products?.associateBy { it.id }.orEmpty()
     private val issuers: Map<String, Issuer> = catalog?.issuers?.associateBy { it.id }.orEmpty()
     private val byId: Map<InstrumentId, Instrument> = instruments.associateBy { it.id }
+
+    /**
+     * The digits an instrument is shown by: its last four, whatever its bank printed (phone-data-model.md 8.7, "One
+     * account, several endings"). Accounts of one bank with the same last four show the whole ending they are known by.
+     */
+    fun ending(i: Instrument): String {
+        val shown = i.last4.takeLast(SHOWN_DIGITS)
+        val shared = byId.values.any { it.id != i.id && it.issuerId == i.issuerId && it.kind == i.kind && it.last4.takeLast(SHOWN_DIGITS) == shown }
+        return if (shared) i.last4 else shown
+    }
 
     /** The product on the installed list, or null: for no id, and for an id the list does not hold. */
     fun product(id: String?): Product? = id?.let { products[it] }
@@ -82,7 +93,7 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
     fun full(id: InstrumentId): String = byId[id]?.let { full(it) } ?: MISSING
 
     /** Full name with the digits, for text with no glyph beside it: `Northwind Aurora Credit ending 4401`. */
-    fun withEnding(i: Instrument): String = if (i.last4.isEmpty()) full(i) else full(i) + " " + Format.last4(i.last4)
+    fun withEnding(i: Instrument): String = if (i.last4.isEmpty()) full(i) else full(i) + " " + Format.last4(ending(i))
 
     fun withEnding(id: InstrumentId): String = byId[id]?.let { withEnding(it) } ?: "This card"
 
@@ -103,7 +114,7 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
 
     /** Short name with the digits, for text with no glyph beside it: `Aurora Credit ending 4401`. */
     fun shortWithDigits(id: InstrumentId): String =
-        byId[id]?.let { i -> if (i.last4.isEmpty()) short(i) else short(i) + " " + Format.last4(i.last4) } ?: MISSING
+        byId[id]?.let { i -> if (i.last4.isEmpty()) short(i) else short(i) + " " + Format.last4(ending(i)) } ?: MISSING
 
     /** The shortest name that still tells cards apart beside their digits: `Aurora`, `Summit`, `Meridian` for a card with no name of its own. */
     fun tightName(i: Instrument): String {
@@ -115,7 +126,7 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
 
     /** `Aurora ··4401`, kept on one line. */
     fun tight(id: InstrumentId): String =
-        byId[id]?.let { listOf(tightName(it), Format.tightLast4(it.last4)).filter(String::isNotEmpty).joinToString("\u00A0") } ?: MISSING
+        byId[id]?.let { listOf(tightName(it), Format.tightLast4(ending(it))).filter(String::isNotEmpty).joinToString("\u00A0") } ?: MISSING
 
     /** The card has a name of its own: a product on the list, or a card name the user typed. */
     private fun named(i: Instrument): Boolean = product(i.productId) != null || !i.cardName.isNullOrBlank()
@@ -123,6 +134,8 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
     companion object {
         /** A card or account that is no longer on the phone, wherever a name is still asked for. */
         const val MISSING = "Card"
+
+        private const val SHOWN_DIGITS = 4
 
         /** Keeps "ending 4401" on one line when the name wraps. */
         fun keepEnding(name: String): String {

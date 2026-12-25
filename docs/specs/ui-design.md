@@ -534,7 +534,7 @@ shared fields `CardNameField`, `NetworkChoice`, `CreditLimitField` (`ui/cards/Ca
 width with an amount (Home, Spend). Next to a `CardGlyph` a name never repeats the digits. Text with no glyph beside it
 says "Northwind Aurora Credit ending 4401" (`Names.withEnding`); `keepEnding` keeps "ending 4401" on one line. Where space is
 tight (bill rows, the payments list, Spend's card chip) the tight form is used, "Aurora ··4401" (`Names.tight`,
-`Format.tightLast4`), and TalkBack still hears "ending 4401". No other spelling (`x4401`, `•• 4401`, `XX4401`) outside a
+`Format.tightLast4`), and TalkBack still hears "ending 4401". The digits are the last four, also for an account known by a longer ending; only accounts of one bank that share them show the whole ending (`Names.ending`, phone-data-model.md 8.7). No other spelling (`x4401`, `•• 4401`, `XX4401`) outside a
 bank's own message text; the engine's explanation strings are the exception ("Voice and wording"). Where a name shares one line
 with other text and may run short of room (Spend's transaction line, a breakdown row), the presenter supplies the name and the digits separately and the row draws them with `NameWithDigits` (`ui/design/NameDigits.kt`): the name
 ellipsizes, the digits never do. Spend's transaction line ("Travel · Harbor ··7720") uses `LeadNameDigits`: one

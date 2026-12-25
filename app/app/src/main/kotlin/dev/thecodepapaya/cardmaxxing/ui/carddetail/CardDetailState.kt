@@ -643,7 +643,7 @@ object CardDetailPresenter {
             recent = recent,
             kind = i.kind,
             catalogMissing = catalog == null,
-            last4 = i.last4,
+            last4 = names.ending(i),
             // The cards the list has since gained that could be this one come first, as on the "Now listed" row.
             picker = CardsPresenter.pickerRow(
                 i, catalog, instruments, today,

@@ -1,12 +1,19 @@
 package dev.thecodepapaya.cardmaxxing.data.repository
 
 import androidx.room3.withWriteTransaction
+import dev.thecodepapaya.cardmaxxing.core.domain.MaskedEndings
+import dev.thecodepapaya.cardmaxxing.core.domain.newInstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedEnding
 import dev.thecodepapaya.cardmaxxing.data.AppDatabase
+import dev.thecodepapaya.cardmaxxing.data.EventEntity
+import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
 import dev.thecodepapaya.cardmaxxing.data.toEntity
 import dev.thecodepapaya.cardmaxxing.data.toModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,8 +44,8 @@ sealed interface RekeyResult {
 }
 
 /**
- * Changes an instrument's issuer key, and merges two instruments when that makes their identities equal
- * (phone-data-model.md 8.7, "Merge"). Everything happens in one transaction: nothing the user entered and no event
+ * Changes an instrument's issuer key or an account's ending, and merges two instruments when they turn out to be one
+ * (phone-data-model.md 8.7, "Merge" and "One account, several endings"). Everything happens in one transaction: nothing the user entered and no event
  * is lost, and an instrument id that survives never changes.
  *
  * The balance anchors and billing cycle estimates it moves are caches; after a [RekeyResult.Merged] the caller should
@@ -50,6 +57,7 @@ class InstrumentMerger(private val db: AppDatabase) {
     private val manual = db.manualEntryDao()
     private val anchors = db.balanceAnchorDao()
     private val cycles = db.billingCycleEstimateDao()
+    private val rawSms = db.rawSmsDao()
 
     private val merges = MutableStateFlow<Map<InstrumentId, InstrumentId>>(emptyMap())
 
@@ -69,16 +77,91 @@ class InstrumentMerger(private val db: AppDatabase) {
         require(moving.issuerId == null || IssuerKeys.isLocal(moving.issuerId) || !IssuerKeys.isLocal(issuerId)) {
             "a catalog issuer is never replaced by a local key"
         }
-        val there = instruments.findByIdentity(issuerId, moving.toEntity().kind, moving.last4)?.toModel()
-        if (there == null) {
-            instruments.update(moving.copy(issuerId = issuerId, countedSenders = countedBy(moving)).toEntity())
-            return@withWriteTransaction RekeyResult.Rekeyed(moving.id)
+        val known = instruments.withIssuer(issuerId).map { it.toModel() }.filter { it.kind == moving.kind }
+        val result = when (val match = MaskedEndings.match(known, moving.last4)) {
+            is MaskedEndings.Match.Same -> merge(moving, match.instrument, issuerId)
+            is MaskedEndings.Match.Longer -> merge(moving, match.instrument, issuerId)
+            MaskedEndings.Match.None -> {
+                instruments.update(moving.copy(issuerId = issuerId, countedSenders = countedBy(moving)).toEntity())
+                RekeyResult.Rekeyed(moving.id)
+            }
         }
-        val survivor = survivorOf(moving, there)
-        val other = if (survivor.id == moving.id) there else moving
+        if (!moving.isCard) separateEndings(issuerId)
+        result
+    }
+
+    private suspend fun merge(a: Instrument, b: Instrument, issuerId: String): RekeyResult.Merged {
+        val survivor = survivorOf(a, b)
+        val other = if (survivor.id == a.id) b else a
         absorb(survivor, other, issuerId)
         merges.update { it + (other.id to survivor.id) }
-        RekeyResult.Merged(survivor.id, other.id)
+        return RekeyResult.Merged(survivor.id, other.id)
+    }
+
+    /** A message printed more digits of account [id]: [ending] replaces the shorter one it was known by. False when it is unknown. */
+    suspend fun lengthen(id: InstrumentId, ending: String): Boolean = db.withWriteTransaction {
+        val account = instruments.get(id.value)?.toModel() ?: return@withWriteTransaction false
+        require(!account.isCard && ending.endsWith(account.last4)) { "only a longer ending of the same account replaces one" }
+        instruments.update(account.copy(last4 = ending).toEntity()) == 1
+    }
+
+    /**
+     * 8.7, "One account, several endings": where accounts of [issuerId] share their last digits, a message that prints
+     * only those could be about any of them. Its events move from the account that had taken them to the account of just
+     * that ending, made here when there is none. What a message printed is read from its stored text; manual entries,
+     * and a message that cannot be told, stay. True when anything moved. Again, it changes nothing.
+     */
+    suspend fun separateEndings(issuerId: String): Boolean = db.withWriteTransaction {
+        val known = accountsOf(issuerId)
+        class Printed(val on: Instrument, val ending: String, val sms: RawSms, val events: List<EventEntity>)
+        val short = known.filter { a -> known.any { MaskedEndings.shareAnEnding(a.last4, it.last4) } }.flatMap { account ->
+            events.forInstrument(account.id.value).filter { it.source == EventSourceColumn.SMS }.groupBy { it.rawSmsId }.mapNotNull { (raw, of) ->
+                val sms = raw?.let { rawSms.get(it) }?.toModel() ?: return@mapNotNull null
+                PrintedEnding.of(sms.body, account.last4)?.takeIf { it != account.last4 }?.let { Printed(account, it, sms, of) }
+            }
+        }
+        var moved = false
+        // The longest first, and the oldest: a shorter ending may belong with the account a longer one gets.
+        for (p in short.sortedWith(compareBy({ -it.ending.length }, { it.sms.receivedAt }, { it.sms.id.value }))) {
+            val to = when (val match = MaskedEndings.match(accountsOf(issuerId), p.ending)) {
+                is MaskedEndings.Match.Same -> match.instrument
+                is MaskedEndings.Match.Longer -> match.instrument.also { lengthen(it.id, p.ending) }
+                MaskedEndings.Match.None -> p.on.copy(
+                    id = freeId(issuerId, p.ending), last4 = p.ending, nickname = null,
+                    discoveredAt = p.sms.receivedAt, discoveredFrom = p.sms.id, cardSince = null, statementDayOverride = null,
+                ).also { instruments.insert(it.toEntity()) }
+            }
+            if (to.id == p.on.id) continue
+            p.events.forEach { events.setInstrument(it.id, to.id.value, repoint(it.payloadJson, to.id.value)) }
+            moved = true
+        }
+        moved
+    }
+
+    /**
+     * Brings every stored account in line with 8.7, "One account, several endings": those an older version kept apart
+     * (1301 and 991301) become one, and what is ambiguous stands apart. True when anything changed; the caller then
+     * recomputes the caches. Again, it changes nothing.
+     */
+    suspend fun settleEndings(): Boolean = db.withWriteTransaction {
+        var changed = false
+        for (issuerId in instruments.getAll().map { it.toModel() }.filter { !it.isCard }.mapNotNull { it.issuerId }.distinct()) {
+            if (separateEndings(issuerId)) changed = true
+            while (true) {
+                val (short, long) = MaskedEndings.samePair(accountsOf(issuerId)) ?: break
+                merge(short, long, issuerId)
+                changed = true
+            }
+        }
+        changed
+    }
+
+    private suspend fun accountsOf(issuerId: String): List<Instrument> =
+        instruments.withIssuer(issuerId).map { it.toModel() }.filter { it.kind == InstrumentKind.BANK_ACCOUNT }
+
+    private suspend fun freeId(issuerId: String, ending: String): InstrumentId {
+        val base = newInstrumentId(issuerId, InstrumentKind.BANK_ACCOUNT, ending)
+        return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base#$it" }.first { instruments.get(it) == null }.let(::InstrumentId)
     }
 
     /**
@@ -87,7 +170,8 @@ class InstrumentMerger(private val db: AppDatabase) {
      */
     suspend fun rekeyIssuer(fromIssuerId: String, toIssuerId: String): List<RekeyResult> = db.withWriteTransaction {
         if (fromIssuerId == toIssuerId) return@withWriteTransaction emptyList()
-        instruments.withIssuer(fromIssuerId).map { rekey(InstrumentId(it.id), toIssuerId) }
+        // Longest endings first: an ending that could be two accounts' must find both there, not join the first.
+        instruments.withIssuer(fromIssuerId).sortedByDescending { it.last4.length }.map { rekey(InstrumentId(it.id), toIssuerId) }
     }
 
     /** The one with a product, else the older (by discovery time, then id, so the choice never depends on call order). */
@@ -123,8 +207,11 @@ class InstrumentMerger(private val db: AppDatabase) {
 
     private fun merged(survivor: Instrument, other: Instrument, issuerId: String): Instrument {
         val productId = survivor.productId ?: other.productId
+        // Under one key that goes on saying who reports it, nothing the user chose is not a choice.
+        val nobodyChosen = survivor.issuerId == issuerId && other.issuerId == issuerId && (survivor.countedSenders + other.countedSenders).isEmpty()
         return survivor.copy(
             issuerId = issuerId,
+            last4 = maxOf(survivor.last4, other.last4, compareBy { it.length }),
             productId = productId,
             nickname = survivor.nickname ?: other.nickname,
             discoveredAt = minOf(survivor.discoveredAt, other.discoveredAt),
@@ -139,7 +226,7 @@ class InstrumentMerger(private val db: AppDatabase) {
             creditLimit = survivor.creditLimit ?: other.creditLimit,
             dueDayOverride = survivor.dueDayOverride ?: other.dueDayOverride,
             declinedProductIds = (survivor.declinedProductIds + other.declinedProductIds).distinct(),
-            countedSenders = (countedBy(survivor) + countedBy(other)).distinct(),
+            countedSenders = if (nobodyChosen) emptyList() else (countedBy(survivor) + countedBy(other)).distinct(),
         )
     }
 

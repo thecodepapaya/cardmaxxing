@@ -239,7 +239,7 @@ data class Instrument(
     val kind: InstrumentKind,
     /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]). Null only in rows written before local keys existed. */
     @SerialName("issuer_id") val issuerId: String?,
-    /** Cards: the 4 digits of card_last4. Bank accounts: the 3 to 6 digits of account_suffix. */
+    /** Cards: the 4 digits of card_last4. Bank accounts: the longest ending seen, 3 to 6 digits of account_suffix (8.7, "One account, several endings"). */
     val last4: String,
     /** Catalog product the user mapped this card to. Always null for bank accounts. */
     @SerialName("product_id") val productId: String?,
@@ -1923,7 +1923,7 @@ After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN
 
 When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of the added or changed templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
 
-The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41), 5 with names, offers, payments told without a plain verb and amounts due (P41). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
+The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41), 4 with greetings, dispute lines and run-together sentences (P41), 5 with names, offers, payments told without a plain verb and amounts due (P41), 6 with accounts known by several endings (P42; a message that names no account can now find the issuer's only one). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
 
 ### 8.2 BalanceTracker rules
 
@@ -2111,15 +2111,30 @@ A structural parse is `parsedBy = STRUCTURAL` with no template id. A template th
 
 ### 8.7 Which card a message belongs to (P34, P36)
 
-Identity is still (issuer key, kind, last digits), and an instrument's id never changes once made. Three things can now differ between a card and the message about it: the card was added by hand under another issuer key, the sender has no catalog issuer, or a rule-based or model parse guessed credit for debit.
+Identity is still (issuer key, kind, last digits), where an account's last digits may be printed at several lengths ("One account, several endings" below), and an instrument's id never changes once made. Three things can now differ between a card and the message about it: the card was added by hand under another issuer key, the sender has no catalog issuer, or a rule-based or model parse guessed credit for debit.
 
 `InstrumentResolver.resolve`, for a message with issuer key K, kind k and digits d. Looking and creating are one transaction, shared with `addCard`, so the two can never make two cards of one identity:
 
-1. **Exact:** the instrument (K, k, d), hidden or not.
+1. **Same:** the instrument of (K, k) that d names by the rule below, hidden or not. For a card that is the one with exactly these 4 digits.
 2. **Other card kind, same issuer:** when the parse has no template (`templateId == null`) and k is a card kind, the one card (K, other card kind, d), if there is exactly one. Templates fix the funding source, so they never take this step.
-3. **Join:** the one instrument of kind k with digits d under another issuer key that this can only be (for a parse with no template, either card kind). When K is local, that is a card under any issuer key: a local key says nothing about the bank. When K is a catalog issuer, only a card whose bank is not known yet (issuer key local or absent): never another listed bank's, whether or not a message has reached it, so its product stays its own. Visible cards come first; when none of them qualifies, a hidden one is joined and stays hidden, so a card the user hid does not come back when its bank writes from another sender. More than one candidate: no join. Joining never changes a catalog issuer to a local one; when K is a catalog issuer the card joined takes K as its issuer key.
-4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false.
+3. **Join:** the one instrument of kind k that d names (by the same rule, within each issuer) under another issuer key that this can only be (for a parse with no template, either card kind). When K is local, that is a card under any issuer key: a local key says nothing about the bank. When K is a catalog issuer, only a card whose bank is not known yet (issuer key local or absent): never another listed bank's, whether or not a message has reached it, so its product stays its own. Visible cards come first; when none of them qualifies, a hidden one is joined and stays hidden, so a card the user hid does not come back when its bank writes from another sender. More than one candidate: no join. Joining never changes a catalog issuer to a local one; when K is a catalog issuer the card joined takes K as its issuer key.
+4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false. For an account, messages whose ending the new account makes ambiguous are then moved (below).
 5. **No digits in the message:** the issuer's only card of that kind, as before, except that a `sender:` issuer with one card seen in fewer than two messages is not "the only card" yet: the message queues with `INSTRUMENT_UNKNOWN`.
+
+**One account, several endings** (`MaskedEndings` in `core-domain`, P42). A bank prints one account as `XXXX1301` in one message and `XX991301` in the next. Mask characters and separators are never part of an ending; only its digits are.
+
+- **Rule.** Two endings under one issuer key and of one kind are the same instrument when one is a suffix of the other, unless the shorter is *ambiguous*: the longer endings known there that end in it are not all endings of one another (1301 beside 991301 and 881301).
+- **Which one.** An ending goes with the shortest longer ending that all the other longer ones end in; with none longer, it stands for itself. So the known endings alone decide who is who, never the order of the messages.
+- **At least 3 digits.** An ending under 3 digits identifies nothing (template-format.md 7.1 converts none). A run of 7 digits or more is still read as its last 4.
+- **Accounts only, in effect.** A card is always known by exactly 4 digits, printed longer or not, added by hand or found, so for cards the rule is equality, as before. A credit card, a debit card and an account never become one by it.
+- **The longest ending is kept.** A longer ending found later replaces `last4` in place; the id stays.
+- **An ambiguous ending is an account of its own.** Its messages count there: nothing is guessed, nothing is left out of a total and nothing is counted twice. When a new account makes an ending ambiguous that an existing one had taken, the events of the messages that print only that ending move to the account of its own, in the same transaction (it takes the bank name, counted senders and hidden state of the one they leave). What a message printed is read again from its raw text (`PrintedEnding`: the message's masked tails, else its digit runs); one that cannot be told stays. Manual entries stay where the user put them.
+- **Joining (step 3)** takes no account whose ending would then fit both d and another account of K.
+- **Shown** as the last 4 digits (3 when only 3 are known). Accounts of one bank with the same last 4 are shown with their whole ending (`Names.ending`).
+
+**Accounts stored apart before P42** are settled by `InstrumentMerger.settleEndings`, once per process start and before any message is read: it applies the two rules above to every issuer's accounts, moves what is ambiguous and merges what is one ("Merge" below). It is a step over the stored rows, not a re-parse and not a schema migration: `instruments` is user data that no rebuild clears, so re-reading the messages would leave the second row standing. Running it again changes nothing. A rebuild from raw SMS sends every message to the same account, because the same rule decides.
+
+**Known limit.** Two accounts of one bank, one only ever printed short and the other only ever printed longer, whose digits agree, are taken for one (about one pair in a thousand at 3 digits, one in ten thousand at 4). The user cannot split them. The same chance holds for joining (step 3): an unlisted sender's account can be taken for a listed bank's whose digits agree, and what that sender reports then counts nowhere ("Own reports").
 
 **Own reports** (`OwnReports`, P41). Any business can write about the user's card; only its bank knows what moved on it. Per card, every event from a message (spend, refund, payment received, fee, balance, bill, reminder) counts only when its sender is one of:
 
@@ -2151,8 +2166,9 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 | The user picks a product for a card whose issuer key is local | the card takes the product's issuer |
 | The user says which listed bank a card is from | the card takes that issuer |
 | The user types a bank for a `sender:` card | `bankName` only; the key stays, so later messages still find it |
+| Two accounts of one issuer have endings that are one (P42) | nothing but the ending: the longer one is kept |
 
-If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; `countedSenders` is what counted on either (a card's `sender:` key included, also when the key is rewritten in place); the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
+If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; `last4` is the longer ending; `countedSenders` is what counted on either (a card's `sender:` key included, also when the key is rewritten in place; still empty when both were and the key stays); the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
 
 A screen that shows a card merged away in the background moves to the card that was kept (`UiSource.movedCards`: ids merged away since the app started, to the id that holds the card now).
 

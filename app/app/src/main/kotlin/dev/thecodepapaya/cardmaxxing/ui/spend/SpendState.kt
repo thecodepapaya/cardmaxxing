@@ -389,7 +389,7 @@ object SpendPresenter {
                 PeriodChoice(p, p.label, windowLabel(pw.start, minOf(pw.end, today), today))
             },
             cardChoices = active.sortedBy { names.of(it) }.map {
-                CardChoice(it.id, Names.keepEnding(names.of(it)), it.last4, it.kind == InstrumentKind.BANK_ACCOUNT)
+                CardChoice(it.id, Names.keepEnding(names.of(it)), names.ending(it), it.kind == InstrumentKind.BANK_ACCOUNT)
             },
             categoryChoices = categoryChoices(catalogCategories, spendLike),
             cardLabel = selectedCard ?: "All cards",
@@ -413,13 +413,13 @@ object SpendPresenter {
      * a row can ellipsize the name and never the digits. */
     fun cardParts(names: Names, id: InstrumentId): Pair<String, String> {
         val i = names.instrument(id) ?: return "Card" to ""
-        return names.short(i) to Format.last4(i.last4)
+        return names.short(i) to Format.last4(names.ending(i))
     }
 
     /** [cardParts] where every payment repeats the card: "Harbor" and "··7720". */
     private fun tightParts(names: Names, id: InstrumentId): Pair<String, String> {
         val i = names.instrument(id) ?: return "Card" to ""
-        return names.tightName(i) to Format.tightLast4(i.last4)
+        return names.tightName(i) to Format.tightLast4(names.ending(i))
     }
 
     /**
