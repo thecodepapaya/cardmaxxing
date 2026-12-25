@@ -89,10 +89,15 @@ from scraper.discover.names import (
 )
 from scraper.discover.networks import (
     NetworkClaim,
+    NetworkLine,
+    OwnCard,
     PageLines,
+    merge_claims,
     network_lines,
+    own_page_networks,
     printed_names,
     quoted_network,
+    refused_quote,
     stated_networks,
     telling_names,
 )
@@ -135,6 +140,8 @@ class DiscoverStageResult(DiscoverResult):
                       card itself is kept
     renames           identity facts staged for a listed card printed under a new name
     networks_filled   candidates whose network was read from a stored page
+    networks_cleared  candidates whose network was taken back: the line that gave it
+                      no longer counts, or their own page states another
     variants          candidates minted for a further network of a card
     failed_pages      listing pages whose reading failed (model or unexpected error)
     unreadable_pages  listing pages whose text could not be read
@@ -151,6 +158,7 @@ class DiscoverStageResult(DiscoverResult):
     dropped_networks: int = 0
     renames: int = 0
     networks_filled: int = 0
+    networks_cleared: int = 0
     variants: int = 0
     failed_pages: int = 0
     unreadable_pages: int = 0
@@ -189,6 +197,7 @@ class _Counts:
     dropped_networks: int = 0
     renames: int = 0
     networks_filled: int = 0
+    networks_cleared: int = 0
     variants: int = 0
     failed_pages: int = 0
     unreadable_pages: int = 0
@@ -295,6 +304,7 @@ def discover_products(
         dropped_networks=counts.dropped_networks,
         renames=counts.renames,
         networks_filled=counts.networks_filled,
+        networks_cleared=counts.networks_cleared,
         variants=counts.variants,
         failed_pages=counts.failed_pages,
         unreadable_pages=counts.unreadable_pages,
@@ -1662,7 +1672,7 @@ def _read_issuer_networks(
     every_name = frozenset().union(*printed.values())
     own_names = {i: telling_names(names, issuer_names) for i, names in printed.items()}
     unknown = {c.id for c in cards if c.network is None}
-    read = []
+    read, texts = [], {}
     for src in sources:
         try:
             pages, _raw = _document_pages(conn, src["last_sha256"], src["format"])
@@ -1670,21 +1680,67 @@ def _read_issuer_networks(
             continue
         if lines := network_lines({p.number: p.text for p in pages}):
             read.append((src, lines))
+            texts[src["url"]] = pages
     on_pages = Counter(text for _, lines in read for text in {line.folded for line in lines})
     elsewhere = {text for text, n in on_pages.items() if n > 1}
+
+    def stated(src: dict[str, Any], lines: list[NetworkLine], card: CardProductRow, **kw: bool):
+        others = every_name - printed[card.id]
+        claims = stated_networks(
+            lines, own_names[card.id], others, elsewhere=elsewhere, issuer_names=issuer_names, **kw
+        )
+        if kw["own_page"]:
+            own = OwnCard.of((card.name, *card.aliases), others, src["url"], issuer_names)
+            more = own_page_networks(lines, own, others, issuer_names, elsewhere=elsewhere)
+            claims = merge_claims(claims, more)
+        return claims
+
+    keys = {
+        c.id: {variant_key(n, issuer_names) for n in (c.name, *c.aliases)} - {""} for c in cards
+    }
+    for card, evidence in _undecided_networks(conn, issuer.id, cards):
+        # The own page of a card is that of its variants too.
+        family = {
+            c.id
+            for c in cards
+            if c.id == card.id or (c.card_kind == card.card_kind and keys[c.id] & keys[card.id])
+        }
+        said: dict[bool, set[str]] = {True: set(), False: set()}
+        own_urls = set()
+        for src, lines in read:
+            own_page = src["role"] == "product" and src["card_product_id"] in family
+            if own_page:
+                own_urls.add(src["url"])
+            # As when the network was given: the card had none.
+            claims = stated(src, lines, card, own_page=own_page, network_known=False)
+            said[own_page] |= {c.network for c in claims}
+        if card.network in said[True] | said[False]:
+            continue
+        quote, url = evidence
+        page = [PageLines.of(p.number, p.text) for p in texts.get(url, ())]
+        refused = bool(quote) and refused_quote(quote, page)
+        # The card's own page names other networks only, and nothing better is recorded.
+        contradicted = bool(said[True]) and (not quote or url in own_urls)
+        if refused or contradicted:
+            _clear_network(conn, card.id)
+            unknown.add(card.id)
+            tally.networks_cleared += 1
+            log.info(
+                "discover.network_cleared",
+                extra={"card_product_id": card.id, "network": card.network, "quote": quote},
+            )
+
     for src, lines in read:
         writer = _PageWriter(conn, run, src, issuer, tally)
         for card in cards:
             if card.lifecycle == "rejected" or card.status != "active":
                 continue
-            claims = stated_networks(
-                lines,
-                own_names[card.id],
-                every_name - printed[card.id],
-                own_page=src["role"] == "product" and src["card_product_id"] == card.id,
-                network_known=card.id not in unknown,
-                elsewhere=elsewhere,
+            own_page = src["role"] == "product" and src["card_product_id"] == card.id
+            claims = stated(
+                src, lines, card, own_page=own_page, network_known=card.id not in unknown
             )
+            if not claims:
+                continue
             filled, _minted = writer.give_networks(card.id, claims)
             if filled:
                 unknown.discard(card.id)
@@ -1693,6 +1749,56 @@ def _read_issuer_networks(
                     "discover.network_filled",
                     extra={"card_product_id": card.id, "source_id": src["id"]},
                 )
+
+
+def _undecided_networks(
+    conn: psycopg.Connection, issuer_id: str, cards: Sequence[CardProductRow]
+) -> list[tuple[CardProductRow, tuple[str | None, str | None]]]:
+    """The candidates whose network the scraper gave and nobody has looked at yet, each
+    with the line and page recorded for it. Not one whose own name says its network, one
+    the owner gave a network (an `owner_review` ledger row that changes it) or one the
+    owner decided on."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT ON (p.id) p.id, f.value->>'network_quote' AS quote,
+               f.value->>'network_url' AS url
+          FROM card_products p
+          JOIN extracted_facts f ON f.entity_type = 'card_product' AND f.entity_id = p.id
+           AND f.field = %(field)s AND f.status IN ('staging', 'conflict')
+         WHERE p.issuer_id = %(issuer)s AND p.lifecycle = 'candidate' AND p.status = 'active'
+           AND p.network IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM extracted_facts d
+                            WHERE d.entity_type = 'card_product' AND d.entity_id = p.id
+                              AND d.field = %(field)s AND d.review_decision IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM change_ledger l
+                            WHERE l.reason = 'owner_review' AND l.entity_type = 'card_product'
+                              AND l.entity_id = p.id AND l.field = %(field)s
+                              AND l.old_value->>'network' IS DISTINCT FROM l.new_value->>'network')
+         ORDER BY p.id, f.id DESC
+        """,
+        {"field": IDENTITY_FIELD, "issuer": issuer_id},
+    ).fetchall()
+    evidence = {r["id"]: (r["quote"], r["url"]) for r in rows}
+    return [
+        (c, evidence[c.id])
+        for c in cards
+        if c.id in evidence and c.network not in networks_named(c.name)
+    ]
+
+
+def _clear_network(conn: psycopg.Connection, card_id: str) -> None:
+    """Take back a candidate's network: it waits on /discovered as "network unknown"."""
+    conn.execute(
+        "UPDATE card_products SET network = NULL WHERE id = %s AND lifecycle = 'candidate'",
+        (card_id,),
+    )
+    conn.execute(
+        "UPDATE extracted_facts SET value = value - 'network_quote' - 'network_url' || %s,"
+        " status_reason = coalesce(status_reason, %s)"
+        " WHERE entity_type = 'card_product' AND entity_id = %s AND field = %s"
+        "   AND status IN ('staging', 'conflict')",
+        (Jsonb({"network": None}), CONFLICT_DETAIL_NETWORK_UNKNOWN, card_id, IDENTITY_FIELD),
+    )
 
 
 def _harvest_links(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:

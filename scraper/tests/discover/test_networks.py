@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from psycopg.types.json import Jsonb
 
-from scraper.discover.names import variant_id, variant_key
+from scraper.discover.names import fold, variant_id, variant_key
 from scraper.discover.networks import (
+    OwnCard,
     network_lines,
+    own_page_networks,
     printed_names,
     stated_networks,
     telling_names,
@@ -413,3 +416,385 @@ def test_a_variant_of_a_possible_duplicate_waits_for_the_same_answer(world):
     }
     details = [c["detail"] for c in world.conflicts()]
     assert details == ["possible_duplicate_product: northwind-platinum-plus"] * 2
+
+
+# -- the card's own page (P79) --------------------------------------------------
+
+
+def own(*lines, name=NAME, url=URL, others=(GOLD,), shared=()):
+    names = printed_names(name, (), ISSUER)
+    other = frozenset().union(*(printed_names(o, (), ISSUER) for o in others)) - names
+    found = own_page_networks(
+        network_lines({1: "\n".join(lines)}),
+        OwnCard.of((name,), other, url, ISSUER),
+        other,
+        ISSUER,
+        elsewhere={fold(s) for s in shared},
+    )
+    return {c.network: c.quote for c in found}
+
+
+@pytest.mark.parametrize(
+    ("line", "networks"),
+    [
+        ("Fly in style with your Northwind Bank Platinum Mastercard Credit Card", ["mastercard"]),
+        ("Visa Platinum Credit Card", ["visa"]),
+        ("Pay by UPI with your Platinum Credit Card (RuPay variant)", ["rupay"]),
+        ("Priority access on Platinum Credit Card- VISA comes on request", ["visa"]),
+        ("Voucher offer on the new Visa Platinum Credit Card", ["visa"]),
+        # another card's name, longer at either end
+        ("Royale Visa Platinum Credit Card", []),
+        ("Signature Platinum Visa Credit Card", []),
+        ("Visa Platinum Plus Credit Card", []),
+        ("Visa Platinum Debit Card", []),
+        # near the name, not of the name
+        ("Platinum Credit Card Visa offers", []),
+        ("Platinum Credit Card holders get a digital RuPay Credit Card", []),
+        ("Link your Platinum RuPay virtual Credit Card", []),
+        ("There is no Visa Platinum Credit Card", []),
+        ("Platinum Credit Card is Verified by Visa", []),
+    ],
+)
+def test_a_network_inside_the_cards_name(line, networks):
+    assert own(line) == dict.fromkeys(networks, line)
+
+
+def test_a_menu_line_with_a_one_word_name_is_not_this_card():
+    line = "Visa Platinum Credit Card"
+    assert own(line, shared=[line]) == {}
+    two = "Visa Platinum Plus Credit Card"
+    name = "Northwind Platinum Plus Credit Card (Discontinued)"
+    assert own(two, name=name, shared=[two]) == {"visa": two}
+
+
+def test_a_remark_after_card_is_dropped_unless_that_is_another_card():
+    line = "Visa Trader First Debit Card"
+    kw = {"name": "Trader First Debit Card (Harbour Account)"}
+    assert own(line, **kw) == {"visa": line}
+    assert own(line, **kw, others=("Trader First Debit Card",)) == {}
+
+
+def test_master_before_a_tier_is_mastercard():
+    assert own("Master World Zenith", name="Master World Zenith") == {
+        "mastercard": "Master World Zenith"
+    }
+    assert own("Master the art of saving", name="Master Saver Card") == {}
+    assert own("First Kite Black on Visa", name="First Kite") == {}
+
+
+def test_the_words_of_the_pages_own_address():
+    url = f"https://{HOST}/cards/visa-harbour-debit-card.html"
+    kw = {"name": "Harbour Signature Debit Card", "url": url}
+    line = "Visa Harbour Debit Card Features"
+    assert own(line, **kw) == {"visa": line}
+    # The address alone states nothing: the page has to print it.
+    assert own("Harbour Debit Card", "Visa Payment Passkey", **kw) == {}
+    # An address that names no card.
+    assert own("RuPay Credit Card", url=f"https://{HOST}/cards/rupay-credit-card") == {}
+
+
+def test_a_spec_row():
+    row = "Card Platform | Visa/ Mastercard"
+    # The same row on every debit card's page is still this card's.
+    assert own(row, shared=[row]) == {"visa": row, "mastercard": row}
+    assert own("Card Type: RuPay Select") == {"rupay": "Card Type: RuPay Select"}
+    # A page that compares cards.
+    assert own("Card Type | Visa | RuPay") == {}
+    assert own("Card Type | Visa", "Card Type | RuPay") == {}
+    assert own("Card Type | Visa Gold Credit Card") == {}
+    assert own("Offers | Visa") == {}
+
+
+@pytest.mark.parametrize(
+    ("line", "networks"),
+    [
+        ("Your card is offered on Visa Network", ["visa"]),
+        ("A. Domestic Lounge Access \u2013 VISA / RuPay Card", ["visa", "rupay"]),
+        ("8 lounge visits a year (VISA) and 6 visits a year (Mastercard)", ["visa", "mastercard"]),
+        (
+            "Your Platinum Credit Card is accepted at all shops that accept Mastercard",
+            ["mastercard"],
+        ),
+        # adverts, menus, programmes and other subjects
+        ("(This card is currently Lifetime Free on the Visa Network)", []),
+        # What Visa or Mastercard offers its holders hints at a network, no more.
+        ("Available VISA/MasterCard offers on Platinum Credit Card", []),
+        ("Visa Infinite Benefits", []),
+        ("Enjoy Mastercard World Platform benefits, such as golf", []),
+        ("Tap to pay is available only on RuPay variant.", []),
+        ("Use your credit card globally to make payments across the Visa network.", []),
+        # a card nobody listed yet
+        ("Harbour Credit Card is offered on Visa Network", []),
+        ("Lounge Access \u2013 RuPay Card", []),
+        ("2 visits for Gold (Visa) and 4 visits for World (Mastercard)", []),
+        ("Lounge visits by card: 2 visits on cards (Visa), 4 visits (RuPay)", []),
+        ("Go local with RuPay Credit Card and enjoy awesome rewards", []),
+        ("Only Northwind Credit Cards powered by RuPay can be linked on UPI", []),
+        ("The digital card is offered on RuPay Network", []),
+        ("Gold Credit Card is offered on Visa Network", []),
+        ("Get airport lounge with VISA airport lounge offer", []),
+        ("Lounges affiliated with Mastercard, 2 visits a quarter", []),
+        ("Available VISA offers", []),
+        ("Can be used at ATMs that show the Diners Club logo", []),
+        ("Your Platinum Credit Card is accepted at all shops that accept Diners", []),
+        ("Accepted at all shops that accept Mastercard", []),
+        ("Visa Signature cardholders can enjoy 15% off", []),
+        ("Purchase benefits | Visa and passport help", []),
+    ],
+)
+def test_sentences_that_can_only_be_about_the_card_of_the_page(line, networks):
+    assert own(line) == dict.fromkeys(networks, line)
+    # A line another page of the bank prints too is a menu, a tile or a notice.
+    if networks:
+        assert own(line, shared=[line]) == {}
+
+
+def test_an_acceptance_line_counts_only_when_the_page_names_no_other_network():
+    line = "Your Platinum Credit Card is accepted at all shops that accept Mastercard"
+    assert own(line, "Verified by Visa") == {"mastercard": line}
+    assert own(line, "Visa concierge") == {}
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Harbour Credit Card",  # a tile of a card the catalog does not know
+        "Recommended Products",
+        "Compare our credit cards",
+        "You may also like",
+    ],
+)
+def test_a_line_under_another_cards_title_is_not_this_cards(title):
+    lounge = "8 visits a year (VISA) and 6 visits a year (Mastercard)"
+    for line in ("Card Type | Visa", lounge, "Your card is offered on Visa Network"):
+        assert own(line)
+        assert own(title, "Free golf", line) == {}
+        # The card's own title closes the tile.
+        assert own(title, "Eligibility for your Platinum Credit Card", line) == own(line)
+    choice = "Available on Visa and RuPay"
+    assert stated(title, choice, own_page=True) == {}
+    named = "Visa Platinum Credit Card"
+    assert own(title, named) == {"visa": named}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "10% off with Visa. Platinum Credit Card holders get more",
+        "Offers on Visa, Platinum Credit Card fees and more",
+        "Gold Credit Card (Visa) or your Platinum Credit Card",
+        "Home | Visa | Platinum Credit Card",
+        "Gold Credit Card - Visa | Platinum Credit Card",
+        "We accept Visa, Mastercard, RuPay. Platinum Credit Card holders save",
+        "Is there a Visa Platinum Credit Card?",
+        "Upgrade from a Visa Platinum Credit Card",
+    ],
+)
+def test_a_network_beside_the_name_in_another_phrase_is_not_the_cards(line):
+    assert own(line) == {}
+
+
+def test_brands_that_contain_a_networks_name():
+    line = "Money Master Credit Card"
+    assert own(line, name="Northwind Money Master Credit Card") == {}
+    assert own("Quiz Master Gold Credit Card", name="Quiz Master Gold Credit Card") == {}
+    line = "Happy Diners Credit Card"
+    assert own(line, name="Northwind Happy Diners Credit Card") == {}
+    assert stated("Diners save 20% with the Platinum Credit Card") == {}
+    line = "Platinum Credit Card on the Diners Club network"
+    assert stated(line) == {"diners": line}
+    assert stated("Platinum Credit Card on Visa and Diners") != {}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The Platinum Credit Card is a Visa Platinum card.",
+        "The Platinum Credit Card has no annual fee. It is a lifetime-free Visa card.",
+        "Platinum Credit Card runs on Visa",
+    ],
+)
+def test_what_a_card_is_states_its_network(line):
+    assert stated(line) == {"visa": line}
+
+
+def test_a_spec_rows_value_is_networks_only():
+    assert own("Network | Visa offers and more") == {}
+    assert own("Card Type | Visa and passport help") == {}
+    row = "Card Platform | Mastercard / Rupay (for NRO accounts)"
+    assert own(row) == {"mastercard": row, "rupay": row}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "An exchange rate is applied by the networks (VISA / MasterCard / RuPay)",
+        "Merchant codes are defined by networks e.g. Visa, MasterCard",
+        "Payment options: Visa, Mastercard, RuPay",
+        "Choose from our range of Visa and RuPay cards",
+        "Is it available on Visa and RuPay?",
+    ],
+)
+def test_a_line_about_networks_in_general_is_no_choice_of_this_card(line):
+    assert stated(line, own_page=True) == {}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "I have a Visa Infinite card, can I move to the Platinum Credit Card?",
+        "Unlike a Visa card, the Platinum Credit Card has no fee",
+        "Upgrade from your Visa card to the Platinum Credit Card",
+        "Sign up your Platinum Credit Card for Verified by Visa",
+        "10% off with Visa. Platinum Credit Card holders get more",
+        "10% off with Visa cards on top of the Platinum Credit Card",
+        "Platinum Credit Card holders can also apply for a RuPay card",
+        "Link a RuPay credit card to UPI or use your Platinum Credit Card",
+        "Pay your Platinum Credit Card bill through Visa Money Transfer",
+        "The exchange rate for the Platinum Credit Card is set by Visa or Mastercard",
+        "Home > Visa > Platinum Credit Card",
+        "Home | Visa | Platinum Credit Card",
+    ],
+)
+def test_a_line_that_prints_the_name_may_still_be_about_something_else(line):
+    assert stated(line) == {} and own(line) == {}
+
+
+def test_a_sentence_of_a_paragraph_that_names_the_card():
+    filler = "Travel is a pleasure when everything is taken care of for you. " * 5
+    said = "Your Platinum Mastercard Credit Card opens doors."
+    assert own(filler + said) == {"mastercard": said}
+    about = "The Platinum Credit Card runs on Visa."
+    assert stated(filler + about) == {"visa": about}
+    assert stated(filler + "It runs on Visa. The Platinum Credit Card is free.") == {}
+    assert stated(filler + "The Platinum Credit Card is accepted by Visa merchants.") == {}
+
+
+def test_acceptance_marks_do_not_make_a_second_network():
+    line = "Issued under RuPay Select variant"
+    atm = "Works at ATM terminals displaying the Diners Club International logo"
+    assert stated(line, atm, own_page=True) == {"rupay": line}
+
+
+def test_a_companion_card_and_a_security_programme_are_not_the_cards_network():
+    assert stated("Opt for the digital RuPay variant of the Platinum Credit Card") == {}
+    assert stated("Sign up your Platinum Credit Card for Verified by Visa") == {}
+
+
+def test_offered_on_beats_a_question_about_another_card():
+    line = "Platinum Credit Card is offered on Mastercard Network"
+    ask = "I have a Visa Infinite card, can I move to the Platinum Credit Card?"
+    assert stated(ask, line, own_page=True) == {"mastercard": line}
+
+
+def test_stored_own_pages_are_read_again_by_these_rules_without_the_model(world):
+    old_candidate(world)
+    (src,) = world.rows("SELECT * FROM sources WHERE role = 'product'")
+    row = "Card Platform | Visa/ RuPay"
+    world.serve(src["id"], html("Platinum", row, title="Platinum"))
+    result = world.discover()
+    assert (result.calls, result.networks_filled, result.variants) == (0, 1, 1)
+    assert networks(world) == {
+        BASE: ("visa", "candidate"),
+        f"{BASE}-rupay": ("rupay", "candidate"),
+    }
+    fact = next(f for f in world.facts() if f["entity_id"] == BASE)
+    assert fact["value"]["network_quote"] == row and fact["value"]["network_url"] == URL
+    rows, facts = world.products(), world.facts()
+    world.next_night()
+    result = world.discover()
+    assert (result.calls, result.networks_filled, result.variants) == (0, 0, 0)
+    assert (world.products(), world.facts()) == (rows, facts)
+
+
+# -- a network taken back (P79) ---------------------------------------------------
+
+QUESTION = "I have a Visa Infinite card, can I move to the Platinum Credit Card?"
+SETTLED = "Platinum Credit Card is offered on Mastercard Network"
+
+
+def given(world, *lines, quote=QUESTION, url=URL):
+    """A candidate that got Visa from `quote`, its own page now printing `lines`."""
+    old_candidate(world)
+    (src,) = world.rows("SELECT * FROM sources WHERE role = 'product'")
+    evidence = {"network": "visa"}
+    if quote:
+        evidence |= {"network_quote": quote, "network_url": url}
+    world.conn.execute("UPDATE card_products SET network = 'visa' WHERE id = %s", (BASE,))
+    world.conn.execute(
+        "UPDATE extracted_facts SET value = value || %s, status_reason = NULL WHERE entity_id = %s",
+        (Jsonb(evidence), BASE),
+    )
+    world.conn.commit()
+    world.serve(src["id"], html("Platinum", *lines, title="Platinum"))
+
+
+def settles(world):
+    rows, facts = world.products(), world.facts()
+    world.next_night()
+    result = world.discover()
+    assert (result.networks_filled, result.networks_cleared, result.variants) == (0, 0, 0)
+    assert (world.products(), world.facts()) == (rows, facts)
+
+
+@pytest.mark.parametrize("quote", [QUESTION, "Platinum Credit Card is Verified by Visa"])
+def test_a_network_from_a_line_that_no_longer_counts_is_taken_back(world, quote):
+    given(world, quote, quote=quote)
+    result = world.discover()
+    assert (result.calls, result.networks_cleared, result.networks_filled) == (0, 1, 0)
+    assert networks(world) == {BASE: (None, "candidate")}
+    (fact,) = world.facts()
+    assert fact["status_reason"] == "network_unknown" and fact["value"]["network"] is None
+    assert not {"network_quote", "network_url"} & set(fact["value"])
+    settles(world)
+
+
+@pytest.mark.parametrize("quote", [QUESTION, None])
+def test_the_line_that_settles_it_gives_the_right_network_the_same_night(world, quote):
+    given(world, QUESTION, SETTLED, quote=quote)
+    result = world.discover()
+    assert (result.networks_cleared, result.networks_filled, result.variants) == (1, 1, 0)
+    assert networks(world) == {BASE: ("mastercard", "candidate")}
+    (fact,) = world.facts()
+    assert fact["value"]["network_quote"] == SETTLED and fact["status_reason"] is None
+    settles(world)
+
+
+def test_a_network_is_kept_while_nothing_speaks_against_its_evidence(world):
+    # The line is gone from the page, or was never recorded: the page changed.
+    given(world, "Lounge visits", quote="Comes on Visa")
+    assert world.discover().networks_cleared == 0
+    assert networks(world) == {BASE: ("visa", "candidate")}
+
+
+def test_a_network_given_as_the_only_one_of_the_page_stays(world):
+    # That rule asks for a card with no network; the check must not forget it.
+    line = "Issued under the Visa Signature variant"
+    given(world, line, quote=line)
+    assert world.discover().networks_cleared == 0
+    settles(world)
+
+
+def test_what_the_owner_set_or_decided_is_never_taken_back(world):
+    given(world, QUESTION, SETTLED)
+    world.conn.execute(
+        "INSERT INTO change_ledger (night, change_kind, reason, entity_type, entity_id, field,"
+        " old_value, new_value, note) VALUES (current_date, 'owner_confirmed', 'owner_review',"
+        " 'card_product', %s, 'identity', %s, %s, 'set by the owner')",
+        (BASE, Jsonb({"network": None}), Jsonb({"network": "visa"})),
+    )
+    world.conn.commit()
+    assert world.discover().networks_cleared == 0
+    assert networks(world)[BASE] == ("visa", "candidate")
+
+
+def test_a_confirmed_card_keeps_its_network(world):
+    given(world, QUESTION, SETTLED)
+    world.conn.execute(
+        "UPDATE extracted_facts SET review_decision = 'approved', reviewed_at = now()"
+        " WHERE entity_id = %s",
+        (BASE,),
+    )
+    world.conn.commit()
+    assert world.discover().networks_cleared == 0
+    assert networks(world)[BASE] == ("visa", "candidate")
