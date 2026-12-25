@@ -8,6 +8,8 @@
 #      (same rows, same versions, same created_at/updated_at: nothing changed);
 #   4. row counts match the inputs, every seed file is recorded as seed:<name>, and the
 #      same load through the psql path (PSQL=...) gives the same rows.
+#   5. a source whose URL moved (0312): a database holding the old URL ends with the same
+#      row under the new URL, from 0312 alone and from a full reload.
 # The container is removed on exit. Needs Docker and uv.
 #
 #   db/seeds/verify.sh                       postgres:19-alpine (deploy's image)
@@ -160,4 +162,42 @@ if ! diff -u "$work/url" "$work/psql" > "$work/diff2"; then
     exit 1
 fi
 echo "verify.sh: psql path loads the same rows"
+
+# Moved source URLs (lounges/sources.json former_urls, 0312): a database that still holds the
+# old URL, as production did, gets the new one on the same row, from 0312 alone (the API
+# applies only new files) and from a full reload (0200 moves it before its inserts).
+moves="$(cd "$here" && python3 - <<'EOF'
+import json
+for m in json.load(open("lounges/sources.json"))["lists"]:
+    for old in m.get("former_urls", []):
+        print(old, m["url"])
+EOF
+)"
+if [[ -n "$moves" ]]; then
+    # The move itself touches the row's updated_at (as it should); everything else must match.
+    dump seeds_psql | norm > "$work/moved-before"
+    put_back() {
+        while read -r old new; do
+            [[ "$(psql_db seeds_psql -At -c "UPDATE sources SET url = '$old' WHERE url = '$new' RETURNING 1")" == 1 ]] \
+                || { echo "verify.sh: FAIL no sources row for $new" >&2; exit 1; }
+        done <<< "$moves"
+    }
+    same_as_before() {
+        dump seeds_psql | norm > "$work/moved-after"
+        if ! diff -u "$work/moved-before" "$work/moved-after" > "$work/diff3"; then
+            head -40 "$work/diff3" >&2
+            echo "verify.sh: FAIL $1" >&2
+            exit 1
+        fi
+    }
+    put_back
+    psql_db seeds_psql -f - < "$here/0312_moved_source_urls.sql"
+    same_as_before "0312 did not move the old URL onto the same row"
+    psql_db seeds_psql -f - < "$here/0312_moved_source_urls.sql"
+    same_as_before "0312 applied twice changed the database"
+    put_back
+    PSQL="docker exec -i $name psql -U postgres -d seeds_psql" SEEDS_SKIP_CHECK=1 "$here/load.sh" --migrate >/dev/null
+    same_as_before "a full reload over the old URL made a second row or left the old URL"
+    echo "verify.sh: moved source URLs keep their row ($(wc -l <<< "$moves" | tr -d ' ') moved; 0312 alone, twice, and a full reload)"
+fi
 echo "verify.sh: OK"

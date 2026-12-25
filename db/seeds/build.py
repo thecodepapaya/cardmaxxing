@@ -8,7 +8,8 @@ Layout (db/seeds/README.md): the hand-edited inputs live in per-topic subdirecto
 and every loader applies only the top-level NNNN_*.sql files, in lexical order:
 
     01xx  catalog/   -> 0100..0140_catalog_*.sql (incl. 0101 D85, 0102 D86 categories) (catalog/seedtool.py, needs jsonschema)
-    02xx  lounges/   -> 0200_lounges.sql, 0210_lounge_seed_documents.sql (lounges/build_seed.py)
+    02xx  lounges/   -> 0200_lounges.sql, 0210_lounge_seed_documents.sql, and
+                        0312_moved_source_urls.sql (lounges/build_seed.py)
     03xx  templates/, templates-more/banks/, templates-more/cards/
                      -> 0300_sms_senders_templates.sql (this file)
           issuers/   -> 0310_issuer_registry.sql (issuers/registry.py: the issuer registry,

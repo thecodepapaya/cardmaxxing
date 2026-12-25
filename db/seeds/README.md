@@ -16,8 +16,9 @@ The SQL that loaders apply sits at the top level and is generated. The hand-edit
 | `0300_sms_senders_templates.sql` | `templates/` (`senders.json`, `library/*.json`), `templates-more/banks/` and `templates-more/cards/` (`senders.json`, `templates/*.json`) | `build.py` |
 | `0310_issuer_registry.sql` | `issuers/registry.json`, `issuers/rbi_bankwise.csv` | `build.py` (`issuers/registry.py`) |
 | `0311_blocked_sources_inactive.sql` | `catalog/catalog_seed.json` (sources with `url_status` `blocked`) | `build.py` (`issuers/registry.py`) |
+| `0312_moved_source_urls.sql` | `lounges/sources.json` (each list's `former_urls`) | `lounges/build_seed.py` |
 
-The order matters: the lounge seed needs the catalog's lounge programmes and sources, `0210` needs the sources of both and migration `0003`, the SMS seed needs the catalog's issuers, and `0310` and `0311` come after every file that creates an issuer or a source (and need migration `0006`).
+The order matters: the lounge seed needs the catalog's lounge programmes and sources, `0210` needs the sources of both and migration `0003`, the SMS seed needs the catalog's issuers, and `0310` and `0311` come after every file that creates an issuer or a source (and need migration `0006`). `0312` gives a source whose document moved host its new URL on the same row; `0200` starts with the same statements, so a fresh database and a full reload never see the old URL.
 
 The issuer registry (`0310`) lists issuers and their card listing pages, never cards: the hand-typed card and source files (`0120`, `0140`) are closed, and new cards come from the scraper's discover stage (decisions.md P37). A listing page that did not answer when it was added is seeded inactive.
 
@@ -56,5 +57,5 @@ The same files reach the database through every other path, unchanged:
 
 1. Edit the inputs in the topic directory and run that topic's checker (see its README).
 2. `python3 db/seeds/build.py`, then `db/seeds/verify.sh`.
-3. The API applies a seed file only once. Once a database has applied a file, a change to it reaches that database only through `db/seeds/load.sh` or a new numbered file (next free: `0312_...sql`). Pick a number that keeps the dependency order above.
+3. The API applies a seed file only once. Once a database has applied a file, a change to it reaches that database only through `db/seeds/load.sh` or a new numbered file (next free: `0313_...sql`). Pick a number that keeps the dependency order above.
    - Spend categories do this already: a category in `catalog_seed.json` with `"added_by": "D85"` goes into `0101_catalog_spend_categories_d85.sql`, and one with `"added_by": "D86"` into `0102_catalog_spend_categories_d86.sql`, not `0100`. To add more later, give them a new `added_by`, add its file to `CATEGORY_FILES` in `catalog/seedtool.py` (e.g. `0103_...`), and never move a category between files. `api/internal/platform` `TestMigrateRepoSeedsReachAnAlreadySeededDatabase` proves an already-seeded database gets the `0101` and `0102` rows.

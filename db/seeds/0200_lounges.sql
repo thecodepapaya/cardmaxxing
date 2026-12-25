@@ -13,6 +13,13 @@
 -- 0210_lounge_seed_documents.sql), or when the scraper publishes lounge_listing facts
 -- from the sources below and the lounges stage attaches them to these rows.
 
+-- Documents that moved to another host keep their sources row (also 0312, for
+-- databases that applied this file before the move).
+UPDATE sources
+   SET url = 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09'
+ WHERE url = 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09'
+   AND NOT EXISTS (SELECT 1 FROM sources n WHERE n.url = 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09');
+
 -- Needs db/seeds/catalog applied first: its lounge programmes and source documents.
 DO $$
 BEGIN
@@ -47,7 +54,7 @@ FROM (VALUES
     ('https://www.sbicard.com/sbi-card-en/assets/docs/pdf/personal/cards/railway-lounge-programme-faq.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'sbi-card-irctc-railway-lounges', 'SBI Card: Railway Lounge Programme FAQ (IRCTC SBI Platinum Card on RuPay). Read 2026-12-23, sha256 4b004b77134ef2326af558c4ee413732d7fc52a246f6da05e2c0446ba039de01, primary. Seeded by db/seeds/lounges.'),
     ('https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'rbl-irctc-executive-lounges', 'RBL Bank: IRCTC Executive Lounge list. Read 2026-12-23, sha256 91d7e8bcdfa3c3894b9b5e7ca2e6a9df289d7c69d5208b69221026a6779d5dfd, primary. Seeded by db/seeds/lounges.'),
     ('https://media.bobcard.co.in/media/ur3maxhv/rupay-irctc-bobcard-lounge-program.pdf', 1, 'issuer_document', 'pdf', 'weekly', 'bobcard-irctc-railway-lounges', 'BOBCARD: RuPay IRCTC BOBCARD lounge program. Read 2026-12-23, sha256 8c0e31b47d6b4177625ed502f1a1a875ed0947754581f013cc7379cf8876356a, primary. Seeded by db/seeds/lounges.'),
-    ('https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 3, 'lounge_programme_page', 'html', 'weekly', 'au-railway', 'DreamFolks partner lounges page linked as ''All cards (Railways)'' from AU Small Finance Bank''s railway lounge programme PDF. Read 2026-12-23, sha256 9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a, primary. Seeded by db/seeds/lounges.')
+    ('https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 3, 'lounge_programme_page', 'html', 'weekly', 'au-railway', 'DreamFolks partner lounges page linked as ''All cards (Railways)'' from AU Small Finance Bank''s railway lounge programme PDF. Read 2026-12-23, sha256 9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a, primary. Seeded by db/seeds/lounges.')
 ) AS v(url, tier, source_type, format, cadence, programme_id, description)
 WHERE NOT EXISTS (SELECT 1 FROM sources s WHERE s.url = v.url)
 ON CONFLICT DO NOTHING;
@@ -287,7 +294,7 @@ FROM (VALUES
     ('bom-t2-travel-club', 'visa-india-domestic-lounges', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Travel Club', 'BOM', 'Terminal 2', 'travel club', 'exact'),
     ('bpl-pf1-the-stuti-luxury-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'The Stuti Luxury Lounge', 'BPL', 'Platform 1', 'the stuti luxury lounge', 'exact'),
     ('brc-pf1-inej-digital-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'INEJ Digital Lounge', 'BRC', 'Platform 1', 'inej digital lounge', 'exact'),
-    ('bsb-pf1-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'BSB', 'Platform 1', 'irctc executive lounge', 'exact'),
+    ('bsb-pf1-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'BSB', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('bsb-pf1-irctc-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'IRCTC Executive Lounge', 'BSB', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('bsb-pf1-irctc-executive-lounge', 'rbl-irctc-executive-lounges', 'https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 'IRCTC Executive Lounge', 'BSB', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('bynr-pf1-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'Executive Lounge', 'BYNR', 'Platform 1', 'executive lounge', 'exact'),
@@ -350,7 +357,7 @@ FROM (VALUES
     ('dib-t1-saptagiri-restaurant', 'icici-domestic-airport', 'https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf', 'Saptagiri Restaurant', 'DIB', 'Terminal 1', 'saptagiri restaurant', 'exact'),
     ('dib-x-primus-lounge', 'visa-india-domestic-lounges-scb', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Primus Lounge', 'DIB', 'NA', 'primus lounge', 'exact'),
     ('dib-x-primus-lounge', 'visa-india-domestic-lounges', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Primus Lounge', 'DIB', 'NA', 'primus lounge', 'exact'),
-    ('dli-pf5-irctc-lounge', 'au-railway', 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Lounge', 'DLI', 'Platform 5', 'irctc lounge', 'exact'),
+    ('dli-pf5-irctc-lounge', 'au-railway', 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Lounge', 'DLI', 'Platform 5', 'irctc lounge', 'exact'),
     ('dli-pf5-irctc-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'IRCTC Lounge', 'DLI', 'Platform 5', 'irctc lounge', 'exact'),
     ('dli-pf5-irctc-lounge', 'rbl-irctc-executive-lounges', 'https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 'IRCTC Lounge', 'DLI', 'Platform 5', 'irctc lounge', 'exact'),
     ('dwk-pf1-executive-lounge-and-tfc', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'Executive Lounge and TFC', 'DWK', 'Platform 1', 'executive lounge and tfc', 'exact'),
@@ -426,7 +433,7 @@ FROM (VALUES
     ('jdh-x-premium-lounge', 'icici-domestic-airport', 'https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf', 'Premium Lounge', 'JDH', 'Terminal 1', 'premium lounge', 'exact'),
     ('jdh-x-premium-lounge', 'visa-india-domestic-lounges-scb', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Premium Lounge', 'JDH', 'Main Terminal', 'premium lounge', 'exact'),
     ('jdh-x-premium-lounge', 'visa-india-domestic-lounges', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Premium Lounge', 'JDH', 'Main Terminal', 'premium lounge', 'exact'),
-    ('jp-pf1-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'JP', 'Platform 1', 'irctc executive lounge', 'exact'),
+    ('jp-pf1-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'JP', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('jp-pf1-irctc-executive-lounge', 'bobcard-irctc-railway-lounges', 'https://media.bobcard.co.in/media/ur3maxhv/rupay-irctc-bobcard-lounge-program.pdf', 'IRCTC Executive Lounge', 'JP', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('jp-pf1-irctc-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'IRCTC Executive Lounge', 'JP', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('jp-pf1-irctc-executive-lounge', 'rbl-irctc-executive-lounges', 'https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 'IRCTC Executive Lounge', 'JP', 'Platform 1', 'irctc executive lounge', 'exact'),
@@ -457,10 +464,10 @@ FROM (VALUES
     ('maa-t4-travel-club-lounge-t4-terminal', 'visa-india-domestic-lounges-scb', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Travel Club Lounge - T4 Terminal', 'MAA', 'T4', 'travel club lounge t4 terminal', 'exact'),
     ('maa-t4-travel-club-lounge-t4-terminal', 'visa-india-domestic-lounges', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'Travel Club Lounge - T4 Terminal', 'MAA', 'Terminal 4', 'travel club lounge t4 terminal', 'exact'),
     ('mao-pf1-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'Executive Lounge', 'MAO', 'Platform 1', 'executive lounge', 'exact'),
-    ('mas-x-executive-lounge', 'au-railway', 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'Executive Lounge', 'MAS', 'Platform 6 -7', 'executive lounge', 'exact'),
+    ('mas-x-executive-lounge', 'au-railway', 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'Executive Lounge', 'MAS', 'Platform 6 -7', 'executive lounge', 'exact'),
     ('mas-x-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'Executive Lounge', 'MAS', 'Platform 6 -7', 'executive lounge', 'exact'),
     ('mas-x-executive-lounge', 'rbl-irctc-executive-lounges', 'https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 'Executive Lounge', 'MAS', 'Platform 6 -7', 'executive lounge', 'exact'),
-    ('mdu-pf1-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'MDU', 'Platform 1', 'irctc executive lounge', 'exact'),
+    ('mdu-pf1-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'MDU', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('mdu-pf1-irctc-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'IRCTC Executive Lounge', 'MDU', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('mdu-pf1-irctc-executive-lounge', 'rbl-irctc-executive-lounges', 'https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 'IRCTC Executive Lounge', 'MDU', 'Platform 1', 'irctc executive lounge', 'exact'),
     ('mdu-pf1-irctc-executive-lounge', 'sbi-card-irctc-railway-lounges', 'https://www.sbicard.com/sbi-card-en/assets/docs/pdf/personal/cards/railway-lounge-programme-faq.pdf', 'Executive lounge', 'MDU', 'Madurai Railway Junction, Railway Junction Road, Madurai Main', 'executive lounge', 'manual'),
@@ -495,7 +502,7 @@ FROM (VALUES
     ('rpr-t1-the-airr-lounge', 'icici-domestic-airport', 'https://www.icici.bank.in/content/dam/icicibank/india/managed-assets/revamp-page-images/docs/pdf/domestic_consolidated_lounge_list-1.pdf', 'Airr Lounge', 'RPR', 'Terminal 1', 'airr lounge', 'manual'),
     ('rpr-t1-the-airr-lounge', 'visa-india-domestic-lounges', 'https://www.visa.co.in/content/dam/VCOM/regional/ap/india/global-elements/documents/in-participating-airport-lounges.pdf', 'The Airr Lounge', 'RPR', 'Terminal 1', 'the airr lounge', 'exact'),
     ('sdah-pf1-irctc-executive-lounge', 'bobcard-irctc-railway-lounges', 'https://media.bobcard.co.in/media/ur3maxhv/rupay-irctc-bobcard-lounge-program.pdf', 'IRCTC Executive Lounge', 'SDAH', 'Platform 1', 'irctc executive lounge', 'exact'),
-    ('sdah-pf8-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'SDAH', 'Platform 8', 'irctc executive lounge', 'exact'),
+    ('sdah-pf8-irctc-executive-lounge', 'au-railway', 'https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', 'IRCTC Executive Lounge', 'SDAH', 'Platform 8', 'irctc executive lounge', 'exact'),
     ('sdah-pf8-irctc-executive-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'IRCTC Executive Lounge', 'SDAH', 'Platform 8', 'irctc executive lounge', 'exact'),
     ('sdah-pf8-irctc-executive-lounge', 'rbl-irctc-executive-lounges', 'https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', 'IRCTC Executive Lounge', 'SDAH', 'Platform 8', 'irctc executive lounge', 'exact'),
     ('sta-pf1-namah-ac-waiting-lounge', 'icici-railway', 'https://www.icici.bank.in/content/dam/icicibank/icici-assets/personal-banking/railway-lounge-programme.pdf', 'Namah AC Waiting Lounge', 'STA', 'Platform 1', 'namah ac waiting lounge', 'exact'),

@@ -13,7 +13,7 @@
 INSERT INTO seed_documents (source_id, document_sha256, retrieved_at)
 SELECT s.id, v.document_sha256, v.retrieved_at
 FROM (VALUES
-    ('https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', '9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a', TIMESTAMPTZ '2026-12-23 00:00:00+05:30'),
+    ('https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09', '9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a', TIMESTAMPTZ '2026-12-23 00:00:00+05:30'),
     ('https://media.bobcard.co.in/media/ur3maxhv/rupay-irctc-bobcard-lounge-program.pdf', '8c0e31b47d6b4177625ed502f1a1a875ed0947754581f013cc7379cf8876356a', TIMESTAMPTZ '2026-12-23 00:00:00+05:30'),
     ('https://webassets.rbl.bank.in/document/credit-cards/irctc-executive-lounge-list.pdf', '91d7e8bcdfa3c3894b9b5e7ca2e6a9df289d7c69d5208b69221026a6779d5dfd', TIMESTAMPTZ '2026-12-23 00:00:00+05:30'),
     ('https://www.axis.bank.in/docs/default-source/default-document-library/axis-bank-airport-lounge-access-program.pdf', '4e8240f10b28f1b9360382edc93fe8348ba38fc7db85008b61c7c8f1d338712f', TIMESTAMPTZ '2026-12-23 00:00:00+05:30'),

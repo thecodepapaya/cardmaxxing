@@ -227,6 +227,50 @@ class RealDataTest(unittest.TestCase):
         self.assertEqual(bs.SQL_OUT.read_text(encoding="utf-8"), bs.render_sql(self.ds))
         self.assertEqual((HERE / "merged-lounges.csv").read_text(encoding="utf-8"), bs.render_csv(self.ds))
         self.assertEqual(bs.DOCS_SQL_OUT.read_text(encoding="utf-8"), bs.render_documents_sql(self.ds))
+        self.assertEqual(bs.MOVED_SQL_OUT.read_text(encoding="utf-8"), bs.render_moved_sql(self.ds))
+
+    def test_a_moved_document_keeps_its_row(self):
+        moves = bs.moved_urls(self.ds.lists)
+        self.assertEqual([(o.split("/")[2], n.split("/")[2]) for o, n in moves],
+                         [("info.dreamfolks.in", "info.dreamfolks.com")])
+        old, new = moves[0]
+        self.assertEqual(old.split("/", 3)[3], new.split("/", 3)[3], "only the host changes")
+        moved = bs.render_moved_sql(self.ds)
+        seed = bs.render_sql(self.ds)
+        statement = bs.render_moves(moves)
+        # The same statement in the new file (for a database that applied 0200 already) and
+        # at the start of 0200 (for load.sh, which applies every file again).
+        self.assertIn(statement, moved)
+        self.assertLess(seed.index(statement), seed.index("INSERT INTO"))
+        # It changes the URL only, of the old row only, and never onto an existing row.
+        self.assertEqual(statement.count("UPDATE sources\n   SET url = "), 1)
+        self.assertNotRegex(statement, r"(?i)\b(insert|delete|active|tier|source_type)\b")
+        self.assertIn(f" WHERE url = '{old}'\n   AND NOT EXISTS (SELECT 1 FROM sources n WHERE n.url = '{new}');",
+                      statement)
+        self.assertNotRegex(moved, r"(?im)^\s*(BEGIN|COMMIT)\b")
+        # No other statement names the old URL: nothing would create the old row again.
+        for sql in (seed.replace(statement, ""), bs.render_documents_sql(self.ds)):
+            self.assertNotIn(old, sql)
+
+    def test_former_urls_are_validated(self):
+        def lists(**over):
+            doc = json.loads((HERE / "sources.json").read_text(encoding="utf-8"))
+            owned = next(m for m in doc["lists"] if m.get("source_owner", "lounges") == "lounges")
+            owned.pop("former_urls", None)
+            return doc, owned
+        for label, change in [
+            ("not a list", lambda d, m: m.update(former_urls="https://old.example/")),
+            ("not http", lambda d, m: m.update(former_urls=["ftp://old.example/"])),
+            ("a current url", lambda d, m: m.update(former_urls=[d["lists"][-1]["url"]])),
+            ("catalog owned", lambda d, m: next(x for x in d["lists"] if x.get("source_owner") == "catalog")
+             .update(former_urls=["https://old.example/"])),
+        ]:
+            doc, owned = lists()
+            change(doc, owned)
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(label):
+                (Path(tmp) / "sources.json").write_text(json.dumps(doc), encoding="utf-8")
+                with self.assertRaises(bs.SeedError):
+                    bs.load_sources(Path(tmp))
 
     def test_every_list_document_is_recorded_once(self):
         sql = bs.render_documents_sql(self.ds)

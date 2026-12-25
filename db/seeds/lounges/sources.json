@@ -190,14 +190,15 @@
       "file": "lists/au-railway-dreamfolks.csv",
       "programme_id": "au-railway",
       "title": "DreamFolks partner lounges page linked as 'All cards (Railways)' from AU Small Finance Bank's railway lounge programme PDF",
-      "url": "https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09",
+      "url": "https://info.dreamfolks.com/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09",
+      "former_urls": ["https://info.dreamfolks.in/partner-lounges?filter=QXAxaXdab1gvQWRXTE5KRWNXMkNNUT09&service_id=VEhLUGxiZUJ2TkN3OUgyNlJxZUhSQT09"],
       "source_type": "lounge_programme_page",
       "format": "html",
       "retrieved_on": "2026-12-23",
       "document_sha256": "9b895995a3881371c6e39eed125e2e64117e5e42f4d3c330d80f31941e23287a",
       "effective_from": null,
       "verification": "primary",
-      "note": "The lounge list of AU's railway programme: AU's own PDF (https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf, dated 04 October 2024, sha256 85c728e632cb9adac992545fabf8237c6d1878a6d3ff5c51b2da976afc632504) links to this DreamFolks page instead of listing lounges. Nine outlets; the three Asansol outlets are marked Non-Operational and are not loaded (GAPS.md)."
+      "note": "The lounge list of AU's railway programme: AU's own PDF (https://www.au.bank.in/pdf/ixigo-railway-lounge.pdf, dated 04 October 2024, sha256 85c728e632cb9adac992545fabf8237c6d1878a6d3ff5c51b2da976afc632504) links to this DreamFolks page instead of listing lounges. Nine outlets; the three Asansol outlets are marked Non-Operational and are not loaded (GAPS.md). Read on 2026-12-23 at info.dreamfolks.in, which since answers 301 to info.dreamfolks.com for the page and for robots.txt (checked 2026-12-25, same nine outlets); the scraper follows no redirect off a source's own host, so the URL is the .com one and 0312 moves the row."
     }
   ],
   "external_programmes": [

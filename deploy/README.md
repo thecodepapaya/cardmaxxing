@@ -261,6 +261,12 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   ```
 
   **After the first nightly run with this version,** run the first query: any of the hand-typed sources (`origin = 'seed'`) can now be `disallowed`, because earlier versions did not read `robots.txt`.
+- **Sources a bank's robots.txt keeps us from.** Expected on that first night (checked 2026-12-25 from a developer's machine; list: [db/seeds/GAPS.md](../db/seeds/GAPS.md#sources-a-banks-robotstxt-keeps-us-from)):
+  - 8 hand-typed PDF sources go `disallowed` and inactive: 6 on `www.icici.bank.in` (its `robots.txt` says `Disallow: *.pdf`) and 2 on `www.hsbc.bank.in` (`Disallow: /*.pdf$`).
+  - On `/runs` that night's `stats.fetch` shows `disallowed: 8`; later nights show 0, because the sources are off. The query above lists them.
+  - Their published facts stay in the snapshot but are no longer refreshed: a change in those PDFs goes unseen. Turning one on switches it off again the same night.
+  - The scraper is not to work around `robots.txt`. What to do about these sources is the owner's decision (decisions.md Q26).
+  - Separately, `www.axis.bank.in/robots.txt` answers with a redirect loop (301 to `/error`, again and again), so it cannot be read: that host is left alone every night (3 hand-typed sources and 2 listing pages), named in `stats.fetch.robots_unreadable`, with no state on the sources. Not fixed.
 - **Noticing failure (no external services):** `make status` exits 1 and says why. It checks:
   - db and api health;
   - the API's `/status`, which is `stale` when the catalog has not been proven current within `STATUS_MAX_SNAPSHOT_AGE` (default 36h) and `failed` when the last run failed;
