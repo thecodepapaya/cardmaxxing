@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://thecodepapaya.dev/cardmaxxing/specs/data-pack/manifest.schema.json",
   "title": "Data pack manifest, format 1",
-  "description": "The manifest (the root), the signed file that carries it ($defs/signed_pack) and the JSON parts no other schema owns ($defs/bank_senders, $defs/templates, $defs/merchant_rules, $defs/mcc). $defs/mcc_list is the shape of mcc_include and mcc_exclude on a catalog benefit rule, and $defs/not_earned that of not_earned on a catalog product (data-pack.md 9). Semantics: data-pack.md. This is what a writer may write. A reader ignores properties and entries of the manifest it does not know (data-pack.md 4), and nothing else.",
+  "description": "The manifest (the root), the signed file that carries it ($defs/signed_pack) and the JSON parts no other schema owns ($defs/bank_senders, $defs/templates, $defs/merchant_rules, $defs/mcc). Semantics: data-pack.md. This is what a writer may write. A reader ignores properties and entries of the manifest it does not know (data-pack.md 4), and nothing else.",
   "type": "object",
   "additionalProperties": false,
   "required": ["created_at", "format", "parts", "version"],
@@ -107,26 +107,6 @@
     "words": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "category_key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
     "mcc_code": { "type": "string", "pattern": "^[0-9]{4}$" },
-    "mcc_list": {
-      "description": "Codes as the cited document prints them: one code, or a range with both ends, the lower first. Ascending as text.",
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[0-9]{4}(-[0-9]{4})?$" }
-    },
-    "not_earned": {
-      "description": "What the card as a whole earns nothing on (D107). At least one of the two lists has an item. In the catalog `citations` (catalog.schema.json $defs/citations) is a third, required property.",
-      "type": "object",
-      "required": ["categories", "mcc"],
-      "properties": {
-        "categories": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/category_key" }, "description": "Ascending." },
-        "mcc": { "anyOf": [{ "$ref": "#/$defs/mcc_list" }, { "type": "array", "maxItems": 0 }] }
-      },
-      "anyOf": [
-        { "properties": { "categories": { "minItems": 1 } } },
-        { "properties": { "mcc": { "minItems": 1 } } }
-      ]
-    },
     "mcc": {
       "description": "Part mcc, format 1: merchant category codes with our short name and our spend category (D106).",
       "type": "object",
@@ -164,6 +144,18 @@
               "category": { "$ref": "#/$defs/mcc_category" },
               "main": { "$ref": "#/$defs/mcc_main" }
             }
+          }
+        },
+        "core": {
+          "type": "object",
+          "description": "Optional (D109). Category to the codes that together stand for all of it. Each is an entry of codes with that category; ascending.",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/category_key" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/mcc_code" }
           }
         }
       }

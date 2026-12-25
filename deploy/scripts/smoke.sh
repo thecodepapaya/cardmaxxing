@@ -245,6 +245,8 @@ SECRETS_DIR="$WORK/secrets-bee" ENV_FILE="$WORK/bee.env" deploy/scripts/init-sec
 SCRAPINGBEE_KEY_FILE="$(sed -n 's/^SCRAPINGBEE_KEY_FILE=//p' "$WORK/bee.env")"; export SCRAPINGBEE_KEY_FILE
 out="$(bee_key)"; unset SCRAPINGBEE_KEY_FILE
 [ "$out" = "key=bee-smoke-key" ] && ! grep -q bee-smoke-key "$WORK/bee.log" && pass "an installed ScrapingBee key reaches the scraper and is not printed" || fail "installed scrapingbee key: $out"
+n="$("${DC[@]}" --profile jobs run --rm --no-deps -T --entrypoint python scraper -c 'from scraper.extract.mcc import load_table; print(len(load_table().codes))' 2>/dev/null || true)"
+[ "${n:-0}" -gt 100 ] && pass "the scraper image has the merchant code table ($n codes)" || fail "merchant code table in the scraper image: '$n'"
 m="$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$("${DC[@]}" ps -q api)")"
 case "$m" in *snapshot_signing_key*) fail "signing key mounted into the api ($m)";; *) pass "signing key not mounted into the api (mounts: $m)";; esac
 envs="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${DC[@]}" ps -q api)" "$("${DC[@]}" ps -q db)")"

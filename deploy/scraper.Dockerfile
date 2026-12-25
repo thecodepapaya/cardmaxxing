@@ -29,8 +29,13 @@ LABEL org.opencontainers.image.title="cardmaxxing-scraper" \
 RUN useradd --system --uid 10001 --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin scraper
 WORKDIR /app/scraper
 COPY --from=build /app/scraper /app/scraper
+# The committed parts of the data pack (docs/specs/data-pack.md); extract reads mcc.json.
+COPY data/pack /app/data/pack
 ENV PATH="/app/scraper/.venv/bin:$PATH" \
+    PACK_DIR=/app/data/pack \
     PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# extract refuses to run without the merchant code table: fail the build instead.
+RUN python -c "from scraper.extract.mcc import load_table; load_table()"
 USER 10001:10001
 ENTRYPOINT ["scraper"]
 CMD ["run"]

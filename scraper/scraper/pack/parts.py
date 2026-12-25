@@ -112,6 +112,12 @@ def _mcc(doc: dict[str, Any]) -> list[str]:
     for entry in (*doc["codes"], *doc["ranges"]):
         if entry["main"] and entry["category"] is None:
             problems.append(f"{entry.get('code', entry.get('from'))} is main without a category")
+    category_of = {c["code"]: c["category"] for c in doc["codes"]}
+    for category, core in doc.get("core", {}).items():
+        problems += _ascending(core, f"core codes of {category}")
+        other = [c for c in core if category_of.get(c) != category]
+        if other:
+            problems.append(f"core codes of {category} are not codes of that category: {other}")
     return problems
 
 
@@ -204,7 +210,8 @@ def _cross_problems(docs: Mapping[str, Any]) -> list[str]:
     rules = docs["merchant_rules"]
     used = {
         "merchant_rules": {e["category"] for e in (*rules["merchants"], *rules["keywords"])},
-        "mcc": {e["category"] for e in (*docs["mcc"]["codes"], *docs["mcc"]["ranges"])},
+        "mcc": {e["category"] for e in (*docs["mcc"]["codes"], *docs["mcc"]["ranges"])}
+        | set(docs["mcc"].get("core", {})),
     }
     for name, values in used.items():
         unknown = sorted(values - categories - {None})

@@ -184,6 +184,7 @@
             "annual_paise": { "$ref": "#/$defs/paise" }
           }
         },
+        "not_earned": { "$ref": "#/$defs/not_earned" },
         "status": { "enum": ["active", "discontinued"] },
         "aliases": {
           "description": "Other names the product is known by, for the mapping picker search.",
@@ -192,6 +193,33 @@
         },
         "citations": { "$ref": "#/$defs/citations" }
       }
+    },
+    "mcc_list": {
+      "description": "Merchant category codes as the cited document prints them: one code, or a range with both ends, the lower first. Ascending as text.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[0-9]{4}(-[0-9]{4})?$" }
+    },
+    "not_earned": {
+      "description": "What the card as a whole earns nothing on (D107). At least one of the two lists has an item. For display.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["categories", "mcc", "citations"],
+      "properties": {
+        "categories": {
+          "description": "Ascending.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/key" }
+        },
+        "mcc": { "anyOf": [{ "$ref": "#/$defs/mcc_list" }, { "type": "array", "maxItems": 0 }] },
+        "citations": { "$ref": "#/$defs/citations" }
+      },
+      "anyOf": [
+        { "properties": { "categories": { "minItems": 1 } } },
+        { "properties": { "mcc": { "minItems": 1 } } }
+      ]
     },
     "spend_category": {
       "type": "object",
@@ -327,6 +355,14 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/key" }
+        },
+        "mcc_include": {
+          "description": "Codes the cited document names as earning or counting. For display; absent when there are none.",
+          "$ref": "#/$defs/mcc_list"
+        },
+        "mcc_exclude": {
+          "description": "Codes the cited document names as not earning or not counting. For display; absent when there are none.",
+          "$ref": "#/$defs/mcc_list"
         },
         "upi_spend_counts": {
           "description": "Whether spend on the UPI rail counts toward the gate or earn.",

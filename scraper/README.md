@@ -69,8 +69,9 @@ A benefit rule must say what the cardholder gets: a rate, a number of uses, or a
 | `scraper/core/log.py` | JSON logging to stderr |
 | `scraper/core/cli.py` | The `scraper` command |
 | `scraper/fetch`, `discover`, `extract`, `reconcile`, `publish`, `lounges` | The stages |
-| `scraper/pack` | The data pack (docs/specs/data-pack.md): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. No stage uses it yet |
-| `scraper/publish/released.py` | A mirror of the checks the released app v0.1.0 runs on a snapshot. Never edit it to make a build pass; the fixture `docs/specs/fixtures/catalog/known-product-snapshot.json` (a card known by name only) must keep passing it |
+| `scraper/pack` | The data pack (docs/specs/data-pack.md): canonical JSON, checks of its parts, manifest, signature, the bundle in `data/pack/`. Of its parts only `mcc.json` is used by a stage yet (extract) |
+| `scraper/extract/mcc.py` | Merchant category codes: reads `data/pack/mcc.json` (`PACK_DIR`), checks codes against quotes, maps them to spend categories (data-pack.md 9) |
+| `scraper/core/codes.py` | Where a merchant code stands in a quote (not an amount or a phone number), and the cuts of a long quote that show every code |
 
 ## Commands
 

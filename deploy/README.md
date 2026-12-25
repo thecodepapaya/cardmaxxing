@@ -29,7 +29,7 @@ To run the backend on your own machine for the emulator, use the separate dev st
 | `deploy/docker-compose.yml` | The production stack |
 | `deploy/.env.example` → `deploy/.env` | Non-secret settings: hostnames, NPM network, key id, limits. It holds no secrets. |
 | `deploy/secrets/` | One file per secret: `postgres_password`, `app_token`, `openrouter_api_key`, `review_password`, `snapshot_signing_key`, created by `init-secrets.sh`; and, optional and put there by you, `scrapingbee_api_key`. Gitignored. |
-| `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. |
+| `deploy/api.Dockerfile`, `deploy/scraper.Dockerfile` | Images. The build context is the repo root, filtered by the root `.dockerignore` allowlist. The scraper's holds `data/pack` too (`PACK_DIR`): extract needs the merchant code table in it. |
 | `deploy/bundle.Dockerfile` | The `deploy` image: `compose.yaml`, `Makefile` and `deploy/` of one commit, which `deploy.sh` unpacks on the VM. Its own allowlist is next to it. |
 | `deploy/scripts/` | `bootstrap-vm.sh`, `init-secrets.sh`, `deploy.sh` (switch images, roll back on failure), `nightly.sh`, `backup.sh`, `restore.sh`, `status.sh`, `gen-signing-key.sh`, `smoke.sh` and `smoke-deploy.sh` (local only) |
 | `deploy/systemd/` | `cardmaxxing-nightly` (scraper and backup) and `cardmaxxing-deploy` (new images every 5 minutes), each a `.service` and a `.timer` |

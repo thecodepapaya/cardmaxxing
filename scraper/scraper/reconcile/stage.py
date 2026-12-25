@@ -13,13 +13,15 @@ A leftover fact from a document that is no longer its source's current one
 'document_superseded'``, so it cannot compete with the newer document. Then:
 
 0. status_reason carries ``unknown_category: ...`` (the document names a spend
-   category no spend_categories key fits, D86) -> ``conflict``
+   category no spend_categories key fits, D86, or a merchant code the table cannot
+   place, D106) -> ``conflict``
    (``needs_review``, detail = the ``unknown_category: ...`` text), so the
    owner sees the terms; with an unverified citation as well, kind
    ``citation_not_found`` with the same text in the detail. Checked before
    the unchanged rule, so such a fact never auto-publishes and is never
    quietly rejected as unchanged.
-1. citation not verified -> ``conflict`` (``citation_not_found``).
+1. citation not verified -> ``conflict`` (``citation_not_found``; the detail names the
+   merchant codes when it is they that stand in no quote).
 2. same value and same dates as the published fact covering that period ->
    ``rejected`` with ``status_reason = 'unchanged'``. When only the wording
    differs (``benefits.WORDING_FIELDS``) a tier 2 or 3 fact is ``rejected`` with
@@ -37,7 +39,9 @@ A leftover fact from a document that is no longer its source's current one
    ``duplicate_benefit``). So does a new version of a published series that would
    be a second quota series of its product and type (``benefits.quota_clash``).
 4. tier 1 -> stays ``staging``: it publishes tonight, even when it changes a
-   published value.
+   published value. One exception (D109): a card's ``not_earned`` from another source than
+   the published one, or than one publishing before it tonight, that leaves out a category
+   or code of it -> ``conflict`` (``needs_review``, detail starting ``shorter_list``).
 5. tier 2 or 3 -> ``conflict``, kind by comparison with the published fact P
    for that period (``lower_tier_disagrees`` when P has more authority,
    ``higher_tier_disagrees`` when less, ``same_tier_disagrees`` when equal,
@@ -68,12 +72,14 @@ current value: it reaches publish, which stores it as a dated successor.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 import psycopg
 
+from scraper.core.codes import covers
 from scraper.core.db import fetch_all, transaction
 from scraper.core.log import get_logger
 from scraper.core.models import IDENTITY_FIELD, ExtractedFactRow, ReconcileResult, Run
@@ -85,6 +91,8 @@ log = get_logger(__name__)
 
 # status_reason of a rule fact held back, or taken back, as a second copy of a benefit.
 DUPLICATE_BENEFIT = "duplicate_benefit"
+# First word of the conflict detail of a not_earned that would drop part of the list.
+SHORTER_LIST = "shorter_list"
 UNCHANGED = "unchanged"
 WORDING_ONLY = "wording_only"
 # First word of the conflict detail of every identity fact (the review page keeps these
@@ -100,7 +108,9 @@ FACT_COLUMNS = (
 )
 
 
-# extract writes 'unknown_category: ...' last in status_reason (extract/stage.py).
+# extract writes 'citation_not_found: <why>' first and 'unknown_category: ...' last in
+# status_reason (extract/stage.py). A <why> about codes names them.
+_CODES_NOT_QUOTED_RE = re.compile(r"MCC [\d, -]+ not in the quote")
 _UNKNOWN_CATEGORY_RE = re.compile(r"(?:^|; )(unknown_category: .*)\Z", re.DOTALL)
 
 
@@ -113,6 +123,12 @@ def unknown_category_detail(status_reason: str | None) -> str | None:
     """The 'unknown_category: ...' part of a staged fact's status_reason, if any."""
     m = _UNKNOWN_CATEGORY_RE.search(status_reason or "")
     return m.group(1) if m else None
+
+
+def citation_detail(status_reason: str | None) -> str:
+    """The conflict detail of a fact whose citation does not hold."""
+    m = _CODES_NOT_QUOTED_RE.search(status_reason or "")
+    return m.group(0) if m else "quote not found in document"
 
 
 @dataclass(frozen=True)
@@ -222,12 +238,12 @@ def decide(
                     "conflict",
                     "citation_not_found",
                     None,
-                    f"quote not found in document; {unmapped}",
+                    f"{citation_detail(f.status_reason)}; {unmapped}",
                 )
             continue
         if not f.citation_verified:
             verdicts[f.id] = Verdict(
-                "conflict", "citation_not_found", None, "quote not found in document"
+                "conflict", "citation_not_found", None, citation_detail(f.status_reason)
             )
             continue
         p = covering_published(f, published.get(_key(f), []), night)
@@ -272,6 +288,8 @@ def decide(
     _drop_repeats(live, verdicts, night)
     _hold_duplicate_benefits(live, rules, verdicts, night, categories)
 
+    _hold_shorter_lists(facts, published, verdicts, night)
+
     # Steps 4 and 5.
     for f in facts:
         if f.id in verdicts:
@@ -306,6 +324,43 @@ def decide(
                 f"differs from published tier {p.tier} fact {p.id}",
             )
     return verdicts
+
+
+def left_out(new: Mapping[str, Any], old: Mapping[str, Any]) -> list[str]:
+    """What the ``not_earned`` value ``old`` names and ``new`` does not."""
+    codes = [f"MCC {i}" for i in old["mcc"] if not covers(new["mcc"], i)]
+    return [*(c for c in old["categories"] if c not in new["categories"]), *codes]
+
+
+def _hold_shorter_lists(
+    facts: list[ExtractedFactRow],
+    published: dict[tuple[str, str, str], list[ExtractedFactRow]],
+    verdicts: dict[int, Verdict],
+    night: date,
+) -> None:
+    """Hold a tier 1 ``not_earned`` that would drop what another source says (D109).
+
+    A bank lists its exclusions in several documents, and one that names fewer does not
+    take the others back. The same source read again does: that is the bank's change."""
+    coming: list[ExtractedFactRow] = []
+    # In the order publish takes them: of two, the later one replaces the earlier.
+    for f in sorted(facts, key=lambda f: (f.effective_from or date.min, f.id)):
+        if f.field != "not_earned" or f.tier != 1 or f.id in verdicts:
+            continue
+        before = [o for o in coming if _key(o) == _key(f) and facts_overlap(o, f)]
+        current = before[-1] if before else covering_published(f, published.get(_key(f), []), night)
+        if current is not None and current.source_id != f.source_id:
+            missing = left_out(f.value, current.value)
+            if missing:
+                verdicts[f.id] = Verdict(
+                    "conflict",
+                    "needs_review",
+                    current.id,
+                    f"{SHORTER_LIST}: leaves out {', '.join(missing)}, which fact {current.id}"
+                    " from another source names",
+                )
+                continue
+        coming.append(f)
 
 
 def _decide_identity(

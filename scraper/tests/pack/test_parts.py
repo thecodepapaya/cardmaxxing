@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from scraper.pack import PARTS, PackError, canonical, check_pack, check_part
+from scraper.pack.parts import _cross_problems
 
 REPO = Path(__file__).resolve().parents[3]
 FIXTURE = REPO / "docs" / "specs" / "fixtures" / "pack" / "parts"
@@ -121,6 +122,18 @@ CASES = {
     ),
     "a range backwards": ("mcc", lambda d: d["ranges"][0].update(to="2000"), "backwards"),
     "main without a category": ("mcc", lambda d: d["codes"][-1].update(main=True), "is main"),
+    "a core category the catalog lacks": (
+        "mcc",
+        lambda d: d.update(
+            codes=[
+                {"code": c, "name": "Yacht", "category": "yachts", "main": False}
+                for c in ("0001", "0002")
+            ],
+            ranges=[],
+            core={"yachts": ["0001", "0002"]},
+        ),
+        "catalog lacks: ['yachts']",
+    ),
     "a long name": ("mcc", lambda d: d["codes"][0].update(name="x" * 41), "schema"),
     "a new mcc property": ("mcc", lambda d: d.update(more=1), "schema"),
     "a category the catalog lacks": (
@@ -183,6 +196,48 @@ def test_a_generated_part_must_be_canonical(name):
 )
 def test_bad_header_files(raw):
     assert "sender_headers" in refused_with("sender_headers", None, raw=raw)
+
+
+def mcc_table(core: dict[str, list[str]]) -> bytes:
+    codes = [("8211", "education"), ("8220", "education"), ("8999", None), ("9311", "tax")]
+    return canonical(
+        {
+            "format": 1,
+            "codes": [
+                {"code": c, "name": "Shop", "category": category, "main": False}
+                for c, category in codes
+            ],
+            "ranges": [],
+            "core": core,
+        }
+    )
+
+
+def test_core_codes_of_a_category():
+    assert check_part("mcc", mcc_table({"education": ["8211", "8220"]}))["core"]
+
+
+@pytest.mark.parametrize(
+    ("codes", "message"),
+    [
+        (["8220", "8211"], "core codes of education are not ascending"),
+        (["8211", "9311"], "not codes of that category: ['9311']"),
+        (["8211", "8999"], "not codes of that category: ['8999']"),
+        (["8211", "8212"], "not codes of that category: ['8212']"),
+    ],
+)
+def test_core_codes_that_do_not_stand_for_the_category(codes, message):
+    with pytest.raises(PackError) as error:
+        check_part("mcc", mcc_table({"education": codes}))
+    assert message in str(error.value)
+
+
+def test_a_core_category_counts_as_used():
+    """Also when no entry has it, which `check_part` refuses first."""
+    docs = {n: check_part(n, raw) for n, raw in fixture_parts().items()}
+    assert _cross_problems(docs) == []
+    docs["mcc"] = {**docs["mcc"], "core": {"yachts": []}}
+    assert _cross_problems(docs) == ["mcc: categories the catalog lacks: ['yachts']"]
 
 
 def test_a_header_in_both_sender_parts():

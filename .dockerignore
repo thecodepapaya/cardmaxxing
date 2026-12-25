@@ -10,6 +10,7 @@
 !scraper/uv.lock
 !scraper/README.md
 !scraper/scraper/
+!data/pack/
 
 # Re-exclude junk inside the allowed directories.
 **/__pycache__

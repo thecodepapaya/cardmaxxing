@@ -21,14 +21,32 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any, Literal, Protocol
 
-# Shown to the user, never computed with (but see ``stated_numbers``). For a lounge
+# Shown to the user, never computed with (but see ``stated_numbers``). Merchant codes are
+# too: extract has already put the categories they stand for in the lists. For a lounge
 # listing the entity id already carries the normalised name, terminal and zone, so
 # their spelling is wording too.
 WORDING_FIELDS: dict[str, tuple[str, ...]] = {
-    "benefit_rule": ("title", "reward_description"),
+    "benefit_rule": (
+        "title",
+        "reward_description",
+        "mcc_include",
+        "mcc_exclude",
+        "mcc_quote",
+        "mcc_categories",
+    ),
+    "card_product": (
+        "mcc",
+        "mcc_quote",
+        "mcc_categories",
+    ),  # of not_earned; no other value has them
     "lounge_listing": ("name", "terminal", "city"),
 }
-UNORDERED_FIELDS = ("eligible_categories", "eligible_merchants", "excluded_categories")
+UNORDERED_FIELDS = (
+    "eligible_categories",
+    "eligible_merchants",
+    "excluded_categories",
+    "categories",
+)
 
 # Slug words that say nothing about which benefit it is.
 GENERIC_WORDS = frozenset(
@@ -66,6 +84,10 @@ _NO_REWARD_RE = re.compile(
 )
 _EXCLUDED_RE = re.compile(
     rf"\b(?:excluded|exclusions?|ineligible)\b|(?:{_NOT}|\b(?:no|nil)\b).*\b{_REWARD}"
+)
+_BONUS_REWARD_RE = re.compile(
+    r"(?P<bonus>\b(?:accelerated|bonus|extra|additional|incremental|milestone|\d+x)\s+"
+    rf"(?:[^\s.,;]+\s+){{0,2}}?)?\b{_REWARD}"
 )
 _CLAUSE_RE = re.compile(r"[.,;:()](?:\s+|$)|\s(?:and|but|while|though|although|however)\s")
 # Words that name something given. Read only in clauses that are not an exclusion.
@@ -187,6 +209,13 @@ def not_a_benefit(rule: Mapping[str, Any]) -> NotABenefit | None:
     return None
 
 
+def only_bonus_rewards(text: str) -> bool:
+    """Whether every reward a text speaks of is one on top of the card's own: "No
+    accelerated points on rent" does not say that rent earns nothing."""
+    found = list(_BONUS_REWARD_RE.finditer(_fold(text)))
+    return bool(found) and all(m["bonus"] for m in found)
+
+
 def _names_nothing(title: str, rule: Mapping[str, Any]) -> bool:
     excluded = {w for c in rule.get("excluded_categories") or () for w in c.split("_")}
     words = set(re.findall(r"[^\W\d_]+", title)) - excluded
@@ -194,7 +223,8 @@ def _names_nothing(title: str, rule: Mapping[str, Any]) -> bool:
 
 
 def _only_excludes(rule: Mapping[str, Any]) -> bool:
-    return bool(rule.get("excluded_categories")) and not _scope(rule)
+    excludes = rule.get("excluded_categories") or rule.get("mcc_exclude")
+    return bool(excludes) and not rule.get("mcc_include") and not _scope(rule)
 
 
 def _canonical(rule: Mapping[str, Any], categories: frozenset[str]) -> dict[str, Any]:

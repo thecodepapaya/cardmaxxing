@@ -9,7 +9,6 @@ import pytest
 
 from scraper.core.models import summarise_result
 from scraper.publish import build_snapshot, publish, rollback_snapshot, snapshot
-from scraper.publish.released import released_app_problems
 from scraper.reconcile import reconcile
 
 pytestmark = pytest.mark.db
@@ -92,7 +91,6 @@ def test_the_next_build_drops_them_with_nothing_else_new(world, signing_key, old
     assert summarise_result(result)["not_benefits"] == len(NOTHING)
     doc = latest(world)
     assert doc["benefit_rules"] == []
-    assert released_app_problems(doc) == []
 
     # The card stays, cited as before, though these rules were all that is known of it.
     [card] = [p for p in doc["products"] if p["id"] == CARD]

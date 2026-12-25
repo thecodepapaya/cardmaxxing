@@ -9,8 +9,7 @@ snapshot. Even then a new version is written only when the content differs
 from the latest snapshot; otherwise nothing is stored and the pending ledger
 rows are stamped with the latest version, whose content already reflects them.
 
-What app v0.1.0 can read is the limit (catalog-schema.md section 5, P39): the document
-has only the shapes of ``catalog.schema.json`` as released. So a bank or a card known
+The document has only the shapes of ``catalog.schema.json``. So a bank or a card known
 by name only (its one citation is its published ``identity`` fact) is an ordinary
 issuer or product with no rule; and a card that is not ``listed`` or has no network,
 and a sender that is not ``active`` or has no issuer in the snapshot, are left out
@@ -35,6 +34,7 @@ import psycopg
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from psycopg.rows import dict_row
 
+from scraper.core.codes import find_code, quote_parts
 from scraper.core.db import Jsonb, transaction
 from scraper.core.log import get_logger
 from scraper.core.models import Run, SnapshotResult
@@ -84,6 +84,8 @@ RULE_BODY_KEYS = (
     "delivery",
     "reward_description",
 )
+# Rule properties that are left out when empty.
+RULE_CODE_KEYS = ("mcc_include", "mcc_exclude")
 
 __all__ = ["SnapshotInvalid", "build_document", "build_snapshot", "instant", "serialise"]
 
@@ -185,6 +187,7 @@ class Fact:
     effective_from: date | None
     effective_to: date | None
     citation: dict[str, Any]
+    quote: str = ""  # whole; the citation has at most QUOTE_MAX characters of it
 
 
 FACT_QUERY = """
@@ -226,6 +229,7 @@ def load_facts(conn: psycopg.Connection, where: str, params: Any = None) -> list
             effective_from=r["effective_from"],
             effective_to=r["effective_to"],
             citation=citation_of(r),
+            quote=r["citation_quote"],
         )
         for r in _rows(conn, FACT_QUERY + " WHERE " + where + " ORDER BY f.id", params)
     ]
@@ -256,6 +260,21 @@ class Built:
     fact_entities: dict[int, tuple[str, str]] = field(default_factory=dict)
     # rule id -> why it is not in the body although its fact is published
     not_benefits: dict[str, Explanation] = field(default_factory=dict)
+
+
+def fact_citations(f: Fact) -> list[dict[str, Any]]:
+    """The fact's citation, and a second one when its merchant codes stand elsewhere in the
+    same document. A quote longer than a citation may be is cited in as many parts as it
+    takes to show every code."""
+    if not isinstance(f.value, dict):
+        return [f.citation]
+    codes = [i for k in (*RULE_CODE_KEYS, "mcc") for i in f.value.get(k) or ()]
+    citations = [{**f.citation, "quote": q} for q in quote_parts(f.quote, codes, QUOTE_MAX)]
+    if second := f.value.get("mcc_quote"):
+        c = {k: v for k, v in f.citation.items() if k != "page"} | second
+        left = [i for i in codes if not find_code(i, f.quote)]
+        citations += [{**c, "quote": q} for q in quote_parts(second["quote"], left, QUOTE_MAX)]
+    return citations
 
 
 def build_document(conn: psycopg.Connection, night: date) -> Built:
@@ -327,7 +346,8 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             continue  # refers to no known product: left out like any dangling reference
         # Also for a rule left out below: the fact is still about this card, and a card
         # whose only facts are such rules must not vanish from the phones that hold it.
-        rule_citations[product_id].append(f.citation)
+        citations = fact_citations(f)
+        rule_citations[product_id].extend(citations)
         reason = not_a_benefit(f.value)
         if reason is not None:
             not_benefits[rule_id] = Explanation("correction", f.citation, NOT_BENEFIT_NOTES[reason])
@@ -335,9 +355,10 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
             continue
         rule = {"id": rule_id, "series": f.entity_id, "product_id": product_id}
         rule.update({k: f.value.get(k) for k in RULE_BODY_KEYS})
+        rule.update({k: f.value[k] for k in RULE_CODE_KEYS if f.value.get(k)})
         rule["effective_from"] = render_from(f.effective_from)
         rule["effective_to"] = render_to(f.effective_to)
-        rule["citations"] = [f.citation]
+        rule["citations"] = citations
         rules_by_product[product_id].append(rule)
 
     # --- card programmes: rows from the lounges stage, cited by their fact, and rows the
@@ -408,11 +429,18 @@ def build_document(conn: psycopg.Connection, night: date) -> Built:
         }
         if "fees" in sf:
             product["fees"] = sf["fees"].value
+        # Empty only when every term was unknown and the owner approved it all the same.
+        if (fact := sf.get("not_earned")) and (fact.value["categories"] or fact.value["mcc"]):
+            product["not_earned"] = {
+                "categories": fact.value["categories"],
+                "mcc": fact.value["mcc"],
+                "citations": fact_citations(fact),
+            }
         product["status"] = val("status", row["status"])
         # The schema refuses an empty alias; one typed on the review page is dropped here.
         product["aliases"] = [a for a in val("aliases", row["aliases"] or []) if a]
         # A card known by name only has one citation, its identity fact, and nothing else.
-        citations = [f.citation for f in sf.values()]
+        citations = [c for f in sf.values() for c in fact_citations(f)]
         citations += rule_citations.get(pid, [])
         citations += cp_citations.get(pid, [])
         product["citations"] = _dedupe(citations)

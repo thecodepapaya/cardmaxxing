@@ -43,8 +43,8 @@ REPLY_SCHEMA: dict = {
                     "effective_to": {"type": ["string", "null"]},
                     "page": {"type": ["integer", "null"]},
                     "quote": {"type": "string"},
-                    # Spend terms of a benefit_rule that fit no listed category
-                    # (D86); [] for every other fact. Missing counts as empty.
+                    # Spend terms of a benefit_rule or not_earned that fit no listed
+                    # category (D86); [] for every other fact. Missing counts as empty.
                     "unmapped_categories": {
                         "type": "array",
                         "items": {
@@ -98,6 +98,12 @@ Value shapes:
 - issuer, field "typical_grace_days": integer days from statement date to payment due \
 date (0 to 60), or null.
 - card_product, field "fees": {{"joining_paise": int, "annual_paise": int}}.
+- card_product, field "not_earned": {{"categories": [spend_categories ids], "mcc": [codes], \
+"mcc_quote": see below}}: what the document says the card as a whole earns no reward on, \
+whether or not it also gives rates. One fact for each card it applies to, naming everything \
+listed; "quote" is the line or list that says it. Not for something that only one rate, \
+offer or milestone leaves out, and not for "no accelerated points on" or "no bonus points \
+on": the card still earns its base rate there.
 - benefit_rule: entity_id is the rule series, a stable lower-case id of at most 60 \
 characters, "<card_product_id>.<slug>" (e.g. "<product>.dom-lounge"); field "rule"; value \
 object with exactly: product_id, benefit_type ({" | ".join(BENEFIT_TYPES)}), \
@@ -111,37 +117,44 @@ eligible_merchants (list of lower-case merchant keys), upi_spend_counts \
 characters, or null). Lounge benefits have a quota and earn null. Earn benefits \
 (reward_rate, cashback, fuel_surcharge_waiver, or any rule with earn) have earn, and quota \
 and spend_gate null. milestone_reward and fee_waiver have a spend_gate, and quota and earn \
-null. cap is null unless there is earn.
+null. cap is null unless there is earn. Three more keys only when the document prints \
+merchant category codes for the rule: mcc_include (codes that earn or count), mcc_exclude \
+(codes that do not) and mcc_quote.
+- Merchant category codes (MCC, four digits): copy every code the document gives for the \
+fact, as a string "6513", or "3000-3299" for a printed range. Never add a code the document \
+does not print, and never turn a code into a category or a category into a code: name \
+categories from the document's words only. When the codes stand in another place of the \
+document than "quote", add "mcc_quote": {{"page": int, "quote": the passage with the codes, \
+copied character for character}}. The rule that a quote is one line does not hold for a list \
+of codes: copy its lines one after the other, complete and in order.
 - A benefit_rule states something the cardholder gets: an earn rate, a number of uses, or \
 a reward or waiver that "reward_description" names (always fill it in for \
 milestone_reward, welcome_benefit and other). What earns nothing is not a benefit: never \
 make a rule such as "No reward points on rent". Put that category in "excluded_categories" \
-of the card's earning rules, when this document gives their rates, and otherwise leave it \
-out. Do not make a rule that only says the card earns points or cashback without a rate.
+of the card's earning rules, when this document gives their rates, and state it in \
+"not_earned" when it holds for the card as a whole. Do not make a rule that only says the card earns points or cashback without a rate.
 - Rule series ids: "known_rule_series" in the message lists the rules already recorded, \
 with their product, benefit_type and title. When the document describes the same benefit \
 of the same product, use that id exactly as listed, even if the document words it \
 differently or gives other numbers. Make a new id only for a benefit that is not listed. \
 Never state one benefit under two ids.
-- Spend categories of a benefit_rule: the document is the authority. Name a category only \
+- Spend categories of a benefit_rule or not_earned: the document is the authority. Name a category only \
 when the document names or defines it, and map the document's spend wording to a listed \
-category only where the document's own definition (its wording, or its MCC list when it \
-gives one) fits that category's name; list every listed category the term covers. When \
+category only where the document's own wording fits that category's name; list every listed category the term covers. When \
 a term the document uses for a rate, cap, exclusion, milestone or fee waiver fits no \
 listed category, do not force it into one: leave it out of the category list and put \
 the document's own term, copied as written, in "unmapped_categories" with the list it \
-belonged to ("eligible" or "excluded"). Payments that are not purchases (EMI, cash \
+belonged to ("eligible" or "excluded"; always "excluded" for not_earned). Payments that are not purchases (EMI, cash \
 advances, card bill or outstanding payments, fees and charges, international spend) are \
 not spend categories: leave them out entirely and do not report them as unmapped. When \
 the categories are what the fact is about, "quote" is the passage that names or defines \
-them. Every fact that is not a benefit_rule has "unmapped_categories": []. Hints: \
+them. Every other fact has "unmapped_categories": []. Hints: \
 "utility" is utilities, plus telecom only when the document puts telecom, mobile, \
 recharge, DTH or broadband under it; medicines are pharmacy, hospitals and diagnostics \
 are healthcare; cabs, metro, bus and parking are transport; road and bridge tolls and \
 FASTag are tolls; flights, hotels and rail are travel; tax payments are tax, other \
-government fees, challans and services are government (a "government" term whose own \
-definition includes tax MCCs 9311 or 9313, or plain "govt related transactions", covers \
-both government and tax); gift cards, vouchers and prepaid card loads are gift_cards, \
+government fees, challans and services are government (plain "govt related transactions" \
+covers both government and tax); gift cards, vouchers and prepaid card loads are gift_cards, \
 wallet loads are wallet_load; skill-based or online gaming is gaming.
 - lounge_listing: entity_id is the lounge programme id whose list this is; field "listing"; \
 value {{"name", "location_code" (IATA airport code or railway station code, upper case), \

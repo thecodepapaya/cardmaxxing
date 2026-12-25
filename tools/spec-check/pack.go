@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -292,12 +293,14 @@ type mccEntry struct {
 }
 
 type mccTable struct {
-	Codes  []mccEntry `json:"codes"`
-	Ranges []mccEntry `json:"ranges"`
+	Codes  []mccEntry          `json:"codes"`
+	Ranges []mccEntry          `json:"ranges"`
+	Core   map[string][]string `json:"core"`
 }
 
 // mccProblems: codes and ranges ascending, each once, no range overlapping another, and
-// no main code without a category (data-pack.md 9).
+// no main code without a category; the core codes of a category ascending, each an entry
+// of codes with that category (data-pack.md 9).
 func mccProblems(t mccTable) []string {
 	var out []string
 	for i, c := range t.Codes {
@@ -318,6 +321,23 @@ func mccProblems(t mccTable) []string {
 	for _, e := range append(slices.Clone(t.Codes), t.Ranges...) {
 		if e.Main && e.Category == nil {
 			out = append(out, e.Code+e.From+" is main without a category")
+		}
+	}
+	categoryOf := map[string]string{}
+	for _, c := range t.Codes {
+		if c.Category != nil {
+			categoryOf[c.Code] = *c.Category
+		}
+	}
+	for _, category := range slices.Sorted(maps.Keys(t.Core)) {
+		core := t.Core[category]
+		for i, code := range core {
+			if i > 0 && core[i-1] >= code {
+				out = append(out, "core codes of "+category+" are not ascending and unique at "+code)
+			}
+			if categoryOf[code] != category {
+				out = append(out, "core code "+code+" of "+category+" is not a code of that category")
+			}
 		}
 	}
 	return out
@@ -439,6 +459,9 @@ func checkPackRules(rep *Report, dir string, raws map[string][]byte) {
 		}
 		for _, e := range append(slices.Clone(mcc.Codes), mcc.Ranges...) {
 			known("mcc", e.Category)
+		}
+		for _, category := range slices.Sorted(maps.Keys(mcc.Core)) {
+			known("mcc", &category)
 		}
 	}
 	var merchants struct {

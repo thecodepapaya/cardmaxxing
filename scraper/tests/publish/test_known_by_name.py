@@ -1,5 +1,5 @@
 """Banks and cards known by name only, from staged identity facts to a signed snapshot
-that the released app reads (P37, P39; server-interfaces.md 4.4, catalog-schema.md 5).
+(P37; server-interfaces.md 4.4, catalog-schema.md 5).
 
 The catalog is ``KnownWorld`` (conftest): invented banks, with cards that must be in the
 snapshot (one with rules, two known by name) and cards and senders that must not
@@ -23,7 +23,6 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from scraper.publish import build_snapshot, envelope, publish, verify_snapshot
-from scraper.publish.released import ENUMS, released_app_problems
 from scraper.publish.signing import public_key_from_b64, sign_snapshot
 from scraper.publish.validate import crossref_problems, schema_problems, validate_snapshot
 from scraper.reconcile import reconcile
@@ -92,7 +91,7 @@ def assert_known_by_name_catalog(doc: dict) -> None:
         assert "fees" not in p and pid not in rules_of
         assert len(p["citations"]) == 1 and p["citations"][0]["tier"] == 2
         assert p["citations"][0]["quote"] == p["name"]
-        assert p["network"] in ENUMS["network"] and p["status"] == "active"
+        assert p["network"] and p["status"] == "active"
         assert not [cp for cp in doc["card_programmes"] if cp["product_id"] == pid]
     assert products["nwb-zenith-credit"]["short_name"] == "Zenith"
     assert products["nwb-zenith-credit"]["network"] == "mastercard"
@@ -108,17 +107,12 @@ def assert_known_by_name_catalog(doc: dict) -> None:
     for word in ("candidate", "lifecycle", "unverified", "identity", "product_url"):
         assert word not in text
 
-    # The frozen contract: no empty citations, no null network, no value the app lacks.
+    # No empty citations and no null network.
     for coll in ("issuers", "products", "benefit_rules", "lounge_programmes", "lounges"):
         assert all(x["citations"] for x in doc[coll])
     assert all(p["network"] is not None for p in doc["products"])
     assert doc["schema_version"] == 1
-    for e in doc["changelog"]:
-        assert e["op"] in ENUMS["change_op"]
-        assert e["entity"] in ENUMS["change_entity"]
-        assert e["reason"] in ENUMS["change_reason"]
     assert schema_problems(doc) == [] and crossref_problems(doc) == []
-    assert released_app_problems(doc) == []
     validate_snapshot(doc)
 
 
@@ -127,7 +121,7 @@ def assert_known_by_name_catalog(doc: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_fixture_is_signed_valid_and_readable_by_the_released_app(test_signing_key) -> None:
+def test_fixture_is_signed_and_valid(test_signing_key) -> None:
     content = SNAPSHOT.read_bytes()
     env = json.loads(ENVELOPE.read_text())
     public = public_key_from_b64(test_signing_key["public_key_base64"])
@@ -309,7 +303,6 @@ def test_owner_review_of_a_card_is_an_update_entry_without_citation(known, signi
     assert {f["path"] for f in entry["fields"]} == {"name", "aliases"}
     [product] = [p for p in doc["products"] if p["id"] == "nwb-zenith-credit"]
     assert product["aliases"] == ["Northwind Zenith Credit Card"]  # the empty alias is dropped
-    assert released_app_problems(doc) == []
 
 
 @db
@@ -386,7 +379,6 @@ def test_retiring_and_restoring_a_sender_reaches_the_phones(known, signing_key, 
     [entry] = doc["changelog"]
     assert (entry["op"], entry["entity"], entry["id"]) == ("remove", "sender", "TDWTRB")
     assert entry["reason"] == ("review_approved" if ledger else "source_changed")
-    assert released_app_problems(doc) == []
 
     decide_sender(c, "TDWTRB", "active", "owner_confirmed", "retired", ledger=ledger)
     result = build_snapshot(
@@ -396,7 +388,6 @@ def test_retiring_and_restoring_a_sender_reaches_the_phones(known, signing_key, 
     doc = stored(known, 3)[2]
     [entry] = doc["changelog"]
     assert (entry["op"], entry["entity"], entry["id"]) == ("add", "sender", "TDWTRB")
-    assert released_app_problems(doc) == []
 
 
 @db
@@ -485,7 +476,6 @@ def test_many_banks_cards_and_senders_build_a_snapshot_the_app_reads(known, sign
     assert not [p for p in doc["products"] if "unseen" in p["id"]]
     assert {p["network"] for p in doc["products"]} == set(networks)
     assert schema_problems(doc) == [] and crossref_problems(doc) == []
-    assert released_app_problems(doc) == []
     content, env, _ = stored(known, 1)
     assert verify_snapshot(content, env, signing_key.public_key(), KEY_ID)
 

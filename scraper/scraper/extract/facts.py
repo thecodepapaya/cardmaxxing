@@ -8,8 +8,12 @@ entity_type     entity_id                           field               value
 ==============  ==================================  ==================  =================================
 issuer          issuers.id                          typical_grace_days  integer 0..60 or null
 card_product    card_products.id                    fees                {joining_paise, annual_paise}
+card_product    card_products.id                    not_earned          {categories, mcc}, optional
+                                                                        mcc_quote
 benefit_rule    rule series (catalog id, <= 60)     rule                catalog benefit_rule without id,
-                                                                        series, dates and citations
+                                                                        series, dates and citations;
+                                                                        optional mcc_include,
+                                                                        mcc_exclude, mcc_quote
 lounge_listing  <programme_id>:<CODE>/<terminal>/   listing             {name, location_code, terminal,
                 <zone>:<norm name>                                       kind, zone, city}
 card_programme  <card_product_id>:<programme_id>    rule_series         a benefit_rule series (string)
@@ -20,7 +24,13 @@ key the model puts in eligible_categories or excluded_categories that is not
 one is stripped from the value, and kept, with the document terms the model
 reports in "unmapped_categories", on ExtractedFact.unmapped_categories. Such a
 fact is never dropped and never auto-publishes: the stage records the terms in
-status_reason ("unknown_category: ...") and reconcile sends it to review.
+status_reason ("unknown_category: ...") and reconcile sends it to review. The same
+holds for the categories of not_earned.
+
+Merchant category codes (D106) are kept as printed and mapped to categories here, in
+the same step (mcc.py); a code that cannot be mapped is one more unmapped term. Code, never
+the model, adds "mcc_categories" to such a value: {category: [codes]} for the categories
+that only the codes gave.
 
 A rule that gives the cardholder nothing, such as "No reward points on rent", is
 invalid whatever categories it names (catalog-schema.md 3, "What a rule must give").
@@ -31,7 +41,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cache
 from typing import Any
@@ -39,9 +49,10 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from scraper.core.models import Citation, ExtractedFact
+from scraper.extract.mcc import MccTable, map_codes, not_quoted, parse_items
 from scraper.lounges.normalise import listing_entity_id, normalise_lounge_name
 from scraper.publish.validate import catalog_schema
-from scraper.reconcile.benefits import not_a_benefit
+from scraper.reconcile.benefits import not_a_benefit, only_bonus_rewards
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -85,6 +96,7 @@ class KnownEntities:
     programmes: frozenset[str]
     # spend_categories ids; a rule may only name these (catalog-schema.md 3, rule 2).
     categories: frozenset[str] = frozenset()
+    mcc: MccTable = field(default_factory=MccTable)
 
 
 # ---------------------------------------------------------------------------
@@ -136,11 +148,11 @@ def _int_range(lo: int, hi: int | None = None) -> Callable[[Any], Any]:
     return check
 
 
-def _obj(v: Any, required: tuple[str, ...]) -> dict:
+def _obj(v: Any, required: tuple[str, ...], optional: tuple[str, ...] = ()) -> dict:
     if not isinstance(v, dict):
         raise InvalidFact("value must be an object")
     missing = [k for k in required if k not in v]
-    extra = [k for k in v if k not in required]
+    extra = [k for k in v if k not in required and k not in optional]
     if missing:
         raise InvalidFact(f"value is missing {', '.join(missing)}")
     if extra:
@@ -166,6 +178,60 @@ def _key_list(pattern: re.Pattern[str], what: str) -> Callable[[Any], list[str]]
     return check
 
 
+def _codes(v: dict, key: str) -> list[str]:
+    codes, unreadable = _parse_codes(v, key)
+    if unreadable:
+        raise InvalidFact(f"{key}: {unreadable[0]!r} is not a merchant category code")
+    return codes
+
+
+def _parse_codes(v: dict, key: str) -> tuple[list[str], list[str]]:
+    try:
+        return parse_items(v.get(key))
+    except ValueError as exc:
+        raise InvalidFact(f"{key}: {exc}") from exc
+
+
+def _take_unreadable_codes(value: Any) -> tuple[Any, tuple[tuple[str, str], ...]]:
+    """The reply's value with only real codes in its lists, and the rest ("30xx") as
+    unmapped terms: a code that cannot be read is no reason to lose the fact."""
+    if not isinstance(value, dict):
+        return value, ()
+    held: list[tuple[str, str]] = []
+    value = dict(value)
+    for key in (*_RULE_CODE_KEYS, "mcc"):
+        if key in value:
+            value[key], unreadable = _parse_codes(value, key)
+            lst = "eligible" if key == "mcc_include" else "excluded"
+            held += [(lst, f"MCC {text}"[:UNMAPPED_TERM_MAX]) for text in unreadable]
+    return value, tuple(held)
+
+
+def _mcc_quote(v: Any) -> dict | None:
+    """Where the codes stand when that is not the fact's own quote. ``page`` is left out
+    when the model gives none."""
+    if v is None:
+        return None
+    v = _obj(v, ("quote",), ("page",))
+    if not isinstance(v["quote"], str):
+        raise InvalidFact("mcc_quote.quote must be a string")
+    if not v["quote"].strip():
+        return None
+    page = _nullable(_int_range(1))(v.get("page"))
+    return {**({} if page is None else {"page": page}), "quote": v["quote"]}
+
+
+def _not_earned(v: Any) -> dict:
+    v = _obj(v, ("categories", "mcc"), ("mcc_quote",))
+    value = {
+        "categories": sorted(_key_list(KEY_RE, "categories")(v["categories"])),
+        "mcc": _codes(v, "mcc"),
+    }
+    quote = _mcc_quote(v.get("mcc_quote"))
+    return {**value, "mcc_quote": quote} if quote else value
+
+
+_RULE_CODE_KEYS = ("mcc_include", "mcc_exclude")
 _RULE_KEYS = (
     "product_id",
     "benefit_type",
@@ -211,7 +277,7 @@ def _earn(v: Any) -> dict | None:
 
 
 def _rule(v: Any) -> dict:
-    v = _obj(v, _RULE_KEYS)
+    v = _obj(v, _RULE_KEYS, (*_RULE_CODE_KEYS, "mcc_quote"))
     _series_id(v["product_id"], "product_id")
     bt = _enum(*BENEFIT_TYPES)(v["benefit_type"])
     _text(80)(v["title"])
@@ -228,6 +294,9 @@ def _rule(v: Any) -> dict:
     _key_list(KEY_RE, "excluded_categories")(v["excluded_categories"])
     if set(v["eligible_categories"]) & set(v["excluded_categories"]):
         raise InvalidFact("a category is both eligible and excluded")
+    codes = {k: items for k in _RULE_CODE_KEYS if (items := _codes(v, k))}
+    if len(codes) == 2 and set(codes["mcc_include"]) & set(codes["mcc_exclude"]):
+        raise InvalidFact("a code is both included and excluded")
     _bool(v["upi_spend_counts"])
     _enum(*DELIVERIES)(v["delivery"])
     _nullable(_text(200))(v["reward_description"])
@@ -247,7 +316,7 @@ def _rule(v: Any) -> dict:
             raise InvalidFact(f"{bt} has no quota and no earn")
     if v["earn"] is not None and (v["quota"] is not None or v["spend_gate"] is not None):
         raise InvalidFact("a rule with earn has no quota and no spend_gate")
-    rule = {k: v[k] for k in _RULE_KEYS}
+    rule = {k: v[k] for k in _RULE_KEYS} | codes
     # Then the schema itself, so a staged rule can never make the snapshot invalid
     # even if the schema gains a rule this module does not spell out.
     _check_against_schema(rule)
@@ -256,9 +325,13 @@ def _rule(v: Any) -> dict:
     # message, so the log shows what was dropped.
     reason = not_a_benefit(rule)
     if reason is not None:
-        excluded = ", ".join(rule["excluded_categories"]) or "nothing"
-        raise InvalidFact(f"not a benefit ({reason}): {rule['title']!r}, excludes {excluded}")
-    return rule
+        excluded = [*rule["excluded_categories"], *codes.get("mcc_exclude", ())]
+        raise InvalidFact(
+            f"not a benefit ({reason}): {rule['title']!r},"
+            f" excludes {', '.join(excluded) or 'nothing'}"
+        )
+    quote = _mcc_quote(v.get("mcc_quote"))
+    return {**rule, "mcc_quote": quote} if quote else rule
 
 
 # Placeholders for the parts of a snapshot benefit_rule that are not in the
@@ -333,7 +406,7 @@ def _series_id(v: Any, what: str = "rule series") -> str:
 # entity_type -> field -> value checker (server-interfaces.md 4.4, complete for v1)
 FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
     "issuer": {"typical_grace_days": _nullable(_int_range(0, 60))},
-    "card_product": {"fees": _fees},
+    "card_product": {"fees": _fees, "not_earned": _not_earned},
     "benefit_rule": {"rule": _rule},
     "lounge_listing": {"listing": _listing},
     "card_programme": {"rule_series": _series_id},
@@ -378,7 +451,7 @@ def _entity_id(entity_type: str, raw_id: Any, value: Any, known: KnownEntities) 
             raise InvalidFact(
                 f"rule series {raw_id!r} belongs to product {prefix!r}, not {product!r}"
             )
-        # Category keys outside spend_categories are not fatal: build_fact strips
+        # Category keys outside spend_categories are not fatal: _map_categories strips
         # them from the value and carries them as unmapped terms for review.
         return raw_id
     raise InvalidFact(f"unknown entity_type {entity_type!r}")
@@ -388,24 +461,59 @@ UNMAPPED_LISTS = ("eligible", "excluded")
 UNMAPPED_TERM_MAX = 80
 
 
-def _strip_unknown_categories(
-    rule: dict, known: KnownEntities
+def _map_categories(
+    field_name: str, value: dict, quote: str, known: KnownEntities
 ) -> tuple[dict, tuple[tuple[str, str], ...]]:
-    """Drop category keys that are not spend_categories ids from a checked rule.
+    """Make a checked rule or not_earned value name only spend_categories ids.
 
-    The dropped keys are returned as unmapped (list, key) pairs, so the fact goes
-    to review instead of being lost (D86). The stripped rule is checked again, so
-    an approved fact can never break the snapshot."""
-    unmapped: list[tuple[str, str]] = []
-    stripped = dict(rule)
-    for lst in UNMAPPED_LISTS:
-        key = f"{lst}_categories"
-        keep = [c for c in rule[key] if c in known.categories]
-        unmapped.extend((lst, c) for c in rule[key] if c not in known.categories)
-        stripped[key] = keep
-    if not unmapped:
-        return rule, ()
-    return _rule(stripped), tuple(unmapped)
+    Other keys are dropped and returned as unmapped (list, key) pairs, so the fact goes to
+    review instead of being lost (D86). Then the value's codes are mapped (mcc.py). The
+    rule is checked again, so an approved fact can never break the snapshot."""
+    rule = field_name == "rule"
+    include, exclude = (value.get(k, []) for k in (_RULE_CODE_KEYS if rule else ("", "mcc")))
+    eligible = value["eligible_categories"] if rule else []
+    excluded = value["excluded_categories" if rule else "categories"]
+    unmapped = tuple(
+        (lst, c)
+        for lst, keys in zip(UNMAPPED_LISTS, (eligible, excluded), strict=True)
+        for c in keys
+        if c not in known.categories
+    )
+    mapped = map_codes(
+        known.mcc,
+        known.categories,
+        include=include,
+        exclude=exclude,
+        eligible=[c for c in eligible if c in known.categories],
+        excluded=[c for c in excluded if c in known.categories],
+    )
+    value = dict(value)
+    # A second quote is kept only when a code needs it.
+    if not not_quoted((*include, *exclude), quote):
+        value.pop("mcc_quote", None)
+    if rule:
+        value["eligible_categories"], value["excluded_categories"] = (
+            mapped.eligible,
+            mapped.excluded,
+        )
+        value = _rule(value)
+    else:
+        value["categories"] = sorted(mapped.excluded)
+    if mapped.added:
+        # Why the categories no word of the document named are there, for the review page.
+        value["mcc_categories"] = mapped.added
+    return value, (*unmapped, *mapped.held)
+
+
+def codes_of(fact: ExtractedFact) -> list[str]:
+    """Every merchant code or range on the fact."""
+    value = fact.value if isinstance(fact.value, dict) else {}
+    return [i for k in (*_RULE_CODE_KEYS, "mcc") for i in value.get(k, ())]
+
+
+def missing_codes(fact: ExtractedFact, *more_quotes: str) -> list[str]:
+    """The fact's codes that do not stand in its quote, nor in ``more_quotes``."""
+    return not_quoted(codes_of(fact), fact.citation.quote, *more_quotes)
 
 
 def _reported_unmapped(raw: Any) -> tuple[tuple[str, str], ...]:
@@ -479,11 +587,24 @@ def build_fact(
         value = json.loads(raw_value) if isinstance(raw_value, str) else raw_value
     except json.JSONDecodeError as exc:
         raise InvalidFact("value_json is not valid JSON") from exc
-    value = checker(value)
+    quote = item.get("quote") or ""
     unmapped: tuple[tuple[str, str], ...] = ()
-    if entity_type == "benefit_rule":
-        value, unmapped = _strip_unknown_categories(value, known)
-        unmapped = merge_unmapped(unmapped, _reported_unmapped(item.get("unmapped_categories")))
+    with_codes = field in ("rule", "not_earned")
+    if with_codes:
+        value, unreadable = _take_unreadable_codes(value)
+    value = checker(value)
+    if with_codes:
+        value, unmapped = _map_categories(field, value, quote, known)
+        unmapped = merge_unmapped(unmapped, unreadable)
+        reported = _reported_unmapped(item.get("unmapped_categories"))
+        if field == "not_earned":
+            # It has one list, whatever the model called it.
+            reported = tuple(("excluded", term) for _, term in reported)
+            if only_bonus_rewards(quote):
+                raise InvalidFact("the quote is about bonus rewards only")
+        unmapped = merge_unmapped(unmapped, reported)
+        if field == "not_earned" and not (value["categories"] or value["mcc"] or unmapped):
+            raise InvalidFact("not_earned names nothing")
     entity_id = _entity_id(entity_type, item.get("entity_id"), value, known)
 
     effective_from = _parse_date(item.get("effective_from"), "effective_from")
@@ -497,7 +618,6 @@ def build_fact(
     if page is None and len(chunk_pages) == 1:
         page = chunk_pages[0]
 
-    quote = item.get("quote")
     return ExtractedFact(
         entity_type=entity_type,
         entity_id=entity_id,
@@ -505,7 +625,7 @@ def build_fact(
         value=value,
         effective_from=effective_from,
         effective_to=effective_to,
-        citation=Citation(document_sha256=document_sha256, page=page, quote=quote or ""),
+        citation=Citation(document_sha256=document_sha256, page=page, quote=quote),
         unmapped_categories=unmapped,
     )
 

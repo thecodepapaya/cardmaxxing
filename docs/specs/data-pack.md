@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-25
 
-> **Specified, not built yet (D105, D106).** Until it is built, the app, the API and the scraper work as the other specs say: `/v1/catalog/*`, `GET /v1/templates`, files bundled one by one, no merchant codes. Section 13 lists what the build removes. Built so far: the bundle in `data/pack/` with `pack-bundle` and `pack-refresh` (section 7), the code that checks, signs and verifies a pack (sections 2 to 4), and spec-check's part (section 11). Nothing uses them yet. Delete this note, and the "target" notes that point here, in the commits that build it.
+> **Specified, not built yet (D105).** Until it is built, the app, the API and the scraper work as the other specs say: `/v1/catalog/*`, `GET /v1/templates`, files bundled one by one. Section 13 lists what the build removes. Built so far: the bundle in `data/pack/` with `pack-bundle` and `pack-refresh` (section 7), the code that checks, signs and verifies a pack (sections 2 to 4), spec-check's part (section 11), and merchant codes in the scraper (section 9; the phone does not read them yet). No stage assembles or serves a pack yet. Delete this note, and the "target" notes that point here, in the commits that build it.
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names seven **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -88,8 +88,8 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 
 **Baseline.** The first release that ships the pack, 0.1.3, is the first protected app; v0.1.0 to v0.1.2 are not (D105).
 
-- **While this is built** nothing is frozen: the formats may change freely, and `publish/released.py` with its test is deleted together with the first change it would refuse (section 9).
-- **The freeze is one commit, made when the app for `v0.1.3` is final and before its tag.** It adds `scraper/scraper/pack/released/`: a copy of each JSON part's schema as `<name>.<format>.schema.json`, and `catalog.py`, the rules of that app's catalog reader that a schema cannot state, transcribed from the app as `released.py` was. The same commit makes the writer's check (`check_pack`) run them; until then there is nothing to run.
+- **While this is built** nothing is frozen: the formats may change freely. `publish/released.py`, the check against v0.1.0, was deleted with the first change it would refuse (section 9).
+- **The freeze is one commit, made when the app for `v0.1.3` is final and before its tag.** It adds `scraper/scraper/pack/released/`: a copy of each JSON part's schema as `<name>.<format>.schema.json`, and `catalog.py`, the rules of that app's catalog reader that a schema cannot state, transcribed from the app (as the deleted `publish/released.py` was; git has it). The same commit makes the writer's check (`check_pack`) run them; until then there is nothing to run.
 - **From then on** no file there is edited, a new format adds new files, and the writer refuses to sign a pack that fails them. The release workflow refuses a tag from `v0.1.3` on while the directory is missing.
 
 ## 5. Server: assembling
@@ -269,13 +269,15 @@ A merchant category code (MCC, ISO 18245) is the four-digit kind of business a c
 ```json
 { "format": 1,
   "codes":  [ { "code": "5541", "name": "Fuel station", "category": "fuel", "main": true } ],
-  "ranges": [ { "from": "3000", "to": "3299", "name": "Airline", "category": "travel", "main": false } ] }
+  "ranges": [ { "from": "3000", "to": "3350", "name": "Airline", "category": "travel", "main": false } ],
+  "core":   { "education": ["8211", "8220", "8241", "8244", "8249", "8299"] } }
 ```
 
-- **Content:** every code the networks' public manuals list, by number. Ranges stand for the blocks that name single companies: airlines 3000–3299, car rental 3300–3499, hotels 3500–3999. The manuals differ at the edges of these blocks; the review checks them.
+- **Content:** every code the networks' public manuals list, by number. Ranges stand for the blocks that name single companies: airlines 3000–3350, car rental 3351–3500, hotels 3501–3999. These are the blocks the networks set aside; some numbers in them have no company yet (`data/README.md`).
 - **Sourced** from the card networks' public merchant manuals and the code lists in issuers' own terms (catalog-schema.md, Spend category). Which manual, its edition and the day it was read go in `data/README.md`. Numbers are facts; `name` is **our own short wording**, never the manual's text, and no licensed table is copied.
 - **`category`** is one of our spend categories, by what the category covers in catalog-schema.md; `null` where none fits. Never a guess.
 - **`main`** is true when a document that names this code *alone* can be read as naming the category: 5541 for fuel, 6513 for rent. It is false for a corner of one: 7523 (parking) is `transport`, but "no points on 7523" does not exclude cabs.
+- **`core`** (optional, D109) gives a category the codes that *together* stand for all of it. A category needs none, and only `education` has one: banks print exactly those six. Each is an entry of `codes` with that category, at least two, ascending; the key is a spend category. Only extract uses it; a reader on the phone accepts it and does nothing with it.
 - **Deterministic:** one entry a line, `codes` ascending by `code`, `ranges` by `from`, each once, no overlap of ranges. `pack-bundle --check` fails otherwise. "One entry a line" is a rule for the committed file `data/pack/mcc.json`, so that a diff names what changed; it is no rule of the part, no reader looks at it, and the golden pack does not follow it.
 - **Lookup of a code:** its entry in `codes`, else the range it is in, else unknown.
 - **Lookup of a printed range** (`5811-5814`): every entry of `codes` and `ranges` that it overlaps; none is unknown. It is *main* for a category only when every entry found is main and has that one category.
@@ -290,26 +292,28 @@ A merchant category code (MCC, ISO 18245) is the four-digit kind of business a c
 - Each item is a code or a range as the document prints it, both ends in full, the lower first: `"6513"`, `"3000-3299"`. Ascending as text, unique, absent when empty. No item is in both lists.
 - **They change no figure.** The engine decides by category, as today. Two rules that differ only in their codes are the same benefit (catalog-schema.md 4.2).
 - Older snapshots without them stay valid.
-- `catalog.schema.json` and its copy in the scraper get the two properties and `product.not_earned` (with `$defs/mcc_list` and `$defs/not_earned`, which then leave the manifest schema) in the commit that builds this, not before. The same commit deletes `released.py` and its test, which pin the schema to what v0.1.0 reads (section 4).
+- `catalog.schema.json` and its copy in the scraper have the two properties and `product.not_earned`. An app that does not know them (v0.1.2 and older) refuses such a snapshot and keeps the catalog it has (section 4).
 
 **Extract** keeps the codes it finds and maps them, all in code.
 
 1. The model returns the two lists with the rule and copies them; it maps no code. (The prompt's "or MCC list", server-interfaces.md 4.4, goes; categories named in words stay the model's, as today.)
-2. **Literal presence, checked by code:** each code, both ends of a range included, must stand in the cited quote as a run of exactly four digits. When the codes are in another place of the *same document* than the rate, the value also carries `mcc_quote` `{page, quote}`, which must be literal in the document too; the snapshot turns it into a second citation of the rule.
-3. A rule with a code found in neither quote is treated as an unverified citation: it goes to review (`citation_not_found`, detail naming the code). The code is not silently dropped.
+2. **Literal presence, checked by code:** each code, both ends of a range included, must stand in the cited quote as a run of exactly four digits (ASCII) that is not plainly an amount, a decimal, a percentage, a masked card ending or part of a phone number. A range must be printed as one: "5411, 5499" is not `5411-5499`. When the codes are in another place of the *same document* than the rate, the value also carries `mcc_quote` `{page, quote}`, which must be literal in the document too; the snapshot turns it into a second citation of the rule. A quote longer than a citation may be (1,000 characters) is cited in as many parts as it takes to show every code.
+3. A rule with a code found in neither quote is treated as an unverified citation: it goes to review (`citation_not_found`, detail naming the code). The code is not silently dropped. Nor is an item that is no code at all ("30xx"): it joins the unmapped terms like an unknown code (point 5), and the fact is held.
 4. A rule that states only an exclusion is still no benefit and is refused (P43), codes and all (`not_a_benefit` treats `mcc_exclude` like `excluded_categories`). What a document says the card as a whole does not earn on is a fact of the card (below).
 5. **Then the table maps them**, in the step that already strips unknown categories (`extract/facts.py`). No model is called:
 
 | The table says | `mcc_exclude` | `mcc_include` |
 |---|---|---|
 | a category, `main` | the category joins `excluded_categories` | the category joins `eligible_categories` |
-| a category, not `main` | code kept, category not excluded | held for review, unless the rule already lists the category |
+| a category whose `core` codes are **all** in this one list, as codes or inside printed ranges (D109) | the category joins `excluded_categories` | the category joins `eligible_categories` |
+| a category, not `main`, and a core code is missing | code kept, category not excluded | held for review, unless the rule already lists the category |
 | `null` | code kept | held for review |
 | nothing (unknown code) | held for review | held for review |
 
 - A category the document names in words stays, whatever the codes say (D86). A category that would end up on both sides is not added, and the code is held.
+- **Why a category is there** is recorded on the fact: `mcc_categories`, `{"education": ["8211", …]}`, each category that only the codes gave with the codes or ranges that gave it. Written by code, never read from the model; the review page shows it with the value; it is not in the catalog.
 - *Held* **is** today's `unknown_category` (D86), nothing new: the code joins the fact's unmapped terms (`excluded "MCC 9999"`), reconcile makes it a `needs_review` conflict, and the review page shows it. The code stays on the fact. The owner approves it as it is, or adds the code to the table and runs `scraper requeue --source ID`.
-- **Reconcile** treats the three properties as wording (`benefits.WORDING_FIELDS`): codes alone never make two facts disagree. A tier 1 fact that adds codes to a published rule publishes; from tier 2 or 3 it is `wording_only`. A category that a code added is a real difference, as if named in words.
+- **Reconcile** treats the three properties, and `mcc_categories`, as wording (`benefits.WORDING_FIELDS`): codes alone never make two facts disagree. A tier 1 fact that adds codes to a published rule publishes; from tier 2 or 3 it is `wording_only`. A category that a code added is a real difference, as if named in words.
 - Why an unclear inclusion is held and an unclear exclusion is not: a missing `eligible_categories` entry can turn "5% on fast food" into 5% on everything.
 - Counts in `stats.extract`: `codes`, `codes_held`.
 - Published rules get codes when their document is read again (`scraper requeue --source ID`); nothing is backfilled without a citation.
@@ -321,7 +325,7 @@ A merchant category code (MCC, ISO 18245) is the four-digit kind of business a c
 | Fact | `entity_type` `card_product`, `field` `not_earned`, value `{categories, mcc}` and optional `mcc_quote`. `categories`: spend category keys; `mcc`: a list as `mcc_exclude`. Both are always there, sorted. Both are empty only on a held fact whose every term is unknown; the snapshot leaves such a one out even when it is approved. Dates as for any fact |
 | Extract | One per card the document applies to, when it says that the card, not one rate, offer or milestone, earns no reward on something. It does not matter whether the document also gives rates. "No *accelerated* points on" is no such statement. The quote is the line or list that says it |
 | Codes | Points 1 to 3 and 5 above, with `mcc` read as `mcc_exclude` and `categories` as `excluded_categories`. A term or code that fits nothing is held as `unknown_category` |
-| Reconcile, publish | As `fees`: one published value per card and day. Compared as sets of categories; `mcc` and `mcc_quote` are wording. So two documents of one tier that name different categories are a `same_tier_disagrees` conflict, and the owner picks the fuller one |
+| Reconcile, publish | As `fees`: one published value per card and day. Compared as sets of categories; `mcc` and `mcc_quote` are wording. So two documents of one tier that name different categories are a `same_tier_disagrees` conflict, and the owner picks the fuller one. **A shorter list from another source is held (D109):** when a tier 1 fact leaves out a category or code of the published one (or of one that publishes before it the same night) and comes from a different source, it is a `needs_review` conflict, detail `shorter_list: leaves out …`, and the published list stays until the owner decides. A code inside a range of the new list is not left out. The same source read again replaces its list, shorter or not |
 | Review page | No new page. A held or disagreeing fact is on `/conflicts` like any other, its value and quote shown as they are today for any fact. A published one is in the change list |
 | Snapshot | Optional `product.not_earned` `{categories, mcc, citations}`, the value in force on the night, left out when there is no fact. Changelog entity `product`. Cross-reference rule 2 covers its categories |
 | Phone | Card detail's line, below. It changes no figure: an earning rule is computed from its own scope and its own citation (P43) |
@@ -363,7 +367,7 @@ The text that describes these stays until then, marked, because it is what the c
 |---|---|
 | API | `/v1/catalog/latest`, `/changelog`, `/{version}`, `/{version}/signature`; `GET /v1/templates`; package `internal/catalog`; `templates.Register`, `Store.Sync`, `SyncPage` |
 | openapi.yaml | those paths; `CatalogMeta`, `SignatureEnvelope`, `CatalogChangelog`, `ChangelogEntry`, `TemplateSync` |
-| Scraper | signing and envelope of a snapshot; `publish/released.py` and its test (section 4) |
+| Scraper | signing and envelope of a snapshot |
 | App | `CatalogSync`, `TemplateSyncer`, `SyncStores`, `RepositorySyncStores`, `CatalogMeta`, `TemplateSyncPage`, `TemplateBackend.fetchTemplates`; `SignedSnapshotVerifier`'s envelope steps (its schema and cross-reference checks become the catalog part's reader); `BankSenderList`'s binary reader and writer; `CurrentHeaderClasses`, `CurrentBankSenders`, `MerchantRules.bundled`, `ScrubRules.shared`; the 2-minute wait for the card list |
 | Files | `bank-senders.bin` and `sender-headers.bin` in `core-parsing`; `merchant-rules.json` in `core-merchant`; `docs/specs/scrub-check/` (its file moves to `data/pack/scrub_rules.json`); `*.sig.json` and the tampered copy in `fixtures/catalog/` |
 | Privacy policy | that the scrubbed copy goes with a template in the public download: it no longer does (the direct answer of `/generate` is unchanged) |

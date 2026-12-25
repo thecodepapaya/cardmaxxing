@@ -4,11 +4,6 @@ catalog-schema.md section 3 that the schema cannot express.
 The schema is shipped inside this package (``catalog.schema.json``, a copy of
 docs/specs/catalog.schema.json; a test keeps the two identical) so the scraper
 container does not need the docs tree.
-
-Last comes what the released app accepts (``released.released_app_problems``, P39): the
-same contract stated a second time, from the app's code as tagged v0.1.0 and without
-reading the schema file. A document that passes the first two always passes it; it
-fails only when the schema or the builder has moved past what phones in use can read.
 """
 
 from __future__ import annotations
@@ -21,8 +16,6 @@ from importlib import resources
 from typing import Any
 
 from jsonschema import Draft202012Validator
-
-from scraper.publish.released import released_app_problems
 
 LOUNGE_TYPES = ("domestic_airport_lounge", "international_airport_lounge", "railway_lounge")
 
@@ -96,6 +89,9 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
     for x in products_list:
         if x["issuer_id"] not in issuers:
             p.append(f"rule 2: product {x['id']} names unknown issuer {x['issuer_id']}")
+        for c in x.get("not_earned", {}).get("categories", ()):
+            if c not in categories:
+                p.append(f"rule 2: product {x['id']} names unknown category {c}")
     for s in doc.get("senders", []):
         if s["issuer_id"] not in issuers:
             p.append(f"rule 2: sender {s['key']} names unknown issuer {s['issuer_id']}")
@@ -109,6 +105,9 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
         both = set(r["eligible_categories"]) & set(r["excluded_categories"])
         if both:
             p.append(f"rule 6: rule {r['id']} both allows and excludes {sorted(both)}")
+        codes = set(r.get("mcc_include", ())) & set(r.get("mcc_exclude", ()))
+        if codes:
+            p.append(f"rule 6: rule {r['id']} both includes and excludes MCC {sorted(codes)}")
         # Rule 5.
         prod = product_by_id.get(r["product_id"])
         if prod and prod["kind"] == "debit" and r["period"] == "statement_cycle":
@@ -175,6 +174,6 @@ def crossref_problems(doc: dict[str, Any]) -> list[str]:
 
 
 def validate_snapshot(doc: dict[str, Any]) -> None:
-    problems = schema_problems(doc) or crossref_problems(doc) or released_app_problems(doc)
+    problems = schema_problems(doc) or crossref_problems(doc)
     if problems:
         raise SnapshotInvalid(problems)

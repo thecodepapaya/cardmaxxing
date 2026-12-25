@@ -51,7 +51,7 @@ See [system-design.md](system-design.md) for the diagrams.
 4. **Reconcile.** Each fact is stored with source, tier and effective dates. Devaluations are announced before they apply, so rules must be dated. Differences in wording alone are not a conflict. The model names each rule's series, so it is shown the ids that exist, and a second series that looks like a known benefit waits for review (P32).
 5. **Publish.** Tier-1 changes publish automatically. Conflicts wait on the review page.
 6. **Ledger.** Every change is recorded: what changed, on which night, and why (source, citation, tier). A published rule found to repeat another is withdrawn to review, with a ledger row, never deleted.
-7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A confirmed card with no rules yet is in it by name alone, and a confirmed bank with its senders even with no card. Every document is checked against what the released app accepts before it is stored (`scraper/scraper/publish/released.py`, P39). A change to seed-owned tables also triggers a build.
+7. **Snapshot.** Versioned and signed, with a changelog. The scraper builds it from the database and signs it with Ed25519 (the private key is given to the scraper only). Anything without a citation is left out, and so is a card programme whose rule series has no published rule (catalog rule 9). A confirmed card with no rules yet is in it by name alone, and a confirmed bank with its senders even with no card. Every document is checked against the catalog schema and its cross-reference rules before it is stored; what a released app accepts is frozen just before app 0.1.3 (P39, D105). A change to seed-owned tables also triggers a build.
 
 The scraper's stages run in this order: fetch, discover, extract, reconcile, publish, lounges, snapshot. The run is told its time limit and always keeps 30 minutes to publish; a night that leaves work over ends `partial` (P40).
 
@@ -66,7 +66,7 @@ Written into the specs after the owner asked why "Add a card" showed three banks
 - **Phone: any card.** A card the list lacks can be added and tracked in full, and "My card isn't listed" is an answer, not a dead end (P36).
 - **What does not wait for the owner:** reading, parsing and tracking a card from any bank. **What does:** a bank's name and cards appearing in the pickers, benefits, and a template reaching other phones. All three are decided on the review page (D103).
 - **Proof:** a generated matrix of synthetic messages from invented banks (`docs/specs/fixtures/generic/`, written by `tools/sms-fixture-gen`), run by the contract checker and the phone's conformance test.
-- **Compatibility:** snapshots keep schema 1 exactly, because the released app rejects anything else (P39).
+- **Compatibility:** snapshots stay schema 1. Since merchant codes and `not_earned` (D106, D107), one that has them is refused by app 0.1.2 and older, which keep the catalog they have; the first protected app is 0.1.3 (P39, D105).
 
 Specs: phone-data-model.md 3, 8.5 to 8.7; ui-design.md "Cards layout", "Add a card"; server-interfaces.md 3.4, 3.5, 4.4; catalog-schema.md section 5. Not built: decisions.md Q20 to Q25.
 
@@ -107,7 +107,7 @@ The UI follows `docs/specs/ui-design.md` and was rewritten against it on 2026-12
 - The public keys are built into the app (Gradle property `ccCatalogKeys`). Debug builds talking to the local dev stack use the published test key; a release build fails without a real key and refuses the test key. Two keys can ship at once while the signing key rotates.
 - Snapshot and template JSON is decoded strictly: unknown keys and wrongly typed values are errors. The API envelopes around them are decoded leniently.
 
-### Data pack (D105, D106; specified, not built yet)
+### Data pack (D105, specified, not built yet; its merchant codes, D106, are built in the scraper)
 
 - Everything the phone downloads for all users becomes one versioned set: a signed manifest that names seven parts by hash (banks' senders, non-financial headers, merchant rules, merchant codes, scrub rules, templates, catalog). Contract: [data-pack.md](../specs/data-pack.md).
 - The app ships a pack, so a fresh install works offline from the first minute. A newer signed one replaces it whole, daily.

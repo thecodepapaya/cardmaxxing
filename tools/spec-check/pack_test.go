@@ -61,6 +61,7 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"codes out of order", bundle + "mcc.json", `"5411"`, `"5999"`, "not ascending"},
 		{"two entries on a line", bundle + "mcc.json", "},\n    {", "}, {", "line of its own"},
 		{"an unknown category", bundle + "mcc.json", `"groceries"`, `"yachts"`, "not a spend category"},
+		{"an unknown core category", bundle + "mcc.json", `"core": {`, `"core": { "yachts": ["8211", "8220"],`, `category "yachts" is not a spend category`},
 		{"an unknown property", bundle + "templates.json", `"withdrawn":`, `"more":1,"withdrawn":`, "templates.json"},
 		{"not canonical", bundle + "templates.json", `{"active"`, `{ "active"`, "not canonical"},
 		{"scrub rules apart from their source", bundle + "scrub_rules.json", `"max": 2000`, `"max": 3000`, "differs from"},
@@ -83,6 +84,38 @@ func TestPackDriftIsFound(t *testing.T) {
 				t.Fatalf("want a failure with %q, got:\n%s", c.want, got)
 			}
 		})
+	}
+}
+
+func TestCoreCodesOfACategory(t *testing.T) {
+	education, tax := "education", "tax"
+	table := func(core map[string][]string) mccTable {
+		return mccTable{
+			Codes: []mccEntry{
+				{Code: "8211", Category: &education}, {Code: "8220", Category: &education},
+				{Code: "8999"}, {Code: "9311", Category: &tax},
+			},
+			Core: core,
+		}
+	}
+	for _, c := range []struct {
+		name string
+		core map[string][]string
+		want string
+	}{
+		{"none", nil, ""},
+		{"good", map[string][]string{"education": {"8211", "8220"}}, ""},
+		{"out of order", map[string][]string{"education": {"8220", "8211"}}, "core codes of education are not ascending and unique at 8211"},
+		{"twice", map[string][]string{"education": {"8211", "8211"}}, "core codes of education are not ascending and unique at 8211"},
+		{"another category", map[string][]string{"education": {"8211", "9311"}}, "core code 9311 of education is not a code of that category"},
+		{"no category", map[string][]string{"education": {"8211", "8999"}}, "core code 8999 of education is not a code of that category"},
+		{"not in codes", map[string][]string{"education": {"8211", "8212"}}, "core code 8212 of education is not a code of that category"},
+		{"categories in order", map[string][]string{"tax": {"8211"}, "education": {"9311"}},
+			"core code 9311 of education is not a code of that category\ncore code 8211 of tax is not a code of that category"},
+	} {
+		if got := strings.Join(mccProblems(table(c.core)), "\n"); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

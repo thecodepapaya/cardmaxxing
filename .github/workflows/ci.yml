@@ -11,6 +11,7 @@ on:
       - "app/**"
       - "dev/**"
       - "db/**"
+      - "data/**"
       - "docs/specs/**"
       - "tools/**"
       - "tests/**"
@@ -26,6 +27,7 @@ on:
       - "app/**"
       - "dev/**"
       - "db/**"
+      - "data/**"
       - "docs/specs/**"
       - "tools/**"
       - "tests/**"
@@ -94,15 +96,15 @@ jobs:
           # CD runs the server jobs for these paths on main. Keep in step with cd.yml `paths`.
           if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ] &&
             echo "$files" | grep -vE '^deploy/(README\.md$|compose\.smoke\.yml$|smoke/|scripts/smoke[^/]*\.sh$)' \
-            | grep -qE '^((api|scraper|db|deploy)/|(compose\.yaml|Makefile|\.dockerignore|\.github/workflows/cd\.yml)$)'; then
+            | grep -qE '^((api|scraper|db|data|deploy)/|(compose\.yaml|Makefile|\.dockerignore|\.github/workflows/cd\.yml)$)'; then
             exit 0
           fi
           out api '^api/'
-          out scraper '^scraper/'
-          out contracts '^tools/'
+          out scraper '^(scraper|data)/'
+          out contracts '^(tools|data)/'
           # The seeds job also checks the files derived from the operators' header list, one of them the app's.
-          out seeds '^(db/seeds/|tools/sender-headers/|app/core-parsing/src/main/resources/(sender-headers|bank-senders)\.bin$)'
-          out e2e '^(tests|tools)/'
+          out seeds '^(db/seeds/|data/pack/|tools/sender-headers/|app/core-parsing/src/main/resources/(sender-headers|bank-senders)\.bin$)'
+          out e2e '^(tests|tools|data)/'
           out deploy '^(deploy/|compose\.yaml$|Makefile$|\.dockerignore$)'
 
   go:

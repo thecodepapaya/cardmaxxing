@@ -27,7 +27,12 @@ written with status_reason 'unknown_category: <list> "<term>"; ...'. Reconcile
 turns it into a needs_review conflict whose detail shows the terms, so a
 category the document names is never silently lost. When the citation also
 fails, the two reasons are joined: 'citation_not_found: <why>; unknown_category: ...'
-(unknown_category always last).
+(unknown_category always last). A merchant code the table cannot place is such a term
+too, 'excluded "MCC 9999"' (mcc.py).
+
+Merchant codes (D106) need a citation of their own: a fact with a code that stands in
+neither its quote nor its mcc_quote, or whose mcc_quote is not in the document, is
+unverified like one with a wrong quote.
 
 Scope (P37). The model is told only about the source's issuer and that issuer's
 listed cards (every issuer and listed card when the source names no issuer), so
@@ -72,9 +77,12 @@ from scraper.extract.facts import (
     InvalidFact,
     KnownEntities,
     build_fact,
+    codes_of,
     db_effective_to,
     merge_unmapped,
+    missing_codes,
 )
+from scraper.extract.mcc import MccTable, load_table
 from scraper.extract.prompt import (
     REPLY_SCHEMA,
     SCHEMA_NAME,
@@ -122,6 +130,9 @@ class ExtractStageResult(ExtractResult):
     bad_replies        model replies with no "facts" list
     unmapped_categories  facts staged with spend-category terms no
                        spend_categories key fits (they go to review)
+    codes              merchant codes on the staged facts
+    codes_held         those of them the table could not place (their facts go to
+                       review)
     extracted_documents  documents extracted completely in this run
     failed_documents   documents that failed in this run
     deferred_documents documents not tried because the stage stopped early
@@ -138,6 +149,8 @@ class ExtractStageResult(ExtractResult):
     unreadable_sources: tuple[int, ...] = ()
     bad_replies: int = 0
     unmapped_categories: int = 0
+    codes: int = 0
+    codes_held: int = 0
     extracted_documents: int = 0
     failed_documents: int = 0
     deferred_documents: int = 0
@@ -158,6 +171,8 @@ class _DocumentResult:
     invalid: int
     bad_replies: int
     unmapped: int
+    codes: int
+    codes_held: int
     closed: int
 
 
@@ -179,6 +194,7 @@ def extract_documents(
     max_calls: int | None = None,
     max_cost_usd: float | None = None,
     cost_before_usd: float | None = None,
+    mcc: MccTable | None = None,
 ) -> ExtractResult:
     """Extract cited facts from `changed`, one transaction per document, in the
     order given.
@@ -197,7 +213,8 @@ def extract_documents(
     billed (a client shared with discover) or, if larger, from this run's stored
     ``stats.discover.model_usage``. Replies that state no cost count at a high
     estimate (LLMUsage.spend_usd). ``deadline`` is a value of ``clock``: the run's
-    own limit for this stage, besides ``time_budget``.
+    own limit for this stage, besides ``time_budget``. ``mcc`` defaults to the table in
+    ``PACK_DIR``.
 
     The call budget is checked before each document, money and time also between the
     parts of one: a document cut short there is not extracted and stays pending. It
@@ -209,7 +226,7 @@ def extract_documents(
     """
     fact_ids: list[int] = []
     dropped_uncited = unverified = invalid = bad_replies = unmapped = 0
-    skipped_docs = extracted = failed = zero_facts = closed = 0
+    skipped_docs = extracted = failed = zero_facts = closed = codes = codes_held = 0
     usage_before = replace(llm.usage)
     unreadable: list[int] = []
     # Documents that failed in a row with no answer from the model, and whether
@@ -226,7 +243,7 @@ def extract_documents(
     if cost_before_usd is None:
         cost_before_usd = max(usage_before.spend_usd, _discover_cost(conn, run))
 
-    catalog = _load_catalog(conn)
+    catalog = _load_catalog(conn, mcc if mcc is not None else load_table())
     docs = list(dict.fromkeys(changed))
     index = index_sources(conn, [d.source_id for d in docs])
     end_read(conn)
@@ -332,6 +349,8 @@ def extract_documents(
             invalid += done.invalid
             bad_replies += done.bad_replies
             unmapped += done.unmapped
+            codes += done.codes
+            codes_held += done.codes_held
             closed += done.closed
             if not done.fact_ids:
                 zero_facts += 1
@@ -356,6 +375,8 @@ def extract_documents(
         unreadable_sources=tuple(unreadable),
         bad_replies=bad_replies,
         unmapped_categories=unmapped,
+        codes=codes,
+        codes_held=codes_held,
         extracted_documents=extracted,
         failed_documents=failed,
         deferred_documents=deferred,
@@ -415,6 +436,7 @@ def _extract_document(
         products=frozenset(i for i, _, _ in products),
         programmes=frozenset(i for i, _ in catalog.programmes),
         categories=frozenset(i for i, _ in catalog.categories),
+        mcc=catalog.mcc,
     )
     ctx = EntityContext(
         issuers=issuers,
@@ -429,11 +451,13 @@ def _extract_document(
     )
 
     fact_ids: list[int] = []
-    unverified = unmapped = 0
+    unverified = unmapped = codes = codes_held = 0
     page_map = {p.number: p.text for p in pages}
     with transaction(conn):
         for fact in facts:
-            problem = citation_problem(fact.citation.quote, page_map, fact.citation.page)
+            problem = _problem(fact, page_map)
+            codes += len(codes_of(fact))
+            codes_held += sum(term.startswith("MCC ") for _, term in fact.unmapped_categories)
             fact_ids.append(_insert_fact(conn, run, source, fact, problem))
             if problem is not None:
                 unverified += 1
@@ -460,7 +484,9 @@ def _extract_document(
         # A second extraction that found nothing must not empty the review queue.
         closed = close_earlier_facts(conn, run, doc, fact_ids) if fact_ids else 0
         record(conn, run, doc, "succeeded", counts=False)
-    return _DocumentResult(fact_ids, dropped, unverified, invalid, bad_replies, unmapped, closed)
+    return _DocumentResult(
+        fact_ids, dropped, unverified, invalid, bad_replies, unmapped, codes, codes_held, closed
+    )
 
 
 def _known_rules(conn: psycopg.Connection, categories: frozenset[str]) -> list[ExtractedFactRow]:
@@ -513,6 +539,7 @@ class _Catalog:
     products: list[tuple[str, str, str, str]]  # (id, name, network, issuer id), 'listed'
     programmes: list[tuple[str, str]]
     categories: list[tuple[str, str]]
+    mcc: MccTable
 
     def scope(
         self, issuer_id: str | None
@@ -527,7 +554,7 @@ class _Catalog:
         )
 
 
-def _load_catalog(conn: psycopg.Connection) -> _Catalog:
+def _load_catalog(conn: psycopg.Connection, mcc: MccTable) -> _Catalog:
     def pairs(table: str) -> list[tuple[str, str]]:
         return [
             (r["id"], r["name"]) for r in conn.execute(f"SELECT id, name FROM {table} ORDER BY id")
@@ -544,6 +571,7 @@ def _load_catalog(conn: psycopg.Connection) -> _Catalog:
         ],
         programmes=pairs("lounge_programmes"),
         categories=pairs("spend_categories"),
+        mcc=mcc,
     )
 
 
@@ -666,8 +694,7 @@ def _ask_model(
             key = _dedupe_key(fact)
             prior = facts.get(key)
             if prior is None or (
-                citation_problem(prior.citation.quote, page_map, prior.citation.page) is not None
-                and citation_problem(fact.citation.quote, page_map, fact.citation.page) is None
+                _problem(prior, page_map) is not None and _problem(fact, page_map) is None
             ):
                 kept = fact
             else:
@@ -681,7 +708,45 @@ def _ask_model(
                     ),
                 )
             facts[key] = kept
-    return list(facts.values()), dropped, invalid, bad_replies
+    return _one_not_earned_per_card(facts.values(), page_map), dropped, invalid, bad_replies
+
+
+def _problem(fact: ExtractedFact, pages: Mapping[int, str]) -> str | None:
+    """Why the fact's citation, or that of its merchant codes, does not hold."""
+    problem = citation_problem(fact.citation.quote, pages, fact.citation.page)
+    if problem is not None:
+        return problem
+    second = fact.value.get("mcc_quote") if isinstance(fact.value, dict) else None
+    literal = second and citation_problem(second["quote"], pages, second.get("page")) is None
+    missing = missing_codes(fact, *([second["quote"]] if second and literal else []))
+    return f"MCC {', '.join(missing)} not in the quote" if missing else None
+
+
+def _one_not_earned_per_card(
+    facts: Iterable[ExtractedFact], pages: Mapping[int, str]
+) -> list[ExtractedFact]:
+    """Drop a card's not_earned fact when another of the document, cited as well, says all
+    it says: a list repeated in part on a later page is no disagreement."""
+    kept: list[ExtractedFact] = []
+    for fact in facts:
+        if fact.field == "not_earned":
+            if any(_covers(k, fact, pages) for k in kept):
+                continue
+            kept = [k for k in kept if not _covers(fact, k, pages)]
+        kept.append(fact)
+    return kept
+
+
+def _covers(a: ExtractedFact, b: ExtractedFact, pages: Mapping[int, str]) -> bool:
+    def about(f: ExtractedFact) -> tuple[Any, ...]:
+        return (f.entity_type, f.entity_id, f.field, f.effective_from, f.effective_to)
+
+    return (
+        about(a) == about(b)
+        and all(set(a.value[k]) >= set(b.value[k]) for k in ("categories", "mcc"))
+        and set(a.unmapped_categories) >= set(b.unmapped_categories)
+        and _problem(a, pages) is None
+    )
 
 
 def _variant_networks(products: Sequence[tuple[str, str, str]]) -> dict[str, str]:
