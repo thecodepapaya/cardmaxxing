@@ -20,6 +20,11 @@ row, and a few sentences. A line that does not print the card's name never count
 under the title of another card or under "Recommended products": banks' pages carry
 tiles of other cards.
 
+The terms, fees and benefits documents linked from that page are read too
+(document_networks, P85), for fewer forms: they are written for many cards and speak of
+networks for many reasons, so there a line states a network only in a form that can mean
+nothing else.
+
 What the model says a page states goes through the same rules (quoted_network): its
 quote must stand, as whole words, in the card's own line or under the card's name.
 """
@@ -123,8 +128,24 @@ _GENERAL_WORDS = frozenset(
         "cards",
         "all",
         "any",
+        "availability",
+        "discretion",
+        "regulations",
+        "guidelines",
+        "rules",
+        "authorised",
+        "authorized",
     ]
 )
+# The card networks as such: "complain to the card networks (Visa / Mastercard)", "card
+# networks such as Visa"; and a definition of which cards some terms are about.
+_NETWORKS_AS_SUCH = re.compile(
+    r"\bnetworks?\s*(?:\(|,?\s*(?:i\.?\s?e\b|e\.?\s?g\b|such as|like|viz|namely|including)|\bdefine)"
+    r"|\beligible cards?\b|\bcard types\b|\bcards? means\b|\bcards? shall mean\b",
+    re.I,
+)
+# A line on what is over: "The Mastercard variant has been withdrawn".
+_OVER = re.compile(r"\b(?:withdrawn|ceased|no longer)\b")
 
 
 @dataclass(frozen=True)
@@ -185,10 +206,13 @@ _OTHER_MATTER = re.compile(
 
 def states_nothing(text: str) -> bool:
     """Whether a line can never state the card's network, even with its name on it: a
-    question, a comparison, a payment security programme."""
+    question, a comparison, a payment security programme, the card networks as such, a
+    variant that is no more."""
     folded = fold(text)
     return (
         text.rstrip().endswith("?")
+        or bool(_NETWORKS_AS_SUCH.search(text))
+        or bool(_OVER.search(folded))
         or bool(_SECURITY.search(folded))
         or bool(set(folded.split()) & _COMPARING)
     )
@@ -457,7 +481,7 @@ _TITLE_WORDS = word_set(
     " activate block know view in by you why choose documents required who can what are it"
     " international domestic"
 )
-_DENIALS = frozenset(["not", "no", "except", "excluding", "without", "unlike"])
+_DENIALS = word_set("not no except excluding without unlike never cannot isn aren neither nor")
 _COMPANION_WORDS = _COMPANIONS | {"addon", "add", "link", "linked", "upi"}
 
 _NET = f"(?:{_ANY_NETWORK})"
@@ -482,6 +506,17 @@ _AFTER_NAME = re.compile(
     rf"\bcard\s*(?:[-\u2013\u2014:|]|\()\s*({_NET})\b(?!\s+(?:offer|lounge|benefit|privilege))",
     re.I,
 )
+# In a document the networks must also end the phrase: "Credit Card - Visa transactions"
+# and "Credit Card (Visa rules apply)" say nothing.
+_NET_TIER = rf"{_NET}\b(?:\s+{_TIER}\b)?"
+_AFTER_NAME_ALONE = re.compile(
+    rf"\bcard\s*(?:[-\u2013\u2014:|]|\()\s*"
+    rf"({_NET_TIER}(?:\s*(?:/|,|&|\band\b|\bor\b)\s*{_NET_TIER})*)"
+    r"(?=\W*$|\s*[).;|]|\s+[-\u2013\u2014]\s|\s+(?:variants?|networks?|platforms?)\b)",
+    re.I,
+)
+# "Mastercard/Harbour Credit Card" lists two things; "Harbour Visa/RuPay Credit Card" does not.
+_NET_SLASH = re.compile(rf"\b({_NET})\s*/\s*(?!{_NET}\b)", re.I)
 
 
 def _marked(text: str, issuer_names: Iterable[str]) -> list[str]:
@@ -553,7 +588,12 @@ class OwnCard:
 
 
 def _in_name(
-    line: NetworkLine, card: OwnCard, issuer_names: Sequence[str], *, shared: bool
+    line: NetworkLine,
+    card: OwnCard,
+    issuer_names: Sequence[str],
+    *,
+    shared: bool,
+    after: re.Pattern[str] = _AFTER_NAME,
 ) -> set[str]:
     """The networks printed inside, right before or set off right after the card's name:
     "Harbour Mastercard Credit Card", "Harbour Credit Card (RuPay variant)"."""
@@ -580,11 +620,11 @@ def _in_name(
                     continue  # "First Kite" in "First Kite Black"
                 yield (plain[at - 1][0] + 1 if at else 0), run[-1][0] + 1
 
-    for part in _PHRASE_END.split(line.text):
+    for part in _PHRASE_END.split(_NET_SLASH.sub(r"\1 | ", line.text)):
         words = _marked(part, issuer_names)
         for start, end in ends_of(words):
             found |= {w[1:] for w in words[start:end] if w.startswith("@")}
-    for match in _AFTER_NAME.finditer(line.text):
+    for match in after.finditer(line.text):
         before = line.text[: match.start() + len("card")]
         words = _marked(_PHRASE_END.split(before)[-1], issuer_names)
         if any(end == len(words) for _, end in ends_of(words)):
@@ -691,3 +731,213 @@ def merge_claims(*claims: Iterable[NetworkClaim]) -> list[NetworkClaim]:
     for claim in (c for group in claims for c in group):
         found.setdefault(claim.network, claim)
     return [found[n] for n in NETWORKS if n in found]
+
+
+# -- the documents linked from the card's own page (P85) --------------------------
+
+# A document titled so is about a programme, whatever cards and networks it names.
+_PROGRAMME_WORDS = word_set(
+    "lounge lounges offer offers golf campaign campaigns promotion promotions"
+)
+# What else a line of terms may say of a card and a network: ways to pay, what a network
+# gives its holders, and which card was or will be exchanged for which.
+_DOCUMENT_SUBJECTS = (
+    OTHER_SUBJECT_WORDS
+    | _PROGRAMME_WORDS
+    | _DENIALS
+    | _COMPANION_WORDS
+    | word_set(
+        "programme program programs pay paid paying payment payments via using transfer"
+        " privileges concierge logo symbol website portal eg example"
+        " migrate migrated migration replace replaced replacement convert converted"
+        " discontinued erstwhile earlier previously formerly old until upto till existing"
+        " moved closed stopped changed phased"
+        " if unless whether depending availability discretion"
+    )
+)
+_TITLE_LINES = 3
+# A paper about one card names it at its top.
+_OPENING_WORDS = 40
+
+_NET_LIST = rf"{_NET}(?: {_TIER})?(?: (?:(?:and|or) )?(?:the )?{_NET}(?: {_TIER})?)*"
+_DOCUMENT_ISSUED_ON = re.compile(
+    rf"\bcard (?:(?:is|will be|shall be) )?(?:currently )?(?:issued|offered|available)"
+    rf" (?:currently )?(?:only )?(?:on|in|with|under) (?:the )?({_NET_LIST})"
+    rf" (?:networks?|platforms?|variants?)\b"
+)
+# Not "a card issued on the RuPay network", "if the card is issued on ...".
+_THIS_CARD = re.compile(r"(?:the|this|your)(?: (?:credit|debit))? card")
+_DOCUMENT_SPEC = re.compile(
+    r"(?:(?:card )?(?:network|platform|variant)|card type)"
+    r"(?: ?(?:/|and|or) ?(?:network|platform|variant|type))?",
+    re.I,
+)
+# A PDF breaks sentences: "... if" / "the card is issued on the Visa network", or the
+# condition stands on the line below.
+_HANGS = re.compile(
+    r"\b(?:if|when|whenever|where|wherever|unless|whether|case|provided|that|not|than|until|while"
+    r"|a|an|any|the|of|or|and)$"
+)
+_CONDITION = re.compile(r"(?:if|when|where|unless|provided|subject|depending|as per|or)\b")
+# A bank's form names every network there is; no more than two are a statement.
+_MAX_STATED = 2
+# What stands before a card's name in the title of its paper.
+_PAPER_WORDS = word_set(
+    "most important terms conditions key fact facts statement schedule policy document details"
+    " mitc kfs tnc guide brochure welcome regarding introducing please note"
+)
+_CELL_END = re.compile(r"\s{2,}|\t|\s*\|\s*")
+_LIST_MARK = re.compile(r"^(?:[\u2022\u25aa\u25cf\u00b7*o-]|\(?(?:\d{1,2}|[a-z])[.)])\s+", re.I)
+
+
+def _document_lines(raw: str) -> Iterator[tuple[str, list[str], bool]]:
+    """The lines of a page that name a network, each with its cells: a PDF's text keeps
+    columns apart by several spaces, a web page's by "|". A paragraph comes as its
+    sentences. Last, whether the line is part of a sentence the lines around it make
+    conditional."""
+    lines = [line for line in raw.splitlines() if line.strip()]
+    for i, line in enumerate(lines):
+        text = normalise(line)
+        if not (_networks_in(text) or ("master" in text.lower() and _named_master(text))):
+            continue
+        before, after = (fold(lines[n]) if 0 <= n < len(lines) else "" for n in (i - 1, i + 1))
+        part_of = text[:1].islower() or bool(_HANGS.search(before) or _CONDITION.match(after))
+        if len(text) <= MAX_LINE_CHARS:
+            cells = [_LIST_MARK.sub("", normalise(c)) for c in _CELL_END.split(line.strip())]
+            yield text, [c for c in cells if c], part_of
+            continue
+        for part in _SENTENCE_END.split(text):
+            if len(part) <= MAX_LINE_CHARS and _networks_in(part):
+                yield part, [part], part_of
+
+
+def _only_networks(words: Iterable[str]) -> list[str]:
+    """The networks of `words` (as _marked gives them) when they are networks and their
+    tiers and nothing else: "Visa Signature", not "RuPay Credit Card"."""
+    words = list(words)
+    if set(_plain(words)) <= TIER_WORDS | {"and", "or", "variant", "network"}:
+        return [w[1:] for w in words if w.startswith("@")]
+    return []
+
+
+def _row_networks(
+    cells: Sequence[str],
+    card: OwnCard,
+    others: Collection[frozenset[str]],
+    issuer_names: Sequence[str],
+) -> set[str]:
+    """What a table row, or a line of its own, says that is the card's name and then
+    networks alone: "Harbour Credit Card | Visa Signature", "Harbour Credit Card Visa".
+    Not when the networks are, or may be, other cards beside it: two such cells, a
+    list ("Harbour Credit Card, Visa Signature"), a tier that is the name of another
+    card (`others`, their telling words)."""
+    found: set[str] = set()
+    if sum(bool(_only_networks(_marked(c, issuer_names))) for c in cells) > 1:
+        return found
+    for cell, following in pairwise([*cells, ""]):
+        words = _marked(cell, issuer_names)
+        first = next((i for i, w in enumerate(words) if w.startswith("@")), len(words))
+        if not _is_card(words[:first], card) or _LISTED_AFTER.search(cell):
+            continue
+        value = words[first:] or _marked(following, issuer_names)
+        if frozenset(_plain(value)) not in others:
+            found.update(_only_networks(value))
+    return found
+
+
+_LISTED_AFTER = re.compile(rf"\bcard\s*[,/]\s*{_NET}\b", re.I)
+
+
+def _is_card(words: Sequence[str], card: OwnCard) -> bool:
+    start = next((i for i, w in enumerate(words) if w not in _LEAD_WORDS), len(words))
+    return tuple(words[start:]) in card.names
+
+
+def _names_any(text: str, names: Iterable[tuple[str, ...]]) -> bool:
+    return any(contains_words(text, " ".join(n)) for n in names)
+
+
+def _is_named(words: Sequence[str], names: Iterable[tuple[str, ...]]) -> bool:
+    """Whether one of `names` stands in `words` as a whole name: "Harbour Credit Card" is
+    not named in "Blue Harbour Credit Card", nor "Harbour Reward" in "Harbour Reward Plus"."""
+    before = _LEAD_WORDS | _TITLE_WORDS | _PAPER_WORDS | GENERIC_WORDS
+    return any(
+        tuple(words[at : at + len(name)]) == name
+        and (at == 0 or words[at - 1] in before)
+        and (name[-1] == "card" or (words[at + len(name) :] or ("card",))[0] in GENERIC_WORDS)
+        for name in names
+        for at in range(len(words) - len(name) + 1)
+    )
+
+
+def _about(
+    pages: Sequence[str], title: str, card: OwnCard, others: Iterable[OwnCard], issuer_names
+) -> tuple[bool, bool]:
+    """Whether a document names the card and is no lounge or offer programme, and whether
+    it is about this card alone: its opening names the card, and no other card of the
+    bank is in it."""
+    top = list(filter(None, map(normalise, pages[0].splitlines())))[:_TITLE_LINES]
+    heading = fold(" ".join([re.sub(r"[\W_]+", " ", unquote(title)), *top]))
+    if set(heading.split()) & (_PROGRAMME_WORDS - card.words):
+        return False, False
+    words = _plain(_marked(" ".join(pages), issuer_names))
+    if not _names_any(" ".join(words), card.names):
+        return False, False
+    # "Harbour Credit Card" is no other card inside "Blue Harbour Credit Card".
+    rest = f" {' '.join(words)} "
+    for own in sorted((" ".join(n) for n in card.names), key=len, reverse=True):
+        rest = rest.replace(f" {own} ", " | ")
+    strangers = {n for other in others for n in other.names - card.names}
+    opening = _plain(_marked(pages[0], issuer_names))[:_OPENING_WORDS]
+    return True, _is_named(opening, card.names) and not _names_any(rest, strangers)
+
+
+def document_networks(
+    pages: Mapping[int, str],
+    title: str,
+    card: OwnCard,
+    others: Iterable[OwnCard],
+    issuer_names: Sequence[str],
+) -> list[NetworkClaim]:
+    """The networks a document linked from the card's own page states for the card, one
+    claim a network, in the catalog's order. `title` is the document's address and the
+    text of the link to it, `others` the issuer's other cards.
+
+    The document must name the card. These lines count: the network inside or set off
+    right after the card's full name; the card's name and then networks and their tiers
+    alone; "<card> is issued on the N network". A document about this card alone may
+    leave the name out of the last one, and may have a row "Card network | N"."""
+    lines = [(n, *line) for n in sorted(pages) for line in _document_lines(pages[n])]
+    if not lines:
+        return []
+    others = list(others)
+    named, alone = _about([pages[n] for n in sorted(pages)], title, card, others, issuer_names)
+    if not named:
+        return []
+    subjects = _DOCUMENT_SUBJECTS - card.words
+    tiers = {frozenset(set(n) - GENERIC_WORDS) for o in others for n in o.names - card.names}
+    found: dict[str, NetworkClaim] = {}
+    specs: dict[tuple[str, ...], list[NetworkClaim]] = {}
+    for number, text, cells, part_of in lines:
+        folded = fold(text)
+        if set(folded.split()) & subjects or _other_matter(text):
+            continue
+        stated = _row_networks(cells, card, tiers, issuer_names)
+        for cell in cells:
+            line = NetworkLine(cell, fold(cell), (), number)
+            stated |= _in_name(line, card, issuer_names, shared=not alone, after=_AFTER_NAME_ALONE)
+        for sentence in map(fold, _SENTENCE_END.split(_LIST_MARK.sub("", text))):
+            if not part_of and (match := _DOCUMENT_ISSUED_ON.search(sentence)):
+                subject = _marked(sentence[: match.start() + len("card")], issuer_names)
+                if _is_card(subject, card) or (alone and _THIS_CARD.fullmatch(" ".join(subject))):
+                    stated |= set(networks_named(match[1]))
+        for network in stated if len(stated) <= _MAX_STATED else ():
+            found.setdefault(network, NetworkClaim(network, text, number))
+        spec = cells[0].split(":", 1) if len(cells) == 1 else cells
+        if not alone or len(spec) != 2 or not _DOCUMENT_SPEC.fullmatch(spec[0].strip(" :")):
+            continue
+        value = _only_networks(_marked(spec[1], ()))
+        if 0 < len(set(value)) <= _MAX_STATED:
+            specs.setdefault(tuple(value), [NetworkClaim(n, text, number) for n in value])
+    # Rows that differ compare cards.
+    return merge_claims(found.values(), *(specs.values() if len(specs) == 1 else ()))

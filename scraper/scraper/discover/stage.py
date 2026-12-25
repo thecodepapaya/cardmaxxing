@@ -34,7 +34,8 @@ Part 2, without a model, runs every night: the pages fetch found in the banks'
 sitemaps (role ``sitemap``) are read once each (_read_sitemap_pages): one that is a
 card's own page becomes its source, and a card nobody had becomes a candidate named by
 that page (pagename.py), marked as found in the sitemap. Then a card's own page becomes
-a source, the networks the stored listing pages and cards' own pages state are read
+a source, the text of candidates' documents is stored, and the networks the stored
+listing pages, cards' own pages and the documents linked from those state are read
 (networks.py): a candidate with none gets one, and each further network is proposed as a
 card. Last, links to a card's terms, fees and benefits found on its own page become
 sources. All of it is done for candidates as for listed cards, because the owner can
@@ -54,6 +55,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 
@@ -92,6 +94,7 @@ from scraper.discover.networks import (
     NetworkLine,
     OwnCard,
     PageLines,
+    document_networks,
     merge_claims,
     network_lines,
     own_page_networks,
@@ -1003,12 +1006,22 @@ class _PageWriter:
         family = [
             r
             for r in self.conn.execute(
-                "SELECT id, name, aliases, network, lifecycle FROM card_products"
+                "SELECT id, issuer_id, name, aliases, network, lifecycle FROM card_products"
                 " WHERE issuer_id = %s AND card_kind = %s AND id <> %s",
                 (self.issuer.id, card["card_kind"], card_id),
             ).fetchall()
             if any(variant_key(n, self.issuer_names) in keys for n in (r["name"], *r["aliases"]))
         ]
+        # A variant whose network was taken back gets it again, before the card it was made
+        # from may take it: its id says which one it is.
+        ids = {card_id, *(r["id"] for r in family)}
+        for claim in claims:
+            variant = next(
+                (r for r in family if r["id"] == variant_id(card_id, claim.network, ids)), None
+            )
+            if variant and variant["network"] is None and self._fill_network(variant, claim):
+                variant["network"] = claim.network
+                self.counts.networks_filled += 1
         network, filled = card["network"], False
         if network is None:
             held = {r["network"] for r in family if r["lifecycle"] != "rejected"}
@@ -1382,9 +1395,9 @@ def _follow_cards(
     for step in (
         _sitemap_pages,
         _add_product_pages,
+        _waiting_documents,
         _read_networks,
         _harvest_links,
-        _waiting_documents,
     ):
         try:
             step(conn, run, settings, counts)
@@ -1635,19 +1648,23 @@ def _product_pages(conn: psycopg.Connection) -> list[dict[str, Any]]:
 
 
 def _read_networks(conn: psycopg.Connection, run: Run, settings: Settings, counts: _Counts) -> None:
-    """The networks the stored listing pages and cards' own pages state (networks.py),
-    for every candidate and listed card. It reads what is stored, whether or not the
-    page changed, so cards found before this rule existed are covered too; a second
-    reading of the same pages changes nothing."""
+    """The networks the stored listing pages, cards' own pages and the documents linked
+    from them state (networks.py), for every candidate and listed card. It reads what is
+    stored, whether or not the page changed, so cards found before this rule existed are
+    covered too; a second reading of the same pages changes nothing."""
     docs: dict[str, list[dict[str, Any]]] = {}
     for row in conn.execute(
         """
-        SELECT s.id, s.url, s.tier, s.format, s.issuer_id, s.role, s.card_product_id, s.last_sha256
+        SELECT s.id, s.url, s.tier, s.format, s.issuer_id, s.role, s.card_product_id,
+               s.last_sha256, s.description
           FROM sources s
           JOIN raw_documents d ON d.sha256 = s.last_sha256
-         WHERE s.role IN ('index', 'product') AND s.active AND s.fetch_state <> 'needs_render'
-           AND s.issuer_id IS NOT NULL
-         ORDER BY s.issuer_id, s.role, s.id
+         WHERE s.active AND s.fetch_state <> 'needs_render' AND s.issuer_id IS NOT NULL
+           AND (s.role IN ('index', 'product')
+                OR (s.role = 'document' AND s.card_product_id IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM raw_document_pages rp
+                                 WHERE rp.document_sha256 = s.last_sha256)))
+         ORDER BY s.issuer_id, s.role = 'document', s.role, s.id
         """
     ).fetchall():
         docs.setdefault(row["issuer_id"], []).append(row)
@@ -1672,25 +1689,45 @@ def _read_issuer_networks(
     every_name = frozenset().union(*printed.values())
     own_names = {i: telling_names(names, issuer_names) for i, names in printed.items()}
     unknown = {c.id for c in cards if c.network is None}
-    read, texts = [], {}
+    read, papers, paper_urls, texts = [], [], set(), {}
     for src in sources:
         try:
             pages, _raw = _document_pages(conn, src["last_sha256"], src["format"])
         except DocumentTextError:
             continue
+        if src["role"] == "document":
+            paper_urls.add(src["url"])
         if lines := network_lines({p.number: p.text for p in pages}):
-            read.append((src, lines))
+            (papers if src["role"] == "document" else read).append((src, lines))
             texts[src["url"]] = pages
     on_pages = Counter(text for _, lines in read for text in {line.folded for line in lines})
     elsewhere = {text for text, n in on_pages.items() if n > 1}
 
+    def own_card(card: CardProductRow, url: str) -> OwnCard:
+        names = (card.name, *card.aliases)
+        return OwnCard.of(names, every_name - printed[card.id], url, issuer_names)
+
+    paper_cards = {c.id: own_card(c, "") for c in cards} if papers else {}
+
+    def stated_in_paper(src: dict[str, Any], card: CardProductRow) -> list[NetworkClaim]:
+        link_text = (src["description"] or "").partition(": ")[2]
+        return document_networks(
+            {p.number: p.text for p in texts[src["url"]]},
+            f"{urlsplit(src['url']).path} {link_text}",
+            paper_cards[card.id],
+            [paper_cards[c.id] for c in cards if c.id != card.id],
+            issuer_names,
+        )
+
     def stated(src: dict[str, Any], lines: list[NetworkLine], card: CardProductRow, **kw: bool):
+        if src["role"] == "document":
+            return stated_in_paper(src, card) if kw["own_page"] else []
         others = every_name - printed[card.id]
         claims = stated_networks(
             lines, own_names[card.id], others, elsewhere=elsewhere, issuer_names=issuer_names, **kw
         )
         if kw["own_page"]:
-            own = OwnCard.of((card.name, *card.aliases), others, src["url"], issuer_names)
+            own = own_card(card, src["url"])
             more = own_page_networks(lines, own, others, issuer_names, elsewhere=elsewhere)
             claims = merge_claims(claims, more)
         return claims
@@ -1705,6 +1742,7 @@ def _read_issuer_networks(
             for c in cards
             if c.id == card.id or (c.card_kind == card.card_kind and keys[c.id] & keys[card.id])
         }
+        quote, url = evidence
         said: dict[bool, set[str]] = {True: set(), False: set()}
         own_urls = set()
         for src, lines in read:
@@ -1714,14 +1752,20 @@ def _read_issuer_networks(
             # As when the network was given: the card had none.
             claims = stated(src, lines, card, own_page=own_page, network_known=False)
             said[own_page] |= {c.network for c in claims}
-        if card.network in said[True] | said[False]:
+        in_papers = {
+            c.network
+            for src, _ in papers
+            if src["card_product_id"] in family or src["url"] == url
+            for c in stated_in_paper(src, card)
+        }
+        if card.network in said[True] | said[False] | in_papers:
             continue
-        quote, url = evidence
         page = [PageLines.of(p.number, p.text) for p in texts.get(url, ())]
         refused = bool(quote) and refused_quote(quote, page)
         # The card's own page names other networks only, and nothing better is recorded.
+        # A document gives a network only while it states it (P85).
         contradicted = bool(said[True]) and (not quote or url in own_urls)
-        if refused or contradicted:
+        if refused or contradicted or url in paper_urls:
             _clear_network(conn, card.id)
             unknown.add(card.id)
             tally.networks_cleared += 1
@@ -1730,12 +1774,12 @@ def _read_issuer_networks(
                 extra={"card_product_id": card.id, "network": card.network, "quote": quote},
             )
 
-    for src, lines in read:
+    for src, lines in [*read, *papers]:
         writer = _PageWriter(conn, run, src, issuer, tally)
         for card in cards:
             if card.lifecycle == "rejected" or card.status != "active":
                 continue
-            own_page = src["role"] == "product" and src["card_product_id"] == card.id
+            own_page = src["role"] != "index" and src["card_product_id"] == card.id
             claims = stated(
                 src, lines, card, own_page=own_page, network_known=card.id not in unknown
             )

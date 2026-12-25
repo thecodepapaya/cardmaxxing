@@ -183,7 +183,7 @@ flowchart TD
     SP --> SN{"Heading says what<br/>the address says?"}
     SN -- "no card" --> SX["Set aside"]
     SN -- "yes, or the owner must check" --> DI
-    DC --> DN["Networks read from stored pages, no model:<br/>one candidate per network a line states (P45)"]
+    DC --> DN["Networks read from stored pages and linked documents, no model:<br/>one candidate per network a line states (P45)"]
     DK --> DN
     DN --> DS["Its own page and the terms, fees and benefits<br/>documents linked from it fetched and read, no model (P63)"]
     DS --> DT{"One of them about this card,<br/>with fees, benefits or terms?"}

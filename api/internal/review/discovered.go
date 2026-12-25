@@ -242,6 +242,17 @@ func (c *discCard) NetworkFrom() string {
 	return "unrecorded"
 }
 
+// NetworkDocument is the document of the card that NetworkQuote stands in, or nil when it
+// is a page: a document's address is too long to tell which one it is.
+func (c *discCard) NetworkDocument() *cardSource {
+	for i := range c.Sources {
+		if s := &c.Sources[i]; s.document && s.URL == c.NetworkURL {
+			return s
+		}
+	}
+	return nil
+}
+
 // NeedsOwner reports whether the card waits for a decision.
 func (c *discCard) NeedsOwner() bool {
 	if c.Lifecycle == "rejected" {

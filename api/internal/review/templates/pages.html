@@ -372,7 +372,7 @@
 {{range .Sources}}<span class="row"><a href="{{.URL}}" target="_blank" rel="noreferrer noopener">{{.Label}}</a>{{with .Note}} <span class="muted">{{.}}</span>{{end}}</span>{{end}}
 {{if .Flags.NoTerms}}<span class="row warn">no terms or benefits page yet</span>{{end}}</td>
 <td data-l="Network">{{with .Network}}<b>{{network .}}</b>{{else}}<span class="warn">not stated</span>{{end}}
-{{if eq .NetworkFrom "quote"}}{{template "quote" .NetworkQuote}}{{if ne .NetworkURL .SourceURL}}<span class="row">{{template "link" .NetworkURL}}</span>{{end}}
+{{if eq .NetworkFrom "quote"}}{{template "quote" .NetworkQuote}}{{with .NetworkDocument}}<span class="row">in its document <a href="{{.URL}}" target="_blank" rel="noreferrer noopener">{{.Label}}</a>{{if .PDF}} <span class="muted">PDF</span>{{end}}</span>{{else}}{{if ne .NetworkURL .SourceURL}}<span class="row">{{template "link" .NetworkURL}}</span>{{end}}{{end}}
 {{else if eq .NetworkFrom "name"}}<span class="row muted">in the card's name</span>
 {{else if eq .NetworkFrom "owner"}}<span class="row muted">set by you</span>
 {{else if eq .NetworkFrom "unrecorded"}}<span class="row muted">stating line not recorded: check the bank's page</span>{{end}}</td>

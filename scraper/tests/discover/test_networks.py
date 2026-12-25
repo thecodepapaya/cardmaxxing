@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from scraper.discover.names import fold, variant_id, variant_key
 from scraper.discover.networks import (
     OwnCard,
+    document_networks,
     network_lines,
     own_page_networks,
     printed_names,
@@ -798,3 +799,405 @@ def test_a_confirmed_card_keeps_its_network(world):
     world.conn.commit()
     assert world.discover().networks_cleared == 0
     assert networks(world)[BASE] == ("visa", "candidate")
+
+
+# -- the documents linked from the card's own page (P85) --------------------------
+
+HARBOUR = "Northwind Harbour Reward Credit Card"
+KITE = "Northwind First Kite Credit Card"
+TERMS = "Most Important Terms and Conditions of the Harbour Reward Credit Card"
+
+
+def paper(*lines, top=TERMS, name=HARBOUR, others=(KITE, GOLD), title="/docs/harbour-mitc.pdf"):
+    """What a document with the opening `top` states for the card `name`."""
+    printed = printed_names(name, (), ISSUER)
+    names = {o: printed_names(o, (), ISSUER) for o in others}
+    every = frozenset().union(printed, *names.values())
+    claims = document_networks(
+        {1: top, 2: "\n".join(lines)},
+        title,
+        OwnCard.of((name,), every - printed, "", ISSUER),
+        [OwnCard.of((o,), every - names[o], "", ISSUER) for o in others],
+        ISSUER,
+    )
+    assert all(c.page == 2 for c in claims)
+    return {c.network: c.quote for c in claims}
+
+
+@pytest.mark.parametrize(
+    ("line", "networks"),
+    [
+        ("Harbour Reward Credit Card Visa Signature", ["visa"]),
+        ("Northwind Bank Harbour Reward Credit Card (RuPay variant)", ["rupay"]),
+        ("Northwind Harbour Reward Mastercard\u00ae credit card holders register claims at", ["mastercard"]),
+        ("\u2022 Harbour Reward Credit Card is offered only under Mastercard World platform currently.", ["mastercard"]),
+        ("2. Harbour Reward Credit Card      Visa Signature      2,500 + taxes", ["visa"]),
+        ("Harbour Reward Credit Card | Visa / RuPay | 2,500", ["visa", "rupay"]),
+    ],
+)  # fmt: skip
+def test_a_line_of_a_document_that_names_the_card_and_its_network(line, networks):
+    quote = " ".join(line.split())
+    assert paper(line) == dict.fromkeys(networks, quote)
+    # It counts in a paper on many cards too: the line itself names this one.
+    assert paper(line, "First Kite Credit Card | 500", top="Fees of our cards") == dict.fromkeys(
+        networks, quote
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "networks"),
+    [
+        ("This card is issued on the RuPay network.", ["rupay"]),
+        ("The Credit Card will be issued on Visa and RuPay networks", ["visa", "rupay"]),
+        ("Card network / variant: Mastercard World", ["mastercard"]),
+        ("1. Card Network        Visa Infinite", ["visa"]),
+        ("Network | RuPay Select", ["rupay"]),
+    ],
+)
+def test_a_document_about_this_card_alone_need_not_repeat_its_name(line, networks):
+    assert paper(line) == dict.fromkeys(networks, " ".join(line.split()))
+    # Not when another card of the bank is in it, or its opening does not name the card.
+    assert paper(line, "First Kite Credit Card: 500 a year") == {}
+    assert paper(line, "Harbour Reward Credit Card: 500", top="Schedule of charges") == {}
+    assert paper(line, top="Schedule of charges") == {}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # lounge programmes and offers
+        "Harbour Reward Credit Card: enjoy Visa offers",
+        "Visa offers",
+        "Mastercard golf programme for Harbour Reward Credit Card holders",
+        "Harbour Reward Credit Card | RuPay lounge list",
+        "Harbour Reward Credit Card Visa Signature privileges",
+        "\u201cEligible Card\u201d means card types issued on Visa, Mastercard or RuPay network",
+        # paying and acceptance
+        "Pay your Harbour Reward Credit Card via Visa Money Transfer",
+        "Harbour Reward Credit Card is accepted at Visa, Mastercard and RuPay outlets",
+        "You can pay via Visa/Mastercard/RuPay",
+        "Harbour Reward Credit Card bill: Visa Money Transfer only for Visa Card holders",
+        "The card is issued on the Visa network and accepted at its ATMs",
+        # who defines codes and rates, whom to complain to
+        "Codes are defined by card networks (VISA / MasterCard / Diners / RuPay)",
+        "received a satisfactory response, card networks (VISA/RuPay). The Bank will",
+        "The rate is set by Visa or Mastercard as the case may be",
+        # some card, a card beside this one, what a card was
+        "A card issued on the RuPay network can be linked to UPI",
+        "If the card is issued on the RuPay network, it can be linked to UPI",
+        "Any credit card issued on the RuPay network",
+        "Your virtual card is issued on the RuPay network",
+        "Harbour Reward Credit Card RuPay digital card",
+        "Harbour Reward Visa Credit Card will be replaced",
+        "This card is not issued on the Visa network",
+        # another card
+        "First Kite Credit Card Visa Signature",
+        "Harbour Reward Plus Credit Card Visa Signature",
+        "Signature Harbour Reward Visa Credit Card",
+        "Harbour Reward Credit Card | RuPay Credit Card | Lagoon Card",
+        "Harbour Reward Credit card/ Lagoon Bonvoy/ Diners Privilege/ Diners Black",
+        "For Harbour Reward Credit Card- For MasterCard).",
+        # rows that compare
+        "Card Network | Visa | RuPay",
+        "Card Network | depends on the Visa or RuPay form you choose",
+    ],
+)
+def test_what_a_document_says_of_networks_for_other_reasons(line):
+    assert paper(line) == {}
+
+
+def test_rows_that_differ_compare_cards():
+    assert paper("Card Network | Visa", "Card Network | RuPay") == {}
+    assert set(paper("Card Network | Visa", "Card Network | Visa")) == {"visa"}
+
+
+def test_a_comparison_without_this_cards_row_says_nothing_of_it():
+    table = ("Card | Network", "First Kite Credit Card | RuPay", "Gold Credit Card | Visa")
+    assert paper(*table) == {}
+    row = "Harbour Reward Credit Card | Mastercard World"
+    assert paper(*table, row) == {"mastercard": row}
+
+
+def test_a_document_must_name_the_card():
+    line = "This card is issued on the RuPay network."
+    assert paper(line, top="Terms and Conditions") == {}
+    assert paper(line, top="Terms of the First Kite Credit Card") == {}
+
+
+@pytest.mark.parametrize(
+    ("top", "title"),
+    [
+        ("Airport lounge access\nHarbour Reward Credit Card", "/docs/harbour.pdf"),
+        (TERMS, "/docs/harbour-reward_lounge-list.pdf"),
+        (TERMS, "/docs/offers/dining.pdf"),
+        (TERMS, "/docs/17.pdf Golf programme"),
+    ],
+)
+def test_a_lounge_or_offer_paper_states_nothing(top, title):
+    line = "Harbour Reward Credit Card Visa Signature"
+    assert paper(line, top=top, title=title) == {}
+
+
+def test_a_short_name_with_a_network_before_it_may_be_another_product():
+    # "Visa Platinum Credit Card" among other cards; in this card's own paper it is this one.
+    line = "Visa Platinum Credit Card"
+    assert paper(line, top="Fees of our cards", name=NAME, others=(KITE,)) == {}
+    assert paper(line, top=f"Terms of the {NAME}", name=NAME, others=(KITE,)) == {"visa": line}
+
+
+def with_paper(world, *lines, page=("Platinum",)):
+    """The candidate, its own page naming no network, and a document linked from it."""
+    old_candidate(world)
+    (src,) = world.rows("SELECT * FROM sources WHERE role = 'product'")
+    world.serve(src["id"], html(*page, title="Platinum"))
+    doc = world.source(PAPER, role="document", card=BASE, origin="discovered")
+    world.serve(doc, html(*lines, title="Terms"))
+    return doc
+
+
+PAPER = f"https://{HOST}/docs/platinum-mitc"
+ABOUT = "Terms and conditions of the Northwind Platinum Credit Card"
+ISSUED = "This card is issued on Visa and RuPay networks."
+
+
+def test_a_linked_document_gives_the_networks_the_same_night(world):
+    with_paper(world, ABOUT, ISSUED)
+    result = world.discover()
+    assert (result.calls, result.networks_filled, result.variants) == (0, 1, 1)
+    assert networks(world) == {
+        BASE: ("visa", "candidate"),
+        f"{BASE}-rupay": ("rupay", "candidate"),
+    }
+    for fact in world.facts():  # the review page shows the line and the document
+        assert (fact["value"]["network_quote"], fact["value"]["network_url"]) == (ISSUED, PAPER)
+        assert fact["status_reason"] is None
+    settles(world)
+
+
+def test_a_fetched_page_or_document_has_no_text_until_discover_reads_it(world):
+    # fetch stores the bytes, whichever step brought them (bank "dcb", 2026-12-25: five
+    # pages from the scrapingbee_js step had no text until the next discover).
+    with_paper(world, ABOUT, ISSUED)
+    world.conn.execute("UPDATE sources SET fetch_step = 'scrapingbee_js' WHERE role = 'product'")
+    world.conn.commit()
+    texts = (
+        "SELECT s.role FROM sources s JOIN raw_document_pages r"
+        " ON r.document_sha256 = s.last_sha256 WHERE s.role <> 'index' ORDER BY 1"
+    )
+    assert world.rows(texts) == []
+    world.discover()
+    assert [r["role"] for r in world.rows(texts)] == ["document", "product"]
+
+
+def test_the_cards_own_page_comes_before_its_documents(world):
+    with_paper(world, ABOUT, "Card network: Visa", page=("Platinum", "Card Type | Visa"))
+    assert world.discover().networks_filled == 1
+    assert {f["value"]["network_url"] for f in world.facts()} == {URL}
+
+
+def test_a_document_tied_to_another_card_states_nothing_for_this_one(world):
+    doc = with_paper(world, ABOUT, ISSUED)
+    world.product("northwind-first-kite-credit", KITE)
+    world.conn.execute(
+        "UPDATE sources SET card_product_id = 'northwind-first-kite-credit' WHERE id = %s", (doc,)
+    )
+    world.conn.commit()
+    assert world.discover().networks_filled == 0
+    assert networks(world)[BASE] == (None, "candidate")
+
+
+def one_network(world):
+    doc = with_paper(world, ABOUT, "Card network: Visa Signature")
+    assert world.discover().networks_filled == 1
+    world.next_night()
+    return doc
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        (ABOUT, "Card network: to be announced"),  # the line is gone
+        ("Terms of our cards", "Card network: Visa Signature"),  # no longer this card's
+        ("Lounge list", ABOUT, "Card network: Visa Signature"),
+    ],
+)
+def test_a_network_from_a_document_is_taken_back_with_its_line(world, lines):
+    world.serve(one_network(world), html(*lines, title="Terms"))
+    result = world.discover()
+    assert (result.networks_cleared, result.networks_filled) == (1, 0)
+    assert networks(world) == {BASE: (None, "candidate")}
+    (fact,) = world.facts()
+    assert fact["status_reason"] == "network_unknown" and "network_url" not in fact["value"]
+    settles(world)
+
+
+def test_a_document_that_cannot_be_read_now_takes_nothing_back(world):
+    doc = one_network(world)
+    world.conn.execute("UPDATE sources SET active = false WHERE id = %s", (doc,))
+    world.conn.commit()
+    settles(world)
+
+
+def test_a_document_given_to_another_card_keeps_what_it_stated(world):
+    # A listed card that links the same paper takes the source over (_insert_source).
+    doc = one_network(world)
+    world.product("northwind-first-kite-credit", KITE)
+    world.conn.execute(
+        "UPDATE sources SET card_product_id = 'northwind-first-kite-credit' WHERE id = %s", (doc,)
+    )
+    world.conn.commit()
+    settles(world)
+
+
+def test_the_owners_network_outlives_the_documents_line(world):
+    doc = one_network(world)
+    world.conn.execute(
+        "INSERT INTO change_ledger (night, change_kind, reason, entity_type, entity_id, field,"
+        " old_value, new_value, note) VALUES (current_date, 'owner_confirmed', 'owner_review',"
+        " 'card_product', %s, 'identity', %s, %s, 'set by the owner')",
+        (BASE, Jsonb({"network": None}), Jsonb({"network": "visa"})),
+    )
+    world.conn.commit()
+    world.serve(doc, html(ABOUT, title="Terms"))
+    assert world.discover().networks_cleared == 0
+    assert networks(world)[BASE] == ("visa", "candidate")
+
+
+def test_a_document_that_drops_its_line_and_prints_it_again(world):
+    doc = with_paper(world, ABOUT, ISSUED)
+    world.discover()
+    before = networks(world)
+    for lines, wanted in (
+        ((ABOUT,), {BASE: (None, "candidate"), f"{BASE}-rupay": (None, "candidate")}),
+        (
+            (ABOUT, "This card is issued on the RuPay network."),
+            {BASE: (None, "candidate"), f"{BASE}-rupay": ("rupay", "candidate")},
+        ),
+        ((ABOUT, ISSUED), before),
+    ):
+        world.next_night()
+        world.serve(doc, html(*lines, title="Terms"))
+        world.discover()
+        assert networks(world) == wanted
+        settles(world)
+
+
+@pytest.mark.parametrize("decided", ["review_decision", "listed"])
+def test_a_variant_the_owner_confirmed_outlives_the_documents_line(world, decided):
+    doc = with_paper(world, ABOUT, ISSUED)
+    world.discover()
+    variant = f"{BASE}-rupay"
+    if decided == "listed":
+        world.conn.execute("UPDATE card_products SET lifecycle='listed' WHERE id=%s", (variant,))
+    else:
+        world.conn.execute(
+            "UPDATE extracted_facts SET review_decision = 'approved', reviewed_at = now()"
+            " WHERE entity_id = %s",
+            (variant,),
+        )
+    world.conn.commit()
+    world.next_night()
+    world.serve(doc, html(ABOUT, title="Terms"))
+    assert world.discover().networks_cleared == 1  # the card that still waits
+    assert networks(world)[variant][0] == "rupay"
+    settles(world)
+
+
+def test_a_page_that_still_states_the_network_keeps_it_when_the_document_drops_it(world):
+    doc = one_network(world)
+    (src,) = world.rows("SELECT * FROM sources WHERE role = 'product'")
+    world.serve(src["id"], html("Platinum", "Card Type | Visa", title="Platinum"))
+    world.serve(doc, html(ABOUT, title="Terms"))
+    settles(world)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # what follows the name is not only a network
+        "Harbour Reward Credit Card: RuPay transactions earn 1% cashback",
+        "Harbour Reward Credit Card - Visa transactions above 500",
+        "Harbour Reward Credit Card (Visa rules apply)",
+        # a list of things, or the columns of a table, of which this card is one
+        "Mastercard/Harbour Reward Credit Card",
+        "Harbour Reward Credit Card, American Express",
+        "Harbour Reward Credit Card / Visa Signature",
+        "Harbour Reward Credit Card | Visa Signature | Mastercard World",
+        "Harbour Reward Credit Card      Visa Signature      Visa Platinum",
+        # a form's list of every network, a choice nobody has made
+        "Harbour Reward Credit Card is issued on Visa, Mastercard or RuPay network",
+        "Harbour Reward Credit Card is available on Visa/RuPay network as per availability",
+        "Harbour Reward Credit Card is issued on Visa/RuPay network at the Bank's discretion",
+        "This card is issued on the RuPay network only if you ask for it",
+        "Card Network: Visa/Mastercard/RuPay",
+        "Type | Visa",
+        # what is over
+        "Harbour Reward Credit Card (Mastercard) has been withdrawn",
+        "Harbour Reward Mastercard Credit Card has moved to RuPay",
+        "Harbour Reward Credit Card is issued on Visa network upto 31 March",
+        "Harbour Reward Credit Card, earlier issued on Mastercard network, is now on RuPay",
+        "Harbour Reward Credit Card isn't issued on the Visa network",
+        # the network's company as somebody's bank
+        "Harbour Reward Credit Card issued by American Express",
+    ],
+)
+def test_a_document_names_the_card_and_a_network_and_states_nothing(line):
+    assert paper(line) == {}
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ("In case", "the card is issued on the Visa network, disputes go to Visa"),
+        ("Only provided that", "The card is issued on the Visa network"),
+        ("It is not true that the", "Harbour Reward Credit Card is issued on the Visa network"),
+        ("The card is issued on the Visa network", "if you ask for it."),
+    ],
+)
+def test_a_condition_on_the_line_above_or_below(lines):
+    assert paper(*lines) == {}
+
+
+def test_a_tier_that_is_another_cards_name_is_that_card():
+    row = "Harbour Reward Credit Card | Visa Signature | 500"
+    assert paper(row) == {"visa": row}
+    assert paper(row, others=("Northwind Visa Signature Credit Card",)) == {}
+
+
+@pytest.mark.parametrize(
+    ("name", "top", "others"),
+    [
+        # a card we do not know of, whose name holds this card's
+        (HARBOUR, "Terms of the Blue Harbour Reward Credit Card", ()),
+        (HARBOUR, "Terms of the Harbour Reward Plus Credit Card", ()),
+        ("Northwind Regalia Credit Card", "Terms of the Regalia Gold Credit Card", ()),
+        # a card we know of, whose name this card's holds
+        (
+            "Northwind Blue Harbour Credit Card",
+            "Terms of the Blue Harbour Credit Card and the Harbour Credit Card",
+            ("Northwind Harbour Credit Card",),
+        ),
+    ],
+)
+def test_a_paper_on_a_card_with_a_longer_or_shorter_name_is_not_this_cards(name, top, others):
+    assert (
+        paper("This card is issued on the RuPay network.", top=top, name=name, others=others) == {}
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "card networks (VISA / MasterCard / Diners)",
+        "received a satisfactory response, card networks (VISA/RuPay). The Bank will",
+        "\u201cEligible Card\u201d means card types issued on Visa, Mastercard or RuPay network",
+        "Eligible Card shall mean a card issued on Visa, Mastercard or Rupay",
+        "Program Network i.e. Visa,/MasterCard/ Rupay or authorised service",
+        "card network such as Visa, Mastercard or RuPay",
+        "references to VISA / Mastercard network regulations",
+        "Network: Visa or Mastercard as per availability",
+    ],
+)
+def test_the_card_networks_as_such_on_the_cards_own_page(line):
+    assert stated(line, own_page=True) == {}
+    assert own(line) == {}

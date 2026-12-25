@@ -72,6 +72,21 @@ func TestDiscoveredShowsNetworkCoBrandAndVariants(t *testing.T) {
 	}
 }
 
+// The line a document states a network in stands with the name of the document (P85).
+func TestDiscoveredNamesTheDocumentOfANetwork(t *testing.T) {
+	const terms = "https://northwind.example/content/dam/cards/credit-cards/jade-card/pdfs/most-important-terms.pdf"
+	e := newEnv(t)
+	e.seedVariants()
+	e.exec(`UPDATE extracted_facts SET value = value || jsonb_build_object('network_url', $1::text) WHERE entity_id = 'nw-jade-credit-rupay'`, terms)
+	link := `<span class="row">in its document <a href="` + terms + `" target="_blank" rel="noreferrer noopener">Link of document</a> <span class="muted">PDF</span></span>`
+
+	// Nobody's document, or another card's: the address alone.
+	hasNot(t, "nw-jade-credit-rupay", e.row("nw-jade-credit-rupay", "?open=northwind"), "in its document")
+	// The variant's documents are those of the card it was made from.
+	e.addPage("nw-jade-credit", terms, "document", "pdf", true)
+	has(t, "nw-jade-credit-rupay", e.row("nw-jade-credit-rupay", "?open=northwind"), "On Visa &lt;i&gt;and&lt;/i&gt; RuPay", link)
+}
+
 func TestDiscoveredSetNetworkAndConfirm(t *testing.T) {
 	e := newEnv(t)
 	e.seedDiscovered()
