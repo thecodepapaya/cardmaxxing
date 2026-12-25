@@ -9,6 +9,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentHeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
@@ -62,6 +64,8 @@ class SmsModule(
     onDirectoryGrew: (learned: Boolean) -> Unit = {},
     /** Where inbox reads show how far they are; the app's screens read [ImportLive.shared]. */
     live: ImportLive = ImportLive.shared,
+    /** The header list's classes (8.5): the packaged copy, or a newer one handed to [CurrentHeaderClasses.shared]. */
+    headerClasses: HeaderClasses = CurrentHeaderClasses.shared,
 ) : ImportSource {
     private val appContext: Context = context.applicationContext
 
@@ -81,6 +85,7 @@ class SmsModule(
         onCatalog = { listed -> if (rekeyForCatalog(data, listed)) derived.refresh() },
         // Only when the inbox was read under fewer keys: every process start loads the directory from nothing.
         onGrew = { learned -> if (cursor.senderKeys()?.containsAll(senders.knownKeys()) == false) onDirectoryGrew(learned) },
+        headerClasses = headerClasses,
     )
     val gatedConsent = GatedConsent(consent)
     val instruments: InstrumentStore = RepositoryInstrumentStore(data)

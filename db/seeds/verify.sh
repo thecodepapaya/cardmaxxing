@@ -80,7 +80,10 @@ m = build.merge()
 cat = json.load(open("catalog/catalog_seed.json"))
 reg = json.load(open("issuers/registry.json"))
 issuers = {i["id"] for i in cat["issuers"]} | {i["id"] for i in m["issuers"]} | {i["id"] for i in reg["issuers"]}
-print(len(issuers), len(m["senders"]), len(m["templates"]),
+# The senders of the template libraries, and those the header list adds (0313).
+trai = json.load(open("senders/issuer_headers.json"))["issuers"]
+senders = {s["id"] for s in m["senders"]} | {h for e in trai.values() for h in e["headers"]}
+print(len(issuers), len(senders), len(m["templates"]),
       len(cat["products"]), len(cat["spend_categories"]))
 EOF
 )"
@@ -89,6 +92,45 @@ actual="$(psql_db seeds_url -At -F ' ' -c "SELECT (SELECT count(*) FROM issuers)
     (SELECT count(*) FROM spend_categories)")"
 echo "verify.sh: issuers senders templates products categories expected=$expected actual=$actual"
 [[ "$expected" == "$actual" ]] || { echo "verify.sh: FAIL row counts differ" >&2; exit 1; }
+
+# The header list's senders (0313): every header an earlier seed file did not have is
+# there, active and transactional, under the issuer the alias table names.
+expected="$(cd "$here" && python3 - <<'EOF'
+import json, sys
+sys.path.insert(0, ".")
+import build
+earlier = {s["id"] for s in build.merge()["senders"]}
+trai = json.load(open("senders/issuer_headers.json"))["issuers"]
+new = [(h, i) for i, e in trai.items() for h in e["headers"] if h not in earlier]
+print(len(new), len(new))
+EOF
+)"
+mark="display_name LIKE '%(DLT header list)'"
+actual="$(psql_db seeds_url -At -F ' ' -c "SELECT (SELECT count(*) FROM senders WHERE $mark),
+    (SELECT count(*) FROM senders WHERE $mark AND status = 'active' AND kind = 'transactional' AND issuer_id IS NOT NULL)")"
+echo "verify.sh: header list's senders, new and active, expected=$expected actual=$actual"
+[[ "$expected" == "$actual" ]] || { echo "verify.sh: FAIL the header list's sender counts differ" >&2; exit 1; }
+# 0313 never touches a row that exists: one the owner retired, one the owner gave to another
+# issuer as promotional, and one recorded without an issuer stay as they are. Rolled back.
+decided="$({
+    cat <<EOF
+BEGIN;
+CREATE TEMP TABLE picked ON COMMIT DROP AS SELECT id, row_number() OVER (ORDER BY id) AS n FROM senders WHERE $mark ORDER BY id LIMIT 3;
+UPDATE senders SET status = 'retired' WHERE id = (SELECT id FROM picked WHERE n = 1);
+UPDATE senders SET issuer_id = (SELECT min(id) FROM issuers), kind = 'promotional', display_name = 'owner' WHERE id = (SELECT id FROM picked WHERE n = 2);
+UPDATE senders SET status = 'unverified', issuer_id = NULL, display_name = id WHERE id = (SELECT id FROM picked WHERE n = 3);
+CREATE TEMP TABLE before ON COMMIT DROP AS SELECT s.id, s.issuer_id, s.display_name, s.kind, s.status, s.updated_at FROM senders s;
+EOF
+    cat "$here/0313_header_list_senders.sql"
+    cat <<EOF
+SELECT (SELECT count(*) FROM picked) || ' ' || (SELECT count(*) FROM senders s JOIN before b USING (id)
+         WHERE (s.issuer_id, s.display_name, s.kind, s.status, s.updated_at) IS DISTINCT FROM (b.issuer_id, b.display_name, b.kind, b.status, b.updated_at))
+       || ' ' || ((SELECT count(*) FROM senders) - (SELECT count(*) FROM before));
+ROLLBACK;
+EOF
+} | psql_db seeds_url -At -f -)"
+[[ "$decided" == "3 0 0" ]] || { echo "verify.sh: FAIL 0313 changed a sender that existed: $decided" >&2; exit 1; }
+echo "verify.sh: 0313 leaves a retired, a reassigned and an unverified sender as they are"
 
 # The issuer registry (0310) and the blocked hand-typed sources (0311): index sources, how many
 # of them are seeded inactive, issuers with a type, sources blocked; and no card from either.

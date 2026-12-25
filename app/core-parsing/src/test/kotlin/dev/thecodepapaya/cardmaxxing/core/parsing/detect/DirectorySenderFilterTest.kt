@@ -79,13 +79,67 @@ class DirectorySenderFilterTest {
     }
 
     @Test
-    fun `row 7 - else the sender is unknown, with its suffix letter`() {
+    fun `row 8 - else the sender is unknown, with its suffix letter`() {
         assertEquals(Unknown("ZZTEST", 'S'), filter.classify("AD-ZZTEST-S"))
         assertEquals(Unknown("ZZTEST", 'T'), filter.classify("ad-zztest-t"))
         assertEquals(Unknown("ZZTEST", 'X'), filter.classify("AD-ZZTEST-X"))
         assertEquals(Unknown("ZZTEST", null), filter.classify("VM-ZZTEST"))
         assertEquals(Unknown("ZZTEST", null), filter.classify("VM-ZZ-TEST"))
         assertEquals(Unknown("ZZ1234", null), filter.classify("ZZ1234"))
+    }
+
+    /** The header list: ACMEST and LKSHOR are registered to shops, NWCARD to a bank. */
+    private val classes = HeaderClasses { key ->
+        when (key) {
+            "ACMEST", "LKSHOR", "MRDNBK", "NWBANK", "NWOFFR" -> HeaderClass.OTHER
+            "NWCARD" -> HeaderClass.FINANCIAL
+            else -> null
+        }
+    }
+
+    @Test
+    fun `row 7 - a header the operators' list gives to a business that is no bank is unregistered, whatever its suffix`() {
+        val f = DirectorySenderFilter(headerClasses = classes)
+        for (h in listOf("ACMEST", "AD-ACMEST", "AD-ACMEST-S", "ad-acmest-t", "VM-ACMEST-X", "JD-ACME-ST", "AD-ACMEST-G")) {
+            assertEquals(unregistered, f.classify(h), h)
+        }
+        assertEquals(promotional, f.classify("AD-ACMEST-P"))
+    }
+
+    @Test
+    fun `row 7 - the list decides nothing for a key the catalog, a template or this phone already knows`() {
+        val f = DirectorySenderFilter(
+            listed = mapOf("NWBANK" to "northwind-bank"), promotionalKeys = setOf("NWOFFR"),
+            templateKeys = setOf("MRDNBK"), learnedKeys = setOf("LKSHOR"), headerClasses = classes,
+        )
+        assertEquals(Known("NWBANK", SenderStanding.LISTED, "northwind-bank"), f.classify("AD-NWBANK-S"))
+        assertEquals(Known("MRDNBK", SenderStanding.TEMPLATE, "sender:MRDNBK"), f.classify("AD-MRDNBK-S"))
+        assertEquals(Known("LKSHOR", SenderStanding.LEARNED, "sender:LKSHOR"), f.classify("AD-LKSHOR-S"))
+        assertEquals(promotional, f.classify("AD-NWOFFR-S"))
+        assertEquals(setOf("NWBANK", "MRDNBK", "LKSHOR"), f.knownKeys)
+    }
+
+    @Test
+    fun `row 8 - a financial header and one the list does not have are unknown exactly as without a list`() {
+        val with = DirectorySenderFilter(headerClasses = classes)
+        val without = DirectorySenderFilter()
+        for (h in listOf("AD-NWCARD-S", "NWCARD", "VM-NWCARD-T", "AD-ZZTEST-S", "ZZTEST", "AD-ZZTEST-G", "AD-ZZTEST-P", "56161", "+919000000001")) {
+            assertEquals(without.classify(h), with.classify(h), h)
+        }
+        assertEquals(Unknown("NWCARD", 'S'), with.classify("AD-NWCARD-S"))
+    }
+
+    @Test
+    fun `the list is not asked about a header that is rejected or known anyway`() {
+        val asked = mutableListOf<String>()
+        val f = DirectorySenderFilter(
+            listed = mapOf("NWBANK" to "northwind-bank"), learnedKeys = setOf("LKSHOR"),
+            headerClasses = { asked += it; null },
+        )
+        for (h in listOf("AD-NWBANK-S", "AD-LKSHOR-S", "AD-ZZTEST-P", "AD-ZZTEST-G", "+919000000001", "56161")) f.classify(h)
+        assertEquals(emptyList<String>(), asked)
+        f.classify("AD-ZZTEST-S")
+        assertEquals(listOf("ZZTEST"), asked)
     }
 
     @Test

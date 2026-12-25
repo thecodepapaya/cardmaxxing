@@ -13,6 +13,12 @@ object SenderKeys {
     /** The key and the suffix letter, or null when the header is not a valid sender id. */
     fun parse(header: String): SenderHeader? = Normalization.senderHeader(header)
 
+    /**
+     * The access provider and service area the header's two-letter prefix names, by the regulator's tables, or null
+     * when it has no such prefix. Informative only: [parse] drops any two-character prefix, in the tables or not.
+     */
+    fun prefix(header: String): SenderPrefix? = SenderPrefixes.parse(header)
+
     /** The normalised id, or null when the header is not a valid sender id. */
     fun normalise(header: String): String? = parse(header)?.key
 

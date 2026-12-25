@@ -259,6 +259,8 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         loadSenders = { activeCatalog()?.also { useCategories(it) }?.senders },
         clock = clock,
         live = live,
+        // Not the packaged header list: the headers of these tests are invented, and some are a real business's.
+        headerClasses = { null },
     )
 
     private val verifier = SignedSnapshotVerifier(Fixtures.testKeys)

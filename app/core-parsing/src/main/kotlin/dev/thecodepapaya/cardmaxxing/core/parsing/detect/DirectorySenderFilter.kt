@@ -15,8 +15,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
  *
  * In order: a header that does not normalise, or whose key has no letter (a phone number, a numeric short code), is
  * unregistered; suffix `P` or a key the catalog lists as promotional is promotional; then listed, template and
- * learned keys are known; then suffix `G` (a government notice) is unregistered; anything else is unknown, and the
- * admission gate reads its message. It works with every set empty, which is a phone with no catalog.
+ * learned keys are known; then suffix `G` (a government notice) is unregistered, and so is a key the regulator's
+ * header list gives to a business whose name says it is no bank, card issuer or payment-account provider ([HeaderClass.OTHER]):
+ * such a header never becomes a learned sender, so it founds no card. Anything else is unknown, and the admission
+ * gate reads its message. It works with every set empty, which is a phone with no catalog.
  *
  * Immutable: the sets are copied. Build a new one when a catalog is installed, a template sync changes the template
  * senders, or a sender is learned.
@@ -25,12 +27,15 @@ import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
  * @param promotionalKeys keys the catalog lists as `promotional`.
  * @param templateKeys keys named in `senders` of a stored template whose status is not `withdrawn`.
  * @param learnedKeys keys in `learned_senders`.
+ * @param headerClasses the operators' header list by class, asked only about a key in none of the sets above; null
+ *   (the default) is a phone without the list, where every such key is unknown.
  */
 class DirectorySenderFilter(
     listed: Map<String, String> = emptyMap(),
     promotionalKeys: Set<String> = emptySet(),
     templateKeys: Set<String> = emptySet(),
     learnedKeys: Set<String> = emptySet(),
+    private val headerClasses: HeaderClasses? = null,
 ) : SenderFilter {
     private val listed: Map<String, String> = listed.toMap()
     private val promotionalKeys: Set<String> = promotionalKeys.toSet()
@@ -54,6 +59,7 @@ class DirectorySenderFilter(
         if (key in templateKeys) return SenderVerdict.Known(key, SenderStanding.TEMPLATE, IssuerKeys.forSender(key))
         if (key in learnedKeys) return SenderVerdict.Known(key, SenderStanding.LEARNED, IssuerKeys.forSender(key))
         if (parsed.category == 'G') return UNREGISTERED
+        if (headerClasses?.classOf(key) == HeaderClass.OTHER) return UNREGISTERED
         return SenderVerdict.Unknown(key, parsed.category)
     }
 
@@ -66,11 +72,13 @@ class DirectorySenderFilter(
             senders: Collection<Sender>,
             templateKeys: Set<String> = emptySet(),
             learnedKeys: Set<String> = emptySet(),
+            headerClasses: HeaderClasses? = null,
         ): DirectorySenderFilter = DirectorySenderFilter(
             listed = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId },
             promotionalKeys = senders.filter { it.kind == SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key },
             templateKeys = templateKeys,
             learnedKeys = learnedKeys,
+            headerClasses = headerClasses,
         )
     }
 }

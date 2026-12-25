@@ -144,7 +144,7 @@ Both engines run the same two normalisations before any matching. All lengths in
 
 ### 5.1 Sender id
 
-The raw sender address (for example `AD-HDFCBK-S`) becomes a normalised id:
+The raw sender address (for example `AD-HDFCBK-S`) becomes a normalised id. Its parts are the regulator's `XY-ABCDEF-Z`: provider and service area, the header, the message type (TRAI header portal, smsheader.trai.gov.in; the code tables are in phone-data-model.md 8.5):
 
 1. Remove leading and trailing U+0020 and U+0009. Convert ASCII letters to upper case.
 2. If the result matches `^[A-Z0-9]{2}-(.+)$`, keep only the captured part (drops the operator and circle prefix).

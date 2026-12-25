@@ -1,0 +1,191 @@
+{
+  "format": 1,
+  "about": "Which principal entities of the operators' header list (tools/sender-headers/, as on 25 December 2026) are issuers of db/seeds/issuers/registry.json. Hand-edited and reviewed: each name is the entity's name exactly as the list prints it, in upper case with runs of spaces folded. Nothing is matched by similarity, here or at load time. Only the issuer itself is named: never a subsidiary (securities, insurance, asset management), a staff association or society, a branch registered on its own, or a company with a like name. A second name is the same entity printed another way. not_the_issuers lists headers an issuer holds that name another company: they are not seeded, and are not in the phone's file either.",
+  "issuers": {
+    "bank-of-baroda": [
+      "BANK OF BARODA"
+    ],
+    "boi": [
+      "BANK OF INDIA"
+    ],
+    "bank-of-maharashtra": [
+      "BANK OF MAHARASHTRA"
+    ],
+    "canara": [
+      "CANARA BANK"
+    ],
+    "centralbank": [
+      "CENTRAL BANK OF INDIA"
+    ],
+    "indianbank": [
+      "INDIAN BANK"
+    ],
+    "iob": [
+      "INDIAN OVERSEAS BANK"
+    ],
+    "punjab-and-sind": [
+      "PUNJAB AND SIND BANK"
+    ],
+    "pnb": [
+      "PUNJAB NATIONAL BANK"
+    ],
+    "sbi": [
+      "STATE BANK OF INDIA"
+    ],
+    "uco": [
+      "UCO BANK"
+    ],
+    "unionbank": [
+      "UNION BANK OF INDIA"
+    ],
+    "axis": [
+      "AXIS BANK LIMITED"
+    ],
+    "bandhan": [
+      "BANDHAN BANK LIMITED"
+    ],
+    "city-union": [
+      "CITY UNION BANK"
+    ],
+    "csb": [
+      "CSB BANK LIMITED"
+    ],
+    "dcb": [
+      "DCB BANK LIMITED"
+    ],
+    "dhanlaxmi": [
+      "DHANLAXMI BANK LTD"
+    ],
+    "federal": [
+      "THE FEDERAL BANK LIMITED"
+    ],
+    "hdfc": [
+      "HDFC BANK LIMITED"
+    ],
+    "icici": [
+      "ICICI BANK LIMITED"
+    ],
+    "idbi-bank": [
+      "IDBI BANK LIMITED"
+    ],
+    "idfc-first": [
+      "IDFC FIRST BANK LIMITED"
+    ],
+    "indusind": [
+      "INDUSIND BANK LIMITED"
+    ],
+    "jk-bank": [
+      "THE JAMMU AND KASHMIR BANK LIMITED"
+    ],
+    "karnataka-bank": [
+      "THE KARNATAKA BANK LIMITED"
+    ],
+    "kvb": [
+      "THE KARUR VYSYA BANK LIMITED"
+    ],
+    "kotak": [
+      "KOTAK MAHINDRA BANK LTD",
+      "KOTAK MAHINDRA BANK"
+    ],
+    "nainital-bank": [
+      "THE NAINITAL BANK LTD"
+    ],
+    "rbl-bank": [
+      "RBL BANK LIMITED"
+    ],
+    "south-indian-bank": [
+      "THE SOUTH INDIAN BANK LIMITED"
+    ],
+    "tmb": [
+      "TAMILNAD MERCANTILE BANK LIMITED"
+    ],
+    "yes": [
+      "YES BANK LTD"
+    ],
+    "american-express": [
+      "AMERICAN EXPRESS BANKING CORP."
+    ],
+    "dbs": [
+      "DBS BANK INDIA LIMITED"
+    ],
+    "deutsche-bank": [
+      "DEUTSCHE BANK AG"
+    ],
+    "hsbc": [
+      "THE HONGKONG & SHANGHAI BANKING CORPORATION LIMITED"
+    ],
+    "sbm": [
+      "SBM BANK INDIA LIMITED"
+    ],
+    "standard-chartered": [
+      "STANDARD CHARTERED BANK"
+    ],
+    "airtel-payments-bank": [
+      "AIRTEL PAYMENTS BANK LIMITED"
+    ],
+    "fino-payments-bank": [
+      "FINO PAYMENTS BANK LIMITED",
+      "FINO PAYMENT BANK"
+    ],
+    "ippb": [
+      "INDIA POST PAYMENTS BANK LTD"
+    ],
+    "nsdl-payments-bank": [
+      "NSDL PAYMENTS BANK LIMITED"
+    ],
+    "au": [
+      "AU SMALL FINANCE BANK LIMITED"
+    ],
+    "capital-sfb": [
+      "CAPITAL SMALL FINANCE BANK LIMITED"
+    ],
+    "equitas": [
+      "EQUITAS SMALL FINANCE BANK LIMITED"
+    ],
+    "esaf": [
+      "ESAF SMALL FINANCE BANK LIMITED"
+    ],
+    "jana": [
+      "JANA SMALL FINANCE BANK LIMITED"
+    ],
+    "suryoday": [
+      "SURYODAY SMALL FINANCE BANK LIMITED"
+    ],
+    "ujjivan": [
+      "UJJIVAN SMALL FINANCE BANK LIMITED"
+    ],
+    "utkarsh": [
+      "UTKARSH SMALL FINANCE BANK LTD"
+    ],
+    "sbi-card": [
+      "SBI CARDS AND PAYMENT SERVICES LIMITED"
+    ],
+    "bobcard": [
+      "BOBCARD LIMITED"
+    ],
+    "shivalik": [
+      "SHIVALIK SMALL FINANCE BANK LIMITED"
+    ],
+    "jio-payments-bank": [
+      "JIO PAYMENTS BANK LIMITED"
+    ],
+    "unity": [
+      "UNITY SMALL FINANCE BANK LIMITED"
+    ]
+  },
+  "unmatched": {
+    "onecard": "Not an issuer (a co-brand programme of several banks), so no entity is its own. Its seeded header ONECRD is registered to the companies that run the programme.",
+    "slice": "No entity carries the bank's legal name. The entity printed as SLICE holds the bank's seeded header, but a brand name alone is not matched; the bank's headers are seeded in templates-more."
+  },
+  "not_the_issuers": {
+    "BOIJGB": "Held by the sponsor bank for a regional rural bank, a bank of its own: Jharkhand Gramin Bank, by the letters after BOI.",
+    "BOINJG": "Held by the sponsor bank for a regional rural bank, a bank of its own: Narmada Jhabua Gramin Bank, by the letters after BOI.",
+    "BOIVKG": "Held by the sponsor bank for a regional rural bank, a bank of its own: Vidharbha Konkan Gramin Bank, by the letters after BOI.",
+    "CANRRB": "Held by the sponsor bank for a regional rural bank, a bank of its own: RRB is regional rural bank.",
+    "BSSMFL": "Held by the bank for its subsidiary BSS Microfinance Limited, which holds BSSMFI and BSSMTR itself.",
+    "AXISFL": "Reads as the bank's subsidiary Axis Finance Limited, a lender of its own.",
+    "AXSFI": "Reads as the bank's subsidiary Axis Finance Limited, a lender of its own.",
+    "AXSFIN": "Reads as the bank's subsidiary Axis Finance Limited, a lender of its own.",
+    "ISECLD": "Reads as the bank's subsidiary ICICI Securities Limited, a broker, which holds ISECLT, ISECBL and others itself."
+  }
+}

@@ -43,6 +43,7 @@ class SenderRegistryTest {
             templateKeys
         },
         learnedStore = stored,
+        headerClasses = { null },
         loadRefused = { refused.toSet() },
         onCatalog = {
             if (failCatalogHook) error("database busy")
@@ -160,7 +161,7 @@ class SenderRegistryTest {
         assertFalse("counted again, not new", registry.learned.learn("LKSHOR", T0))
         assertEquals(1, grew)
 
-        val restarted = SenderRegistry({ null }, { null }, learnedStore = stored)
+        val restarted = SenderRegistry({ null }, { null }, learnedStore = stored, headerClasses = { null })
         restarted.refresh()
         assertEquals(setOf("LKSHOR"), restarted.knownKeys())
     }

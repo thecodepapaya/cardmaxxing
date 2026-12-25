@@ -11,6 +11,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClass
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -165,6 +168,29 @@ class AnySenderPipelineTest {
         assertTrue(gate.seen.isEmpty(), "the body is never read")
         assertTrue(learned.calls.isEmpty())
         assertNothingKept()
+    }
+
+    @Test
+    fun `a header the operators' list gives to a shop founds nothing, however many payments it reports`() = runTest {
+        structural.result = structuralClaims
+        llm.availability = LlmAvailability.AVAILABLE
+        consent.decision = ConsentDecision.ALLOW
+        val shops = HeaderClasses { if (it == "TDWTRB") HeaderClass.OTHER else null }
+        val p = pipeline(filter = DirectorySenderFilter(listed = mapOf("NWBANK" to "northwind-bank"), headerClasses = shops))
+        for ((i, mode) in listOf(ParseMode.ON_ARRIVAL, ParseMode.ON_ARRIVAL, ParseMode.BACKFILL).withIndex()) {
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), p.process(sms.copy(body = "$body Ref 700$i"), mode))
+        }
+        assertTrue(gate.seen.isEmpty(), "the body is never read")
+        assertTrue(learned.calls.isEmpty(), "it never becomes a learned sender")
+        assertEquals(0, resolver.calls)
+        assertEquals(0, llm.extractCalls)
+        assertNothingKept()
+        assertNothingSent()
+        // The same payments from a header the list does not have are read as before: held, then confirmed.
+        val q = pipeline(filter = DirectorySenderFilter(headerClasses = { null }))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), q.process(sms, ParseMode.ON_ARRIVAL))
+        assertTrue(q.process(sms.copy(body = "$body Ref 7001"), ParseMode.ON_ARRIVAL) is ParseOutcome.Parsed)
+        assertEquals(listOf("TDWTRB" to receivedAt), learned.calls)
     }
 
     @Test

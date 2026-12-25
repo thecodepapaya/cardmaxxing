@@ -20,7 +20,7 @@ flowchart LR
 
     subgraph VM["Oracle free-tier VM, Docker Compose"]
         SCR["Python scraper<br/>nightly systemd timer"]
-        SEED["db/seeds<br/>catalog, issuer registry, lounges,<br/>senders, templates"]
+        SEED["db/seeds<br/>catalog, issuer registry, lounges,<br/>senders (also from the operators'<br/>header list), templates"]
         PG[("Postgres<br/>raw docs, facts, staging, ledger,<br/>snapshots, senders, SMS templates")]
         API["Go API"]
         NPM["Nginx Proxy Manager<br/>(existing, not part of this repo)<br/>TLS"]
@@ -181,7 +181,9 @@ flowchart TD
     K -- "learned" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
     GL -- "fails" --> X2
     GL -- "passes" --> C
-    K -- "no" --> G{"Admission gate, in memory:<br/>money figure, completed verb,<br/>masked ending; not OTP, offer,<br/>failed or not yet happened, or told<br/>from the other side"}
+    K -- "no" --> HL{"Header given to a non-financial<br/>business by the operators' header list?"}
+    HL -- "yes" --> X
+    HL -- "no, or not in the list" --> G{"Admission gate, in memory:<br/>money figure, completed verb,<br/>masked ending; not OTP, offer,<br/>failed or not yet happened, or told<br/>from the other side"}
     G -- "fails" --> X2["Ignore, never stored"]
     G -- "passes" --> TW{"Another message of<br/>the sender passed too?"}
     TW -- "no" --> HO["Store and hold:<br/>no card, no event, no upload;<br/>deleted after 45 days"]

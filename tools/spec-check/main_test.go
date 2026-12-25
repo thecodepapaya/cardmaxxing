@@ -706,3 +706,34 @@ func TestScrubCheckDrift(t *testing.T) {
 	expect(rep, `unknown rule "nope"`)
 	expect(rep, `no fixture is refused by rule "digit_run"`)
 }
+
+func TestSenderHeadersGeneratorMissing(t *testing.T) {
+	rep := &Report{}
+	CheckSenderHeaders(rep, t.TempDir())
+	if len(rep.Fails) != 0 || len(rep.Notes) != 1 {
+		t.Fatalf("nothing there is a note: fails %v notes %v", rep.Fails, rep.Notes)
+	}
+	root := t.TempDir()
+	asset := filepath.Join(root, senderHeadersAsset)
+	if err := os.MkdirAll(filepath.Dir(asset), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(asset, []byte("CMSH\x01"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep = &Report{}
+	CheckSenderHeaders(rep, root)
+	expectFail(t, rep, "sender-headers-current", "generator is missing")
+}
+
+func TestSenderHeadersRepositoryFilesAreCurrent(t *testing.T) {
+	root := repoRoot(t)
+	if _, err := os.Stat(filepath.Join(root, senderHeadersGenerator)); err != nil {
+		t.Skip("generator not present")
+	}
+	rep := &Report{}
+	CheckSenderHeaders(rep, root)
+	if len(rep.Fails) > 0 {
+		t.Fatalf("failures:\n%s", strings.Join(rep.Fails, "\n"))
+	}
+}

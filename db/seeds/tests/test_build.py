@@ -115,7 +115,7 @@ class RealDataTest(unittest.TestCase):
         self.assertEqual(names[7:], ["0200_lounges.sql", "0210_lounge_seed_documents.sql",
                                      "0300_sms_senders_templates.sql",
                                      "0310_issuer_registry.sql", "0311_blocked_sources_inactive.sql",
-                                     "0312_moved_source_urls.sql"])
+                                     "0312_moved_source_urls.sql", "0313_header_list_senders.sql"])
         nested = [p for p in SEEDS.rglob("*.sql") if p.parent != SEEDS]
         self.assertEqual(nested, [], "SQL below the top level is never applied by the API runner")
 

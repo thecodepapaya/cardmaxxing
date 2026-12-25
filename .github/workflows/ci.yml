@@ -100,7 +100,8 @@ jobs:
           out api '^api/'
           out scraper '^scraper/'
           out contracts '^tools/'
-          out seeds '^db/seeds/'
+          # The seeds job also checks the files derived from the operators' header list, one of them the app's.
+          out seeds '^(db/seeds/|tools/sender-headers/|app/core-parsing/src/main/resources/sender-headers\.bin$)'
           out e2e '^(tests|tools)/'
           out deploy '^(deploy/|compose\.yaml$|Makefile$|\.dockerignore$)'
 
@@ -302,6 +303,8 @@ jobs:
           cache-dependency-glob: scraper/uv.lock
           python-version: "3.15"
       - run: python3 -m unittest discover -s db/seeds/tests
+      - name: Files derived from the operators' header list agree
+        run: python3 -m unittest discover -s tools/sender-headers && python3 tools/sender-headers/gen.py --check
       - name: Generated seed SQL is up to date
         run: python3 db/seeds/build.py --check
       - name: Load twice into Postgres and prove idempotence

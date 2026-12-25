@@ -1,6 +1,6 @@
 # Phone data model
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 Binding contract for the Android app: the core model types, the interfaces between phone modules, and the Room tables. The Kotlin below is exact. It was compiled with Kotlin 2.5.0 and kotlinx-serialization-json 1.13.0, and every fixture in [fixtures/benefits/](fixtures/benefits/), the sample snapshot in [fixtures/catalog/](fixtures/catalog/) and every template object in [fixtures/templates/](fixtures/templates/) decodes into these types and re-encodes to the same JSON. Copy the declarations as they are, one file per block under the file name shown; change them here first if they must change.
 
@@ -1971,7 +1971,16 @@ A card with no product, with a product id the catalog does not hold, or with a p
 
 Revises D18. The aim: a card from any bank shows up, whether or not anyone has listed that bank, and nothing about anyone's personal messages is read or kept.
 
-**Header.** `SenderFilter.parse` applies template-format.md 5.1 and keeps the suffix letter.
+**Sender id.** A business message arrives from `XY-ABCDEF-Z` (TRAI, header portal smsheader.trai.gov.in, "Query Header", read 2026-12-25; a print is in `tools/sender-headers/source/`):
+
+- `X`, the access provider that carried it: `A` Airtel, `B` BSNL, `C` Satzilio Telecom, `D` Aircel, `E` Reliance Telecom, `J` Jio, `M` MTNL, `Q` Quadrant, `R` Reliance Communications, `T` Tata, `V` Vodafone Idea.
+- `Y`, its service area: `A` Andhra Pradesh, `B` Bihar, `D` Delhi, `E` UP-East, `G` Gujarat, `H` Haryana, `I` Himachal Pradesh, `J` Jammu & Kashmir, `K` Kolkata, `L` Kerala, `M` Mumbai, `N` North East, `O` Orissa, `P` Punjab, `R` Rajasthan, `S` Assam, `T` Tamil Nadu, `V` West Bengal, `W` UP-West, `X` Karnataka, `Y` Madhya Pradesh, `Z` Maharashtra.
+- `ABCDEF`, the header assigned to the business (the sender key). Six characters as a rule; the regulations allow up to 11.
+- `Z`, the type of message, appended by the provider since May 2025: `P` promotional, `S` service, `T` transactional, `G` government.
+
+`SenderFilter.parse` applies template-format.md 5.1 and keeps the type letter. The prefix says which network carried a message, never who sent it, so nothing depends on it: `SenderPrefixes` reads it by the two tables, and a prefix they do not have (a provider licensed later, a digit) is dropped like one they have. The type is evidence about the sender's side only. `P` is the provider's own word that the message is promotional: it founds no card, makes no event and is never queued, whatever it says. `S`, `T` and no letter are treated alike, because a message from before May 2025 has none: its absence proves nothing.
+
+**Header.**
 
 | Header | Verdict |
 |---|---|
@@ -1981,9 +1990,36 @@ Revises D18. The aim: a card from any bank shows up, whether or not anyone has l
 | Else, key named in `senders` of a stored template whose status is not `withdrawn` | `Known(TEMPLATE, "sender:<KEY>")` |
 | Else, key in `learned_senders` | `Known(LEARNED, "sender:<KEY>")` |
 | Else, suffix `G` | `Rejected(UNREGISTERED_SENDER)`: a government notice is not a bank alert |
+| Else, key in the header-class file (the header list, below) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
 | Else | `Unknown(key, category)` |
 
 Any other suffix letter, or none, is treated as a service or transactional header: the set of letters operators use is not fixed, so only the two that mean "not a transaction" are named. The directory is held in memory and rebuilt when a catalog is installed, a template sync changes `template_senders`, or a sender is learned. It works with no catalog at all: then every sender is `TEMPLATE`, `LEARNED` or `Unknown`. So the inbox import does not need the card list: it still waits up to 2 minutes for it when the app is on screen (8.1), so that listed banks get their names at once, and then reads the inbox without it instead of giving up its turn. Cards found that way carry a `sender:` key until a catalog names their bank (8.7).
+
+**The header list** (D102; `HeaderClasses`, `PackedHeaderClasses`, `CurrentHeaderClasses`). Every business header is registered with an access provider to a named business (the "principal entity") for a purpose. The providers publish the whole register as one list, "List of Headers associated with Principal Entities Registered in DLT", linked from each provider's header site; TRAI's header portal lists those sites (`tools/sender-headers/source/README.md`). The list as on 25 December 2026 has 968,169 rows: header, entity name, purpose. The list itself is in neither the repository nor the app, because it names every registered business, sole traders under their own names among them. The app ships one file `tools/sender-headers/gen.py` derives from it: the headers of businesses whose name says that they are no bank, card issuer or payment-account provider, and nothing else. No name, no purpose.
+
+The class of a business comes from its name alone, by reviewed lists of words that name no company, with a table for corrections of single names, empty at present (`tools/sender-headers/entity_rules.json`). A refusal by this file cannot be seen or undone on the phone, so a header is in it only when the name says what the business is, never because the name says nothing:
+
+- `financial`: the name says bank, card, credit, finance, payment, wallet, prepaid, remittance, loan, co-operative society (in its many spellings), chit fund, investment and the like. Wide on purpose, because this class changes nothing: such a header is not in the file, so it is treated exactly like one the list does not have.
+- `unclear`, also not in the file: every name none of the lists knows, because a bank, a lender or a wallet may be registered under any plain words; and a name that does not say whose messages the header carries. A software, telecom, messaging or marketing company registers headers for banks among its clients; a name of one word may be a bank's brand; a name of fewer than four letters, or one the list cut short, says nothing.
+- `other`: neither of these, and the name has a word that says so: a school, a hospital, a jeweller, a shop, a hotel, a travel company, a car dealer, a builder, an insurer, a municipality. Its header is in the file when every business the list gives that header to is `other`, the header fits the file (12 characters), and the server's own seeds do not give the header to an issuer or to a business the alias table names as one. Such a header is never an unknown sender, so it never passes the gate, is never held or learned, and founds no card. Its messages are not read or kept.
+
+*Purpose.* A header registered only as `Promotional` must never found a card or make an event, the same standing as suffix `P`. In the list every such header is a number (93,181 rows), which the first row of the table already refuses, so no business key needs a rule of its own. The generator fails if a list ever registers a header with a letter as promotional only; that is the day this paragraph needs a rule.
+
+The file is asked only about a key that is in no directory. A key the catalog lists, a template names or this phone has already learned keeps its standing whatever the file says: that is how a wrong or outdated entry is put right, by the server listing the sender. With no file, or one this version cannot read, every such sender is `Unknown`, as before.
+
+**The header-class file** (`sender-headers.bin`, format 1). It describes itself, so the bytes packaged in the app and bytes a server may later publish are the same thing:
+
+| Bytes | Content |
+|---|---|
+| 0 to 3 | `CMSH` |
+| 4 | Format version, `1`. A reader refuses any other. |
+| 5 to 8 | The date the list is "as on", as the number `YYYYMMDD`, big-endian |
+| 9 to 12 | The number of keys, big-endian |
+| 13 on | The keys, ascending, each as the difference from the one before (the first from 0), written as an unsigned LEB128 number: 7 bits a byte, low bits first, the top bit set on every byte but the last |
+
+A key (2 to 12 characters of `0-9A-Z`, normalised as in template-format.md 5.1) is one number: start at 0 and, for each character, multiply by 37 and add 1 to 10 for `0` to `9` or 11 to 36 for `A` to `Z`. No character is 0, so keys of different lengths never share a number, and the largest fits in 63 bits. A reader refuses a file with another magic or version, no date, a difference of 0 (a key twice, or out of order), a count that does not match, or bytes left over. Example: the keys `0` and `A` as on 25 December 2026 are `43 4D 53 48 01 01 35 29 69 00 00 00 02 01 0A`.
+
+The packaged file has 168,409 keys in 287,528 bytes (about 260 KB compressed in the APK). It is read on the first message of a sender in no directory, never at start-up; the bytes are kept as they are with one index entry for every 64 keys (about 32 KB more), and a lookup is a binary search and at most 64 small reads. Everything asks through `CurrentHeaderClasses.shared`, which answers from the packaged copy until it is handed a copy with a later list date (`offer`); a copy that arrives while the app runs takes effect at the next message. Nothing downloads one yet (D102).
 
 **Admission gate** (`AdmissionGate`, for `Unknown` only). The canonical text is tested in memory, lower-cased. It passes when all of these hold:
 
@@ -2039,6 +2075,10 @@ A message dropped by these rules is never stored, so they lean towards keeping: 
 - Real alerts it still refuses: an amount with no currency mark ("debited by 500.0"), "Dr" and "Cr" for the verb, a number with no mask, "transferred" as the only verb, a payment told as a noun with another verb ("Payment of Rs 750 made at …", "You have made a payment of …", "Standing instruction … executed"), a credit in a message that also carries an offer. From a listed bank these go on to the templates and the model as before; from an unlisted one they are not kept.
 - A shop, a cab app or a subscription that words a card payment as a bank does ("Rs 640 paid using Credit Card XX4321") passes, and after its second message is learned. Its messages are stored and its events are on the card, but they do not count beside the bank's (8.7). Where the bank sends nothing at all, the shop's reports are all there is, and they count.
 - A made-up alert that comes twice, in two wordings, from a business header is read like a bank's. Nothing in its text tells it apart.
+- The header list says who registered a header, and the class is read from that name alone. A bank, lender or wallet whose registered name has a shop's or a school's word and no financial one would land in the file; its messages are then not read on a phone until the server lists the sender, a template names it, or a rule is corrected and a new file ships, and nothing on the phone says so. None was found in 500 headers of the file drawn at random or by searching it for financial words and known payment companies (25 December 2026).
+- The packaged file is as old as the app's build. A header registered after it is simply not in it and is treated as before; a header that moved from a shop to a bank since stays refused until the server lists it or a newer file arrives.
+- A shop whose header the list does not have, or whose name does not say that it is one ("Acme India Private Limited"), still passes as described above. That is most of the list, on purpose: what the two-message rule and own reports (8.7) already limit is a smaller harm than a bank that is never read.
+- A shop in the file is no longer read at all, so a card that only such a shop reports is not found, and its copy of a payment is no longer on the card's page as a report that is left out.
 - A bank that has sent one payment message so far is not shown yet, and no screen says that a message is waiting. A bank that sends less than one in 45 days is confirmed only by an import that finds two in the inbox.
 - An offer that uses none of the words above, or that gives a date or a reference, still reads as money received. As one message it creates nothing.
 - A shop whose name is one deciding word alone ("at DECLINED"), or stands in small letters among other small letters, is not known to be a name: such a payment is left unread.
@@ -2067,7 +2107,7 @@ The result must also satisfy template-format.md sections 3 and 4 for its type (r
 
 A structural parse is `parsedBy = STRUCTURAL` with no template id. A template that later matches the message replaces it (8.1).
 
-**Conformance.** [fixtures/generic/](fixtures/generic/) holds a generated matrix of synthetic messages with invented bank and shop names (`tools/sms-fixture-gen`, fixed seed, checked in): header variants, amounts, tails, verbs, rails, word orders, footers, and the negatives. Each case states the expected header verdict, admission, detector outcome and, where the extractor must answer, the exact fields. The Kotlin tests run every case; `tools/spec-check` checks the files are current, well-formed and free of real-looking data. Properties every case must hold: every extracted amount and tail is a literal, digit-isolated substring; a `P` message is never stored; a negative never yields an event; the same text under any header variant of one key gives the same result. Where this text and a fixture disagree, that is a bug in this spec.
+**Conformance.** [fixtures/generic/](fixtures/generic/) holds a generated matrix of synthetic messages with invented bank and shop names (`tools/sms-fixture-gen`, fixed seed, checked in): header variants, amounts, tails, verbs, rails, word orders, footers, and the negatives. Each case states the expected header verdict, admission, detector outcome and, where the extractor must answer, the exact fields. The Kotlin tests run every case; `tools/spec-check` checks the files are current, well-formed and free of real-looking data. The Kotlin conformance test gives no directory the header list: the matrix is about header forms and wordings, its headers are invented, and a register of half a million real headers has some of them (`NWB` is one). What the file does is tested apart (`HeaderClassesTest`, `DirectorySenderFilterTest`, `AnySenderPipelineTest`, `AnyBankWiringTest`). Properties every case must hold: every extracted amount and tail is a literal, digit-isolated substring; a `P` message is never stored; a negative never yields an event; the same text under any header variant of one key gives the same result. Where this text and a fixture disagree, that is a bug in this spec.
 
 ### 8.7 Which card a message belongs to (P34, P36)
 

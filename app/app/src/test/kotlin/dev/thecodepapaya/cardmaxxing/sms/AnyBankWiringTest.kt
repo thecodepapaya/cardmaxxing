@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClass
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
@@ -74,6 +75,8 @@ class AnyBankWiringTest {
         override suspend fun fetchTemplates(sinceVersion: Long): TemplateSync = error("not used")
     }
     private val live = ImportLive(intervalMs = 0, now = { 0L })
+    /** Keys the header list registers to a business that is no bank (8.5). */
+    private val listedShops = mutableSetOf<String>()
     private val sms = SmsModule(
         context = app,
         data = data,
@@ -89,6 +92,8 @@ class AnyBankWiringTest {
         loadSenders = { catalogSenders },
         onDirectoryGrew = { learned -> grew += learned },
         live = live,
+        // Not the packaged header list: the headers here are invented, and some are a real business's.
+        headerClasses = { key -> if (key in listedShops) HeaderClass.OTHER else null },
     )
 
     @After
@@ -291,6 +296,21 @@ class AnyBankWiringTest {
 
     /** An event without the time it was parsed at, which a rebuild is allowed to change. */
     private fun comparable(e: Event): Triple<String, InstrumentId, String> = Triple(e.id.value, e.instrumentId, e.toString().substringAfter("amount="))
+
+    @Test
+    fun `a header the header list registers to a shop is never read, so it founds no card and stores nothing`() = runBlocking {
+        listedShops += "ACMEST"
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(shopCopy, shop, at(0)))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), arrive(shopCopy.replace("640.50", "880.00"), shop, at(1)))
+        assertTrue(cards().isEmpty())
+        assertTrue(data.rawSms.getAll().isEmpty())
+        assertTrue(data.learnedSenders.keys().isEmpty())
+        assertTrue(uploads.isEmpty())
+        // A bank the list does not class is read as before.
+        arriveBoth(at(10))
+        assertEquals(1, cards().size)
+        assertEquals(setOf("TDWTRB"), data.learnedSenders.keys())
+    }
 
     @Test
     fun `a shop that reports payments on the card adds none, whichever is read first`() = runBlocking {

@@ -145,7 +145,9 @@ Three working days: 2026-12-23 to 2026-12-25. The owner's words are quoted as ty
     - Phone (P41, `737cc5b`, `7928b3f`, `b671358`): the two-message rule, own reports only, payments told from the other side, greetings, footers and shop names that decide nothing, a hidden card refusing its sender. Versions 0.1.1 and 0.1.2.
 33. Q26: 13 hand-typed sources were never read because of `robots.txt`. "do it for all regardless", and for pages the scraper finds itself, "yes widen it".
     - D100: `robots.txt` rules are not enforced (`FETCH_OBEY_ROBOTS`, default `false`); its `Crawl-delay` and every other limit stay. One source moved to the host it redirects to (seed `0312`).
-34. "i expect the the new and latest version of backend to be deployed on the docker vm and latest client app to be in the releases on gihub."
+34. "added two files to docs folder to help you filter sms", then the operators' current header register (968,169 rows) in place of the 2020 list.
+    - D102: the list is never committed (76 MB, every business by name). Seed `0313` carries 1,415 headers of 56 issuers, insert-only. The app ships the 168,409 headers of businesses whose name says they are not financial (`sender-headers.bin`, 288 KB), which are never read as unknown senders. Built for a weekly refresh, which is not built. Not committed or deployed when this was written.
+35. "i expect the the new and latest version of backend to be deployed on the docker vm and latest client app to be in the releases on gihub."
     - The VM runs `main` through the auto-deploy timer, with the real OpenRouter key and both timers on. `v0.1.1` was published by `app-release.yml`; `v0.1.2` was in final review when this was written.
 
 ## 7. What was checked, and what was not
@@ -155,13 +157,13 @@ Last results, 2026-12-25, after the any-bank work, unless a row says otherwise.
 | Check | Result |
 |---|---|
 | Go vet and tests, seed checks, linters | pass in CI at `9e5e799` (not counted here) |
-| Contract checker | 726 checks pass with a database, 706 without |
+| Contract checker | 732 checks pass with a database, 711 without |
 | Generic SMS fixture matrix | 993 cases, `python3 tools/sms-fixture-gen/gen.py --check` |
 | Scraper: pytest | 1,723 passed |
 | End-to-end (scraper → Postgres → API, fake model) | 59 of 59 |
 | Compose smoke test of the production stack | 101 checks pass |
 | Deploy smoke test (`make smoke-deploy`) | 87 checks pass |
-| Kotlin unit tests, lint, screenshots | 2,969 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 808 screenshots |
+| Kotlin unit tests, lint, screenshots | 2,986 tests, 0 failed, 1 skipped (PRODUCTION build only); lint 0 errors, 13 warnings; 808 screenshots |
 | GitHub Actions | CI and CD passed at `9e5e799`; the app release workflow built and published `v0.1.1` (tag at `7928b3f`) |
 | Release build | `v0.1.1` built and signed by CI; not installed anywhere |
 | Emulator tests (API 37) | 12 of 12 on 2026-12-24, before the toolchain migration and the UI rewrite; since then compiled, not re-run |
@@ -181,7 +183,7 @@ Not verified:
 - Branch `main`, pushed to github.com/thecodepapaya/cardmaxxing, linear.
 - Production: `/opt/cardmaxxing` on the VM runs `main` through the auto-deploy timer, healthy; the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations `0006` and `0007` and seeds `0310` to `0312` are applied, the real OpenRouter key is installed, the nightly and deploy timers are on, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
 - App: `v0.1.1` is a beta pre-release on GitHub; `main` is at 0.1.2 (`versionCode` 3), in final review.
-- Next free numbers: migration `0008`, seed `0313`.
+- Next free numbers: migration `0008`, seed `0314`.
 - A local dev database made on Postgres 18 needs `dev/dev.sh down` once, then `app-reset`.
 - The Android build uses the tools installed on the machine: Android Studio's JDK 25, SDK platform 37.2, build-tools 36.1.0 (D89). The old project-local `.tools/` was deleted on 2026-12-24 at the owner's request. Gradle's cache is `~/.gradle`.
 - `dev/dev.sh` and `.vscode/` start the API, the scraper and the app on an emulator together (D88).

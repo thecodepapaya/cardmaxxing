@@ -16,6 +16,8 @@ and every loader applies only the top-level NNNN_*.sql files, in lexical order:
                         checked against the regulator's bank-wise table)
           catalog/   -> 0311_blocked_sources_inactive.sql (the sources catalog_seed.json
                         records as blocked)
+          senders/   -> 0313_header_list_senders.sql (senders/seed.py: the headers the
+                        operators' list gives to issuers of the registry)
 
 The SMS seed merges the three template libraries into one file. Issuers, senders and
 templates that appear in more than one library are emitted once; the copies must agree
@@ -47,11 +49,15 @@ REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE / "issuers"))
 import registry as issuer_registry  # noqa: E402  (db/seeds/issuers/registry.py)
 
+sys.path.insert(0, str(HERE / "senders"))
+import seed as header_senders  # noqa: E402  (db/seeds/senders/seed.py)
+
 SMS_SQL = HERE / "0300_sms_senders_templates.sql"
 CATALOG_SEED = HERE / "catalog" / "catalog_seed.json"
 LOUNGE_SOURCES = HERE / "lounges" / "sources.json"
 REGISTRY_SQL = HERE / issuer_registry.REGISTRY_SQL_NAME
 BLOCKED_SQL = HERE / issuer_registry.BLOCKED_SQL_NAME
+HEADER_SENDERS_SQL = HERE / header_senders.SQL_NAME
 
 # Template libraries in load order: (label, sender registry, template files glob).
 LIBRARIES = [
@@ -308,6 +314,30 @@ def build_registry(check: bool) -> list[str]:
     return stale
 
 
+def header_senders_sql(*, aliases_json: Path = header_senders.ALIASES_JSON,
+                     headers_json: Path = header_senders.HEADERS_JSON,
+                     registry_json: Path = issuer_registry.REGISTRY_JSON) -> str:
+    """The text of 0313. Raises BuildError when the alias table and the derived headers
+    disagree with each other or with the issuer registry."""
+    aliases, headers = header_senders.load(aliases_json, headers_json)
+    issuers = {i["id"]: i for i in issuer_registry.load_registry(registry_json).get("issuers", [])}
+    errors = header_senders.validate(aliases, headers, issuers)
+    if errors:
+        raise BuildError(errors)
+    return header_senders.render_sql(headers, issuers)
+
+
+def build_header_senders(check: bool) -> list[str]:
+    """Returns the names of stale files (check) or writes them."""
+    text = header_senders_sql()
+    if check:
+        if not HEADER_SENDERS_SQL.exists() or HEADER_SENDERS_SQL.read_text(encoding="utf-8") != text:
+            return [HEADER_SENDERS_SQL.name]
+        return []
+    HEADER_SENDERS_SQL.write_text(text, encoding="utf-8")
+    return []
+
+
 def run(cmd: list[str]) -> int:
     print("+", " ".join(cmd), flush=True)
     return subprocess.call(cmd, cwd=REPO)
@@ -357,6 +387,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"build.py: {names} up to date")
     else:
         print(f"build.py: wrote {names}")
+
+    try:
+        stale = build_header_senders(args.check)
+    except BuildError as e:
+        print("build.py: the header list's senders are wrong:", *e.errors, sep="\n  ", file=sys.stderr)
+        return 1
+    if stale:
+        print(f"build.py: stale: {', '.join(stale)}; run python3 db/seeds/build.py", file=sys.stderr)
+        failed = True
+    elif args.check:
+        print(f"build.py: {HEADER_SENDERS_SQL.name} up to date")
+    else:
+        print(f"build.py: wrote {HEADER_SENDERS_SQL.name}")
 
     # Loaders (the API, its image, load.sh, spec-check, tests/e2e) apply only top-level
     # NNNN_*.sql files. SQL anywhere else would never be applied, or applied by some only.

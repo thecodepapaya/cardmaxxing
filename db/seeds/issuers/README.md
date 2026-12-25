@@ -49,7 +49,7 @@ Generated from them, at the top level of `db/seeds`: `0310_issuer_registry.sql` 
 1. A new issuer: add an entry. Take the address from the bank's own redirect or a link on its site, not from memory. Run `python3 db/seeds/issuers/check_urls.py --only <id> --write`.
 2. A new month of the regulator's table: replace `rbi_bankwise.csv` (keep the columns and the source lines), run `python3 db/seeds/issuers/check_rbi.py`, and add or skip each bank it names.
 3. `python3 db/seeds/build.py`, `python3 -m unittest discover -s db/seeds/tests`, `db/seeds/verify.sh`.
-4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0312`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it.
+4. `0310` has been applied wherever the API has started with it. A later change reaches those databases only through `db/seeds/load.sh` or a new numbered seed file (next free: `0314`). `0310` adds missing issuers and index sources and fills `issuer_type`, `domains`, `size_rank` and an empty `website`; it never changes a name, and it never turns a source on or off after inserting it.
 5. To turn on an index source that was seeded inactive, check that it answers (`check_urls.py`), then set `active = true` on the row; a seed file is the durable way.
 
 Never add a card or a card's document here. A card's page and documents are found by discover from the listing pages.

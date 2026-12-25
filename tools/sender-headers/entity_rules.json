@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "about": "How tools/sender-headers/gen.py classes a principal entity of the operators' header list by its name alone. Reviewed by hand; no company is named in the patterns. Patterns are Python regular expressions tested against the name in upper case with runs of spaces folded. Order: overrides, then financial, then unclear, then other; a name none of them matches is unclear. Only the class other puts a header in the phone's file, whose messages the phone never reads, so other needs a word that says what the business is.",
+  "financial": {
+    "why": "The name says bank, card issuer, lender or payment-account provider. Wide on purpose: a header classed financial is treated on the phone exactly like one the list does not have, so a wrong match here costs nothing.",
+    "patterns": [
+      "BANK",
+      "CARDS?\\b",
+      "CREDIT|KREDIT",
+      "FINAN|\\bFIN(SERV|CORP|TECH|VEST|CARE|LEASE)",
+      "PAYMENT|\\bPAY|PAY\\b|WALLET|MONEY|CASH\\b|\\bCASH",
+      "PREPAID|REMIT|FOREX|MICRO ?FIN|FIN\\b",
+      "LOAN|LEND|LEASING|\\bCAPITAL\\b|\\bNIDHI\\b|\\bCHITS?\\b",
+      "CO[ -]?OP|SAHA?KARI|SOUHARD|PAT ?SANSTHA|PATPEDHI",
+      "\\bPOSTS?\\b|\\bPOSTAL\\b",
+      "SAHAK|SAHKAR|SHAKARI|SAMABA[IY]|SAMAVAY|\\bSAKH\\b|\\bSAH\\b|\\bSAHA? ?PAT|PAT ?SAN|PATA?H? ?SAN|PATA?H? ?PED|PATTINA?\\b|\\bP?ACC?S\\b|\\bCCS\\b|\\bMACS\\b|\\bCO\\.? ?-? ?OP|\\bCR(E?DT)?\\.? ?SOC|COO?R?PE?RATIV",
+      "\\bKURIE?S?\\b|\\bCHITT(Y|IES)\\b|\\bCHIT ?FUND|NIDHI ?(LTD|LIMITED)|\\bBACHAT\\b|\\bDHIRAN\\b|\\bTHRIFT\\b|\\bSAVINGS?\\b|\\bFUNDS?\\b",
+      "\\bEMI\\b|\\bFIN[CKOT]|\\bNBFC\\b|\\bINVEST(MENTS?)?\\b|\\bSECURITIES\\b|HIRE ?PURCHASE|\\bLEASES?\\b|\\bRUPEES?\\b|\\bPAISA\\b|\\bEXCHANGE\\b"
+    ]
+  },
+  "unclear": {
+    "why": "The name says something else, but not whose messages the headers carry: a messaging, software or telecom company registers headers for banks among its clients, and many payment companies carry such a name. A match here wins over a word of the class other (a school's software company is no school). Also a name of one word, or of fewer than four letters, and a name cut short at CO-. A name no rule matches is unclear too: a bank, lender or wallet may be registered under any two plain words. These headers are left out of the phone's file, which treats them as it treats a header the list does not have.",
+    "patterns": [
+      "TECH|SOFT|\\bINFO|INFORMATICS|\\bTELE|COMMUNICATION|MOBILE|DIGITAL|MEDIA\\b|SOLUTION|SYSTEM|CONSULT|NETWORK",
+      "\\bDATA|\\bWEB|INTERNET|SMS|ONLINE|COMPUT|\\bLABS?\\b|VENTURE|INNOVATION|\\bE ?COMMERCE|MARKETING|\\bIT\\b",
+      "[ .]COO?$|\\b[A-Z]$"
+    ],
+    "min_letters": 4,
+    "single_word": true
+  },
+  "other": {
+    "why": "The name says a business that is no bank, card issuer, lender or payment-account provider: education, health, shops and clothing, food and hotels, vehicles and travel, property, utilities and industry, personal care, insurance and local government. Narrow on purpose: a header of this class is never read on the phone and the user cannot undo that there, so a word belongs here only when no bank or wallet would carry it.",
+    "patterns": [
+      "\\b(PRE|PLAY)? ?SCHOOLS?\\b|\\bCOLLEGES?\\b|\\bUNIVERSITY\\b|\\bACADEMY\\b|\\bINSTITUTES?\\b|\\bEDUCATION(AL)?\\b|\\bEDUCARE\\b|\\bCLASSES\\b|\\bCOACHING\\b|\\bTUITIONS?\\b|\\bTUTORIALS?\\b|\\bSHIKSHAN?\\b|\\b(MAHA)?VIDH?YALAYA\\b|\\bCONVENT\\b|\\bGURUKUL\\b",
+      "\\bHOSPITALS?\\b|\\bCLINICS?\\b|\\bPOLYCLINIC\\b|\\bDIAGNOSTICS?\\b|\\bPATHOLOGY\\b|\\bDENTAL\\b|\\bMEDICALS?\\b|\\bPHARMA(CY|CEUTICALS?)?\\b|\\bHEALTH ?CARE\\b|\\bNURSING\\b|\\bAYURVED(A|IC)\\b",
+      "\\bJEWEL(S|LERS?|LERY|ERS|ERY|RY)\\b|\\bFASHIONS?\\b|\\bSAREES?\\b|\\bSILKS\\b|\\bTEXTILES?\\b|\\bGARMENTS?\\b|\\bCLOTHING\\b|\\bAPPARELS?\\b|\\bBOUTIQUE\\b|\\bFOOTWEAR\\b|\\bFURNITURES?\\b|\\bOPTICALS?\\b|\\bCOSMETICS\\b|\\bSUPER ?MARKET\\b|\\bSTORES?\\b|\\bRETAILS?\\b|\\bTRADERS\\b",
+      "\\bRESTAURANTS?\\b|\\bCAFE\\b|\\bHOTELS?\\b|\\bRESORTS?\\b|\\bBAKERY\\b|\\bBAKERS\\b|\\bSWEETS\\b|\\bFOODS\\b|\\bBEVERAGES\\b|\\bCATERERS\\b|\\bHOSPITALITY\\b",
+      "\\bMOTORS?\\b|\\bAUTOMOBILES?\\b|\\bAUTOMOTIVES?\\b|\\bTYRES?\\b|\\bTRAVELS\\b|\\bTOURS\\b|\\bTOURISM\\b|\\bHOLIDAYS\\b|\\bCABS?\\b|\\bTAXI\\b|\\bAIRLINES?\\b|\\bAIRPORTS?\\b|\\bAVIATION\\b|\\bCOURIERS?\\b|\\bLOGISTICS\\b",
+      "\\bREALT(Y|IES|ORS?)\\b|\\bREAL ?ESTATES?\\b|\\bPROPERTIES\\b|\\bBUILDERS\\b|\\bDEVELOPERS\\b|\\bCONSTRUCTIONS?\\b|\\bBUILDCON\\b",
+      "\\bELECTRICITY\\b|\\bVIDYUT\\b|\\bSTEELS?\\b|\\bCEMENTS?\\b|\\bCHEMICALS?\\b|\\bFERTILI[SZ]ERS?\\b|\\bENGINEERING\\b|\\bELECTRICALS?\\b|\\bELECTRONICS\\b|\\bAPPLIANCES\\b|\\bGAS\\b",
+      "\\bSALONS?\\b|\\bSPA\\b|\\bBEAUTY\\b|\\bGYM\\b|\\bFITNESS\\b|\\bMATRIMON(Y|IALS?)\\b|\\bPUBLICATIONS?\\b|\\bTEMPLE\\b|\\bCHURCH\\b|\\bDEVASTHANAM\\b",
+      "\\bINSURANCE\\b|\\bMUNICIPAL(ITY)?\\b|\\bPOLICE\\b|\\bPANCHAYAT\\b"
+    ]
+  },
+  "overrides": {
+    "why": "A reviewed correction for one exact entity name (upper case, spaces folded): {\"class\": \"financial\" | \"unclear\" | \"other\", \"reason\": \"...\"}. For a company the name rules get wrong (none at present); the rules themselves name nobody. An entry whose entity has left the list fails the generator, so the table cannot rot.",
+    "entities": {}
+  }
+}

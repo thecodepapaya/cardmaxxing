@@ -22,6 +22,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.SenderKeys
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
@@ -140,14 +141,21 @@ class GenericFixturesTest {
     private val detector = KeywordEventDetector()
     private val now: Instant = Instant.parse("2027-03-01T00:00:00Z")
 
-    /** Where the fixture says the phone holds the case's key (README, "Format"). An unknown word fails the test. */
+    /**
+     * Where the fixture says the phone holds the case's key (README, "Format"). An unknown word fails the test.
+     *
+     * No directory holds the header list (8.5): the matrix is about wordings and header forms, its headers are
+     * invented, and a list of half a million real headers has some of them (`NWB` is a real business's). What the
+     * list does is in DirectorySenderFilterTest and AnySenderPipelineTest.
+     */
     private fun directory(standing: String, key: String?, learned: Set<String> = emptySet()): DirectorySenderFilter {
-        if (key == null) return DirectorySenderFilter(learnedKeys = learned)
+        val list: HeaderClasses? = null
+        if (key == null) return DirectorySenderFilter(learnedKeys = learned, headerClasses = list)
         return when (standing) {
-            "listed" -> DirectorySenderFilter(listed = mapOf(key to ISSUER), learnedKeys = learned)
-            "template" -> DirectorySenderFilter(templateKeys = setOf(key), learnedKeys = learned)
-            "learned" -> DirectorySenderFilter(learnedKeys = learned + key)
-            "none" -> DirectorySenderFilter(learnedKeys = learned)
+            "listed" -> DirectorySenderFilter(listed = mapOf(key to ISSUER), learnedKeys = learned, headerClasses = list)
+            "template" -> DirectorySenderFilter(templateKeys = setOf(key), learnedKeys = learned, headerClasses = list)
+            "learned" -> DirectorySenderFilter(learnedKeys = learned + key, headerClasses = list)
+            "none" -> DirectorySenderFilter(learnedKeys = learned, headerClasses = list)
             else -> error("unknown directory '$standing'")
         }
     }

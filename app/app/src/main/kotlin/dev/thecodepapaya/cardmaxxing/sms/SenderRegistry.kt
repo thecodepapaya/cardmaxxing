@@ -4,6 +4,8 @@ import android.util.Log
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentHeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.ports.LearnedSenders
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderHeader
@@ -50,9 +52,14 @@ class SenderRegistry(
      * learned by this phone, so that read can wait for others like it.
      */
     private val onGrew: (learned: Boolean) -> Unit = {},
+    /**
+     * The operators' header list by class (8.5): a header it gives to a business that is no bank is never read as an
+     * unknown sender. The packaged list is read on first use, not here.
+     */
+    private val headerClasses: HeaderClasses = CurrentHeaderClasses.shared,
 ) {
     /** Everything the directory was built from, swapped as one so readers never see a mix of two states. */
-    private class Loaded(
+    private inner class Loaded(
         val catalogVersion: Long?,
         val senders: List<Sender>,
         /** Null until the template senders were read once. */
@@ -61,7 +68,7 @@ class SenderRegistry(
         val learnedKeys: Set<String>,
         val refusedKeys: Set<String> = emptySet(),
     ) {
-        val filter = DirectorySenderFilter.of(senders, templateKeys, learnedKeys)
+        val filter = DirectorySenderFilter.of(senders, templateKeys, learnedKeys, headerClasses)
         val listedKeys: Set<String> = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
     }
 

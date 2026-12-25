@@ -51,3 +51,6 @@ __pycache__/
 /.bundle/
 /fastlane/report.xml
 /fastlane/README.md
+
+# The operators' header list (76 MB, names every registered business): never committed; tools/sender-headers/README.md
+/tools/sender-headers/source/header-list.pdf
