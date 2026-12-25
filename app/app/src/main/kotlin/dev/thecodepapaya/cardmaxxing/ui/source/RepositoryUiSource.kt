@@ -21,9 +21,13 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.CurrentBankSenders
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedNetwork
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.BillingCycleEstimator
@@ -45,6 +49,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -129,6 +134,8 @@ class RepositoryUiSource(
     private val merchantCategories: MerchantCategories? = null,
     /** Removes a payment a second sender also reported (P34); null leaves such pairs in. */
     crossSenderDeduplicator: CrossSenderDeduplicator? = null,
+    /** The banks' headers and names the app ships (D104), for a bank the installed list does not have. */
+    private val bankSenders: () -> BankSenderList = { CurrentBankSenders.shared.list },
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -145,6 +152,25 @@ class RepositoryUiSource(
 
     override val nowListedOffers: Flow<List<NowListedOffer>> =
         combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }.distinctUntilChanged()
+
+    /** The network each stored message prints beside a card's digits; a message never changes, so each is read once. */
+    private val printedNetworks = ConcurrentHashMap<Pair<RawSmsId, String>, Optional<Network>>()
+
+    override val statedNetworks: Flow<Map<InstrumentId, Network>> = combine(instruments, store.observeEvents()) { cards, events ->
+        val asking = cards.filter { it.needsAnswer }
+        if (asking.isEmpty()) return@combine emptyMap()
+        val byCard = events.groupBy { it.instrumentId }
+        asking.mapNotNull { card ->
+            val ids = (listOfNotNull(card.discoveredFrom) +
+                byCard[card.id].orEmpty().sortedByDescending { it.occurredAt }.mapNotNull { (it.source as? EventSource.Sms)?.rawSmsId })
+                .distinct().take(NETWORK_MESSAGES)
+            val unread = ids.filterNot { printedNetworks.containsKey(it to card.last4) }
+            if (unread.isNotEmpty()) {
+                store.rawSms(unread).forEach { printedNetworks[it.id to card.last4] = Optional.ofNullable(PrintedNetwork.of(it.body, card.last4)) }
+            }
+            ids.mapNotNullTo(HashSet()) { printedNetworks[it to card.last4]?.orElse(null) }.singleOrNull()?.let { card.id to it }
+        }.toMap()
+    }.distinctUntilChanged().shared(scope)
 
     /** Keys of the senders the installed list names, promotional ones left out (SenderStanding.LISTED, 8.5), or an earlier one named. */
     private val listedSenders: Flow<Set<String>> = combine(catalog, store.observeListedSenders()) { list, once ->
@@ -311,22 +337,36 @@ class RepositoryUiSource(
     }
 
     /**
-     * Inside a transaction: card [card] takes the listed bank [issuerId] when its own bank is not one the list
-     * can know (a local key, or none). Returns the id that holds the card now and whether two cards became one.
+     * Inside a transaction: card [card] takes the bank the user named, issuer key [issuerKey], whatever bank its
+     * messages suggested (8.7, "The user names another bank"). Returns the id that holds the card now and whether two
+     * cards became one.
      */
-    private suspend fun takeListedBank(card: Instrument, issuerId: String): Pair<InstrumentId, Boolean> {
-        if (card.issuerId != null && !IssuerKeys.isLocal(card.issuerId)) return card.id to false
-        val result = store.rekey(card.id, issuerId)
+    private suspend fun takeBank(card: Instrument, issuerKey: String, list: CatalogSnapshot?): Pair<InstrumentId, Boolean> {
+        if (card.issuerId == issuerKey) return card.id to false
+        val result = store.rekey(card.id, issuerKey, byUser = true, remember = card.issuerId in messageBanks(card, list))
         return (result.id ?: card.id) to (result is RekeyResult.Merged)
     }
 
+    /**
+     * The issuers whose senders wrote about [card]. Only such a bank is remembered when the user names another: one picked by
+     * mistake, or for a card added by hand, never wrote about it, and its messages are about other cards.
+     */
+    private suspend fun messageBanks(card: Instrument, list: CatalogSnapshot?): Set<String> {
+        val messages = store.events().filter { it.instrumentId == card.id }.mapNotNullTo(HashSet()) { (it.source as? EventSource.Sms)?.rawSmsId }
+        card.discoveredFrom?.let(messages::add)
+        val senders = list?.senders.orEmpty()
+        val issuers = bankSenders().under(senders) + senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+        return store.arrivals(messages.toList()).values.mapNotNullTo(HashSet()) { (sender, _) -> issuers[sender] }
+    }
+
     override suspend fun chooseProduct(id: InstrumentId, productId: String): InstrumentId {
-        val product = requireNotNull(hooks.catalog.first()?.products?.firstOrNull { it.id == productId }) { "unknown product" }
+        val list = hooks.catalog.first()
+        val product = requireNotNull(list?.products?.firstOrNull { it.id == productId }) { "unknown product" }
         var merged = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
             require(card.isCard) { "bank accounts map to no product" }
-            val (at, one) = takeListedBank(card, product.issuerId)
+            val (at, one) = takeBank(card, product.issuerId, list)
             merged = one
             store.setProduct(at, productId)
             at
@@ -345,14 +385,29 @@ class RepositoryUiSource(
         }
     }
 
-    /** The parts of [markUnlisted] and [setCardDetails] that say which bank a card is from. */
-    private suspend fun describe(id: InstrumentId, bank: BankRef?, change: (Instrument, merged: Boolean) -> Instrument): InstrumentId {
+    /** The issuer key a card gets from the bank name [typed], or null when it keeps the one it has. */
+    private fun keyForTyped(card: Instrument, typed: String, list: CatalogSnapshot?): String? {
+        fun isNamed(issuerId: String): Boolean {
+            val listed = list?.issuers?.firstOrNull { it.id == issuerId }
+            return namesBank(typed, listOfNotNull(listed?.shortName, listed?.name, bankSenders().names[issuerId]))
+        }
+        val now = card.issuerId ?: return null
+        // A bank nobody listed keeps its key, unless this is the bank its messages had suggested after all.
+        if (IssuerKeys.isLocal(now)) return card.movedFrom.lastOrNull(::isNamed)
+        return if (isNamed(now)) null else IssuerKeys.forTypedBank(typed)
+    }
+
+    /** The parts of [markUnlisted] and [setCardDetails] that say which bank a card is from. [noBank]: the typed name is taken away. */
+    private suspend fun describe(id: InstrumentId, bank: BankRef?, noBank: Boolean = false, change: (Instrument, merged: Boolean) -> Instrument): InstrumentId {
         val typedBank = (bank as? BankRef.Typed)?.let(::typedBankName)
-        val listedBank = (bank as? BankRef.Listed)?.let { requireListedBank(it, hooks.catalog.first()) }
+        val list = if (bank == null && !noBank) null else hooks.catalog.first()
+        val listedBank = (bank as? BankRef.Listed)?.let { requireListedBank(it, list) }
         var merged = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
-            val at = if (listedBank == null) id else takeListedBank(card, listedBank).also { merged = it.second }.first
+            val key = listedBank ?: typedBank?.let { keyForTyped(card, it, list) }
+                ?: card.movedFrom.lastOrNull()?.takeIf { noBank && IssuerKeys.isLocal(card.issuerId) }
+            val at = if (key == null) id else takeBank(card, key, list).also { merged = it.second }.first
             store.updateInstrument(at) { change(it.copy(bankName = typedBank ?: it.bankName), merged) }
             at
         }
@@ -372,9 +427,10 @@ class RepositoryUiSource(
 
     override suspend fun setCardDetails(id: InstrumentId, details: CardDetails): InstrumentId {
         val name = typedName(details.cardName)
-        return describe(id, details.bank) { card, _ ->
+        val noBank = details.clearBank && details.bank == null
+        return describe(id, details.bank, noBank) { card, _ ->
             requireCreditLimit(details.creditLimit, card.kind)
-            val bankName = if (details.clearBank && details.bank == null) null else card.bankName
+            val bankName = if (noBank) null else card.bankName
             card.copy(cardName = name, network = details.network, creditLimit = details.creditLimit, bankName = bankName)
         }
     }
@@ -431,6 +487,9 @@ class RepositoryUiSource(
     override suspend fun completeOnboarding() = hooks.completeOnboarding()
 
     companion object {
+        /** How many of a card's messages are read for its network: the one it was found in and the latest. */
+        private const val NETWORK_MESSAGES = 20
+
         /** Each card of [merges] that is gone, with the card it is now: followed to the end when that one merged too. */
         fun movedCards(merges: Map<InstrumentId, InstrumentId>, cards: List<Instrument>): Map<InstrumentId, InstrumentId> {
             val there = cards.mapTo(HashSet()) { it.id }

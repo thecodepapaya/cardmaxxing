@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import androidx.compose.runtime.Composable
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
@@ -361,4 +362,29 @@ class CardsScreenshotTest : ScreenshotTest() {
     @Test fun tightNowListed() = captureTight("cards_now_listed") { CardsScreen(CardsPreviewStates.nowListed) }
 
     @Test fun tightUnknownBank() = captureTight("cards_unknown_bank") { CardsScreen(CardsPreviewStates.unknownBanks) }
+
+    // ----- The suggested bank (P76); the unknown sender's sheet is mappingSheetUnknownBank ---------------------------
+
+    @Test fun suggestedBankWithSeveralCards() = captureVariants("cards_sheet_suggested_several") { SuggestedSheet(CardsPreviewStates.suggestedSeveral) }
+
+    @Test fun suggestedBankWithOneCard() = captureVariants("cards_sheet_suggested_one") { SuggestedSheet(CardsPreviewStates.suggestedOne) }
+
+    @Test fun suggestedBankWithNoCards() = captureVariants("cards_sheet_suggested_no_cards") { SuggestedSheet(CardsPreviewStates.suggestedNoCards) }
+
+    @Test fun suggestedBankNotListed() = captureVariants("cards_sheet_suggested_not_listed") {
+        SuggestedSheet(CardsPreviewStates.suggestedNoCards, MappingStage.Describe)
+    }
+
+    @Test fun tightSuggestedBankWithSeveralCards() = captureTight("cards_sheet_suggested_several") { SuggestedSheet(CardsPreviewStates.suggestedSeveral) }
+
+    @Test fun tightSuggestedBankWithOneCard() = captureTight("cards_sheet_suggested_one") { SuggestedSheet(CardsPreviewStates.suggestedOne) }
+
+    @Test fun tightSuggestedBankWithNoCards() = captureTight("cards_sheet_suggested_no_cards") { SuggestedSheet(CardsPreviewStates.suggestedNoCards) }
+
+    @Test fun tightSuggestedBankNotListed() = captureTight("cards_sheet_suggested_not_listed") {
+        SuggestedSheet(CardsPreviewStates.suggestedNoCards, MappingStage.Describe)
+    }
+
+    @Composable private fun SuggestedSheet(row: InstrumentRow, stage: MappingStage? = null) =
+        SheetPreview { MappingSheetContent(row, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = stage) }
 }

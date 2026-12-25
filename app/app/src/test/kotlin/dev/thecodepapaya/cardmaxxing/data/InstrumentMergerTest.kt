@@ -495,4 +495,34 @@ class InstrumentMergerTest {
         data.instruments.insert(untouched)
         assertTrue(data.instruments.deleteIfUnused(untouched.id))
     }
+
+    // ------------------------------------------------------------------ the user names another bank (P76)
+
+    @Test
+    fun theUsersBankReplacesAListedOneAndTheCardRemembersIt() = run {
+        val typed = IssuerKeys.forTypedBank("Corner Bank")
+        val found = card("a", northwind)
+        data.instruments.insert(found)
+        assertEquals(RekeyResult.Rekeyed(found.id), merger.rekey(found.id, typed, byUser = true))
+        assertEquals(found.copy(issuerId = typed, movedFrom = listOf(northwind)), data.instruments.get(found.id))
+        merger.rekey(found.id, "meridian", byUser = true)
+        merger.rekey(found.id, "lakeshore", byUser = true)
+        assertEquals(listOf(northwind, "meridian"), data.instruments.get(found.id)!!.movedFrom)
+        // Back to the first bank: it is the card's own again.
+        merger.rekey(found.id, northwind, byUser = true)
+        assertEquals(northwind to listOf("meridian", "lakeshore"), data.instruments.get(found.id)!!.let { it.issuerId to it.movedFrom })
+    }
+
+    @Test
+    fun aCardMovedOntoOneThatIsThereLeavesOneCardThatAnswersToBothBanks() = run {
+        val hand = card("hand", "meridian", from = null).copy(productId = "meridian-orbit")
+        val found = card("found", northwind)
+        data.instruments.insert(hand)
+        data.instruments.insert(found)
+        saveSms(spend("raw-1", found))
+        assertEquals(RekeyResult.Merged(hand.id, removed = found.id), merger.rekey(found.id, "meridian", byUser = true))
+        val one = data.instruments.getAll().single()
+        assertEquals("meridian" to listOf(northwind), one.issuerId to one.movedFrom)
+        assertEquals(hand.id, data.events.getAll().single().instrumentId)
+    }
 }

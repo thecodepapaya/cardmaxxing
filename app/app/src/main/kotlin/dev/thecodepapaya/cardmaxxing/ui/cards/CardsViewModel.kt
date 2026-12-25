@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.AddCardResult
@@ -44,7 +45,7 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<CardsUiState> = combine(attempts.flatMapLatest { n ->
-        combine(s.catalog, s.instruments, s.balances, s.events, s.billingCycles, s.entitlements) { a ->
+        combine(s.catalog, s.instruments, s.balances, s.events, s.billingCycles, s.entitlements, s.statedNetworks) { a ->
             @Suppress("UNCHECKED_CAST")
             CardsPresenter.build(
                 catalog = a[0] as CatalogSnapshot?,
@@ -55,6 +56,7 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
                 events = a[3] as List<Event>,
                 cycles = a[4] as List<BillingCycleEstimate>,
                 entitlements = a[5] as EntitlementState?,
+                networks = a[6] as Map<InstrumentId, Network>,
             )
         }
             // A retry shows the skeleton again rather than the stale error.

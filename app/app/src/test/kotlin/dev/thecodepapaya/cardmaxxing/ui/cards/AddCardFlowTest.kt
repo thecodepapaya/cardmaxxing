@@ -1,5 +1,11 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -339,7 +345,9 @@ class AddCardFlowTest {
             }
         }
         val first = CardsPreviewStates.newCard.mappingOptions.first { it.sameIssuer }
-        compose.onNodeWithText(first.name).assertIsDisplayed()
+        // Enough of its row to read and tap, not only its edge.
+        val seen = compose.onNodeWithText(first.name).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("$seen", seen.height >= with(compose.density) { 48.dp.toPx() })
         // Two rows' worth of list to scroll in.
         compose.onNode(hasScrollToNodeAction()).assertHeightIsAtLeast(200.dp)
         compose.onNodeWithText("My card isn't listed").assertIsDisplayed()
@@ -391,5 +399,66 @@ class AddCardFlowTest {
         assertEquals(1, taken)
         assertNull(state.asking(answered))
         compose.onAllNodesWithText("Pick the name printed on your card.").assertCountEquals(0)
+    }
+
+    // ----- The suggested bank (P76) ---------------------------------------------------------------------------------
+
+    @Test fun aKnownBankIsSuggestedAndItsCardsComeFirst() {
+        val a = ask(CardsPreviewStates.suggestedSeveral)
+        compose.onNodeWithText("From Northwind's messages").assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("This is my card").assertIsNotEnabled()
+        // Another bank's card is as pickable as ever.
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lakeshore Harbor Credit"))
+        tap("Lakeshore Harbor Credit")
+        tap("This is my card")
+        assertEquals("lsb-harbor-credit", a.confirmed)
+    }
+
+    @Test fun theOnlyCardThatFitsIsPickedAndStillNeedsTheTap() {
+        val a = ask(CardsPreviewStates.suggestedOne)
+        compose.onNodeWithText("Is it this one? Check the name on your card.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("This is my card").assertIsEnabled()
+        assertNull("nothing is answered for the user", a.confirmed)
+        tap("This is my card")
+        assertEquals("lsb-harbor-credit", a.confirmed)
+    }
+
+    /** A message read while the sheet is open changes the row, not what is picked in front of the user. */
+    @Test fun aSuggestionThatArrivesLateIsNotPicked() {
+        val first = CardsPreviewStates.suggestedSeveral
+        var row by mutableStateOf(first)
+        var confirmed: String? = null
+        compose.setContentOnce { MappingSheetContent(row, true, onConfirm = { confirmed = it }, onHide = {}) }
+        row = first.copy(suggestedProduct = first.mappingOptions.first().productId)
+        compose.waitForIdle()
+        compose.onNodeWithText("This is my card").assertIsNotEnabled()
+        compose.onAllNodesWithText("Is it this one? Check the name on your card.", substring = true).assertCountEquals(0)
+        assertNull(confirmed)
+    }
+
+    @Test fun aBankWithNoCardsSaysSoAndItsNameIsFilledIn() {
+        val a = ask(CardsPreviewStates.suggestedNoCards)
+        compose.onNodeWithText("We don't list its credit cards yet. Tap “My card isn't listed” below to add yours.").assertIsDisplayed()
+        tap(NOT_MY_CARD)
+        compose.onNode(hasSetTextAction() and hasText("Bank name")).assert(hasText("Tidewater"))
+        type("Name on the card", "Summit")
+        tap("Save")
+        assertEquals(listOf(UnlistedAnswer("Summit", null)), a.unlisted)
+        compose.onNodeWithText("Tidewater Summit").assertIsDisplayed()
+    }
+
+    @Test fun theUserCanNameAnotherBank() {
+        for ((typed, said) in listOf("Corner Bank" to BankRef.Typed("Corner Bank"), "northwind bank" to BankRef.Listed("nwb"), "TIDEWATER" to null)) {
+            val answers = mutableListOf<UnlistedAnswer>()
+            compose.setContentOnce { MappingSheetContent(CardsPreviewStates.suggestedNoCards, true, onConfirm = {}, onHide = {}, onUnlisted = { answers += it }) }
+            tap(NOT_MY_CARD)
+            compose.onNode(hasSetTextAction() and hasText("Bank name")).performTextReplacement("  ")
+            tap("Save")
+            compose.onNodeWithText("Enter your bank's name").assertIsDisplayed()
+            assertTrue(answers.isEmpty())
+            compose.onNode(hasSetTextAction() and hasText("Bank name")).performTextReplacement(typed)
+            tap("Save")
+            assertEquals(typed, listOf(UnlistedAnswer(null, said)), answers)
+        }
     }
 }

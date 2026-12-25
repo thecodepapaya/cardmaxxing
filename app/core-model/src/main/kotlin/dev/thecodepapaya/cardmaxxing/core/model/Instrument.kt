@@ -89,6 +89,11 @@ data class Instrument(
      * chose, or the sender the card was found from once its issuer key no longer says so. Empty: the issuer key decides.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("counted_senders") val countedSenders: List<String> = emptyList(),
+    /**
+     * Catalog issuer ids this card had before the user said it is another bank's (8.7, "The user names another bank").
+     * Messages filed under them that print this card's digits still belong to it.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("moved_from") val movedFrom: List<String> = emptyList(),
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -105,4 +110,7 @@ data class Instrument(
     val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
 
     val isCard: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+
+    /** Messages filed under [issuerId] can be about this one: it is its issuer, or was until the user named another bank. */
+    fun answersTo(issuerId: String): Boolean = this.issuerId == issuerId || issuerId in movedFrom
 }

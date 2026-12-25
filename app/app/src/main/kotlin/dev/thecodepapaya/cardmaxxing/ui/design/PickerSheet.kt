@@ -112,7 +112,7 @@ fun PickerSheetContent(
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             if (about != null && tight && !holdHeight) {
-                item(key = "about", contentType = "about") { Box(reflowItem().fillMaxWidth().padding(horizontal = Spacing.sm)) { about() } }
+                item(key = "about", contentType = "about") { Box(reflowItem().fillMaxWidth().padding(start = Spacing.sm, end = Spacing.sm, bottom = Spacing.sm)) { about() } }
             }
             content()
         }
@@ -137,7 +137,7 @@ fun PickerSheetContent(
 
 /** Large text or a short window (a phone on its side): fixed parts of a sheet would leave its list no room. */
 @Composable
-private fun isTight(): Boolean {
+internal fun isTight(): Boolean {
     val density = LocalDensity.current
     val height = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     return density.fontScale >= TIGHT_FONT_SCALE || height < TIGHT_HEIGHT

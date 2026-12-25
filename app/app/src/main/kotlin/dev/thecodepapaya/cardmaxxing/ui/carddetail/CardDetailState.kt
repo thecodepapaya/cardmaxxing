@@ -580,6 +580,8 @@ object CardDetailPresenter {
         now: Instant,
         today: LocalDate,
         reporters: List<CardReporter> = emptyList(),
+        /** The network the card's messages state (UiSource.statedNetworks). */
+        network: Network? = null,
     ): CardDetailUiState {
         val names = Names(catalog, instruments)
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
@@ -687,6 +689,7 @@ object CardDetailPresenter {
             picker = CardsPresenter.pickerRow(
                 i, catalog, instruments, today,
                 offered = nowListedOffers(instruments, catalog).firstOrNull { it.card.id == id }?.products.orEmpty().map { it.id },
+                network = network,
             ),
             issuerLine = issuerLine,
             unlisted = i.isCard && i.unlisted && !listed,

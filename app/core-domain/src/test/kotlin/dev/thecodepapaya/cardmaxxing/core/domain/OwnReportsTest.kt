@@ -165,4 +165,13 @@ class OwnReportsTest {
         assertEquals(mapOf(b.id to a.id), result.duplicateOf)
         assertEquals(1, result.readingsFromRemoved.size)
     }
+
+    @Test
+    fun `a card the user gave to another bank goes on counting the listed sender it was found from, and no shop`() {
+        val bank = spend(CARD, day, rupees(700)).from("NWBANK", listed = true)
+        val shop = spend(CARD, day, rupees(700)).from("LKSHOR", 1)
+        for (issuer in listOf("meridian", IssuerKeys.forTypedBank("Corner Bank"))) {
+            assertEquals(listOf<Event>(bank), counted(instrument(CARD).copy(issuerId = issuer, movedFrom = listOf("northwind")), bank, shop))
+        }
+    }
 }

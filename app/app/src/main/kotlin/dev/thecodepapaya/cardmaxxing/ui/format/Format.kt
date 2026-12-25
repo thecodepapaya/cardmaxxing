@@ -228,6 +228,17 @@ object Format {
     /** The one caption of a card whose bank is not known yet, where its bank's name would be. The sender is a code, never shown. */
     const val FOUND_IN_MESSAGES = "Found in your messages"
 
+    /** "Which card is this?" (ui-design.md, "The suggested bank"): whose messages the card was found in. */
+    fun fromBankMessages(bank: String): String = "From $bank's messages"
+
+    /** The line under [fromBankMessages], by how many of that bank's [kind] cards ("credit", "debit") the list has. Null: the cards under it say enough. */
+    fun suggestedBank(kind: String, cards: Int, picked: Boolean, listReady: Boolean): String? = when {
+        !listReady -> "Tap “My card isn't listed” below to add it."
+        cards == 0 -> "We don't list its $kind cards yet. Tap “My card isn't listed” below to add yours."
+        picked -> "Is it this one? Check the name on your card."
+        else -> null
+    }
+
     /** "Now listed" (ui-design.md): what the list has gained, for a card of [bankShortName] or, with null, of several banks. */
     fun nowListed(bankShortName: String?): String = bankShortName?.let { "We now list $it cards." } ?: "We now list cards like yours."
 

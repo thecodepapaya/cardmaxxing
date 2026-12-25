@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
@@ -234,5 +237,34 @@ class CardsViewModelErrorTest {
         assertEquals(AddOutcome.Already(FakeData.AURORA, "Northwind Aurora Credit ending\u00A04401", "4401"), vm.state.value.added)
         assertNull("the sheet says it, not a snackbar", vm.state.value.message)
         assertTrue(source.actions.none { it.startsWith("add ") })
+    }
+
+    // ----- The suggested bank (P76) ---------------------------------------------------------------------------------
+
+    private fun asked(network: Network? = null, change: (Instrument) -> Instrument = { it }): InstrumentRow {
+        val card = change(FakeData.instruments.first { it.id == FakeData.NEW_CARD })
+        return CardsPresenter.build(FakeData.catalog, listOf(card), emptyList(), FakeData.NOW, FakeData.TODAY, networks = listOfNotNull(network?.let { card.id to it }).toMap(), bankSenders = { BankSenderList.EMPTY })
+            .newlyDetected.single()
+    }
+
+    @Test fun aStatedNetworkPutsItsCardFirstAndPicksIt() {
+        assertNull(asked().suggestedProduct)
+        val row = asked(Network.RUPAY)
+        assertTrue(row.fromBankMessages)
+        assertEquals("nwb-pulse-upi-credit", row.suggestedProduct)
+        assertEquals(listOf("nwb-pulse-upi-credit", "nwb-aurora-credit", "lsb-harbor-credit"), row.mappingOptions.map { it.productId })
+        // Declined before: offered, not picked.
+        assertNull(asked(Network.RUPAY) { it.copy(declinedProductIds = listOf("nwb-pulse-upi-credit")) }.suggestedProduct)
+    }
+
+    @Test fun aCardAddedByHandOrMovedByTheUserIsNotSaidToBeFromMessages() {
+        assertFalse(asked { it.copy(discoveredFrom = null) }.fromBankMessages)
+        assertFalse(asked { it.copy(movedFrom = listOf("lsb")) }.fromBankMessages)
+    }
+
+    @Test fun aNowListedRowPicksNothing() {
+        val row = CardsPreviewStates.nowListed.nowListed!!.picker
+        assertFalse(row.fromBankMessages)
+        assertNull(row.suggestedProduct)
     }
 }

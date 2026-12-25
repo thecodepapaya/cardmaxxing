@@ -278,7 +278,7 @@ their corners at 6% of their width (ID-1 cards are nearly square-cornered). Neve
   are the app's signature. It appears in exactly these forms, always drawn with `drawSlantBar` in the draw phase from
   theme tokens:
   1. `SlantTick`: a small iris bar (36% as wide as tall, the brand lean) that leads every section header and every
-     hero label (`HeroLabel`). It grows with the text up to font scale 1.3, so it never reads as a stray "I".
+     hero label (`HeroLabel`), and the suggested bank in "Which card is this?". It grows with the text up to font scale 1.3, so it never reads as a stray "I".
   2. `LevelMeter`: "x of y" counts as stepped bars, exactly one per step; none for an unknown count or one over 8
      (section 8, "Level meter").
   3. Segmented progress (`ProgressBar(segmented = true)`): a row of slanted segments, 12dp tall, 3dp apart, ending
@@ -539,7 +539,8 @@ catalog product name ("Northwind Aurora Credit"); the bank and the card name the
 is not repeated when the typed card name already starts with it); the bank and the kind ("Northwind credit card"); the
 kind alone ("Credit card"). The bank is the catalog issuer's short name when the catalog has the card's issuer, else the
 bank name the user typed, else the name the app ships for the bank whose registered sender wrote about the card (D104),
-else nothing: a bank is never guessed from a sender. A product id the installed catalog does
+else nothing: a bank is never guessed from a sender. What the user says about the bank comes before all but the first
+(P76): a card they move to another bank has that bank from then on. A product id the installed catalog does
 not hold counts as no product here (the stored id is kept). A card whose bank is not known yet carries one caption where
 its issuer line would be, "Found in your messages", until the user says which bank it is; where "First seen in an SMS on
 21 Dec" already stands (a new card, the "Which card is this?" sheet) that line is enough and the caption is left out. No screen ever prints "Unknown". Used on Card detail, Cards, sheets,
@@ -766,12 +767,35 @@ other banks', with search, and "My card isn't listed" pinned below. When the ban
 from?" first (step 1 above, "My bank isn't here" included), then shows only that bank's cards of that kind; a bank with
 none, or one the user typed, goes straight to "Name on the card". With no banks to pick from, the bank's name is the
 first field. So the sheet has an answer with no cards to pick from and with no list at all. "My card isn't listed" asks
-"Name on the card" (optional), then the reveal. For a card the user has already said is not listed, the row asks nothing
+"Name on the card" (optional), then the reveal; when the bank is known it first shows "Bank name", filled in, to
+change if it is wrong. For a card the user has already said is not listed, the row asks nothing
 more and closes the sheet, unless the bank was only now given; cards offered by a "Now listed" row come first, without
 asking the bank. "Not my card, hide it" is on the first step, whichever that is; later steps have "Back". The
 buttons stay "This is my card" and "Not my card, hide it"; hiding is for a card that is not the user's, never
 the way out for one that is not listed. Hiding also stops the phone reading the sender the card came from; "Show
 again" on the hidden card takes that back (phone-data-model.md 8.5, "Refused senders"). The old footnote ("Can't find your card? Close this for now.") is gone.
+
+*The suggested bank* (P76, `CardBankSuggester`, `SuggestedBank`). A card found in messages from a sender whose bank the
+phone knows opens with that bank as the first thing in the list: a tinted block led by the slant tick, "From Northwind's
+messages", one TalkBack heading with the line under it. It is a suggestion, never an answer: nothing is saved before
+"This is my card". Under it come that bank's cards of the card's kind; when a message names the card's network, those on
+that network first; then "Cards from other banks". The second line:
+
+| When | Line |
+|---|---|
+| The bank has several cards that fit | None: its cards follow |
+| Exactly one card fits (kind, and network when stated) | "Is it this one? Check the name on your card." The card is already picked; the user still taps "This is my card" |
+| The list has none of that bank's cards of this kind | "We don't list its credit cards yet. Tap “My card isn't listed” below to add yours." |
+| No list of cards on the phone | "Tap “My card isn't listed” below to add it." |
+
+With large text or a short window the sheet leaves out "Pick the name printed on your card." here, so that the bank's first card
+is in view under the block.
+
+A card the user has already said no to is not picked for them, and nothing is picked on a "Now listed" row. While a
+search shows no card of that bank the block steps aside. Another bank is always one tap away: a card from "Cards from
+other banks", or another name in "Bank name" (a name on the list is that bank). The user's bank then stands for good, on
+every screen, and the same messages keep landing on the card (phone-data-model.md 8.7, "The user names another bank").
+For a sender whose bank is not known the sheet asks "Which bank is it from?" as before.
 
 **Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
 name, up to 5 of its benefits rising in one by one (then "And N more in Benefits"; with none, "We don't have benefits

@@ -117,7 +117,12 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
         val notCounted = OwnReports.notCounted(events, instruments, originOf)
         val own = if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }
         val once = upi.dedupe(own, instruments)
-        val cross = crossSender?.dedupe(once.kept, originOf)?.let { then(once, it) } ?: once
+        // Listed senders are never copies of one another, because they are one bank's. Not so on a card the user moved to
+        // another bank (P76): two banks' senders can count there, and a payment both report is one payment.
+        val moved = instruments.filter { it.movedFrom.isNotEmpty() }.mapTo(HashSet()) { it.id }
+        val onMoved = if (moved.isEmpty()) emptySet() else once.kept.filter { it.instrumentId in moved }.mapTo(HashSet()) { it.id }
+        val copies: (EventId) -> EventOrigin? = if (onMoved.isEmpty()) originOf else { id -> originOf(id)?.let { if (id in onMoved) it.copy(listed = false) else it } }
+        val cross = crossSender?.dedupe(once.kept, copies)?.let { then(once, it) } ?: once
         return then(cross, foreign.settle(cross.kept, originOf))
     }
 

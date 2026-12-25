@@ -68,21 +68,24 @@ class InstrumentMerger(private val db: AppDatabase) {
     val merged: StateFlow<Map<InstrumentId, InstrumentId>> = merges.asStateFlow()
 
     /**
-     * Gives instrument [id] the issuer key [issuerId]. A catalog issuer is never replaced by a local key.
-     * Calling it again with the same arguments changes nothing.
+     * Gives instrument [id] the issuer key [issuerId]. A catalog issuer is never replaced by a local key, except
+     * [byUser]: the user said which bank the card is from (8.7, "The user names another bank"). With [remember] the card
+     * keeps the catalog issuer it leaves ([Instrument.movedFrom]): messages of that bank are about it. Without, no message
+     * of that bank ever was, and none is to land on it. Calling it again with the same arguments changes nothing.
      */
-    suspend fun rekey(id: InstrumentId, issuerId: String): RekeyResult = db.withWriteTransaction {
+    suspend fun rekey(id: InstrumentId, issuerId: String, byUser: Boolean = false, remember: Boolean = byUser): RekeyResult = db.withWriteTransaction {
         val moving = instruments.get(id.value)?.toModel() ?: return@withWriteTransaction RekeyResult.NotFound
         if (moving.issuerId == issuerId) return@withWriteTransaction RekeyResult.Unchanged(moving.id)
-        require(moving.issuerId == null || IssuerKeys.isLocal(moving.issuerId) || !IssuerKeys.isLocal(issuerId)) {
+        require(byUser || moving.issuerId == null || IssuerKeys.isLocal(moving.issuerId) || !IssuerKeys.isLocal(issuerId)) {
             "a catalog issuer is never replaced by a local key"
         }
         val known = instruments.withIssuer(issuerId).map { it.toModel() }.filter { it.kind == moving.kind }
+        val left = listOfNotNull(moving.issuerId).filter { byUser && remember && !IssuerKeys.isLocal(it) }
         val result = when (val match = MaskedEndings.match(known, moving.last4)) {
-            is MaskedEndings.Match.Same -> merge(moving, match.instrument, issuerId)
-            is MaskedEndings.Match.Longer -> merge(moving, match.instrument, issuerId)
+            is MaskedEndings.Match.Same -> merge(moving, match.instrument, issuerId, left)
+            is MaskedEndings.Match.Longer -> merge(moving, match.instrument, issuerId, left)
             MaskedEndings.Match.None -> {
-                instruments.update(moving.copy(issuerId = issuerId, countedSenders = countedBy(moving)).toEntity())
+                instruments.update(moving.copy(issuerId = issuerId, countedSenders = countedBy(moving), movedFrom = (moving.movedFrom + left).distinct() - issuerId).toEntity())
                 RekeyResult.Rekeyed(moving.id)
             }
         }
@@ -90,10 +93,11 @@ class InstrumentMerger(private val db: AppDatabase) {
         result
     }
 
-    private suspend fun merge(a: Instrument, b: Instrument, issuerId: String): RekeyResult.Merged {
+    /** [left] is the issuer the user moved [a] away from, if any. */
+    private suspend fun merge(a: Instrument, b: Instrument, issuerId: String, left: List<String> = emptyList()): RekeyResult.Merged {
         val survivor = survivorOf(a, b)
         val other = if (survivor.id == a.id) b else a
-        absorb(survivor, other, issuerId)
+        absorb(survivor, other, issuerId, left)
         merges.update { it + (other.id to survivor.id) }
         return RekeyResult.Merged(survivor.id, other.id)
     }
@@ -180,7 +184,7 @@ class InstrumentMerger(private val db: AppDatabase) {
         return minOf(a, b, compareBy<Instrument>({ it.discoveredAt }, { it.id.value }))
     }
 
-    private suspend fun absorb(survivor: Instrument, other: Instrument, issuerId: String) {
+    private suspend fun absorb(survivor: Instrument, other: Instrument, issuerId: String, left: List<String>) {
         val from = other.id.value
         val to = survivor.id.value
         // Events first (manual ones are in this table too), then the user's own copies of the manual ones.
@@ -198,14 +202,14 @@ class InstrumentMerger(private val db: AppDatabase) {
         if (estimate != null && cycles.get(to) == null) cycles.upsertAll(listOf(estimate.copy(instrumentId = to)))
         // The other row goes before the survivor takes the identity: the unique index allows only one at a time.
         check(instruments.delete(from) == 1) { "the merged instrument was not removed" }
-        instruments.update(merged(survivor, other, issuerId).toEntity())
+        instruments.update(merged(survivor, other, issuerId, left).toEntity())
     }
 
     /** The sender a card was found from is the one that reports it (8.7); its key says so only until the card has a bank. */
     private fun countedBy(card: Instrument): List<String> =
         card.countedSenders.ifEmpty { listOfNotNull(card.issuerId?.let(IssuerKeys::senderOf)) }
 
-    private fun merged(survivor: Instrument, other: Instrument, issuerId: String): Instrument {
+    private fun merged(survivor: Instrument, other: Instrument, issuerId: String, left: List<String>): Instrument {
         val productId = survivor.productId ?: other.productId
         // Under one key that goes on saying who reports it, nothing the user chose is not a choice.
         val nobodyChosen = survivor.issuerId == issuerId && other.issuerId == issuerId && (survivor.countedSenders + other.countedSenders).isEmpty()
@@ -227,6 +231,7 @@ class InstrumentMerger(private val db: AppDatabase) {
             dueDayOverride = survivor.dueDayOverride ?: other.dueDayOverride,
             declinedProductIds = (survivor.declinedProductIds + other.declinedProductIds).distinct(),
             countedSenders = if (nobodyChosen) emptyList() else (countedBy(survivor) + countedBy(other)).distinct(),
+            movedFrom = (survivor.movedFrom + other.movedFrom + left).distinct() - issuerId,
         )
     }
 

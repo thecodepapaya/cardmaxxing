@@ -2,11 +2,13 @@ package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,8 +25,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,18 +46,22 @@ import dev.thecodepapaya.cardmaxxing.ui.design.PrimaryButton
 import dev.thecodepapaya.cardmaxxing.ui.design.SearchField
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.design.isTight
 import dev.thecodepapaya.cardmaxxing.ui.design.pickerGroupLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.rememberHaptics
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
+import dev.thecodepapaya.cardmaxxing.ui.design.SlantTick
 import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import dev.thecodepapaya.cardmaxxing.ui.source.namesBank
 
 /**
  * "Which card is this?" for a card found in messages, one whose earlier choice was wrong, or one the list may now have.
  * A choice is confirmed with the button, never on first tap, so a mis-tap in a long list costs nothing; the sheet then
  * shows the card and what it gives ([CardReveal]). A card whose bank nobody has named is asked its bank first, then shown
  * that bank's cards only. "My bank isn't here" and "My card isn't listed" are always in view, so there is an answer with no
- * cards to pick from and with no list of cards at all. "Not my card" hides it instead: that is for a card that is
- * not the user's, never the way out for one that is not listed.
+ * cards to pick from and with no list of cards at all. A card found in a known bank's messages opens with that bank
+ * suggested ([SuggestedBank], P76): its cards first, the only one that fits already picked, and "Bank name" filled in.
+ * "Not my card" hides it instead: that is for a card that is not the user's, never the way out for one that is not listed.
  *
  * [onConfirm], [onUnlisted], [onNoneOfThese] and [onHide] record the outcome; the caller applies it in [onDismiss]
  * (which every way of closing ends in), so the card moves into its section after the sheet has gone, in view.
@@ -74,7 +82,7 @@ fun MappingSheet(
 ) {
     CcBottomSheet(item = row, onDismiss = onDismiss) { shown ->
         MappingSheetContent(
-            shown, catalogReady, onConfirm, onHide, onDone = onDismiss, initialSelection = shown.productId, perks = perks,
+            shown, catalogReady, onConfirm, onHide, onDone = onDismiss, perks = perks,
             onUnlisted = onUnlisted, onNoneOfThese = onNoneOfThese,
         )
     }
@@ -112,7 +120,7 @@ fun MappingSheetContent(
     onHide: () -> Unit,
     modifier: Modifier = Modifier,
     onDone: () -> Unit = {},
-    initialSelection: String? = null,
+    initialSelection: String? = row.productId ?: row.suggestedProduct,
     initialQuery: String = "",
     initialDone: String? = null,
     perks: CardPerks? = null,
@@ -135,6 +143,8 @@ fun MappingSheetContent(
     /** The bank picked from the list; null while none is, and when it was typed ([bankName]). */
     var bankId by rememberSaveable(row.id.value) { mutableStateOf(initialBank) }
     var bankName by rememberSaveable(row.id.value) { mutableStateOf("") }
+    /** The known bank as the user leaves it in "My card isn't listed": another name there is another bank. */
+    var knownBank by rememberSaveable(row.id.value) { mutableStateOf(row.issuer.orEmpty()) }
     val bank = row.banks.firstOrNull { it.issuerId == bankId }
     /** The bank as it will be shown, once the user has said it. */
     val saidBank = bank?.name ?: bankName.trim().takeIf { it.isNotEmpty() }
@@ -149,7 +159,7 @@ fun MappingSheetContent(
     val notListed: () -> Unit = {
         haptics.confirm()
         focusManager.clearFocus()
-        val said = bank?.let { BankRef.Listed(it.issuerId) } ?: saidBank?.let(BankRef::Typed)
+        val said = if (!asksBank) otherBank(row, knownBank) else bank?.let { BankRef.Listed(it.issuerId) } ?: saidBank?.let(BankRef::Typed)
         onUnlisted(UnlistedAnswer(cardName.trim().takeIf { it.isNotEmpty() }, said))
         done = null
         stage = MappingStage.Reveal
@@ -205,6 +215,8 @@ fun MappingSheetContent(
                 nextLabel = "Save",
                 onNext = notListed,
                 onBack = back,
+                bank = knownBank.takeIf { !asksBank && row.issuer != null },
+                onBank = { knownBank = it },
             )
             MappingStage.Bank -> BankPickStep(
                 row.banks,
@@ -245,7 +257,7 @@ fun MappingSheetContent(
                     when {
                         chosen != null -> row.mappingOptions.firstOrNull { it.productId == chosen }?.name ?: row.title
                         row.nicknamed -> row.title
-                        else -> Format.describedCardName(saidBank ?: row.issuer, cardName, row.kind)
+                        else -> Format.describedCardName(saidBank ?: revealedBank(row, knownBank), cardName, row.kind)
                     },
                     remember(perks, chosen) { chosen?.let { perks?.of(it) }.orEmpty() },
                     onDone = { finish() },
@@ -254,6 +266,20 @@ fun MappingSheetContent(
             }
         }
     }
+}
+
+/** The bank the user named instead of the one [row] has: one on the list when its name is, else as typed. Null when they left it. */
+private fun otherBank(row: InstrumentRow, name: String): BankRef? {
+    val said = name.trim()
+    if (row.issuer == null || said.isEmpty() || said.equals(row.issuer, ignoreCase = true)) return null
+    return row.banks.firstOrNull { namesBank(said, listOf(it.name, it.fullName)) }?.let { BankRef.Listed(it.issuerId) } ?: BankRef.Typed(said)
+}
+
+/** The bank's name as the card will show it after "My card isn't listed". */
+private fun revealedBank(row: InstrumentRow, name: String): String? = when (val other = otherBank(row, name)) {
+    null -> row.issuer
+    is BankRef.Typed -> other.name
+    is BankRef.Listed -> row.banks.first { it.issuerId == other.issuerId }.name
 }
 
 @Composable
@@ -271,6 +297,8 @@ private fun MappingPicker(
     onNotListed: () -> Unit,
 ) {
     var selected by rememberSaveable(row.id.value) { mutableStateOf(initialSelection) }
+    // What the sheet opened with: a message read meanwhile can change the row, never what is picked in front of the user.
+    val opened by rememberSaveable(row.id.value) { mutableStateOf(initialSelection) }
     var query by rememberSaveable(row.id.value) { mutableStateOf(initialQuery) }
     var searchFocused by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -292,7 +320,8 @@ private fun MappingPicker(
     val online = LocalOnline.current
     PickerSheetContent(
         title = "Which card is this?",
-        supporting = if (options.isEmpty()) null else "Pick the name printed on your card.",
+        // With large text the suggested bank needs the room, or the first of its cards starts out of view.
+        supporting = if (options.isEmpty() || (row.fromBankMessages && isTight())) null else "Pick the name printed on your card.",
         holdHeight = searchable && (searchFocused || query.isNotEmpty()),
         listState = list,
         about = { DetectedCard(row, selectedName) },
@@ -318,28 +347,60 @@ private fun MappingPicker(
             onBack?.let { TextAction("Back", it, Modifier.fillMaxWidth(), tone = Tone.Neutral) }
         },
     ) {
+        // The bank its messages come from, before everything else; it steps aside while a search shows none of its cards.
+        val suggested = row.issuer?.takeIf { row.fromBankMessages && (query.isBlank() || sameIssuer.isNotEmpty()) }
+        if (suggested != null) {
+            item(key = "suggested-bank", contentType = "suggested-bank") {
+                val picked = row.suggestedProduct != null && row.suggestedProduct == opened
+                SuggestedBank(Format.fromBankMessages(suggested), Format.suggestedBank(kindWord, options.count { it.sameIssuer }, picked, catalogReady), reflowItem())
+            }
+        }
         when {
             !catalogReady && !online -> item(key = "no-catalog", contentType = "notice") {
                 Notice(Format.noCardList(online = false), reflowItem())
             }
-            options.isEmpty() -> item(key = "no-options", contentType = "notice") {
+            options.isEmpty() && suggested == null -> item(key = "no-options", contentType = "notice") {
                 Notice("We don't have any $kindWord cards to pick from yet.", reflowItem())
             }
-            filtered.isEmpty() -> item(key = "no-match", contentType = "notice") {
+            filtered.isEmpty() && options.isNotEmpty() -> item(key = "no-match", contentType = "notice") {
                 Notice("We couldn't find “${query.trim()}”. Try fewer letters, or add your card below.", reflowItem())
             }
         }
         if (sameIssuer.isNotEmpty()) {
-            pickerGroupLabel("same", bank?.let { "From $it" } ?: "Suggested")
+            if (suggested == null) pickerGroupLabel("same", bank?.let { "From $it" } ?: "Suggested")
             items(sameIssuer, key = { it.productId }, contentType = { "choice" }) { o ->
                 ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, reflowItem(), supporting = o.shortDetail)
             }
         }
         if (others.isNotEmpty()) {
-            pickerGroupLabel("others", if (sameIssuer.isEmpty()) "${kindWord.replaceFirstChar { it.uppercase() }} cards" else "Cards from other banks")
+            pickerGroupLabel("others", if (sameIssuer.isEmpty() && suggested == null) "${kindWord.replaceFirstChar { it.uppercase() }} cards" else "Cards from other banks")
             items(others, key = { it.productId }, contentType = { "choice" }) { o ->
                 ChoiceRow(o.name, selected == o.productId, onClick = { selected = o.productId }, reflowItem(), supporting = o.detail)
             }
+        }
+    }
+}
+
+/**
+ * The bank a card's messages come from, as the first thing in the list: tinted like a chosen row and led by the slant
+ * tick, so it reads as "start here". Not a control: the cards under it are. One TalkBack stop, and a heading.
+ */
+@Composable
+private fun SuggestedBank(title: String, supporting: String?, modifier: Modifier = Modifier) {
+    val s = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(s.primaryContainer.copy(alpha = if (CcTheme.colors.isDark) 0.55f else 0.7f))
+            .semantics(mergeDescendants = true) { heading() }
+            .padding(Spacing.md),
+    ) {
+        SlantTick(Modifier.padding(top = Spacing.xs))
+        Spacer(Modifier.width(Spacing.sm))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = s.onSurface)
+            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = s.onSurfaceVariant) }
         }
     }
 }

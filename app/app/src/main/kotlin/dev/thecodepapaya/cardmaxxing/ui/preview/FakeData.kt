@@ -149,7 +149,8 @@ object FakeData {
         inst(HARBOR, InstrumentKind.CREDIT_CARD, "lsb", "7720", "lsb-harbor-credit"),
         inst(COMPASS, InstrumentKind.DEBIT_CARD, "mrb", "5566", "mrb-compass-debit"),
         inst(SAVINGS, InstrumentKind.BANK_ACCOUNT, "mrb", "778", null),
-        inst(NEW_CARD, InstrumentKind.CREDIT_CARD, "nwb", "9087", null).copy(discoveredAt = Instant.parse("2026-12-21T10:00:00Z")),
+        inst(NEW_CARD, InstrumentKind.CREDIT_CARD, "nwb", "9087", null)
+            .copy(discoveredAt = Instant.parse("2026-12-21T10:00:00Z"), discoveredFrom = RawSmsId("r1")),
     )
 
     private val pv = ParserVersion(1, 120)

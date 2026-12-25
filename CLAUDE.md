@@ -18,7 +18,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Last verified, 2026-12-25:**
 
-- App: 3,116 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 853 screenshots.
+- App: 3,155 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 873 screenshots.
 - Server side: scraper 2,213 tests, end-to-end 65 of 65, contract checker 779 with a database (752 without), Compose smoke 122, deploy smoke 99.
 - Generic SMS fixture matrix: 1,037 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
@@ -146,6 +146,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 - An unknown business header is admitted on structure alone, in memory: a money figure, a completed-transaction verb and a masked ending; not an OTP, an offer, a failed or future payment, or one told from the other side. Personal numbers are never read.
 - Two-message rule: the first message to pass is held (no card, no event, no upload); a second, different one confirms the sender. Without one the held message is deleted after 45 days.
 - Own reports only (`OwnReports`): on each card only its bank's senders count (listed ones; else the sender it was found from and those the user counts). A payment told by a bank and by a shop is counted once (`CrossSenderDeduplicator`).
+- "Which card is this?" suggests the sender's bank and its cards, by rules alone (`CardBankSuggester`, `PrintedNetwork`, P76); the only card that fits is picked but needs the user's tap. A bank the user names instead wins for good on that card: `Instrument.movedFrom` keeps the bank it left (only one whose messages were about it), so they still land there and no catalog moves it back.
 - One account may be printed with 3 to 6 digits (`XXXX1301`, `XX991301`): endings of one bank and kind that end in each other are one account, the longest is kept, the last 4 are shown; a short one that could be several is an account of its own (`MaskedEndings`, P42).
 - A payment in another currency (P62, phone-data-model.md 8.8): `amount` is rupees only, and `foreign` holds the amount and its ISO code. The rupee value comes from the same message, the bank's later posting (`ForeignSettlement`, last step of `CountedEvents`) or the user (`rupee_amounts`), never from a rate; until then it is in no rupee total, limit or spend gate and shows as "not in rupees yet". `StatedMoney.amount` alone decides rupees or not, from the mark in the message. The phone's database has no migrations (no users yet): after a schema change, reinstall.
 - A card the catalog lacks is a full card ("My card isn't listed", P36): added by hand or found in messages, tracked without benefits, merged when the list gains it.

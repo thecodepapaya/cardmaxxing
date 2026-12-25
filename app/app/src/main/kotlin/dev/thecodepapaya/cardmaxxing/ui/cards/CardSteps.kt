@@ -209,21 +209,10 @@ internal fun BankNameStep(
         },
     ) {
         about?.invoke()
-        OutlinedTextField(
-            value = name,
-            onValueChange = {
-                onName(typedNameInput(it))
-                missing = false
-            },
-            singleLine = true,
-            label = { Text("Bank name") },
-            isError = missing,
-            supportingText = if (missing) ({ Text("Enter your bank's name", Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }) else null,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { next() }),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth().focusWhenOpen(),
-        )
+        BankNameField(name, {
+            onName(it)
+            missing = false
+        }, missing, Modifier.focusWhenOpen(), onNext = next)
         note?.let { StepNote(it) }
     }
 }
@@ -231,7 +220,8 @@ internal fun BankNameStep(
 /**
  * "My card isn't listed": "Name on the card" (optional) and, when [onKind] is given, "Credit card" or "Debit card"
  * (required, nothing chosen to start with) and the network (optional; a second tap takes the choice back).
- * [kindMissing] says the kind was asked for and not given.
+ * [kindMissing] says the kind was asked for and not given. [bank] is the card's bank as far as the app knows, to put
+ * right: the field is shown when it is not null, and is required.
  */
 @Composable
 internal fun DescribeCardStep(
@@ -248,18 +238,34 @@ internal fun DescribeCardStep(
     kindMissing: Boolean = false,
     network: Network? = null,
     onNetwork: ((Network?) -> Unit)? = null,
+    bank: String? = null,
+    onBank: (String) -> Unit = {},
 ) {
+    var bankMissing by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val next = {
+        if (bank != null && bank.isBlank()) {
+            bankMissing = true
+            haptics.reject()
+        } else onNext()
+    }
     SheetContent(
         title = title,
         modifier = modifier,
         supporting = supporting,
         actions = {
-            PrimaryButton(nextLabel, onNext, Modifier.fillMaxWidth())
+            PrimaryButton(nextLabel, next, Modifier.fillMaxWidth())
             TextAction("Back", onBack, Modifier.fillMaxWidth(), tone = Tone.Neutral)
         },
     ) {
+        if (bank != null) {
+            BankNameField(bank, {
+                onBank(it)
+                bankMissing = false
+            }, bankMissing)
+        }
         // With more to answer below, Done only puts the keyboard away.
-        CardNameField(name, onName, onDone = if (onKind == null) onNext else null)
+        CardNameField(name, onName, onDone = if (onKind == null) next else null)
         if (onKind != null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 SegmentedControl(
@@ -283,6 +289,23 @@ internal fun DescribeCardStep(
 }
 
 // The fields "Add a card", "My card isn't listed" and "Card details" share, so each is worded and checked one way.
+
+/** "Bank name": required, one line. [missing] says it was asked for and left empty. [onNext] is the keyboard's Next; null moves to the next field. */
+@Composable
+private fun BankNameField(name: String, onName: (String) -> Unit, missing: Boolean, modifier: Modifier = Modifier, onNext: (() -> Unit)? = null) {
+    OutlinedTextField(
+        value = name,
+        onValueChange = { onName(typedNameInput(it)) },
+        singleLine = true,
+        label = { Text("Bank name") },
+        isError = missing,
+        supportingText = if (missing) ({ Text("Enter your bank's name", Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }) else null,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { if (onNext != null) onNext() else defaultKeyboardAction(ImeAction.Next) }),
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
 
 /** "Name on the card": optional, one line. [onDone] is the keyboard's Done; null only puts the keyboard away. */
 @Composable

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
@@ -26,10 +27,10 @@ object CardsPreviewStates {
     private val now = FakeData.NOW
     private val today = FakeData.TODAY
 
-    private fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances): CardsUiState =
+    private fun build(catalog: CatalogSnapshot?, instruments: List<Instrument>, balances: List<BalanceEstimate> = FakeData.balances, bankSenders: BankSenderList = BankSenderList.EMPTY): CardsUiState =
         CardsPresenter.build(
             catalog, instruments, balances, now, today,
-            events = FakeData.events, cycles = FakeData.cycles, entitlements = FakeData.entitlements.takeIf { catalog != null },
+            events = FakeData.events, cycles = FakeData.cycles, entitlements = FakeData.entitlements.takeIf { catalog != null }, bankSenders = { bankSenders },
         )
 
     val loading = CardsUiState()
@@ -136,6 +137,25 @@ object CardsPreviewStates {
 
     /** That card with no list of cards on the phone. */
     val cardFromMessagesWithoutList: InstrumentRow get() = withoutList.newlyDetected.first { it.id == FakeUiSource.FROM_MESSAGES }
+
+    // ----- The suggested bank (P76) ---------------------------------------------------------------------------------
+
+    /** What the app ships about banks' headers, with one invented bank the list of cards does not have. */
+    private val bankSenders = BankSenderList.read(BankSenderList.write(mapOf("tidewater-bank" to ("Tidewater" to listOf("TDWTRB"))), 2026_12_25))
+
+    private fun foundIn(issuerId: String): InstrumentRow {
+        val card = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(issuerId = issuerId)
+        return build(FakeData.catalog, listOf(card), emptyList(), bankSenders).newlyDetected.single()
+    }
+
+    /** Found in messages from a bank with several credit cards on the list. */
+    val suggestedSeveral: InstrumentRow get() = foundIn("nwb")
+
+    /** Found in messages from a bank with one credit card on the list: it is already picked. */
+    val suggestedOne: InstrumentRow get() = foundIn("lsb")
+
+    /** Found in messages from a bank the app knows by its header and the list has no cards of. */
+    val suggestedNoCards: InstrumentRow get() = foundIn("tidewater-bank")
 
     /**
      * A list of [banks] invented banks, the first with no cards and the rest with [cardsEach] (credit and debit by

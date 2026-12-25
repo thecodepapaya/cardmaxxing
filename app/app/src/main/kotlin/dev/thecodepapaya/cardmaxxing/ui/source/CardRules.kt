@@ -39,6 +39,18 @@ internal fun typedName(raw: String?): String? {
 /** [typedName] for a bank name, which is required. */
 internal fun typedBankName(bank: BankRef.Typed): String = requireNotNull(typedName(bank.name)) { "the bank name is required" }
 
+/**
+ * True when the user's [typed] bank name is one of [names], spelled their way: case, punctuation and the words "bank",
+ * "ltd", "limited" and "the" make no difference.
+ */
+internal fun namesBank(typed: String, names: Collection<String>): Boolean {
+    val said = bankWords(typed)
+    return names.any { it.equals(typed.trim(), ignoreCase = true) || (said.isNotEmpty() && bankWords(it) == said) }
+}
+
+private fun bankWords(name: String): List<String> =
+    name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filterNot { it.isEmpty() || it in setOf("bank", "ltd", "limited", "the") }
+
 /** Every issuer of the list, A to Z by short name, with how many cards the list has for it. */
 fun bankChoices(catalog: CatalogSnapshot?): List<BankChoice> {
     if (catalog == null) return emptyList()

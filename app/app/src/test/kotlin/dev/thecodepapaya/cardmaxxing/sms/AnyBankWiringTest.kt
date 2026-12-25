@@ -791,4 +791,80 @@ class AnyBankWiringTest {
         sms.directoryChanged()
         assertEquals("wrong-bank", cards().single().issuerId)
     }
+
+    // ------------------------------------------------------------------ the user names another bank (P76)
+
+    @Test
+    fun `a listed bank the user picks wins over the shipped list from then on`() = theUsersBankStands("lakeshore")
+
+    @Test
+    fun `a bank the user types wins over the shipped list from then on`() = theUsersBankStands("user:corner")
+
+    /** The next message and every later catalog leave the card under [chosen], and the sender's messages count there. */
+    private fun theUsersBankStands(chosen: String) = runBlocking {
+        ships("TDWTRB" to "tidewater")
+        arrive(spend)
+        val made = cards().single()
+        assertEquals("tidewater", made.issuerId)
+        data.instrumentMerger.rekey(made.id, chosen, byUser = true)
+        suspend fun stands(step: String) {
+            assertEquals(step, listOf(made.id to chosen), cards().map { it.id to it.issuerId })
+            assertEquals(step, 2, counted().size)
+        }
+        arrive(secondSpend, at = at(60))
+        stands("the next message")
+        // The catalog comes to name the sender's bank, the same one and then another.
+        for ((version, issuer) in listOf(1L to "tidewater", 2L to "meridian")) {
+            catalogSenders = listOf(Sender("TDWTRB", issuer, SenderKind.TRANSACTIONAL))
+            catalogVersion = version
+            sms.directoryChanged()
+            stands("listed under $issuer")
+        }
+        assertTrue(uploads.isEmpty())
+    }
+
+    @Test
+    fun `a card moved to a listed bank keeps its messages when the catalog corrects the header`() = runBlocking {
+        ships("TDWTRB" to "wrong-bank")
+        arrive(spend)
+        val made = cards().single()
+        data.instrumentMerger.rekey(made.id, "lakeshore", byUser = true)
+        catalogSenders = listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL))
+        catalogVersion = 1
+        sms.directoryChanged()
+        arrive(secondSpend, at = at(60))
+        assertEquals(listOf(made.id to "lakeshore"), cards().map { it.id to it.issuerId })
+        assertEquals(2, counted().size)
+    }
+
+    @Test
+    fun `of two cards of one sender the one that is moved takes its own messages along and no others`() = runBlocking {
+        ships("TDWTRB" to "tidewater")
+        arrive(spend)
+        arrive(spend.replace("4321", "8765"), at = at(30))
+        val (moved, stays) = listOf("4321", "8765").map { d -> cards().single { it.last4 == d } }
+        data.instrumentMerger.rekey(moved.id, "lakeshore", byUser = true)
+        arrive(secondSpend, at = at(60))
+        arrive(secondSpend.replace("4321", "8765"), at = at(90))
+        assertEquals(mapOf(moved.id to "lakeshore", stays.id to "tidewater"), cards().associate { it.id to it.issuerId })
+        assertEquals(mapOf(moved.id to 2, stays.id to 2), counted().groupingBy { it.instrumentId }.eachCount())
+        // And back: one bank again, with every payment still counted once.
+        data.instrumentMerger.rekey(moved.id, "tidewater", byUser = true, remember = false)
+        arrive(secondSpend.replace("ACME STORE", "BLUE KETTLE CAFE"), at = at(200))
+        assertEquals(mapOf(moved.id to 3, stays.id to 2), counted().groupingBy { it.instrumentId }.eachCount())
+        assertTrue(cards().all { it.issuerId == "tidewater" && it.movedFrom.isEmpty() })
+    }
+
+    @Test
+    fun `a payment both banks report on a moved card is counted once, and different ones all count`() = runBlocking {
+        ships("TDWTRB" to "tidewater", "LKSHOR" to "lakeshore")
+        arrive(spend)
+        val card = cards().single()
+        data.instrumentMerger.rekey(card.id, "lakeshore", byUser = true)
+        arrive(spend.replace("Tidewater", "Lakeshore"), "AD-LKSHOR-S", at(1))
+        arrive(secondSpend.replace("Tidewater", "Lakeshore"), "AD-LKSHOR-S", at(60))
+        assertEquals(listOf(card.id), cards().map { it.id })
+        assertEquals(3, data.events.getAll().size)
+        assertEquals(2, counted().size)
+    }
 }

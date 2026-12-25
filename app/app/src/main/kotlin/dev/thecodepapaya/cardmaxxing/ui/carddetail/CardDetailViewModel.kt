@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,7 +61,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     private var lastShown: CardDetailUiState? = null
 
     private fun content(id: InstrumentId): Flow<CardDetailUiState> = combine(
-        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters,
+        s.catalog, s.instruments, s.events, s.balances, s.billingCycles, s.entitlements, s.cardReporters, s.statedNetworks,
     ) { a ->
         @Suppress("UNCHECKED_CAST")
         CardDetailPresenter.build(
@@ -74,6 +75,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
             now = env.now(),
             today = env.today(),
             reporters = (a[6] as Map<InstrumentId, List<CardReporter>>)[id].orEmpty(),
+            network = (a[7] as Map<InstrumentId, Network>)[id],
         )
     }
 

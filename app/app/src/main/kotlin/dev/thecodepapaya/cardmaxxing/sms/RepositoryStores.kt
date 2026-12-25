@@ -211,7 +211,8 @@ suspend fun rekeyForCatalog(
         val reachedBy = data.events.localCardSenders()
         for (card in local) {
             val issuer = card.issuerId?.let(IssuerKeys::senderOf)?.let(issuers::get)
-                ?: reachedBy[card.id].orEmpty().mapNotNullTo(HashSet(), issuers::get).singleOrNull()
+                // Never back to a bank the user said this card is not from (P76).
+                ?: reachedBy[card.id].orEmpty().mapNotNullTo(HashSet(), issuers::get).minus(card.movedFrom.toSet()).singleOrNull()
                 ?: continue
             // A card merged away meanwhile is NotFound.
             val result = data.instrumentMerger.rekey(card.id, issuer)
@@ -224,7 +225,8 @@ suspend fun rekeyForCatalog(
 /**
  * Cards the phone made under the issuer the bank-sender list gives a header, when the catalog gives that header to
  * another: the catalog wins. Only a card found in messages, all of them from such headers of one catalog issuer, and
- * with no product chosen: what the user said about a card is never overruled.
+ * with no product chosen: what the user said about a card is never overruled. A card the user moved from the list's
+ * issuer to another bank, listed or typed, stays there, and answers to the header's right issuer too, so its messages stay with it.
  */
 private suspend fun correctBanks(data: DataModule, catalog: Map<String, String>, bankList: Map<String, String>): Boolean {
     val corrected = catalog.filter { (key, issuer) -> bankList[key].let { it != null && it != issuer } }
@@ -232,6 +234,14 @@ private suspend fun correctBanks(data: DataModule, catalog: Map<String, String>,
     val wrong = corrected.keys.mapTo(HashSet(), bankList::getValue)
     var changed = false
     for (card in data.instruments.getAll().sortedByDescending { it.last4.length }) {
+        if (card.movedFrom.any(wrong::contains)) {
+            val right = data.events.sendersOf(card.id).mapNotNull(corrected::get).distinct().filterNot(card::answersTo)
+            if (right.isNotEmpty()) {
+                data.instruments.update(card.id) { it.copy(movedFrom = it.movedFrom + right) }
+                changed = true
+            }
+            continue
+        }
         if (card.issuerId !in wrong || card.discoveredFrom == null || card.productId != null) continue
         val reporters = data.events.sendersOf(card.id)
         if (reporters.isEmpty() || reporters.any { bankList[it] != card.issuerId }) continue

@@ -88,6 +88,7 @@ fun Instrument.toEntity(): InstrumentEntity = InstrumentEntity(
     dueDayOverride = dueDayOverride,
     declinedProductIds = CoreJson.encodeToString(StringList, declinedProductIds),
     countedSenders = CoreJson.encodeToString(StringList, countedSenders),
+    movedFrom = CoreJson.encodeToString(StringList, movedFrom),
 )
 
 fun InstrumentEntity.toModel(): Instrument = Instrument(
@@ -110,9 +111,10 @@ fun InstrumentEntity.toModel(): Instrument = Instrument(
     dueDayOverride = dueDayOverride,
     declinedProductIds = CoreJson.decodeFromString(StringList, declinedProductIds),
     countedSenders = CoreJson.decodeFromString(StringList, countedSenders),
+    movedFrom = CoreJson.decodeFromString(StringList, movedFrom),
 )
 
-/** The declined_product_ids and counted_senders columns: a JSON array of strings. */
+/** The declined_product_ids, counted_senders and moved_from columns: a JSON array of strings. */
 private val StringList = ListSerializer(String.serializer())
 
 // ------------------------------------------------------------------ raw SMS

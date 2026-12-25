@@ -59,6 +59,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Issuer
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
@@ -128,7 +129,7 @@ private class FakeUiStore(
         instruments.update { l -> l.map { if (it.id == id) it.copy(productId = productId, unlisted = it.unlisted && productId == null) else it } }
     }
     /** In place only; merging is tested on the real database ([RepositoryUiSourceCardsTest]). */
-    override suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult {
+    override suspend fun rekey(id: InstrumentId, issuerKey: String, byUser: Boolean, remember: Boolean): RekeyResult {
         updateInstrument(id) { it.copy(issuerId = issuerKey) } ?: return RekeyResult.NotFound
         return RekeyResult.Rekeyed(id)
     }
@@ -652,11 +653,13 @@ class RepositoryUiSourceCardsTest {
     private val hooks = FakeHooks()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val clock = Clock.fixed(FakeData.NOW, ZoneOffset.UTC)
+    private val shipped = BankSenderList.read(BankSenderList.write(mapOf("tidewater-bank" to ("Tidewater" to listOf("TDWTRB")), "nwb" to ("Northwind" to listOf("NWBANK"))), 2026_12_25))
     private val s = RepositoryUiSource(
         store = RepositoryUiStore(data), hooks = hooks, deduplicator = DefaultUpiDeduplicator(), balanceTracker = DefaultBalanceTracker(),
         cycleEstimator = DefaultBillingCycleEstimator(), benefitsEngine = DefaultBenefitsEngine(), templateEngine = DefaultTemplateEngine(),
         scrubber = RuleScrubber(), onDeviceLlm = NoLlm, scope = scope, clock = clock, today = flowOf(FakeData.TODAY),
         crossSenderDeduplicator = DefaultCrossSenderDeduplicator(),
+        bankSenders = { shipped },
     )
     private val pv = ParserVersion(1, 120)
     private val t0 = Instant.parse("2026-12-01T06:00:00Z")
@@ -681,10 +684,11 @@ class RepositoryUiSourceCardsTest {
     private suspend fun offersBecome(vararg products: List<String>) =
         settled(s.nowListedOffers) { offers -> offers.map { o -> o.products.map { it.id } } == products.toList() }
 
-    /** A card as a bank message leaves it: found in message "raw-<id>", with one purchase from it. */
+    /** A card as a bank message leaves it: found in message "raw-<id>", with one purchase from it; the message itself is stored when [sender] is given. */
     private suspend fun fromMessages(
-        id: String, issuer: String, last4: String, kind: InstrumentKind = InstrumentKind.CREDIT_CARD, at: Instant = t0,
+        id: String, issuer: String, last4: String, kind: InstrumentKind = InstrumentKind.CREDIT_CARD, at: Instant = t0, sender: String? = null,
     ): Instrument {
+        if (sender != null) data.rawSms.insertIfAbsent(RawSms(RawSmsId("raw-$id"), "AD-$sender-S", sender, at, "synthetic", ParseStatus.PARSED, ParsedBy.STRUCTURAL, null, pv, at))
         val card = Instrument(InstrumentId(id), kind, issuer, last4, null, null, at, RawSmsId("raw-$id"), null, null, false)
         data.instruments.insert(card)
         data.events.replaceForRawSms(RawSmsId("raw-$id"), listOf(
@@ -945,10 +949,10 @@ class RepositoryUiSourceCardsTest {
         assertEquals("Harbor", card.cardName)
         assertEquals(0, hooks.refreshes)
 
-        // A card of a listed bank keeps its bank whatever product is picked; the deprecated call does the same.
+        // The product says the bank, whatever the card had; the deprecated call does the same.
         @Suppress("DEPRECATION")
         s.mapInstrument(found.id, "nwb-aurora-credit")
-        assertEquals("lsb" to "nwb-aurora-credit", all().single().let { it.issuerId to it.productId })
+        assertEquals("nwb" to "nwb-aurora-credit", all().single().let { it.issuerId to it.productId })
         @Suppress("DEPRECATION")
         s.mapInstrument(found.id, null)
         assertNull(all().single().productId)
@@ -980,9 +984,9 @@ class RepositoryUiSourceCardsTest {
         card = all().single()
         assertEquals("mrb", card.issuerId)
         assertTrue(card.unlisted)
-        // A bank from the list is not replaced by another one.
+        // And may think again: the last bank named stands.
         s.setCardDetails(found.id, CardDetails(bank = BankRef.Listed("lsb"), cardName = "Summit", network = null, creditLimit = null))
-        assertEquals("mrb", all().single().issuerId)
+        assertEquals("no message was ever from the bank named before", "lsb" to emptyList<String>(), all().single().let { it.issuerId to it.movedFrom })
         refused { s.markUnlisted(found.id, bank = BankRef.Listed("no-such-bank")) }
 
         // A mapped card the user now says is not listed loses the product.
@@ -1096,5 +1100,53 @@ class RepositoryUiSourceCardsTest {
         // Saying yes gives the typed-bank card the product's bank, in place.
         assertEquals(older, s.chooseProduct(older, "lsb-harbor-credit"))
         assertEquals("lsb", data.instruments.get(older)!!.issuerId)
+    }
+
+    // ------------------------------------------------------------------ the user names another bank (P76)
+
+    @Test fun aTypedBankReplacesTheSuggestedOneUnlessItOnlySpellsItDifferently() = run {
+        val found = fromMessages("cc:tidewater-bank:4321", "tidewater-bank", "4321", sender = "TDWTRB")
+        s.markUnlisted(found.id, bank = BankRef.Typed("TIDEWATER Bank Ltd."))
+        assertEquals("tidewater-bank" to emptyList<String>(), all().single().let { it.issuerId to it.movedFrom })
+
+        s.markUnlisted(found.id, bank = BankRef.Typed("Corner Bank"))
+        assertEquals(listOf<Any?>(IssuerKeys.forTypedBank("Corner Bank"), "Corner Bank", listOf("tidewater-bank")), all().single().let { listOf(it.issuerId, it.bankName, it.movedFrom) })
+
+        // Emptying the name in Card details gives the card back to the bank its messages are from.
+        s.setCardDetails(found.id, CardDetails(cardName = null, network = null, creditLimit = null, clearBank = true))
+        assertEquals(listOf<Any?>("tidewater-bank", null, emptyList<String>()), all().single().let { listOf(it.issuerId, it.bankName, it.movedFrom) })
+
+        // So does naming that bank again.
+        s.markUnlisted(found.id, bank = BankRef.Typed("Corner Bank"))
+        s.markUnlisted(found.id, bank = BankRef.Typed("tidewater"))
+        assertEquals("tidewater-bank", all().single().issuerId)
+        assertEquals("the card never changed its id", found.id, all().single().id)
+    }
+
+    @Test fun onlyTheBankTheMessagesAreFromIsRemembered() = run {
+        suspend fun bank(id: InstrumentId) = data.instruments.get(id)!!.let { it.issuerId to it.movedFrom }
+        val found = fromMessages("cc:nwb:9087", "nwb", "9087", sender = "NWBANK")
+        s.chooseProduct(found.id, "lsb-harbor-credit")
+        assertEquals("lsb" to listOf("nwb"), bank(found.id))
+        s.markUnlisted(found.id, bank = BankRef.Typed("Corner Bank"))
+        assertEquals("a wrong pick leaves nothing behind", "user:corner-bank" to listOf("nwb"), bank(found.id))
+        s.chooseProduct(found.id, "lsb-harbor-credit")
+        s.chooseProduct(found.id, "nwb-aurora-credit")
+        assertEquals("back where it was", "nwb" to emptyList<String>(), bank(found.id))
+
+        // A card added by hand under the wrong bank: that bank's messages are about other cards.
+        val hand = byHand("hand", "nwb", "7001")
+        s.chooseProduct(hand.id, "lsb-harbor-credit")
+        assertEquals("lsb" to emptyList<String>(), bank(hand.id))
+    }
+
+    @Test fun theNetworkBesideTheDigitsIsStatedForACardThatNeedsAnAnswer() = run {
+        fun sms(id: String, body: String) = RawSms(RawSmsId(id), "AD-NWBANK-S", "NWBANK", t0, body, ParseStatus.PARSED, ParsedBy.STRUCTURAL, null, pv, t0)
+        data.rawSms.insertIfAbsent(sms("raw-cc:nwb:9087", "Rs 1,200.00 spent on Northwind RuPay Credit Card XX9087 at VISA CAFE."))
+        val found = fromMessages("cc:nwb:9087", "nwb", "9087")
+        assertEquals(mapOf(found.id to Network.RUPAY), settled(s.statedNetworks) { it.isNotEmpty() })
+        s.chooseProduct(found.id, "nwb-pulse-upi-credit")
+        settled(s.statedNetworks) { it.isEmpty() }
+        Unit
     }
 }

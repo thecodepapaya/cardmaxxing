@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.ui.source.countsAsAdded
 import dev.thecodepapaya.cardmaxxing.ui.source.describedBy
 import dev.thecodepapaya.cardmaxxing.ui.source.filledFrom
 import dev.thecodepapaya.cardmaxxing.ui.source.findExistingCard
+import dev.thecodepapaya.cardmaxxing.ui.source.namesBank
 import dev.thecodepapaya.cardmaxxing.ui.source.requireCreditLimit
 import dev.thecodepapaya.cardmaxxing.ui.source.requireListedBank
 import dev.thecodepapaya.cardmaxxing.ui.source.typedBankName
@@ -102,12 +103,14 @@ class FakeUiSource(
      * that identity, as one card (the one with a product, else the older, keeps its id and both cards' values).
      * Returns the id the card has afterwards.
      */
-    private fun rekey(id: InstrumentId, issuerKey: String): InstrumentId {
+    private fun rekey(id: InstrumentId, issuerKey: String, byUser: Boolean = false): InstrumentId {
         val moving = instruments.value.firstOrNull { it.id == id } ?: return id
         if (moving.issuerId == issuerKey) return id
+        // Only the bank its messages are from: the first one, for a card found in them (RepositoryUiSource.messageBanks).
+        val left = listOfNotNull(moving.issuerId).filter { byUser && !IssuerKeys.isLocal(it) && moving.discoveredFrom != null && moving.movedFrom.isEmpty() }
         val there = instruments.value.firstOrNull { it.id != id && it.issuerId == issuerKey && it.kind == moving.kind && it.last4 == moving.last4 }
         if (there == null) {
-            updateInstrument(id) { it.copy(issuerId = issuerKey) }
+            updateInstrument(id) { it.copy(issuerId = issuerKey, movedFrom = (it.movedFrom + left).distinct() - issuerKey) }
             return id
         }
         val keep = when {
@@ -125,6 +128,7 @@ class FakeUiSource(
             creditLimit = keep.creditLimit ?: drop.creditLimit, dueDayOverride = keep.dueDayOverride ?: drop.dueDayOverride,
             declinedProductIds = (keep.declinedProductIds + drop.declinedProductIds).distinct(),
             countedSenders = (keep.countedSenders + drop.countedSenders).distinct(),
+            movedFrom = (keep.movedFrom + drop.movedFrom + left).distinct() - issuerKey,
         )
         instruments.update { list -> list.filterNot { it.id == drop.id }.map { if (it.id == keep.id) one else it } }
         return keep.id
@@ -163,7 +167,7 @@ class FakeUiSource(
         val card = instruments.value.firstOrNull { it.id == id } ?: return id
         require(card.isCard) { "bank accounts map to no product" }
         actions += "map ${id.value} $productId"
-        val now = if (card.issuerId == null || IssuerKeys.isLocal(card.issuerId)) rekey(id, product.issuerId) else id
+        val now = rekey(id, product.issuerId, byUser = true)
         updateInstrument(now) { it.copy(productId = productId, unlisted = false) }
         return now
     }
@@ -179,12 +183,16 @@ class FakeUiSource(
 
     private fun applyBank(id: InstrumentId, bank: BankRef?): InstrumentId = when (bank) {
         null -> id
-        is BankRef.Typed -> typedBankName(bank).let { name -> updateInstrument(id) { it.copy(bankName = name) }; id }
-        is BankRef.Listed -> {
-            val issuer = requireListedBank(bank, catalog.value)
-            val card = instruments.value.first { it.id == id }
-            if (card.issuerId == null || IssuerKeys.isLocal(card.issuerId)) rekey(id, issuer) else id
+        is BankRef.Typed -> typedBankName(bank).let { name ->
+            val issuer = instruments.value.first { it.id == id }.issuerId
+            val known = catalog.value?.issuers?.firstOrNull { it.id == issuer }
+            // Another bank than the one its messages suggested: the user's word stands (8.7).
+            val other = issuer != null && !IssuerKeys.isLocal(issuer) && !namesBank(name, listOfNotNull(known?.shortName, known?.name))
+            val now = if (other) rekey(id, IssuerKeys.forTypedBank(name), byUser = true) else id
+            updateInstrument(now) { it.copy(bankName = name) }
+            now
         }
+        is BankRef.Listed -> rekey(id, requireListedBank(bank, catalog.value), byUser = true)
     }
 
     /** Recorded as "unlisted <id>". */

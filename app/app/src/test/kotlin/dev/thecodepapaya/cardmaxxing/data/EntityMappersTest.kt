@@ -69,6 +69,8 @@ class EntityMappersTest {
         // Nothing of P36 set: the columns hold their defaults.
         assertEquals(InstrumentEntity(e.id, e.kind, e.issuerId, e.last4, e.productId, e.nickname, e.discoveredAt, e.discoveredFrom, e.cardSince, e.statementDayOverride, e.archived), e)
         assertEquals("[]", e.declinedProductIds)
+        val moved = i.copy(movedFrom = listOf("firstbank", "secondbank"))
+        assertEquals(moved, moved.toEntity().toModel())
     }
 
     @Test

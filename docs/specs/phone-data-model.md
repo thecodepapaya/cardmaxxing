@@ -174,7 +174,7 @@ Cards and bank accounts discovered from SMS (D37) and mapped by the user to cata
 
 - **Issuer key.** `issuerId` is a catalog issuer id, or a *local key* while the catalog does not know the bank: `sender:<KEY>` for a card found in messages from a sender with no catalog issuer (`KEY` is the normalised sender id, template-format.md 5.1), `user:<slug>` for a bank the user typed. A catalog id cannot contain `:`, so the two never collide. `IssuerKeys` below builds and tells them apart. New rows always have a key; null remains readable for rows written before this.
 - **A card the catalog does not list** is a full card: the user can name its bank and the card, say it is credit or debit, and optionally give its network, credit limit, bill date (`statementDayOverride`) and pay-by day. `unlisted = true` records the user's answer "my card isn't listed", which ends the "Which card is this?" prompts (ui-design.md, "Cards layout"). It is cleared when the card is mapped to a product.
-- **What the user typed is user data**: `bankName`, `cardName`, `network`, `creditLimit`, `dueDayOverride`, `unlisted`, `declinedProductIds`, and what they chose in `countedSenders` (8.7). Never derived, never rebuilt, never sent anywhere.
+- **What the user typed is user data**: `bankName`, `cardName`, `network`, `creditLimit`, `dueDayOverride`, `unlisted`, `declinedProductIds`, `movedFrom`, and what they chose in `countedSenders` (8.7). Never derived, never rebuilt, never sent anywhere.
 - **Bank accounts are never added by hand** (they have nothing to show without messages); they appear from SMS only.
 
 `Instrument.kt`:
@@ -271,6 +271,11 @@ data class Instrument(
      * chose, or the sender the card was found from once its issuer key no longer says so. Empty: the issuer key decides.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("counted_senders") val countedSenders: List<String> = emptyList(),
+    /**
+     * Catalog issuer ids this card had before the user said it is another bank's (8.7, "The user names another bank").
+     * Messages filed under them that print this card's digits still belong to it.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("moved_from") val movedFrom: List<String> = emptyList(),
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -287,6 +292,9 @@ data class Instrument(
     val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
 
     val isCard: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+
+    /** Messages filed under [issuerId] can be about this one: it is its issuer, or was until the user named another bank. */
+    fun answersTo(issuerId: String): Boolean = this.issuerId == issuerId || issuerId in movedFrom
 }
 ```
 
@@ -2219,6 +2227,7 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 
 1. **Same:** the instrument of (K, k) that d names by the rule below, hidden or not. For a card that is the one with exactly these 4 digits.
 2. **Other card kind, same issuer:** when the parse has no template (`templateId == null`) and k is a card kind, the one card (K, other card kind, d), if there is exactly one. Templates fix the funding source, so they never take this step.
+   Between the two, and after them: the card of kind k, then (no template) of the other kind, with these digits that the user moved away from K (`movedFrom`, "The user names another bank" below).
 3. **Join:** the one instrument of kind k that d names (by the same rule, within each issuer) under another issuer key that this can only be (for a parse with no template, either card kind). When K is local, that is a card under any issuer key: a local key says nothing about the bank. When K is a catalog issuer, only a card whose bank is not known yet (issuer key local or absent): never another listed bank's, whether or not a message has reached it, so its product stays its own. Visible cards come first; when none of them qualifies, a hidden one is joined and stays hidden, so a card the user hid does not come back when its bank writes from another sender. More than one candidate: no join. Joining never changes a catalog issuer to a local one; when K is a catalog issuer the card joined takes K as its issuer key.
 4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false. For an account, messages whose ending the new account makes ambiguous are then moved (below).
 5. **No digits in the message:** the issuer's only card of that kind, as before, except that a `sender:` issuer with one card seen in fewer than two messages is not "the only card" yet: the message queues with `INSTRUMENT_UNKNOWN`.
@@ -2250,6 +2259,16 @@ A sender with no event counts nowhere, unless a card is known by it (rule 2). Ho
 
 Everything else stays stored and on the card, is in no total, balance, bill or list, and has no duplicate mark: leaving a payment out, and saying so on the card's page, is preferred to counting one twice. Manual entries and events of unknown origin always count. It is recomputed from the events every time. Then `UpiDeduplicator` and `CrossSenderDeduplicator` run on what is left. One implementation (`CountedEvents`) serves the stored marks and the screens.
 
+**Suggesting the bank and the card** (`CardBankSuggester` in `core-parsing`, P76; ui-design.md, "Which card is this?"). For a card whose issuer key is a catalog issuer id, or a `sender:` key the catalog or the bank-sender list now names a bank for: the bank (the catalog's short name, else the list's) and the catalog's products of that issuer and the card's kind. When the messages about the card state one network (`PrintedNetwork`: a network's name that runs straight into the card's own digits, "RuPay Credit Card XX4321"; two different ones, or a shop ("at VISA, card XX4321"), state none), its products on that network fit and come first. Exactly one that fits is the one to pick beforehand, unless the user declined it. No model, and nothing is stored: the network is read again from the messages of cards that still need an answer.
+
+**The user names another bank** (P76). The bank of a card found in messages is the phone's reading of the sender, from the catalog or the bank-sender list; the user may know better. When they pick another bank's product for it, or type another bank's name, the user's word stands from then on:
+
+- The card takes the issuer key of the bank they named: the catalog issuer, or `user:<slug>` for a typed name. This is the only case where a local key replaces a catalog issuer. A typed name that only spells the known bank differently ("Northwind Bank" for "Northwind") moves nothing.
+- The issuer it had goes into `movedFrom` when a sender of that issuer wrote about the card. A bank picked by mistake, or for a card added by hand, never did and is not remembered: its messages are about other cards. A message under that issuer that prints this card's digits still lands on it, whichever of that bank's headers sent it, so no second card appears. A card that really has that issuer and those digits comes first. The choice is about this card only: other cards of the same sender keep the sender's bank.
+- **Own reports are unchanged by it:** the senders that reported the card still do. They are listed senders, so rule 1 counts them under the bank the user named, beside that bank's own listed senders when those write too. Listed senders are otherwise never taken for copies of one another; on a card with a `movedFrom` they are (`CountedEvents`), so a payment both banks tell within 10 minutes is counted once. The price: two equal payments that two senders report within 10 minutes are one there too.
+- Neither a catalog nor a newer bank-sender list moves the card back to an issuer in `movedFrom`. When a catalog gives the header to another issuer than the list did, that issuer joins `movedFrom` too: the card stays where the user put it, listed bank or typed, and its messages stay with it. If the typed name turns out to be a listed bank, "Now listed" asks, as for any typed bank.
+- Naming the first bank again moves the card back, and nothing of the detour stays. Clearing a typed bank name in "Card details" does too.
+
 **Known limits of own reports.**
 
 - A second sender of an unlisted bank is left out until the user counts it. The card's page says so; no other screen does.
@@ -2265,12 +2284,13 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 | Trigger | What changes |
 |---|---|
 | A catalog is installed, or the bank-sender list is first used or replaced (8.5), that maps sender `KEY` to issuer Y | every `sender:KEY` instrument takes issuer Y, and so does every other card with a local issuer key (a bank the user typed, another sender) that messages from listed senders of exactly one issuer, Y, have reached |
-| The user picks a product for a card whose issuer key is local | the card takes the product's issuer |
-| The user says which listed bank a card is from | the card takes that issuer |
+| The user picks a product of another bank than the card's | the card takes the product's issuer; a catalog issuer it had goes into `movedFrom` when its senders wrote about the card |
+| The user says which listed bank a card is from | the same, with that issuer |
 | The user types a bank for a `sender:` card | `bankName` only; the key stays, so later messages still find it |
+| The user types another bank for a card under a catalog issuer | `bankName`, and the key `user:<slug>`; the issuer goes into `movedFrom` as above |
 | Two accounts of one issuer have endings that are one (P42) | nothing but the ending: the longer one is kept |
 
-If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; `last4` is the longer ending; `countedSenders` is what counted on either (a card's `sender:` key included, also when the key is rewritten in place; still empty when both were and the key stays); the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
+If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; `last4` is the longer ending; `countedSenders` is what counted on either (a card's `sender:` key included, also when the key is rewritten in place; still empty when both were and the key stays); `movedFrom` is both cards' without the issuer the card now has; the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
 
 A screen that shows a card merged away in the background moves to the card that was kept (`UiSource.movedCards`: ids merged away since the app started, to the id that holds the card now).
 
@@ -2416,6 +2436,7 @@ data class InstrumentEntity(
     @ColumnInfo(name = "declined_product_ids", defaultValue = "[]") val declinedProductIds: String = "[]",
     /** JSON array of sender keys (CoreJson). */
     @ColumnInfo(name = "counted_senders", defaultValue = "[]") val countedSenders: String = "[]",
+    @ColumnInfo(name = "moved_from", defaultValue = "[]") val movedFrom: String = "[]",
 )
 
 /** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */

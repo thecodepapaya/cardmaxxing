@@ -209,6 +209,13 @@ interface UiSource {
         get() = combine(instruments, catalog) { cards, list -> nowListedOffers(cards, list) }
 
     /**
+     * The network the messages about a card print beside its digits, for the cards that still need an answer (P76). It
+     * only orders what "Which card is this?" offers; cards whose messages state none, or two, are not here.
+     */
+    val statedNetworks: Flow<Map<InstrumentId, Network>>
+        get() = flowOf(emptyMap())
+
+    /**
      * Adds a card the user holds. It works with no list of cards installed and offline. The same search a bank
      * message goes through runs first (phone-data-model.md 8.7), so a card the phone already has is given back as
      * [AddCardResult.AlreadyAdded] and a later message about this card joins it.
@@ -225,7 +232,7 @@ interface UiSource {
 
     /**
      * "This is my card": maps card [id] to a product of the installed list and ends its "Which card is this?"
-     * prompts. A card whose bank the list did not know takes the product's bank; when the phone already has that
+     * prompts. The card takes the product's bank, whatever bank its messages suggested; when the phone already has that
      * bank's card with the same kind and digits the two become one, with nothing the user entered and no message
      * lost. Returns the id the card has afterwards: [id], or the other card's when that one was kept. Returns [id],
      * changing nothing, when there is no such card.
@@ -240,9 +247,10 @@ interface UiSource {
 
     /**
      * "My card isn't listed" for card [id]: ends its "Which card is this?" prompts, and takes away a product chosen
-     * before. [cardName] is the name on the card (null or blank keeps the stored one). [bank] is asked only when the
-     * bank is not known: a typed name is stored; a listed bank becomes the card's bank when its bank was not on the
-     * list (ignored otherwise), which can make it one card with another, as in [chooseProduct]. Returns the id the
+     * before. [cardName] is the name on the card (null or blank keeps the stored one). [bank] is given when the user
+     * named it: null keeps the bank the card has. A listed bank becomes the card's bank, which can make it one card with
+     * another, as in [chooseProduct]; a typed name is stored, and replaces the bank its messages suggested unless it only
+     * spells that bank differently (phone-data-model.md 8.7, "The user names another bank"). Returns the id the
      * card has afterwards. Returns [id], changing nothing, when there is no such card.
      *
      * Throws [IllegalArgumentException] for a bank account, a name that is too long, or a bank the list does not hold.
@@ -250,8 +258,8 @@ interface UiSource {
     suspend fun markUnlisted(id: InstrumentId, cardName: String? = null, bank: BankRef? = null): InstrumentId
 
     /**
-     * Saves "Card details" for card [id], see [CardDetails]. A typed bank name is stored and the card keeps its
-     * place, so later messages still find it; a listed bank is handled as in [markUnlisted]. Returns the id the card
+     * Saves "Card details" for card [id], see [CardDetails]. The bank is handled as in [markUnlisted], and later
+     * messages still find the card. Returns the id the card
      * has afterwards, or [id], changing nothing, when there is no such card.
      *
      * Throws [IllegalArgumentException] for a name that is too long, a bank the list does not hold, a credit limit

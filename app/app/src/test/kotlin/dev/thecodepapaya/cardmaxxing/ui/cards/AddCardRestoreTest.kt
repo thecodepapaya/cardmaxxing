@@ -13,6 +13,7 @@ import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import java.time.Duration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,5 +92,25 @@ class AddCardRestoreTest {
         compose.onNodeWithText("Add card").performClick()
         compose.waitForIdle()
         assertEquals(2, adds)
+    }
+
+    /** "Which card is this?" with a card picked beforehand (P76): the user's own pick outlives the process, and nothing is saved by it. */
+    @Test fun aPickInsteadOfTheSuggestedCardSurvivesAndSavesNothing() {
+        var confirmed: String? = null
+        val tester = StateRestorationTester(compose)
+        tester.setContent {
+            CardMaxxingTheme(reduceMotion = true) {
+                MappingSheetContent(CardsPreviewStates.suggestedOne, true, onConfirm = { confirmed = it }, onHide = {})
+            }
+        }
+        tester.emulateSavedInstanceStateRestore()
+        assertNull(confirmed)
+        compose.onNodeWithText("Northwind Aurora Credit").performClick()
+        compose.waitForIdle()
+        tester.emulateSavedInstanceStateRestore()
+        assertNull(confirmed)
+        compose.onNodeWithText("This is my card").performClick()
+        compose.waitForIdle()
+        assertEquals("nwb-aurora-credit", confirmed)
     }
 }

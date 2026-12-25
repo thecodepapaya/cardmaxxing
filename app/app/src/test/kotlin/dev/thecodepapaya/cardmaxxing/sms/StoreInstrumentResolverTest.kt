@@ -351,4 +351,24 @@ class StoreInstrumentResolverTest {
         assertNull(resolver.resolve(ISSUER, two, T0, RawSmsId("x")))
         assertTrue(store.items.isEmpty())
     }
+
+    // ------------------------------------------------------------ 8.7: the user named another bank (P76)
+
+    @Test
+    fun `messages of the bank a card was moved from stay with the card`() = runTest {
+        val moved = card(issuer = "user:corner").copy(movedFrom = listOf(ISSUER)).also { store.items[it.id.value] = it }
+        assertEquals(moved.id, resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!.id)
+        assertEquals("a parse with no template can take credit for debit", moved.id, resolver.resolve(ISSUER, debit, T0, RawSmsId("b"))!!.id)
+        assertEquals("a message with no digits", moved.id, resolver.resolve(ISSUER, extraction(fields = ParsedFields(totalDue = Paise(5000))), T0, RawSmsId("c"))!!.id)
+        assertEquals("user:corner", store.items.values.single().issuerId)
+        // Another card of that bank is that bank's.
+        assertEquals(ISSUER, resolver.resolve(ISSUER, extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "9087")), T0, RawSmsId("d"))!!.issuerId)
+    }
+
+    @Test
+    fun `the bank's own card with the digits comes before one moved from it`() = runTest {
+        card(issuer = "user:corner").copy(movedFrom = listOf(ISSUER)).also { store.items[it.id.value] = it }
+        val own = card().also { store.items[it.id.value] = it }
+        assertEquals(own.id, resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!.id)
+    }
 }
