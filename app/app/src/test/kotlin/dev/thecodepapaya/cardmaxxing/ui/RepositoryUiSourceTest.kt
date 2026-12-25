@@ -76,6 +76,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -405,6 +406,29 @@ class RepositoryUiSourceTest {
         assertEquals(listOf("TDWALT"), store.instrument(FakeData.AURORA)!!.countedSenders)
     }
 
+    /** Two taps in a row: the second starts from what the first stored, not from what the screens were last told. */
+    @Test fun choicesMadeBeforeTheScreensHearOfTheLastOneAreAllKept() = runTest(UnconfinedTestDispatcher()) {
+        val keys = listOf("TDWTRB", "TDWALT", "TDWNEW")
+        val events = keys.indices.map { spendFrom(41 + it, FakeData.AURORA, "2026-12-2${2 + it}T10:00:00Z") }
+        val sms = keys.mapIndexed { n, key -> message(41 + n, "AD-$key-S", key, "2026-12-2${2 + n}T10:00:00Z") }
+        val base = FakeUiStore(FakeData.instruments, events, sms = sms)
+        // The database tells a running flow about a write a moment later; here, not before the test ends.
+        val late = object : UiStore by base {
+            override fun observeInstruments(): Flow<List<Instrument>> = MutableStateFlow(FakeData.instruments)
+        }
+        val s = source(late, hooksListing(), backgroundScope)
+        suspend fun stored() = base.instrument(FakeData.AURORA)!!.countedSenders
+
+        s.setSenderCounted(FakeData.AURORA, "TDWALT", true)
+        s.setSenderCounted(FakeData.AURORA, "TDWNEW", true)
+        assertEquals(keys, stored())
+        s.setSenderCounted(FakeData.AURORA, "TDWTRB", false)
+        s.setSenderCounted(FakeData.AURORA, "TDWALT", false)
+        assertEquals(listOf("TDWNEW"), stored())
+        s.setSenderCounted(FakeData.AURORA, "TDWNEW", false)
+        assertEquals("one always stays", listOf("TDWNEW"), stored())
+    }
+
     /** N11: a list that no longer names a sender does not take what it reported out of the totals. */
     @Test fun aSenderALaterListDropsStillCounts() = runTest(UnconfinedTestDispatcher()) {
         val a = spendFrom(41, FakeData.AURORA, "2026-12-22T10:00:00Z")
@@ -659,6 +683,40 @@ class RepositoryUiSourceCardsTest {
     private fun refused(block: suspend () -> Unit) {
         val thrown = runCatching { runBlocking { block() } }.exceptionOrNull()
         assertTrue("expected IllegalArgumentException, got $thrown", thrown is IllegalArgumentException)
+    }
+
+    // ------------------------------------------------------------------ choices made at the same time
+
+    /** On the real database: each choice reads and writes in one transaction, so none made at the same moment is lost. */
+    @Test fun choicesMadeAtTheSameTimeAreAllKept() = run {
+        hooks.catalog.value = null
+        val card = byHand("c1", "user:tidewater-bank", "4321")
+        val keys = (0 until 12).map { "TDW" + ('A' + it) }
+        keys.forEachIndexed { n, key ->
+            val id = RawSmsId("%064x".format(n + 1))
+            val at = t0.plusSeconds(60L * n)
+            data.rawSms.insertIfAbsent(RawSms(id, "AD-$key-S", key, at, "synthetic", ParseStatus.PARSED, ParsedBy.STRUCTURAL, null, pv, null))
+            data.events.replaceForRawSms(id, listOf(
+                Spend(EventId("sms:${id.value}:0"), card.id, at, EventSource.Sms(id, pv), Paise(10_000), Rail.CARD, "ACME STORE", "acme store", null, null, null),
+            ))
+        }
+        // The screens are listening, as on the phone.
+        settled(s.cardReporters) { it[card.id]?.size == keys.size }
+        suspend fun together(choices: List<suspend () -> Unit>) =
+            withTimeout(30_000) { coroutineScope { choices.forEach { launch(Dispatchers.Default) { it() } } } }
+
+        together(
+            keys.drop(1).map { key -> suspend { s.setSenderCounted(card.id, key, true) } } +
+                (1..6).map { n -> suspend { s.declineProducts(card.id, listOf("p$n")) } } +
+                listOf(suspend { s.renameInstrument(card.id, "Travel") }, suspend { s.setDueDayOverride(card.id, 9) }, suspend { s.archiveInstrument(card.id, true) }),
+        )
+        val stored = data.instruments.get(card.id)!!
+        assertEquals(keys.toSet(), stored.countedSenders.toSet())
+        assertEquals((1..6).map { "p$it" }.toSet(), stored.declinedProductIds.toSet())
+        assertEquals(listOf("Travel", 9, true), listOf(stored.nickname, stored.dueDayOverride, stored.archived))
+
+        together(keys.map { key -> suspend { s.setSenderCounted(card.id, key, false) } })
+        assertEquals("one always stays", 1, data.instruments.get(card.id)!!.countedSenders.size)
     }
 
     // ------------------------------------------------------------------ adding with no list of cards

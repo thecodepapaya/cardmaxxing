@@ -34,6 +34,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -50,6 +51,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class AnyBankAnyCardPropertyTest {
+    @get:Rule val seeds = WorldSeeds()
     private val app: Application = RuntimeEnvironment.getApplication()
     private val phones = mutableListOf<AnyCardPhone>()
 
@@ -58,7 +60,7 @@ class AnyBankAnyCardPropertyTest {
     @After
     fun close() = phones.forEach { it.close() }
 
-    private fun generator(n: Int, reserved: Set<String> = emptySet()) = WorldGenerator(ANY_CARD_SEED + n, GenCatalog.sampleKeys + reserved)
+    private fun generator(n: Int, reserved: Set<String> = emptySet()) = WorldGenerator(seeds.use(ANY_CARD_SEED + n), GenCatalog.sampleKeys + reserved)
 
     private fun ok(problems: List<String>, what: String) = assertTrue("$what: ${problems.report()}", problems.isEmpty())
 

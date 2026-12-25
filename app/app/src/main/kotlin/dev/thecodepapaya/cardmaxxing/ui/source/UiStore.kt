@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 
@@ -57,6 +58,9 @@ interface UiStore {
 
     /** Every event, SMS-derived and manual, duplicates included. */
     fun observeEvents(): Flow<List<Event>>
+
+    /** The same events as stored now, for a decision made inside a [transaction]. */
+    suspend fun events(): List<Event> = observeEvents().first()
     suspend fun saveManual(entry: ManualEntry)
 
     fun observeOpenReview(): Flow<List<ReviewItem>>
@@ -79,6 +83,9 @@ interface UiStore {
 
     /** Sender keys a list installed here names or once named (8.7, "Own reports"). */
     fun observeListedSenders(): Flow<Set<String>> = flowOf(emptySet())
+
+    /** The same keys as stored now, for a decision made inside a [transaction]. */
+    suspend fun listedSenders(): Set<String> = observeListedSenders().first()
 
     fun observeLastDailySyncAt(): Flow<Instant?>
     suspend fun templateSetVersion(): Long
@@ -105,6 +112,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
         data().instruments.update(id, change)
     override suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult = data().instrumentMerger.rekey(id, issuerKey)
     override fun observeListedSenders(): Flow<Set<String>> = observe { it.syncState.observeListedSenders() }
+    override suspend fun listedSenders(): Set<String> = data().syncState.listedSenders()
     override fun observeMerges(): Flow<Map<InstrumentId, InstrumentId>> = observe { it.instrumentMerger.merged }
     override suspend fun <T> transaction(block: suspend () -> T): T {
         val data = data()
@@ -114,6 +122,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun setArchived(id: InstrumentId, archived: Boolean) { data().instruments.setArchived(id, archived) }
 
     override fun observeEvents(): Flow<List<Event>> = observe { it.events.observeAll() }
+    override suspend fun events(): List<Event> = data().events.getAll()
     override suspend fun saveManual(entry: ManualEntry) = data().events.saveManual(entry)
 
     override fun observeOpenReview(): Flow<List<ReviewItem>> = observe { it.reviewQueue.observeOpen() }

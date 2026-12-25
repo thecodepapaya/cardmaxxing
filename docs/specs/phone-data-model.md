@@ -2144,7 +2144,7 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 
 A sender with no event counts nowhere, unless a card is known by it (rule 2). How many messages a sender sends, and whether they state a balance or a limit, changes nothing. So a total never moves from one sender to another because a message arrived, with one exception: the first message of a listed sender, which decides for good.
 
-**A second sender of the same bank** counts when the user says so: Card detail lists who reports on the card as soon as somebody is left out (ui-design.md, "Card detail"), with "Count" and "Stop counting". That sets `countedSenders` to the senders that count from then on; at least one stays. Where a listed sender reports there is nothing to choose.
+**A second sender of the same bank** counts when the user says so: Card detail lists who reports on the card as soon as somebody is left out (ui-design.md, "Card detail"), with "Count" and "Stop counting". That sets `countedSenders` to the senders that count from then on; at least one stays. Each choice starts from what is stored, read in the same transaction that writes it, never from what a screen last showed, so two quick choices are both kept. Where a listed sender reports there is nothing to choose.
 
 Everything else stays stored and on the card, is in no total, balance, bill or list, and has no duplicate mark: leaving a payment out, and saying so on the card's page, is preferred to counting one twice. Manual entries and events of unknown origin always count. It is recomputed from the events every time. Then `UpiDeduplicator` and `CrossSenderDeduplicator` run on what is left. One implementation (`CountedEvents`) serves the stored marks and the screens.
 

@@ -147,8 +147,11 @@ class RepositoryUiSource(
 
     /** Keys of the senders the installed list names, promotional ones left out (SenderStanding.LISTED, 8.5), or an earlier one named. */
     private val listedSenders: Flow<Set<String>> = combine(catalog, store.observeListedSenders()) { list, once ->
-        list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key } + once
+        listedKeys(list, once)
     }.distinctUntilChanged()
+
+    private fun listedKeys(list: CatalogSnapshot?, once: Set<String>): Set<String> =
+        list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key } + once
 
     /** Sender key and arrival time of a stored message; neither ever changes, so they are read once. */
     private val arrivals = ConcurrentHashMap<RawSmsId, Pair<String, Instant>>()
@@ -156,26 +159,36 @@ class RepositoryUiSource(
     private val counted = CountedEvents(deduplicator, crossSenderDeduplicator)
 
     private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments, listedSenders) { all, inst, listed ->
-        val messages = all.mapNotNull { e -> (e.source as? EventSource.Sms)?.let { e.id to it.rawSmsId } }.toMap()
-        val unread = messages.values.filterNot(arrivals::containsKey).distinct()
-        if (unread.isNotEmpty()) arrivals += store.arrivals(unread)
-        val originOf = { id: EventId ->
-            messages[id]?.let(arrivals::get)?.let { (sender, at) -> EventOrigin(sender, sender in listed, at) }
-        }
+        val originOf = originsOf(all, listed)
         val result = counted.of(all, inst, originOf)
         DedupedLedger(result.kept, result.kept + result.readingsFromRemoved, OwnReports.reporters(all, inst, originOf))
     }.shared(scope)
 
+    /** Which message each of [events] came from: its sender, whether that is one of [listed], and when it arrived. */
+    private suspend fun originsOf(events: List<Event>, listed: Set<String>): (EventId) -> EventOrigin? {
+        val messages = events.mapNotNull { e -> (e.source as? EventSource.Sms)?.let { e.id to it.rawSmsId } }.toMap()
+        val unread = messages.values.filterNot(arrivals::containsKey).distinct()
+        if (unread.isNotEmpty()) arrivals += store.arrivals(unread)
+        return { id -> messages[id]?.let(arrivals::get)?.let { (sender, at) -> EventOrigin(sender, sender in listed, at) } }
+    }
+
     override val cardReporters: Flow<Map<InstrumentId, List<CardReporter>>> = ledger.map { it.reporters }.distinctUntilChanged()
 
     override suspend fun setSenderCounted(id: InstrumentId, senderKey: String, counted: Boolean) {
-        val reporters = cardReporters.first()[id].orEmpty()
-        if (reporters.any { it.listed } || reporters.none { it.senderKey == senderKey }) return
-        val now = reporters.filter { it.counts }.map { it.senderKey }
-        val next = if (counted) (now + senderKey).distinct() else now - senderKey
-        if (next.isEmpty() || next == now) return
-        store.updateInstrument(id) { it.copy(countedSenders = next) } ?: return
-        refreshStoredViews()
+        val list = hooks.catalog.first()
+        // Worked out from what is stored, in the write itself: [cardReporters] hears of a write a moment later, and a
+        // second choice made from it before then would undo the first.
+        val changed = store.transaction {
+            val card = store.instrument(id) ?: return@transaction false
+            val events = store.events().filter { it.instrumentId == id }
+            val reporters = OwnReports.reporters(events, listOf(card), originsOf(events, listedKeys(list, store.listedSenders())))[id].orEmpty()
+            if (reporters.any { it.listed } || reporters.none { it.senderKey == senderKey }) return@transaction false
+            val now = reporters.filter { it.counts }.map { it.senderKey }
+            val next = if (counted) (now + senderKey).distinct() else now - senderKey
+            if (next.isEmpty() || next == now) return@transaction false
+            store.updateInstrument(id) { it.copy(countedSenders = next) } != null
+        }
+        if (changed) refreshStoredViews()
     }
 
     override val events: Flow<List<Event>> = ledger.map { it.counted }

@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.anycard.AnyCardPhone
 import dev.thecodepapaya.cardmaxxing.anycard.Filing
 import dev.thecodepapaya.cardmaxxing.anycard.GenWorld
 import dev.thecodepapaya.cardmaxxing.anycard.WorldGenerator
+import dev.thecodepapaya.cardmaxxing.anycard.WorldSeeds
 import dev.thecodepapaya.cardmaxxing.anycard.ledgerProblems
 import dev.thecodepapaya.cardmaxxing.anycard.of
 import dev.thecodepapaya.cardmaxxing.anycard.report
@@ -19,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +35,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class KnownProductSnapshotTest {
+    @get:Rule val seeds = WorldSeeds()
     private val app: Application = RuntimeEnvironment.getApplication()
     private val bytes = Fixtures.bytes("catalog/known-product-snapshot.json")
     private val envelope = CoreJson.decodeFromString(SignatureEnvelope.serializer(), Fixtures.bytes("catalog/known-product-snapshot.sig.json").toString(Charsets.UTF_8))
@@ -61,7 +64,7 @@ class KnownProductSnapshotTest {
     fun `a card matched to a name-only product shows no benefit and no prompt, and the bank without cards still files its card`() = runBlocking {
         val phone = AnyCardPhone(app).also { phones += it }
         val catalog = phone.installSigned(bytes, envelope)
-        val g = WorldGenerator(ANY_CARD_SEED + 60, catalog.senders.mapTo(HashSet()) { it.key })
+        val g = WorldGenerator(seeds.use(ANY_CARD_SEED + 60), catalog.senders.mapTo(HashSet()) { it.key })
         val northwind = g.listedBank(0, "Northwind Bank", "Northwind", "nwb", listOf("NWBANK", "NWBTDX"), listOf(InstrumentKind.CREDIT_CARD, InstrumentKind.CREDIT_CARD))
         val meridian = g.listedBank(1, "Meridian Bank", "Meridian", "mrd", listOf("MRDNBK"), listOf(InstrumentKind.DEBIT_CARD))
         val tidewater = g.listedBank(2, "Tidewater Small Finance Bank", "Tidewater", "tdw", listOf("TDWTRB"), listOf(InstrumentKind.CREDIT_CARD, InstrumentKind.BANK_ACCOUNT))
@@ -115,7 +118,7 @@ class KnownProductSnapshotTest {
     fun `with only name-only cards matched, Benefits says no benefits listed yet`() = runBlocking {
         val phone = AnyCardPhone(app).also { phones += it }
         val catalog = phone.installSigned(bytes, envelope)
-        val g = WorldGenerator(ANY_CARD_SEED + 61, catalog.senders.mapTo(HashSet()) { it.key })
+        val g = WorldGenerator(seeds.use(ANY_CARD_SEED + 61), catalog.senders.mapTo(HashSet()) { it.key })
         val northwind = g.listedBank(0, "Northwind Bank", "Northwind", "nwb", listOf("NWBANK"), listOf(InstrumentKind.CREDIT_CARD))
         val meridian = g.listedBank(1, "Meridian Bank", "Meridian", "mrd", listOf("MRDNBK"), listOf(InstrumentKind.DEBIT_CARD))
         val banks = listOf(northwind, meridian)

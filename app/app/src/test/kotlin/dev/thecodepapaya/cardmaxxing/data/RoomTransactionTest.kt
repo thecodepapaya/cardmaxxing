@@ -40,9 +40,13 @@ import java.io.File
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -301,6 +305,34 @@ class RoomTransactionTest(private val path: String) {
         val stored = data.templates.get(direct.id)!!
         assertEquals(T0.plusSeconds(5), stored.state.lastMatchedAt)
         assertEquals(11L, data.syncState.templateSetVersion())
+    }
+
+    /** What a choice on Card detail does: every read and the write on one connection, off the caller's (main) thread. */
+    @Test
+    fun readsAndTheWriteOfAUiTransactionAreOneStepOffTheCallersThread() = run {
+        data.instruments.insert(instrument)
+        val raw = rawSms("m1", ParseStatus.PENDING)
+        data.rawSms.insertIfAbsent(raw)
+        data.events.replaceForRawSms(raw.id, listOf(spend("m1")))
+        val ui = RepositoryUiStore(data)
+        val caller = Thread.currentThread()
+        withTimeout(30_000) {
+            coroutineScope {
+                (0 until 20).forEach { n ->
+                    launch {
+                        ui.transaction {
+                            assertNotSame(caller, Thread.currentThread())
+                            val before = ui.instrument(instrument.id)!!.countedSenders
+                            assertEquals(1, ui.events().size)
+                            assertEquals(setOf(raw.id), ui.arrivals(listOf(raw.id)).keys)
+                            ui.listedSenders()
+                            ui.updateInstrument(instrument.id) { it.copy(countedSenders = before + "KEY$n") }
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals((0 until 20).map { "KEY$it" }.toSet(), data.instruments.get(instrument.id)!!.countedSenders.toSet())
     }
 
     @Test

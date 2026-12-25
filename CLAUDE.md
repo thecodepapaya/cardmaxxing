@@ -14,7 +14,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Last verified, 2026-12-25:**
 
-- App: 3,042 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
+- App: 3,046 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 808 screenshots.
 - Server side: scraper 1,770 tests, end-to-end 60 of 60, contract checker 732 with a database (711 without), Compose smoke 111, deploy smoke 87.
 - Generic SMS fixture matrix: 993 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 

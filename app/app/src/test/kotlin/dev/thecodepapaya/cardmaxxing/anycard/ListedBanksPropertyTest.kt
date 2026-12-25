@@ -12,6 +12,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,6 +27,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class ListedBanksPropertyTest {
+    @get:Rule val seeds = WorldSeeds()
     private val app: Application = RuntimeEnvironment.getApplication()
     private val phones = mutableListOf<AnyCardPhone>()
 
@@ -46,7 +48,7 @@ class ListedBanksPropertyTest {
     private class Listed(val world: GenWorld, val generated: List<GenBank>, val sample: List<GenBank>)
 
     private fun listedWorld(n: Int, generatedBanks: Int = 10): Listed {
-        val g = WorldGenerator(ANY_CARD_SEED + n, GenCatalog.sampleKeys)
+        val g = WorldGenerator(seeds.use(ANY_CARD_SEED + n), GenCatalog.sampleKeys)
         val generated = (0 until generatedBanks).map { g.bank(it) }
         val sample = sampleBanks(g)
         return Listed(GenWorld(ANY_CARD_SEED + n, generated + sample, g.messages(generated + sample)), generated, sample)
@@ -178,7 +180,7 @@ class ListedBanksPropertyTest {
         val l = listedWorld(24, generatedBanks = 2)
         val phone = phone()
         phone.install(400, l.generated)
-        val g = WorldGenerator(ANY_CARD_SEED + 240, GenCatalog.sampleKeys)
+        val g = WorldGenerator(seeds.use(ANY_CARD_SEED + 240), GenCatalog.sampleKeys)
         val card = l.sample.first().cards.first()
 
         // NWBOFR is the sample list's promotional sender for Northwind.
