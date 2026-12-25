@@ -189,11 +189,8 @@ object Format {
         return if (i.last4.isEmpty()) base else "$base ${last4(i.last4)}"
     }
 
-    /**
-     * The one caption of a card whose bank is not known yet, where its bank's name would be: `From NWBANK messages`.
-     * [sender] is the sender as the phone's Messages app shows it.
-     */
-    fun fromSender(sender: String): String = "From $sender messages"
+    /** The one caption of a card whose bank is not known yet, where its bank's name would be. The sender is a code, never shown. */
+    const val FOUND_IN_MESSAGES = "Found in your messages"
 
     /** "Now listed" (ui-design.md): what the list has gained, for a card of [bankShortName] or, with null, of several banks. */
     fun nowListed(bankShortName: String?): String = bankShortName?.let { "We now list $it cards." } ?: "We now list cards like yours."
@@ -201,8 +198,15 @@ object Format {
     /** The question that follows [nowListed]. */
     const val NOW_LISTED_ASK = "Is yours one of them?"
 
-    /** The one sentence for "the list of cards is not on the phone yet" (ui-design.md "Voice and wording"). Only benefits wait for it. */
-    const val NO_CARD_LIST = "Connect to the internet to see your cards' benefits."
+    /**
+     * The one sentence for "the list of cards is not on the phone yet" (ui-design.md "Voice and wording"). Only benefits
+     * wait for it. To someone who is [online] it never says to connect: that is not what is missing.
+     */
+    fun noCardList(online: Boolean): String =
+        if (online) "We don't have benefits for your cards yet." else "Connect to the internet to see your cards' benefits."
+
+    /** One card with no benefits to show, wherever its benefits would be. */
+    const val NO_CARD_BENEFITS = "We don't have benefits for this card yet."
 
     /** A name the user is typing (a bank, the name on a card): one line, at most [max] characters. */
     fun typedName(raw: String, max: Int): String {

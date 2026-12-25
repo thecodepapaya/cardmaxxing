@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.data.repository
 import androidx.room3.withWriteTransaction
 import dev.thecodepapaya.cardmaxxing.core.ports.LearnedSenders
 import dev.thecodepapaya.cardmaxxing.data.AppDatabase
+import dev.thecodepapaya.cardmaxxing.data.LearnedSenderDao
 import dev.thecodepapaya.cardmaxxing.data.LearnedSenderEntity
 import java.time.Instant
 
@@ -13,6 +14,7 @@ import java.time.Instant
 class LearnedSenderRepository(private val db: AppDatabase) : LearnedSenders {
     private val dao = db.learnedSenderDao()
 
+    /** Those in force: a sender whose cards the user has all hidden is not one of them ([LearnedSenderDao.keys]). */
     override suspend fun keys(): Set<String> = dao.keys().toSet()
 
     override suspend fun learn(key: String, seenAt: Instant): Boolean = db.withWriteTransaction {

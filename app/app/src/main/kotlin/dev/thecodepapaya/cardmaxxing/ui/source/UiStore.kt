@@ -17,6 +17,7 @@ import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * The storage [RepositoryUiSource] reads and writes, kept narrow so the source's own logic (review join,
@@ -41,14 +42,14 @@ interface UiStore {
     /** Sets or clears the product. Setting one also clears "not listed". */
     suspend fun setProduct(id: InstrumentId, productId: String?)
 
-    /** phone-data-model.md 8.7: the issuer key is local, or the card was added by hand and no message has reached it. */
-    suspend fun isSoft(instrument: Instrument): Boolean
-
     /**
      * Gives instrument [id] the issuer key [issuerKey]; when another instrument already has that identity the two
      * become one (8.7, "Merge"). The result's id is the instrument that has the identity afterwards.
      */
     suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult
+
+    /** The merges since the app started: the id that is gone to the id that was kept (InstrumentMerger.merged). */
+    fun observeMerges(): Flow<Map<InstrumentId, InstrumentId>> = flowOf(emptyMap())
 
     /** Runs [block] as one write: all of it is stored or none of it, and no other writer comes in between. */
     suspend fun <T> transaction(block: suspend () -> T): T
@@ -62,6 +63,10 @@ interface UiStore {
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
     suspend fun rawSms(id: RawSmsId): RawSms?
     suspend fun rawSms(ids: List<RawSmsId>): List<RawSms>
+
+    /** Sender key and arrival time of the stored messages [ids]; unknown ids are left out. The text is not needed. */
+    suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Pair<String, Instant>> =
+        rawSms(ids).associate { it.id to (it.senderKey to it.receivedAt) }
 
     /** Changes an open item's reason only. Unlike a pipeline re-queue, it does not count as a parse attempt. */
     suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason)
@@ -95,8 +100,8 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun saveInstrument(instrument: Instrument) = data().instruments.save(instrument)
     override suspend fun updateInstrument(id: InstrumentId, change: (Instrument) -> Instrument): Instrument? =
         data().instruments.update(id, change)
-    override suspend fun isSoft(instrument: Instrument): Boolean = data().instruments.isSoft(instrument)
     override suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult = data().instrumentMerger.rekey(id, issuerKey)
+    override fun observeMerges(): Flow<Map<InstrumentId, InstrumentId>> = observe { it.instrumentMerger.merged }
     override suspend fun <T> transaction(block: suspend () -> T): T {
         val data = data()
         return data.database.withWriteTransaction { block() }
@@ -111,6 +116,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data().reviewQueue.get(id)
     override suspend fun rawSms(id: RawSmsId): RawSms? = data().rawSms.get(id)
     override suspend fun rawSms(ids: List<RawSmsId>): List<RawSms> = data().rawSms.getMany(ids)
+    override suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Pair<String, Instant>> = data().rawSms.arrivals(ids)
 
     override suspend fun setReviewReason(id: RawSmsId, reason: ReviewReason) {
         val data = data()

@@ -90,6 +90,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.sectionHeader
 import dev.thecodepapaya.cardmaxxing.ui.design.skeleton
 import dev.thecodepapaya.cardmaxxing.ui.common.rememberSmsAccess
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 
@@ -363,7 +364,7 @@ private fun LazyListScope.benefits(
     val headline = state.headline
     when {
         !state.catalogReady -> item(key = "catalog-pending", contentType = "note") {
-            InlineEmpty(Format.NO_CARD_LIST, Modifier.animateItem().gutter())
+            InlineEmpty(Format.noCardList(LocalOnline.current), Modifier.animateItem().gutter())
         }
         headline == null && state.unmappedCards > 0 -> item(key = "benefits-empty", contentType = "benefit-empty") {
             WhichCardCard(state.unmappedCards, onOpenCards, Modifier.animateItem().gutter())

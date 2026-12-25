@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.data
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
@@ -35,10 +36,6 @@ interface InstrumentDao {
 
     @Query("SELECT * FROM instruments WHERE issuer_id = :issuerId ORDER BY discovered_at, id")
     suspend fun withIssuer(issuerId: String): List<InstrumentEntity>
-
-    /** True when at least one SMS-derived event is on the instrument. */
-    @Query("SELECT EXISTS(SELECT 1 FROM events WHERE instrument_id = :id AND source = 'sms')")
-    suspend fun hasSmsEvents(id: String): Boolean
 
     /** How many different messages gave the instrument an event. */
     @Query("SELECT COUNT(DISTINCT raw_sms_id) FROM events WHERE instrument_id = :id AND source = 'sms'")
@@ -77,6 +74,19 @@ interface InstrumentDao {
     suspend fun deleteIfUnused(id: String): Int
 }
 
+/** One row of [RawSmsDao.arrivals]. */
+data class RawSmsArrival(
+    val id: String,
+    @ColumnInfo(name = "sender_key") val senderKey: String,
+    @ColumnInfo(name = "received_at") val receivedAt: Long,
+)
+
+/** One card and one sender whose messages gave it an event ([EventDao.localCardSenders]). */
+data class CardSender(
+    @ColumnInfo(name = "instrument_id") val instrumentId: String,
+    @ColumnInfo(name = "sender_key") val senderKey: String,
+)
+
 @Dao
 interface RawSmsDao {
     @Query("SELECT * FROM raw_sms WHERE id = :id")
@@ -100,6 +110,19 @@ interface RawSmsDao {
 
     @Query("SELECT * FROM raw_sms WHERE template_id IN (:templateIds) ORDER BY received_at, id")
     suspend fun parsedByTemplates(templateIds: List<String>): List<RawSmsEntity>
+
+    @Query("SELECT * FROM raw_sms WHERE status = :status AND parsed_by = :parsedBy ORDER BY received_at, id")
+    suspend fun parsedBy(status: String, parsedBy: String): List<RawSmsEntity>
+
+    @Query("SELECT * FROM raw_sms WHERE status = :status AND parsed_by = :parsedBy AND sender_key IN (:senderKeys) ORDER BY received_at, id")
+    suspend fun parsedByFrom(status: String, parsedBy: String, senderKeys: List<String>): List<RawSmsEntity>
+
+    @Query("SELECT * FROM raw_sms WHERE sender_key = :senderKey ORDER BY received_at, id")
+    suspend fun fromSender(senderKey: String): List<RawSmsEntity>
+
+    /** Who sent the messages and when they came, without their text. */
+    @Query("SELECT id, sender_key, received_at FROM raw_sms WHERE id IN (:ids)")
+    suspend fun arrivals(ids: List<String>): List<RawSmsArrival>
 
     @Query("SELECT * FROM raw_sms ORDER BY received_at, id")
     suspend fun getAll(): List<RawSmsEntity>
@@ -155,6 +178,14 @@ interface EventDao {
 
     @Query("SELECT * FROM events WHERE source = :source AND type IN (:types) ORDER BY occurred_at, id")
     suspend fun withSourceAndTypes(source: String, types: List<String>): List<EventEntity>
+
+    /** The senders whose messages gave each card with a local issuer key (`sender:` or `user:`) an event. */
+    @Query(
+        "SELECT DISTINCT e.instrument_id AS instrument_id, r.sender_key AS sender_key FROM events e " +
+            "JOIN raw_sms r ON r.id = e.raw_sms_id JOIN instruments i ON i.id = e.instrument_id " +
+            "WHERE i.issuer_id LIKE 'sender:%' OR i.issuer_id LIKE 'user:%' ORDER BY e.instrument_id, r.sender_key",
+    )
+    suspend fun localCardSenders(): List<CardSender>
 
     @Upsert
     suspend fun upsertAll(entities: List<EventEntity>)
@@ -334,7 +365,15 @@ interface CategoryOverrideDao {
 
 @Dao
 interface LearnedSenderDao {
-    @Query("SELECT `key` FROM learned_senders ORDER BY `key`")
+    /**
+     * The learned senders in force: those with an event on a card that is not hidden, and those with no event yet. One
+     * whose events are all on hidden cards is forgotten for as long as they are hidden (8.5).
+     */
+    @Query(
+        "SELECT `key` FROM learned_senders WHERE `key` NOT IN (" +
+            "SELECT r.sender_key FROM events e JOIN raw_sms r ON r.id = e.raw_sms_id JOIN instruments i ON i.id = e.instrument_id " +
+            "GROUP BY r.sender_key HAVING MIN(i.archived) = 1) ORDER BY `key`",
+    )
     suspend fun keys(): List<String>
 
     @Query("SELECT * FROM learned_senders ORDER BY `key`")

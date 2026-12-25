@@ -49,7 +49,7 @@ enum class SenderStanding {
     /** Not in the catalog, but named by a template the phone holds that is not withdrawn. */
     TEMPLATE,
 
-    /** Admitted earlier by the admission gate and remembered on this phone. */
+    /** Two of its messages passed the admission gate; remembered on this phone. */
     LEARNED,
 }
 
@@ -107,10 +107,17 @@ interface SenderFilter {
  */
 fun interface AdmissionGate {
     fun admits(canonicalText: String): Boolean
+
+    /**
+     * The test every message of a LEARNED sender passes, or it is not kept: what [admits] asks for, or a bill or
+     * balance of a card or account. A learned sender may be a shop, so being known opens nothing by itself.
+     */
+    fun admitsFromLearned(canonicalText: String): Boolean = admits(canonicalText)
 }
 
-/** Remembers senders the admission gate let in (table learned_senders). Phone-only; never synced or sent. */
+/** Remembers senders two admitted messages have confirmed (table learned_senders). Phone-only; never synced or sent. */
 interface LearnedSenders {
+    /** The senders the phone reads. One whose every card the user has hidden is not among them (8.5). */
     suspend fun keys(): Set<String>
 
     /** Adds [key] or counts one more message for it. Returns true when the key is new. */
@@ -383,12 +390,13 @@ interface MerchantNormaliser {
 /**
  * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
  * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
- * promotional.
+ * promotional. SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored and
+ * nothing is read from it until a second, different one passes too (8.5).
  */
-enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED }
+enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED, SENDER_NOT_CONFIRMED }
 
 sealed interface ParseOutcome {
-    /** Nothing stored. */
+    /** Nothing stored, except for SENDER_NOT_CONFIRMED. */
     data class Ignored(val reason: IgnoreReason) : ParseOutcome
 
     data class Parsed(

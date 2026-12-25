@@ -16,6 +16,12 @@ fun interface InboxReader {
 
     /** How many messages have an `_id` greater than [afterRowId], without reading them; null when that is not known. */
     fun count(afterRowId: Long): Int? = null
+
+    /**
+     * The smallest `_id` up to [upToRowId] of a message whose sender header [matches], or null when there is none. Only
+     * ids and headers are read, never a text. A reader that cannot tell says 1: start from the beginning.
+     */
+    fun firstRowFrom(upToRowId: Long, matches: (header: String) -> Boolean): Long? = 1L
 }
 
 /**
@@ -60,6 +66,21 @@ class ContentResolverInboxReader(private val resolver: ContentResolver) : InboxR
         resolver.query(
             Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), "${Telephony.Sms._ID} > ?", arrayOf(afterRowId.toString()), null,
         )?.use { it.count }
+
+    /** Ids and headers only: no message is read. */
+    override fun firstRowFrom(upToRowId: Long, matches: (header: String) -> Boolean): Long? {
+        val cursor = resolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS),
+            "${Telephony.Sms._ID} <= ?",
+            arrayOf(upToRowId.toString()),
+            "${Telephony.Sms._ID} ASC",
+        ) ?: return 1L
+        cursor.use { c ->
+            while (c.moveToNext()) if (!c.isNull(1) && matches(c.getString(1))) return c.getLong(0)
+        }
+        return null
+    }
 
     companion object {
         /**

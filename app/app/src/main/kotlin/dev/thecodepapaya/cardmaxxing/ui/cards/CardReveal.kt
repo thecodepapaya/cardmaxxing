@@ -37,6 +37,7 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFace
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.EntranceState
@@ -107,7 +108,7 @@ internal fun CardReveal(
                 if (perks.isEmpty()) {
                     Spacer(Modifier.height(Spacing.sm))
                     Text(
-                        if (tracked) "We don't have benefits listed for this card yet.\nIts spending and bills are tracked." else "We don't have benefits listed for this card yet.",
+                        if (tracked) Format.NO_CARD_BENEFITS + "\nIts spending and bills are tracked." else Format.NO_CARD_BENEFITS,
                         Modifier.entrance(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

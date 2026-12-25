@@ -442,6 +442,7 @@ class InboxBackfillTest {
 
     @Test
     fun `a finished import stays finished while the inbox is read again`() = runTest {
+        newSenderAt(3)
         backfill().run()
         assertTrue(cursor.saved.finished)
         keys = ACCEPTED_KEYS + "TDWTRB"
@@ -449,6 +450,65 @@ class InboxBackfillTest {
         backfill().run(onBatch = { finishedAtEachBatch += it.finished })
         assertTrue(finishedAtEachBatch.isNotEmpty() && finishedAtEachBatch.all { it })
         assertEquals(5, cursor.saved.read)
+    }
+
+    /** The row [rowId] comes from TDWTRB, a key no test's directory holds at first. */
+    private fun newSenderAt(rowId: Long) {
+        inbox.rows = rows.map { if (it.rowId == rowId) it.copy(sms = it.sms.copy(senderHeader = "AD-TDWTRB-S")) else it }
+    }
+
+    @Test
+    fun `the read for a new sender starts at its first message, and there is none when all of them are newer`() = runTest {
+        newSenderAt(8)
+        backfill().run()
+        inbox.calls.clear()
+        keys = ACCEPTED_KEYS + "TDWTRB"
+        backfill().run()
+        assertEquals("rows 3 and 5 are not read again", 7L, inbox.calls.filter { it.first < 12L }.minOf { it.first })
+
+        // LKSHOR first writes after the import: the receiver or the next catch-up has all it ever sent.
+        inbox.rows = inbox.rows + InboxMessage(20, incoming(MATCHING_BODY, header = "JD-LKSHOR-S"))
+        inbox.calls.clear()
+        keys = keys + "LKSHOR"
+        backfill().run()
+        assertEquals(listOf(12L, 20L), inbox.calls.map { it.first })
+        assertEquals(keys, cursor.keys)
+        assertTrue(cursor.saved.finished)
+    }
+
+    @Test
+    fun `senders the phone learned one after another share a read of the inbox, a listed one does not wait`() = runTest {
+        inbox.rows = rows + listOf("TDWTRB", "LKSHOR", "MRDNBK").mapIndexed { n, k -> InboxMessage(13L + n, incoming("Rs 10.00 balance note", header = "AD-$k-S")) }
+        var learned = emptySet<String>()
+        suspend fun reads(): Int {
+            inbox.calls.clear()
+            InboxBackfill(inbox, senderFilter(), pipeline, cursor, derived, { keys }, { true }, 2, clock = clock, isLearned = { it in learned }).run()
+            return inbox.calls.count { it.first < 15L }.coerceAtMost(1)
+        }
+        reads()
+        later(48)
+        fun learn(key: String) { learned = learned + key; keys = keys + key }
+
+        learn("TDWTRB")
+        assertEquals("the first is read for", 1, reads())
+        later(1)
+        learn("LKSHOR")
+        assertEquals("the next one waits", 0, reads())
+        assertTrue("and the import is still done", cursor.saved.finished)
+        later(1)
+        learn("MRDNBK")
+        assertEquals(0, reads())
+        later(6)
+        assertEquals("both in one read", 1, reads())
+        assertEquals(keys, cursor.keys)
+
+        later(1)
+        inbox.rows = inbox.rows + InboxMessage(16, incoming("Rs 10.00 balance note", header = "AD-QWERTB-S"))
+        reads()
+        keys = keys + "QWERTB"
+        inbox.calls.clear()
+        backfill().run()
+        assertEquals("a catalog names it: at once", 15L, inbox.calls.filter { it.first < 16L }.minOf { it.first })
     }
 
     @Test
@@ -493,6 +553,7 @@ class InboxBackfillTest {
 
     @Test
     fun `a read again that was stopped goes on as one, without a count`() = runTest {
+        newSenderAt(3)
         backfill().run()
         keys = ACCEPTED_KEYS + "TDWTRB"
         var batches = 0

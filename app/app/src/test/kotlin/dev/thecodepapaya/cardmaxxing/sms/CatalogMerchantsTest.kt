@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
+import dev.thecodepapaya.cardmaxxing.core.merchant.CategoryOverride
+import dev.thecodepapaya.cardmaxxing.core.merchant.InMemoryCategoryOverrideStore
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -30,9 +32,23 @@ class CatalogMerchantsTest {
 
         val before = build()
         assertEquals("sample petrol pump", before.merchantKey)
-        assertNull("no catalog installed: no category", before.category)
+        assertEquals("no catalog installed: the bundled rules know it", "fuel", before.category)
 
         merchants.update(snapshot)
         assertEquals("fuel", build().category)
+    }
+
+    @Test
+    fun aStoredCategoryIsSettledByTheCatalogThatArrivesLater() {
+        val corrections = InMemoryCategoryOverrideStore()
+        val merchants = CatalogMerchants(corrections)
+        merchants.update(snapshot)
+        val known = snapshot.spendCategories.first { it.id != "fuel" }.id
+        assertEquals("one with none gets it", "fuel", merchants.recategorised("sample petrol pump", null))
+        assertEquals("one the catalog has is kept", known, merchants.recategorised("sample petrol pump", known))
+        assertEquals("one it does not have goes", "fuel", merchants.recategorised("sample petrol pump", "no_such_category"))
+        assertNull(merchants.recategorised("zzz unknown", "no_such_category"))
+        corrections.put(CategoryOverride("sample petrol pump", null))
+        assertNull("the user said none", merchants.recategorised("sample petrol pump", null))
     }
 }

@@ -17,8 +17,13 @@ object SenderKeys {
     fun normalise(header: String): String? = parse(header)?.key
 
     /**
-     * True when the key has a letter. A key of digits only is a phone number or a numeric short code, never a
-     * registered business header, and its messages are not read (phone-data-model.md 8.5).
+     * True when the key has a letter and no run of [PHONE_DIGITS] or more digits. A key of digits only is a phone
+     * number or a numeric short code, and one with a long run of digits holds a phone or account number: neither is a
+     * registered business header, and its messages are not read, learned or sent (phone-data-model.md 8.5; the server
+     * refuses the same keys, server-interfaces.md).
      */
-    fun isBusinessKey(key: String): Boolean = key.any { it in 'A'..'Z' }
+    fun isBusinessKey(key: String): Boolean = key.any { it in 'A'..'Z' } && !LONG_NUMBER.containsMatchIn(key)
+
+    private const val PHONE_DIGITS = 7
+    private val LONG_NUMBER = Regex("[0-9]{$PHONE_DIGITS}")
 }

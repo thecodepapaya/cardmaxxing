@@ -471,8 +471,8 @@ fun AddCardSheetContent(
 }
 
 /**
- * "Which card is it?": the bank's cards on the list, with a search once there are more than [SEARCH_THRESHOLD]. The
- * last row is always "My card isn't listed"; for a bank with no cards on the list it is the only one.
+ * "Which card is it?": the bank's cards on the list, with a search once there are more than [SEARCH_THRESHOLD].
+ * "My card isn't listed" is always in view under them; for a bank with no cards on the list it is the only row.
  */
 @Composable
 private fun CardPickStep(
@@ -500,6 +500,7 @@ private fun CardPickStep(
         holdHeight = searchable && (focused || query.isNotEmpty()),
         listState = listState,
         header = if (searchable) ({ SearchField(query, { query = it }, placeholder = "Search cards", modifier = Modifier.onFocusChanged { focused = it.hasFocus }) }) else null,
+        footer = { StepRow(NOT_MY_CARD, onClick = onNotListed) },
         actions = { TextAction("Back", onBack, Modifier.fillMaxWidth(), tone = Tone.Neutral) },
     ) {
         if (shown.isEmpty() && cards.isNotEmpty()) {
@@ -508,7 +509,6 @@ private fun CardPickStep(
         items(shown, key = { "c-${it.productId}" }, contentType = { "choice" }) { c ->
             StepRow(c.name, onClick = { onPick(c) }, reflowItem(), supporting = c.detail)
         }
-        item(key = "not-listed", contentType = "choice") { StepRow(NOT_MY_CARD, onClick = onNotListed, reflowItem()) }
     }
 }
 

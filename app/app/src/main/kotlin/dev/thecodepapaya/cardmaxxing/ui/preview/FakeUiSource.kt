@@ -66,6 +66,7 @@ class FakeUiSource(
 
     override val catalog = MutableStateFlow(catalog)
     override val instruments = MutableStateFlow(instruments)
+    override val movedCards = MutableStateFlow(emptyMap<InstrumentId, InstrumentId>())
     override val events = MutableStateFlow(events)
     override val balances = MutableStateFlow(balances)
     override val billingCycles = MutableStateFlow(cycles)
@@ -85,10 +86,6 @@ class FakeUiSource(
 
     private fun updateInstrument(id: InstrumentId, f: (Instrument) -> Instrument) =
         instruments.update { list -> list.map { if (it.id == id) f(it) else it } }
-
-    /** 8.7: a local issuer key, or added by hand with no message about it yet. */
-    private fun isSoft(card: Instrument): Boolean = IssuerKeys.isLocal(card.issuerId) ||
-        (card.discoveredFrom == null && events.value.none { it.instrumentId == card.id && it.source is EventSource.Sms })
 
     /**
      * Gives card [id] the issuer key [issuerKey], like the real source: in place, or, when another card already has
@@ -138,7 +135,7 @@ class FakeUiSource(
             }
             return AddCardResult.Added(id)
         }
-        val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey && isSoft(existing)
+        val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey
         val id = if (takesBank) rekey(existing.id, checked.issuerKey) else existing.id
         val before = instruments.value.first { it.id == id }
         val after = before.filledFrom(checked)

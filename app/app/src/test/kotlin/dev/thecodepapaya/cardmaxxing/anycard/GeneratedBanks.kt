@@ -73,8 +73,40 @@ data class GenMessage(
     val effect: Effect?,
     val admitsAlone: Boolean,
     val what: String,
+    /** Promotional wording: kept, for review, only from a sender a list of cards names. */
+    val promotional: Boolean = false,
 ) {
     val key: String? get() = card?.bank?.keys?.firstOrNull { k -> card.bank.headers.getValue(k).contains(header) }
+
+    /** It states the available balance or limit, which only the card's own bank knows (8.7, "Own reports"). */
+    val provesCard: Boolean get() = effect != null && effect != Effect.KeptUnread && AVAILABLE.containsMatchIn(body)
+
+    private companion object {
+        val AVAILABLE = Regex("""(?:Avl|Available) (?:bal|balance|limit) |Bal """)
+    }
+}
+
+/**
+ * What a phone must have kept of a world's messages: [read] (the list itself) went through the parse order; [held] are
+ * stored but wait, with no card and no event, because their sender has sent only one message like a bank's (8.5).
+ * [waited] were held when they arrived and were read when the next one confirmed their sender.
+ */
+class Kept(private val read: List<GenMessage>, val held: List<GenMessage>, val waited: Set<GenMessage> = emptySet()) : List<GenMessage> by read {
+    override fun equals(other: Any?): Boolean = read == other
+    override fun hashCode(): Int = read.hashCode()
+    override fun toString(): String = read.toString()
+}
+
+/** The messages of [read] whose money counts (8.7, "Own reports"): per card, those of senders in [listed] or proven on it; else of the one that reports most. */
+fun counted(read: List<GenMessage>, listed: Set<String>): List<GenMessage> {
+    fun movesMoney(m: GenMessage) = m.effect is Effect.Spend || m.effect is Effect.Refund || m.effect is Effect.Payment || m.effect == Effect.Balance
+    val money = read.filter(::movesMoney)
+    val counts = money.groupBy { it.card }.mapValues { (_, all) ->
+        val byKey = all.groupBy { it.key!! }
+        val trusted = byKey.filter { (key, ms) -> key in listed || ms.any { it.provesCard } }.keys
+        trusted.ifEmpty { setOf(byKey.entries.minWith(compareBy({ -it.value.size }, { e -> e.value.minOf { it.at } }, { it.key })).key) }
+    }
+    return read.filter { !movesMoney(it) || it.key in counts.getValue(it.card) }
 }
 
 class GenWorld(val seed: Int, val banks: List<GenBank>, val messages: List<GenMessage>) {
@@ -84,27 +116,48 @@ class GenWorld(val seed: Int, val banks: List<GenBank>, val messages: List<GenMe
     /** Messages nothing of which may be stored, whoever knows their sender. */
     val dropped: List<GenMessage> get() = messages.filter { it.effect == null }
 
+    /** Kept from [key], once the phone knows it: promotional wording beside a payment only from a sender in [listed]. */
+    private fun GenMessage.keptOnceKnown(listed: Set<String>) = effect != null && (key in listed || !promotional)
+
     /**
-     * The messages stored by an inbox import, which reads the inbox once more for every sender it learned (8.1): all
-     * that have an effect, from a key in [known] or one that some transaction in the inbox teaches the phone (8.5).
+     * What an inbox import leaves, which reads the inbox once more for the senders it learned (8.1): all that have an
+     * effect, from a key a list of cards names ([listed]) or one that two transactions in the inbox confirm (8.5).
      */
-    fun keptOnImport(known: Set<String> = emptySet()): List<GenMessage> {
-        val learned = known + messages.filter { it.effect != null && it.admitsAlone }.mapNotNull { it.key }
-        return messages.filter { it.effect != null && it.key in learned }
+    fun keptOnImport(listed: Set<String> = emptySet()): Kept {
+        val alone = messages.filter { it.effect != null && it.admitsAlone && it.key != null && it.key !in listed }.groupBy { it.key!! }
+        val confirmed = alone.filterValues { ms -> ms.distinctBy { it.body }.size > 1 }.keys
+        return Kept(
+            read = messages.filter { it.key != null && (it.key in listed || it.key in confirmed) && it.keptOnceKnown(listed) },
+            held = alone.filterKeys { it !in confirmed }.values.flatten(),
+        )
     }
 
     /**
-     * The messages stored when each arrives alone, with no inbox import to go back over: a bill is kept only once an
-     * earlier transaction has taught the phone its sender (8.5), unless [known] already holds the key.
+     * What is left when each arrives alone, with no inbox import to go back over: a bill is kept only once two
+     * transactions have confirmed the sender (8.5), unless [listed] holds the key; the first of the two is read then.
      */
-    fun keptOnArrival(known: Set<String> = emptySet()): List<GenMessage> {
-        val learned = known.toMutableSet()
-        return messages.filter { m ->
-            val key = m.key ?: return@filter false
-            if (m.effect == null) return@filter false
-            if (m.admitsAlone) learned += key
-            key in learned
+    fun keptOnArrival(listed: Set<String> = emptySet()): Kept {
+        val confirmed = listed.toMutableSet()
+        val held = LinkedHashMap<String, GenMessage>()
+        val waited = HashSet<GenMessage>()
+        val read = HashSet<GenMessage>()
+        for (m in messages) {
+            val key = m.key ?: continue
+            if (m.effect == null) continue
+            if (key !in confirmed) {
+                if (!m.admitsAlone) continue
+                val first = held.remove(key)
+                if (first == null) {
+                    held[key] = m
+                    continue
+                }
+                read += first
+                waited += first
+                confirmed += key
+            }
+            if (m.keptOnceKnown(listed)) read += m
         }
+        return Kept(messages.filter { it in read }, held.values.toList(), waited)
     }
 }
 
@@ -234,7 +287,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
 
     // ------------------------------------------------------------------------------------------ messages
 
-    private class Draft(val body: String, val effect: Effect?, val admitsAlone: Boolean, val what: String)
+    private class Draft(val body: String, val effect: Effect?, val admitsAlone: Boolean, val what: String, val promotional: Boolean = false)
 
     private fun spend(c: GenCard, on: LocalDate): Draft {
         val a = amount()
@@ -348,9 +401,9 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
         val it = if (c.kind == InstrumentKind.BANK_ACCOUNT) account else card
         val from = if (c.kind == InstrumentKind.BANK_ACCOUNT) "from $account" else "on $card"
         val roll = rnd.nextInt(16)
-        // 8.5: offer wording always fails for an unknown sender, but beside a completed money event from a sender
-        // the phone already reads it is kept for review (never an event): the rules lean towards keeping.
-        if (roll == 15) return Draft("Pre-approved offer on $it: $m cashback credited on your next purchase. Apply now.", Effect.KeptUnread, false, "offer beside a money event")
+        // 8.5: offer wording always fails for a sender nobody listed, learned or not, but beside a completed money event
+        // from a listed one it is kept for review (never an event): the rules lean towards keeping.
+        if (roll == 15) return Draft("Pre-approved offer on $it: $m cashback credited on your next purchase. Apply now.", Effect.KeptUnread, false, "offer beside a money event", promotional = true)
         val body = when (roll) {
             0 -> "OTP for txn of $m $from is 482913. Never share it with anyone."
             1 -> "482913 is your OTP for transaction of $m $from at $shop."
@@ -384,7 +437,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
         var minute = 0
         fun add(c: GenCard, day: LocalDate, draft: Draft, header: String? = null) {
             val key = pick(c.bank.keys)
-            out += GenMessage(header ?: pick(c.bank.headers.getValue(key)), draft.body, at(day, minute++ % 480), c, draft.effect, draft.admitsAlone, draft.what)
+            out += GenMessage(header ?: pick(c.bank.headers.getValue(key)), draft.body, at(day, minute++ % 480), c, draft.effect, draft.admitsAlone, draft.what, draft.promotional)
         }
         for (bank in banks) {
             for (c in bank.cards) {
@@ -451,6 +504,57 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
         return out
     }
 
+    // ------------------------------------------------------------------------------------------ businesses that are not banks
+
+    /** One business that is not a bank, with what it sends about a card of the user's. */
+    class OtherSender(val what: String, val key: String, val card: GenCard, val messages: List<GenMessage>)
+
+    /**
+     * Businesses of every kind this can think of, each writing three times about the user's card or account: a mobile
+     * operator, an insurer, a fund house, a bill-payment app, a wallet, a lender, a shop, a cab. The first kinds tell a
+     * payment from their own side, so nothing of theirs may be kept. Shops and the like word it as a bank does: those
+     * may be read, but [bankSpends], what the bank says was spent, is all that may count. They repeat amounts of
+     * [bankSpends] and use others too. What they send is in no list: none of these names or wordings is known to the app.
+     */
+    fun otherSenders(cards: List<GenCard>, bankSpends: Map<GenCard, List<GenMessage>> = emptyMap(), from: LocalDate = LocalDate.of(2026, 12, 2)): List<OtherSender> {
+        var minute = 30
+        fun on(c: GenCard): String {
+            val mask = pick(listOf("XX", "ending ", "xx")) + c.digits
+            val bank = if (chance(40)) c.bank.name + " " else ""
+            return when (c.kind) {
+                InstrumentKind.CREDIT_CARD -> "${bank}Credit Card $mask"
+                InstrumentKind.DEBIT_CARD -> "${bank}Debit Card $mask"
+                InstrumentKind.BANK_ACCOUNT -> "${bank}A/c $mask"
+            }
+        }
+        fun amountFor(c: GenCard): Paise =
+            bankSpends[c].orEmpty().takeIf { it.isNotEmpty() && chance(60) }?.let { (pick(it).effect as Effect.Spend).amount } ?: amount()
+        fun thing() = pick(listOf("XX", "ending ", "no. ")) + "9" + digits(4)
+        return cards.flatMap { c ->
+            OTHER_SIDE.map { it to false }.shuffled(rnd).take(5).plus(OWN_SIDE.map { it to true }.shuffled(rnd).take(2)).map { (kind, ownSide) ->
+                val key = senderKey()
+                val headers = headersFor(key)
+                val sent = (0 until 3).map { n ->
+                    val a = amountFor(c)
+                    // A business the phone may come to read also sends one from the other side.
+                    val wording = if (ownSide && n == 2) pick(pick(OTHER_SIDE).second) else pick(kind.second)
+                    val body = wording.replace("{m}", money(a)).replace("{card}", on(c)).replace("{thing}", thing())
+                        .replace("{left}", money(amount(9_000))).replace("{shop}", pick(SHOPS)).replace("{ref}", ref())
+                    val refund = "efund" in body
+                    val effect = if (ownSide && n < 2) (if (refund) Effect.Refund(a) else Effect.Spend(a)) else null
+                    GenMessage(pick(headers), body, at(from.plusDays(rnd.nextInt(0, 20).toLong()), minute++ % 480), null, effect, effect != null, kind.first)
+                }
+                OtherSender(kind.first, key, c, sent)
+            }
+        }
+    }
+
+    /** A message about [c] that states what is available on it, from each of its bank's senders. */
+    fun availableFromEach(c: GenCard, on: LocalDate): List<GenMessage> = c.bank.keys.mapIndexed { n, key ->
+        val d = balance(c)
+        GenMessage(pick(c.bank.headers.getValue(key)), d.body, at(on, 480 + n), c, d.effect, d.admitsAlone, d.what)
+    }
+
     /** A later message about [c]: a spend dated [on], from one of the bank's headers. */
     fun laterSpend(c: GenCard, on: LocalDate, minute: Int = 0, from: String? = null): GenMessage {
         val key = from ?: pick(c.bank.keys)
@@ -468,6 +572,30 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
         private val NAME_ENDS = listOf("dara", "lune", "mith", "rond", "sage", "tine", "vale", "wick", "holt", "mere")
         private val BANK_KINDS = listOf("Bank", "Bank Ltd", "Small Finance Bank", "Co-operative Bank", "Payments Bank", "Gramin Bank")
         private val SHOPS = listOf("ACME STORE", "Blue Kettle Cafe", "Blue Kettle Cafe Pvt Ltd", "Pine Lane Grocers", "Harbour Books", "Lantern Pharmacy", "ORBIT FUELS")
+
+        /** A payment told from the side of whoever was paid, or about something that is no card or account of a bank's. */
+        private val OTHER_SIDE = listOf(
+            "mobile operator" to listOf("{m} received via {card} for your mobile bill. Thank you.", "Recharge of {m} successful. Payment received using {card}.", "Payment of {m} received through {card} for your postpaid number."),
+            "insurer" to listOf("Premium of {m} received via {card} for policy {thing}.", "We have received {m} from your {card} towards policy {thing}. Thank you."),
+            "fund house" to listOf("{m} received from your {card} towards SIP in folio {thing}.", "Purchase of units: {m} received from {card}. Folio {thing}."),
+            "bill-payment app" to listOf("{m} paid towards your {card}. Txn id {ref}.", "Payment of {m} sent to your {card} successfully. Ref {ref}."),
+            "wallet" to listOf("{m} added to your wallet from {card}. Wallet balance {left}.", "Wallet a/c {thing} credited with {m} via {card}. Avl bal {left}."),
+            "lender" to listOf("EMI of {m} received for loan a/c {thing} from your {card}.", "{m} received towards loan account {thing} via {card}. Outstanding {left}."),
+            "toll tag" to listOf("FASTag recharged: {m} received from {card}. Avl bal {left}.", "{m} credited to FASTag {thing} using {card}. Available balance {left}."),
+            "utility" to listOf("Payment of {m} received from {card} for consumer {thing}.", "{m} received against bill {ref} by {card}. Thank you."),
+            "broker" to listOf("{m} received from your {card} in trading a/c {thing}. Avl bal {left}.", "Funds added: {m} credited to demat account {thing} from {card}."),
+            "provident fund" to listOf("{m} credited to your EPF a/c {thing}. Available balance {left}.", "Contribution of {m} received in PF account {thing}."),
+            "gift card" to listOf("Gift card {thing} credited with {m} from {card}. Available balance {left}."),
+        )
+
+        /** Businesses that say what a bank says: the money left the user's card, or came back to it. */
+        private val OWN_SIDE = listOf(
+            "shop" to listOf("{m} paid using {card} at {shop}. Thank you for shopping with us.", "{m} paid with {card} at {shop}. Order {ref}."),
+            "cab" to listOf("{m} charged on {card} for your ride.", "Trip ended. {m} debited from {card}."),
+            "food app" to listOf("{m} paid from {card} to {shop}. Ref {ref}."),
+            "travel site" to listOf("{m} refunded to your {card} by {shop}.", "Refund of {m} credited to {card} for {shop}."),
+            "subscription" to listOf("{m} charged to {card} at {shop}."),
+        )
         private val PEOPLE = listOf("TEST USER", "Sample Person")
         private val PERSONAL = listOf("9000000001", "+919000000001", "+919000000002")
         private val PREFIX_CHARS = ("ABCDEFGHJKLMNPQRSTUVWXYZ" + "0123456789").toList()

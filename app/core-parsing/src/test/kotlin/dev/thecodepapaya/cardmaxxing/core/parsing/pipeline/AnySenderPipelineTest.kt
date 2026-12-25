@@ -112,6 +112,11 @@ class AnySenderPipelineTest {
     private fun idOf(key: String, text: String = body): RawSmsId = RawSmsIds.of(key, receivedAt, text)
     private val id: RawSmsId get() = idOf("TDWTRB")
 
+    /** The sender has been confirmed before: most of what follows is about its messages, not about admission. */
+    private fun senderIsLearned() {
+        learned.known += "TDWTRB"
+    }
+
     private fun assertNothingKept() {
         assertTrue(store.raws.isEmpty())
         assertTrue(store.pendingInserts.isEmpty())
@@ -180,48 +185,102 @@ class AnySenderPipelineTest {
     }
 
     @Test
-    fun `a message that passes the gate learns its sender once and goes on under the sender key`() = runTest {
+    fun `the first message that passes the gate is held, the second different one confirms the sender and both are read`() = runTest {
         structural.result = structuralClaims
-        val out = pipeline().process(sms, ParseMode.ON_ARRIVAL) as ParseOutcome.Parsed
+        llm.availability = LlmAvailability.AVAILABLE
+        consent.decision = ConsentDecision.ALLOW
+        val p = pipeline()
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), p.process(sms, ParseMode.ON_ARRIVAL))
+        assertEquals(ParseStatus.PENDING, store.raws.getValue(id).status)
+        assertTrue(learned.calls.isEmpty())
+        assertTrue(store.events.isEmpty() && store.reviews.isEmpty())
+        assertEquals(0, resolver.calls)
+        assertEquals(0, llm.extractCalls)
+        assertNothingSent()
 
+        val second = p.process(sms.copy(body = "$body Ref 7001"), ParseMode.ON_ARRIVAL) as ParseOutcome.Parsed
         assertEquals(listOf("TDWTRB" to receivedAt), learned.calls)
-        assertEquals(listOf(TemplateMode.NEW), engine.matchModes, "step 2 ran")
-        assertEquals(id, out.rawSmsId)
-        assertEquals("TDWTRB", store.raws.getValue(id).senderKey)
+        assertEquals("inst-sender:TDWTRB-4401", second.events.single().instrumentId.value)
+        assertEquals(setOf(ParseStatus.PARSED), store.raws.values.map { it.status }.toSet(), "the held one is read too")
+        assertEquals(2, store.events.values.flatten().size)
         assertEquals("AD-TDWTRB-S", store.raws.getValue(id).senderHeader)
-        assertEquals("inst-sender:TDWTRB-4401", out.events.single().instrumentId.value)
         assertNothingSent()
     }
 
     @Test
-    fun `once learned the sender is known - the gate is not asked again and its bills are kept`() = runTest {
-        pipeline().process(sms, ParseMode.BACKFILL)
-        // A bill has no transaction verb: the gate would refuse it, the detector keeps it.
-        gate.admits = { false }
-        val bill = sms.copy(body = "Your Tidewater Bank Card XX4401 statement is ready. Total due Rs.9,000.00 by 05-01-27.")
-        val out = pipeline().process(bill, ParseMode.BACKFILL)
+    fun `the same text again, however often, does not confirm a sender`() = runTest {
+        structural.result = structuralClaims
+        val p = pipeline()
+        repeat(4) { n ->
+            val out = p.process(sms.copy(receivedAt = receivedAt.plusSeconds(3600L * n)), ParseMode.ON_ARRIVAL)
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), out)
+        }
+        assertTrue(learned.calls.isEmpty())
+        assertTrue(store.events.isEmpty())
+    }
 
-        assertTrue(out is ParseOutcome.Queued)
-        assertEquals(1, gate.seen.size)
-        assertEquals(1, learned.calls.size)
-        assertEquals(2, store.raws.size)
+    @Test
+    fun `a held message stays held through retries and re-parses, and nothing of it is sent`() = runTest {
+        structural.result = structuralClaims
+        consent.decision = ConsentDecision.ALLOW
+        val p = pipeline()
+        p.process(sms, ParseMode.BACKFILL)
+        val held = store.raws.getValue(id)
+        for (mode in listOf(ParseMode.BACKFILL, ParseMode.ON_ARRIVAL)) {
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), p.retry(id, mode))
+        }
+        assertEquals(listOf(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)), p.reparse(listOf(id)))
+        assertEquals(held, store.raws.getValue(id))
+        assertTrue(store.reviews.isEmpty())
+        assertNothingSent()
+    }
+
+    @Test
+    fun `every message of a learned sender is tested, and one that fails is not stored`() = runTest {
+        senderIsLearned()
+        val bill = sms.copy(body = "Your Tidewater Bank Card XX4401 statement is ready. Total due Rs.9,000.00 by 05-01-27.")
+        val read = pipeline().process(bill, ParseMode.BACKFILL)
+        assertTrue(read is ParseOutcome.Queued, "$read")
+        assertEquals(listOf(bill.body), gate.seenFromLearned)
+        assertTrue(gate.seen.isEmpty())
+
+        gate.fromLearned = { false }
+        engine.matcher = { _, _ -> spendExtraction("tdw-spend-v1") }
+        consent.decision = ConsentDecision.ALLOW
+        val out = pipeline().process(sms, ParseMode.ON_ARRIVAL)
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), out)
+        assertEquals(1, store.raws.size)
+        assertEquals(0, resolver.calls)
+        assertEquals(1, consent.previews.size, "only the bill was ever offered for sending")
+        assertTrue(backend.requests.isEmpty())
+    }
+
+    @Test
+    fun `a message waiting in review from a learned sender that no longer passes the test is never sent`() = runTest {
+        senderIsLearned()
+        pipeline().process(sms, ParseMode.BACKFILL)
+        gate.fromLearned = { false }
+        consent.decision = ConsentDecision.ALLOW
+        val before = store.reviews.getValue(id)
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), pipeline().retry(id, ParseMode.ON_ARRIVAL))
+        assertEquals(before, store.reviews.getValue(id))
+        assertTrue(backend.requests.isEmpty())
     }
 
     @Test
     fun `a directory that has not caught up asks the gate again and the sender is counted, not learned twice`() = runTest {
         val stale = FakeDirectory()
-        pipeline(filter = stale).process(sms, ParseMode.BACKFILL)
-        pipeline(filter = stale).process(sms.copy(body = "$body Ref 7001"), ParseMode.BACKFILL)
+        for (n in 0..2) pipeline(filter = stale).process(sms.copy(body = "$body Ref 700$n"), ParseMode.BACKFILL)
         assertEquals(2, learned.calls.size)
         assertEquals(setOf("TDWTRB"), learned.known)
-        assertEquals(2, store.raws.size)
+        assertEquals(3, store.reviews.size)
     }
 
     @Test
     fun `an admitted message the detector turns down is not stored`() = runTest {
         likelyEvent = false
         assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), pipeline().process(sms, ParseMode.ON_ARRIVAL))
-        assertEquals(setOf("TDWTRB"), learned.known)
+        assertTrue(learned.known.isEmpty())
         assertNothingKept()
     }
 
@@ -236,11 +295,16 @@ class AnySenderPipelineTest {
     }
 
     @Test
-    fun `a sender that cannot be remembered fails the run before anything is stored`() = runTest {
+    fun `a sender that cannot be remembered fails the run before the message is stored`() = runTest {
         learned.fail = true
         val p = pipeline()
-        assertThrows(IllegalStateException::class.java) { kotlinx.coroutines.runBlocking { p.process(sms, ParseMode.BACKFILL) } }
-        assertNothingKept()
+        p.process(sms, ParseMode.BACKFILL)
+        assertThrows(IllegalStateException::class.java) {
+            kotlinx.coroutines.runBlocking { p.process(sms.copy(body = "$body Ref 7001"), ParseMode.BACKFILL) }
+        }
+        assertEquals(setOf(id), store.raws.keys, "only the held one")
+        assertEquals(0, resolver.calls)
+        assertNothingSent()
     }
 
     @Test
@@ -254,6 +318,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `a stored message whose sender is no longer admitted is left untouched by a retry and a re-parse`() = runTest {
+        senderIsLearned()
         pipeline().process(sms, ParseMode.BACKFILL)
         val before = store.raws.getValue(id)
         val item = store.reviews.getValue(id)
@@ -267,16 +332,20 @@ class AnySenderPipelineTest {
         assertEquals(before, store.raws.getValue(id))
         assertEquals(item, store.reviews.getValue(id))
 
-        // Admitted again by the gate: learned again and parsed.
+        // Admitted by the gate again, but it is the only message there is: left alone until another one confirms the sender.
         gate.admits = { true }
+        assertEquals(listOf(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)), forgot.reparse(listOf(id)))
+        assertEquals(before, store.raws.getValue(id))
+        store.raws[idOf("TDWTRB", "$body Ref 7001")] = before.copy(id = idOf("TDWTRB", "$body Ref 7001"), body = "$body Ref 7001")
         assertTrue(forgot.reparse(listOf(id)).single() is ParseOutcome.Parsed)
-        assertEquals(2, learned.calls.size)
+        assertEquals(1, learned.calls.size)
     }
 
     // -------------------------------------------------------------------------------------------- step 5
 
     @Test
     fun `a structural parse is saved as STRUCTURAL with no template id, in every mode`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         llm.availability = LlmAvailability.AVAILABLE
         for ((n, mode) in listOf(ParseMode.ON_ARRIVAL, ParseMode.BACKFILL).withIndex()) {
@@ -303,12 +372,13 @@ class AnySenderPipelineTest {
     }
 
     @Test
-    fun `the parser code version went up with the structural extractor`() {
-        assertEquals(2, DefaultParsePipeline.PIPELINE_VERSION)
+    fun `the parser code version went up with the payment-side rules`() {
+        assertEquals(3, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test
     fun `the message is stored before the structural extractor runs`() = runTest {
+        senderIsLearned()
         structural.throws = true
         val out = pipeline().process(sms, ParseMode.BACKFILL)
         assertTrue(out is ParseOutcome.Queued, "a failing extractor does not lose the message")
@@ -317,6 +387,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `structural claims the guard rejects are discarded and the model is asked`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         llm.availability = LlmAvailability.AVAILABLE
         llm.result = modelClaims
@@ -333,6 +404,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `a rejected structural parse is not the model's rejection`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         accept = { false }
         llm.availability = LlmAvailability.AVAILABLE
@@ -346,6 +418,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `no structural answer goes on to the model and then to consent, as before`() = runTest {
+        senderIsLearned()
         structural.result = null
         val out = pipeline().process(sms, ParseMode.ON_ARRIVAL) as ParseOutcome.Queued
         assertEquals(ReviewReason.AWAITING_UPLOAD_CONSENT, out.item.reason)
@@ -356,6 +429,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `an unknown instrument queues a structural parse for review`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         resolver.known = false
         val out = pipeline().process(sms, ParseMode.BACKFILL) as ParseOutcome.Queued
@@ -365,6 +439,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `a message waiting in review is parsed by the extractor on the next run, with nothing sent`() = runTest {
+        senderIsLearned()
         llm.availability = LlmAvailability.DOWNLOADABLE
         consent.decision = ConsentDecision.ALLOW
         pipeline().process(sms, ParseMode.BACKFILL)
@@ -386,6 +461,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `on re-parse a template that matches replaces the structural parse`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         val p = pipeline()
         p.process(sms, ParseMode.BACKFILL)
@@ -408,6 +484,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `a re-parse that matches no template keeps the structural parse and its events`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         val p = pipeline()
         p.process(sms, ParseMode.BACKFILL)
@@ -433,6 +510,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `with no structural answer a backfilled message from a learned sender still waits for the phone's model`() = runTest {
+        senderIsLearned()
         llm.availability = LlmAvailability.DOWNLOADABLE
         consent.decision = ConsentDecision.ALLOW
         val out = pipeline().process(sms, ParseMode.BACKFILL) as ParseOutcome.Queued
@@ -454,6 +532,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `a structural answer the guard rejects leaves the wait for the model as it was`() = runTest {
+        senderIsLearned()
         structural.result = structuralClaims
         accept = { false }
         llm.availability = LlmAvailability.AVAILABLE
@@ -473,6 +552,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `a learned sender's message is sent only after consent, and only the scrubbed text, the key and the type`() = runTest {
+        senderIsLearned()
         // Not allowed: asked, nothing sent.
         consent.decision = ConsentDecision.ASK_LATER
         pipeline().process(sms, ParseMode.ON_ARRIVAL)
@@ -504,6 +584,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `no path sends anything without asking for consent first`() = runTest {
+        senderIsLearned()
         consent.decision = ConsentDecision.ALLOW
         backend.answer = { TemplateBackendResult.Success(template("gen-tdw-1")) }
         engine.tester = { _, _ -> spendExtraction("gen-tdw-1", 123450, "4401") }
@@ -511,7 +592,7 @@ class AnySenderPipelineTest {
 
         suspend fun check(what: String, header: String = "AD-TDWTRB-S", mode: ParseMode = ParseMode.ON_ARRIVAL, arrange: () -> Unit) {
             // A fresh state for every path, the same collaborators.
-            gate.admits = { true }
+            gate.fromLearned = { true }
             likelyEvent = true
             structural.result = null
             accept = { true }
@@ -529,7 +610,7 @@ class AnySenderPipelineTest {
             assertEquals(sent, backend.requests.size, "$what: nothing was sent")
         }
 
-        check("gate refuses") { gate.admits = { false } }
+        check("body test refuses") { gate.fromLearned = { false } }
         check("personal number", header = "+919000000001") {}
         check("promotional header", header = "VM-TDWTRB-P") {}
         check("not an event") { likelyEvent = false }

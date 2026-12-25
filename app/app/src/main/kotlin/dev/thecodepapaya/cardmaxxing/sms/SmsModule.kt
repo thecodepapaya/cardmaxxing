@@ -22,6 +22,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import java.time.Clock
+import kotlinx.coroutines.withContext
 
 /**
  * The sms package's object graph, built once by the app container. It wires core-parsing's [DefaultParsePipeline]
@@ -57,8 +58,8 @@ class SmsModule(
      * categorises a payment. Must be cheap when called again.
      */
     private val beforeMessages: suspend () -> Unit = {},
-    /** The sender directory knows a key it did not: the app wiring schedules a run that reads the inbox once more (8.1). */
-    onDirectoryGrew: () -> Unit = {},
+    /** The sender directory knows a key it did not: the app wiring schedules a run that reads the inbox once more (8.1), later when it only `learned` the key. */
+    onDirectoryGrew: (learned: Boolean) -> Unit = {},
     /** Where inbox reads show how far they are; the app's screens read [ImportLive.shared]. */
     live: ImportLive = ImportLive.shared,
 ) : ImportSource {
@@ -78,7 +79,7 @@ class SmsModule(
         learnedStore = data.learnedSenders,
         onCatalog = { listed -> if (rekeyForCatalog(data, listed)) derived.refresh() },
         // Only when the inbox was read under fewer keys: every process start loads the directory from nothing.
-        onGrew = { if (cursor.senderKeys()?.containsAll(senders.knownKeys()) == false) onDirectoryGrew() },
+        onGrew = { learned -> if (cursor.senderKeys()?.containsAll(senders.knownKeys()) == false) onDirectoryGrew(learned) },
     )
     val gatedConsent = GatedConsent(consent)
     val instruments: InstrumentStore = RepositoryInstrumentStore(data)
@@ -149,6 +150,12 @@ class SmsModule(
         clock = clock,
         modelAtStart = gatedLlm::atStart,
         live = live,
+        isLearned = senders::isLearned,
+    )
+    private val reviewAgain = ReviewAgain(
+        pipeline, queries, derived, inFlight,
+        offeredTo = { data.syncState.reviewOfferedTo() },
+        setOfferedTo = { data.syncState.setReviewOfferedTo(it) },
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart)
 
@@ -186,6 +193,7 @@ class SmsModule(
         onBatch: suspend (BackfillStats) -> Unit,
     ): BackfillStats {
         prepare()
+        withContext(DeferSlowStages) { reviewAgain.run(shouldStop) }
         return backfill.run(shouldStop, onProgress, onBatch)
     }
 
@@ -200,6 +208,7 @@ class SmsModule(
         reparseSenders: Set<String>? = null,
     ): BacklogReport {
         prepare()
+        reviewAgain.run(shouldStop)
         return backlog.run(reparse, canReadInbox, shouldStop, reparseSenders)
     }
 

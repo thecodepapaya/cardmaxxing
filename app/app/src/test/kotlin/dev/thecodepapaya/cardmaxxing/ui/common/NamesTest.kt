@@ -134,9 +134,8 @@ class NamesTest {
 
     @Test fun aCardWithNoBankYetCarriesTheSenderCaption() {
         val found = card(issuer = sender)
-        assertEquals("From TDWTRB messages", names(found).senderCaption(found))
-        assertEquals("From TDWTRB messages", names(found).issuerLine(found))
-        assertEquals("From NWBANK messages", Format.fromSender("NWBANK"))
+        assertEquals("Found in your messages", names(found).senderCaption(found))
+        assertEquals("Found in your messages", names(found).issuerLine(found))
         // Once the user says which bank it is, the caption goes.
         val named = found.copy(bankName = "Tidewater")
         assertNull(names(named).senderCaption(named))

@@ -38,7 +38,10 @@ import kotlinx.coroutines.withContext
  * ([BackfillCursorStore.senderKeys]). When a read reaches the end of the inbox and the directory knows a key that set
  * lacks (a catalog or template sync added a sender, or one was learned: its earlier bills have no transaction verb and
  * were passed over), the inbox is read once more from the start, given-up rows included. However many keys were added
- * meanwhile, that is one more read, and a read in progress is never started over. Such a read shows no count
+ * meanwhile, that is one more read, and a read in progress is never started over. It starts at the first row a new key
+ * sent, found from the headers alone, and there is none when the new keys sent nothing before the cursor. For keys the
+ * phone only learned ([isLearned]) there is at most one such read in [REREAD_SPACING]: the keys learned meanwhile wait
+ * for it together. Such a read shows no count
  * ([ImportProgress] null): it is the end of the same import, not a new one from zero. A cursor written before the
  * phone admitted senders by itself (P34) has no such set and is read again once, so an upgraded install picks up the
  * senders it ignored before.
@@ -72,6 +75,8 @@ class InboxBackfill(
     private val modelAtStart: suspend () -> ModelAtStart? = { null },
     /** Where every run shows how far it is, whoever started it, so the screen and a waiting import can follow it. */
     private val live: ImportLive = ImportLive(),
+    /** True for a key only this phone learned, not one a catalog or template names ([SenderRegistry.isLearned]). */
+    private val isLearned: (key: String) -> Boolean = { false },
 ) {
     init {
         require(batchSize > 0)
@@ -178,16 +183,25 @@ class InboxBackfill(
             val retries = waiting.keys.toList()
             if (retries.isNotEmpty()) cursor.setStats(cursor.stats().copy(failed = retries.size, finished = false))
             if (cursor.senderKeys() == null && !legacy) cursor.setSenderKeys(knownKeys())
+            // Before new rows move the cursor on: they are read with the whole directory anyway.
+            if (grown() && !legacy && firstNewRow() == null) cursor.setSenderKeys(knownKeys())
             place = if (rereading) null else placeInInbox()
             show()
             var readAll = readNew()
             var rereads = 0
-            while (readAll && grown() && rereads < MAX_REREADS && !stop()) {
+            // Learned senders wait for each other, but never hold up an import: what waits is not part of it.
+            val wait = !rereading && learnedJustRead()
+            while (readAll && grown() && !(wait && onlyLearnedAreNew()) && rereads < MAX_REREADS && !stop()) {
+                val from = firstNewRow()
+                if (from == null) {
+                    cursor.setSenderKeys(knownKeys())
+                    break
+                }
                 rereads++
-                readAgain()
+                readAgain(from)
                 readAll = readNew()
             }
-            val complete = readAll && !grown()
+            val complete = readAll && (!grown() || (wait && onlyLearnedAreNew()))
             if (complete && rereading) {
                 rereading = false
                 cursor.setRereading(false)
@@ -219,15 +233,34 @@ class InboxBackfill(
             return !prior.containsAll(knownKeys())
         }
 
+        /** The keys the directory has gained since the read the cursor belongs to began; null when that is not recorded. */
+        private fun newKeys(): Set<String>? = cursor.senderKeys()?.let { knownKeys() - it }
+
+        private fun onlyLearnedAreNew(): Boolean = newKeys()?.all(isLearned) == true
+
+        /** The inbox was read again a short while ago, and the first import is done. */
+        private fun learnedJustRead(): Boolean {
+            val last = cursor.lastRereadAt()?.takeIf { !it.isAfter(clock.instant()) } ?: return false
+            return cursor.stats().finished && clock.instant().isBefore(last.plus(REREAD_SPACING))
+        }
+
+        /** The first row at or before the cursor that one of the new keys sent, or null when they sent none. */
+        private fun firstNewRow(): Long? {
+            // Given-up rows are tried again with the rest, wherever they are.
+            val new = newKeys()?.takeIf { cursor.stats().missed == 0 } ?: return 1L
+            return reader.firstRowFrom(cursor.lastRowId()) { header -> senderFilter.normalise(header)?.let { it in new } == true }
+        }
+
         /**
-         * Starts the one more read. The cursor goes back first: a process killed between these writes reads the inbox
-         * again anyway. Parsed and queued totals stay right, because a stored message is skipped (ALREADY_STORED).
+         * Starts the one more read, at row [from]. The cursor goes back first: a process killed between these writes reads
+         * the inbox again anyway. Parsed and queued totals stay right, because a stored message is skipped (ALREADY_STORED).
          */
-        private suspend fun readAgain() {
+        private suspend fun readAgain(from: Long) {
             rereading = true
             cursor.setRereading(true)
-            cursor.setLastRowId(0)
+            cursor.setLastRowId(minOf(cursor.lastRowId(), from - 1))
             cursor.setSenderKeys(knownKeys())
+            cursor.setLastRereadAt(clock.instant())
             // Given-up rows are read again too, and counted again if they are given up again.
             cursor.setStats(cursor.stats().copy(missed = 0))
             place = null
@@ -410,6 +443,9 @@ class InboxBackfill(
 
         /** Failed rows remembered at once. */
         const val MAX_WAITING = 1_000
+
+        /** Learned senders alone do not start another read of the inbox sooner than this after the last one. */
+        val REREAD_SPACING: Duration = Duration.ofHours(6)
 
         /** Reads from the start in one run for keys added meanwhile; one is the rule, the rest is for keys added during it. */
         const val MAX_REREADS = 3

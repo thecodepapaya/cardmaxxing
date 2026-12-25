@@ -68,6 +68,26 @@ class AdmissionAndNegativeRulesTest {
     }
 
     @Test
+    fun `a payment told from the other party's side is admitted from nobody, however the sentence is built`() {
+        listOf(
+            "Purchase of units: Rs 1,000 received from Credit Card XX4321. Folio XX95594.",
+            "Rs 2,000 received from your Credit Card XX4321 in trading a/c XX94011. Avl bal Rs 847.58.",
+            "Payment of Rs 500 sent to your Tidewater Small Finance Bank Ltd Credit Card XX4321 successfully.",
+            "Rs 500 paid towards your Tidewater Co-operative Bank Credit Card ending 4321. Txn id 600112345.",
+            "Wallet a/c XX5566 credited with Rs 300 via Credit Card XX4321. Avl bal Rs 900.",
+        ).forEach { sms ->
+            assertFalse(gate.admits(sms), sms)
+            assertFalse(gate.admitsFromLearned(sms), sms)
+        }
+        // The bank's own side of the same.
+        listOf(
+            "Rs 500 received from TEST USER in A/c XX8842 via NEFT.",
+            "Rs 500 debited from A/c XX8842 towards TEST FUND. Avl bal Rs 900.",
+            "Payment of Rs 500 received on Credit Card XX4321.",
+        ).forEach { sms -> assertTrue(gate.admits(sms), sms) }
+    }
+
+    @Test
     fun `one-time codes are never admitted`() {
         listOf(
             "123456 is the OTP for txn of Rs.2,500.00 on card XX4321 at ACME STORE. Do not share.",

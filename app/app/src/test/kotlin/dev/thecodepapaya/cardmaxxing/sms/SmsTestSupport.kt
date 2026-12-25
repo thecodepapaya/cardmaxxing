@@ -169,9 +169,6 @@ class MemoryInstrumentStore : InstrumentStore {
     override suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
         items.values.filter { it.kind in kinds && it.last4 == last4 }.sortedBy { it.discoveredAt }
 
-    override suspend fun isSoft(instrument: Instrument): Boolean =
-        IssuerKeys.isLocal(instrument.issuerId) || (instrument.discoveredFrom == null && (messages[instrument.id] ?: 0) == 0)
-
     override suspend fun smsMessageCount(id: InstrumentId): Int = messages[id] ?: 0
 
     override suspend fun rekey(id: InstrumentId, issuerId: String): Instrument? {
@@ -301,6 +298,11 @@ class MemoryCursor : BackfillCursorStore {
     override fun setRereading(rereading: Boolean) {
         reread = rereading
     }
+    var rereadAt: Instant? = null
+    override fun lastRereadAt() = rereadAt
+    override fun setLastRereadAt(at: Instant) {
+        rereadAt = at
+    }
     override fun senderKeys() = keys
     override fun setSenderKeys(keys: Set<String>) {
         this.keys = keys
@@ -328,6 +330,9 @@ class FakeInbox(var rows: List<InboxMessage>) : InboxReader {
         counts++
         return rows.count { it.rowId > afterRowId }
     }
+
+    override fun firstRowFrom(upToRowId: Long, matches: (header: String) -> Boolean): Long? =
+        rows.filter { it.rowId <= upToRowId && matches(it.sms.senderHeader) }.minOfOrNull { it.rowId }
 }
 
 /** RawSmsStore of core-parsing, in memory, with the same semantics as the Room-backed one. */
@@ -337,6 +342,7 @@ class MemoryRawSmsStore : RawSmsStore {
     val reviews = LinkedHashMap<RawSmsId, ReviewItem>()
 
     override suspend fun find(id: RawSmsId): RawSms? = raws[id]
+    override suspend fun fromSender(senderKey: String): List<RawSms> = raws.values.filter { it.senderKey == senderKey }.sortedBy { it.receivedAt }
 
     override suspend fun insertPending(sms: RawSms) {
         raws.putIfAbsent(sms.id, sms)
@@ -376,7 +382,7 @@ class MemoryTemplateRepository(templates: List<SmsTemplate>) : TemplateRepositor
         stored[state.templateId]?.let { stored[state.templateId] = it.copy(state = state) }
     }
 
-    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState) {
+    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState, askedBy: String) {
         stored[template.id] = StoredTemplate(template, state)
     }
 }

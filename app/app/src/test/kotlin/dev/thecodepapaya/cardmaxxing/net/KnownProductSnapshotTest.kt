@@ -70,7 +70,7 @@ class KnownProductSnapshotTest {
 
         phone.import(world.messages)
 
-        val kept = world.keptOnImport(known = world.keys)
+        val kept = world.keptOnImport(listed = world.keys)
         ok(phone.ledgerProblems(world, kept, Filing.BY_LISTED_BANK, expectLearned = emptySet()), "what the import left")
         val before = phone.screens()
         ok(screenProblems(before, world, kept), "the screens before any answer")
@@ -128,7 +128,7 @@ class KnownProductSnapshotTest {
         phone.ui.chooseProduct(compass, "mrd-compass-debit")
 
         val screens = phone.screens()
-        ok(screenProblems(screens, world, world.keptOnImport(known = world.keys)), "the screens")
+        ok(screenProblems(screens, world, world.keptOnImport(listed = world.keys)), "the screens")
         assertTrue("\"No benefits listed yet\", not a prompt", screens.benefits.catalogReady && screens.benefits.isEmpty && screens.benefits.hasCards && screens.benefits.unmappedCards == 0)
         assertTrue(screens.home.benefitTotals.all { it.byCard.isEmpty() })
     }

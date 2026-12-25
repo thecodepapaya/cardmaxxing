@@ -83,7 +83,7 @@ fun upcomingDues(
 ): List<DueRow> {
     val cycleBy = cycles.associateBy { it.instrumentId }
     return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived }.mapNotNull { i ->
-        val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays, today)
+        val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays)
         val d = Bills.currentDue(i, events, estimate, today) ?: return@mapNotNull null
         val predicted = d.status == DueStatus.PREDICTED
         val minimum = d.minimumDue
@@ -94,7 +94,7 @@ fun upcomingDues(
             dueDate = d.dueDate,
             dueDateText = Format.date(d.dueDate, today),
             whenText = Format.dueIn(d.dueDate, today),
-            amount = Bills.remaining(d)?.takeIf { !predicted || it.value > 0 }?.let(Format::money),
+            amount = Bills.remaining(d)?.let(Format::money),
             minimumDue = if (predicted || minimumPaid) null else minimum?.let(Format::money),
             predicted = predicted,
             minimumPaid = minimumPaid,

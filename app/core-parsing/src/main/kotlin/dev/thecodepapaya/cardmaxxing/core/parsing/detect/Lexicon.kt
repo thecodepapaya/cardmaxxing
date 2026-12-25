@@ -248,4 +248,17 @@ object Lexicon {
 
     /** True when the text has offer wording ("pre-approved", "apply now", "click here"). */
     fun hasPromotionalWording(folded: String): Boolean = PROMO.containsMatchIn(folded)
+
+    // An Indian mobile number: ten digits from 6 to 9, with or without +91 or 0. Toll-free and landline numbers are not.
+    private const val MOBILE = """(?:\+?91[ -]?|0)?[6-9][0-9]{4}[ -]?[0-9]{5}(?![0-9])"""
+    private val CALL_MOBILE = Regex("""\b(?:call|dial|contact|whats ?app|ring|reach|msg|text)\b[^.!?]{0,40}?(?<![0-9])$MOBILE""")
+    private const val LINK = """(?:https?://|www\.|[a-z0-9\-]+\.(?:com|in|co|net|org|info|me|ly|io|app|link|xyz|site|online|top|cc|gl|gd)(?:/|\b))"""
+    private val FOLLOW_LINK =
+        Regex("""\b(?:click|tap|visit|open|verify|update|log ?in|login|go to|press|report at|block at)\b[^!?]{0,60}?(?<![a-z0-9@.])$LINK""")
+
+    /**
+     * True when the text asks the reader to call a mobile number or to follow a link. Banks give a toll-free number;
+     * a made-up debit alert is there to get the call or the click (8.5).
+     */
+    fun callsToAction(folded: String): Boolean = CALL_MOBILE.containsMatchIn(folded) || FOLLOW_LINK.containsMatchIn(folded)
 }

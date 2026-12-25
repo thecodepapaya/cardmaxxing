@@ -58,6 +58,7 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.common.OnLeave
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
 import dev.thecodepapaya.cardmaxxing.ui.design.CardBalanceRow
@@ -92,15 +93,29 @@ import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 
 /**
  * [askAbout] is a card another screen wants "Which card is this?" opened for (Home's "Now listed" row); [onAsked] says
- * it has been taken up, whether or not there was still something to ask.
+ * it has been taken up, whether or not there was still something to ask. [onMoved] is told when an answer given here
+ * made a card one with another, so a page left open on the first shows the one that was kept.
  */
 @Composable
-fun CardsRoute(onOpenCard: (InstrumentId) -> Unit, askAbout: String? = null, onAsked: () -> Unit = {}) {
+fun CardsRoute(
+    onOpenCard: (InstrumentId) -> Unit,
+    askAbout: String? = null,
+    onAsked: () -> Unit = {},
+    onMoved: (from: InstrumentId, to: InstrumentId) -> Unit = { _, _ -> },
+) {
     val env = LocalUiEnv.current
     val vm: CardsViewModel = viewModel(factory = envFactory(env) { CardsViewModel(it) })
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
+    val moves by vm.moves.collectAsStateWithLifecycle()
+    val moved by rememberUpdatedState(onMoved)
+    LaunchedEffect(moves) {
+        if (moves.isNotEmpty()) {
+            moves.forEach { (from, to) -> moved(from, to) }
+            vm.movesTold(moves)
+        }
+    }
     LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
@@ -216,6 +231,7 @@ fun CardsScreen(
         RowActions(setUp = { mappingId = it.id.value }, open = { latestOpen(it.id) }, restore = { latestRestore(it.id) })
     }
 
+    val online = LocalOnline.current
     ScreenScaffold(title = "Cards", snackbarHostState = snackbarHostState) {
         when {
             state.loading -> item(key = "loading", contentType = "loading") { CardsSkeleton(Modifier.animateItem()) }
@@ -239,7 +255,7 @@ fun CardsScreen(
             }
             else -> {
                 state.nowListed?.let { nowListedRow(it) { mappingId = it.id.value } }
-                newCardsSection(state, actions)
+                newCardsSection(state, online, actions)
                 instrumentSection("credit", "Credit cards", state.creditCards, actions)
                 instrumentSection("debit", "Debit cards", state.debitCards, actions)
                 instrumentSection("accounts", "Bank accounts", state.bankAccounts, actions)
@@ -325,15 +341,16 @@ private fun LazyListScope.nowListedRow(row: NowListedRow, onClick: () -> Unit) {
 /** Enough lines for a one-sentence row at font scale 2 on a 320dp phone. */
 private const val SENTENCE_LINES = 6
 
-private fun LazyListScope.newCardsSection(state: CardsUiState, actions: RowActions) {
+private fun LazyListScope.newCardsSection(state: CardsUiState, online: Boolean, actions: RowActions) {
     val rows = state.newlyDetected
     if (rows.isEmpty()) return
     sectionHeader("new", if (rows.size == 1) "New card found" else "${rows.size} new cards found")
     rows.forEach { row -> instrumentItem(row, Slot(Form.New, GroupPosition.Only), actions) }
-    if (!state.catalogReady) {
+    // Only while connecting is what is missing; Cards is not where missing benefits are explained.
+    if (!state.catalogReady && !online) {
         item(key = "new-note", contentType = "note") {
             Text(
-                Format.NO_CARD_LIST,
+                Format.noCardList(online = false),
                 Modifier.animateItem().gutter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
@@ -450,8 +467,7 @@ private fun NewCardHero(row: InstrumentRow, onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                 // The question is never cut: it wraps at large text sizes.
                 Text(row.issuer?.let { "Which $it card is this?" } ?: "Which card is this?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                row.senderCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
-                row.foundCaption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
+                (row.foundCaption ?: row.senderCaption)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) }
                 Spacer(Modifier.height(Spacing.xs))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val cue = MaterialTheme.colorScheme.primary

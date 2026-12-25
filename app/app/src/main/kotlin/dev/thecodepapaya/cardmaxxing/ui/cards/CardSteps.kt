@@ -108,8 +108,9 @@ internal fun searchCards(cards: List<ProductOption>, query: String): List<Produc
 
 /**
  * "Which bank is it from?": every bank on the list, A to Z, with a search once there are more than [SEARCH_THRESHOLD].
- * The last row is always "My bank isn't here"; after a search that found nothing it carries what was typed on to
- * [onNotHere], so the name is not typed twice. [note] is one line that stays under the list.
+ * "My bank isn't here" is always in view under the list; after a search that found nothing it carries what was typed on
+ * to [onNotHere], so the name is not typed twice. [note] is one line that stays under it. [about] is what the question is
+ * about, above the search; [onHide] offers "Not my card, hide it".
  */
 @Composable
 internal fun BankPickStep(
@@ -122,6 +123,8 @@ internal fun BankPickStep(
     note: String? = null,
     onBack: (() -> Unit)? = null,
     initialQuery: String = "",
+    about: (@Composable () -> Unit)? = null,
+    onHide: (() -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     var listQuery by rememberSaveable { mutableStateOf(initialQuery) }
@@ -142,9 +145,14 @@ internal fun BankPickStep(
         supporting = supporting,
         holdHeight = searchable && (focused || query.isNotEmpty()),
         listState = list,
-        header = if (searchable) ({ SearchField(query, { query = it }, placeholder = "Search banks", modifier = Modifier.onFocusChanged { focused = it.hasFocus }) }) else null,
-        actions = if (note == null && onBack == null) null else ({
+        about = about,
+        header = if (!searchable) null else ({
+            SearchField(query, { query = it }, placeholder = "Search banks", modifier = Modifier.onFocusChanged { focused = it.hasFocus })
+        }),
+        footer = { StepRow(NOT_MY_BANK, onClick = { onNotHere(if (shown.isEmpty()) typedNameInput(query.trim()) else "") }) },
+        actions = if (note == null && onBack == null && onHide == null) null else ({
             note?.let { StepNote(it) }
+            onHide?.let { HideAction(it) }
             onBack?.let { TextAction("Back", it, Modifier.fillMaxWidth(), tone = Tone.Neutral) }
         }),
     ) {
@@ -152,11 +160,12 @@ internal fun BankPickStep(
             item(key = "no-match", contentType = "notice") { Notice("We couldn't find “${query.trim()}”. Check the spelling, or add your bank below.", reflowItem()) }
         }
         items(shown, key = { "b-${it.issuerId}" }, contentType = { "choice" }) { b -> StepRow(b.name, onClick = { onPick(b) }, reflowItem()) }
-        item(key = "not-here", contentType = "choice") {
-            StepRow(NOT_MY_BANK, onClick = { onNotHere(if (shown.isEmpty()) typedNameInput(query.trim()) else "") }, reflowItem())
-        }
     }
 }
+
+/** "Not my card, hide it", on the first step of "Which card is this?", whichever that is. */
+@Composable
+internal fun HideAction(onHide: () -> Unit) = TextAction("Not my card, hide it", onHide, Modifier.fillMaxWidth(), tone = Tone.Neutral)
 
 /** One quiet line under a step's list or fields. */
 @Composable
@@ -165,8 +174,8 @@ internal fun StepNote(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * "My bank isn't here": one field, "Bank name", and [nextLabel]. The name is required; a tap without one says so. With no
- * list of cards on the phone this is the whole of "Which bank is it from?".
+ * "My bank isn't here": one field, "Bank name", and "Next". The name is required; a tap without one says so. With no
+ * list of cards on the phone this is the whole of "Which bank is it from?". [about] and [onHide] as in [BankPickStep].
  */
 @Composable
 internal fun BankNameStep(
@@ -176,9 +185,10 @@ internal fun BankNameStep(
     onName: (String) -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
-    nextLabel: String = "Next",
     note: String? = null,
     onBack: (() -> Unit)? = null,
+    about: (@Composable () -> Unit)? = null,
+    onHide: (() -> Unit)? = null,
 ) {
     var missing by rememberSaveable { mutableStateOf(false) }
     val haptics = rememberHaptics()
@@ -193,10 +203,12 @@ internal fun BankNameStep(
         modifier = modifier,
         supporting = supporting,
         actions = {
-            PrimaryButton(nextLabel, next, Modifier.fillMaxWidth())
+            PrimaryButton("Next", next, Modifier.fillMaxWidth())
+            onHide?.let { HideAction(it) }
             onBack?.let { TextAction("Back", it, Modifier.fillMaxWidth(), tone = Tone.Neutral) }
         },
     ) {
+        about?.invoke()
         OutlinedTextField(
             value = name,
             onValueChange = {

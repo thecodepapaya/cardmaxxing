@@ -171,7 +171,7 @@ data class BenefitsUiState(
 
     /**
      * Nothing to show and nothing coming: no card has a benefit or a lounge on the list. With cards that are all
-     * answered this is "No benefits listed yet", not a prompt.
+     * answered this is "No benefits to show yet", not a prompt.
      */
     val isEmpty: Boolean
         get() = !loading && !error && catalogReady && !entitlementsPending &&

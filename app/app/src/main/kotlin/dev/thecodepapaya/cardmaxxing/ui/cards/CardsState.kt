@@ -165,7 +165,7 @@ data class InstrumentRow(
     val glance: CardGlance? = null,
     /** The product already chosen for this card, preselected when the user changes it. */
     val productId: String? = null,
-    /** "From NWBANK messages": shown where the bank would be while nobody has said which bank this card is from. */
+    /** "Found in your messages": shown where the bank would be while nobody has said which bank this card is from. */
     val senderCaption: String? = null,
     /** The user has said this card is not listed. */
     val unlisted: Boolean = false,
@@ -346,12 +346,12 @@ object CardsPresenter {
             (if (it.basis == BalanceBasis.ESTIMATED) "≈\u00A0" else "") + Format.money(it.amount) + " limit left"
         }
         if (i.kind == InstrumentKind.CREDIT_CARD) {
-            val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == i.id }, names.issuer(i.issuerId)?.typicalGraceDays, today)
+            val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == i.id }, names.issuer(i.issuerId)?.typicalGraceDays)
             Bills.currentDue(i, events, estimate, today)?.let { due ->
                 val amount = Bills.remaining(due)
                 billed = amount
                 if (due.status == DueStatus.PREDICTED) {
-                    if (amount != null && amount.value > 0) bill = "Expected bill ≈\u00A0${Format.money(amount)}, due ${Format.date(due.dueDate, today)}"
+                    if (amount != null) bill = "Expected bill ≈\u00A0${Format.money(amount)}, due ${Format.date(due.dueDate, today)}"
                 } else {
                     val whenDue = Format.dueIn(due.dueDate, today)
                     bill = if (amount != null) "${Format.money(amount)} $whenDue" else "Amount not known, $whenDue"

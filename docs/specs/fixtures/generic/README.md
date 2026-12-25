@@ -21,8 +21,10 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 | `transactions.json` | 212 | spent, debited, paid, sent, withdrawn, purchase, credited, received, refunded, reversed × credit card, debit card, account, UPI with a reference, UPI on a credit card, NEFT, IMPS, ATM × amount first, ending first, merchant first; with and without date, time, balance or limit, reference, UPI id, footer, bank sign-off |
 | `bills.json` | 60 | statement generated, due on, minimum due, pay by; balance, limit and outstanding messages |
 | `declined-types.json` | 24 | fee, EMI and reward points: stored, never answered by the structural extractor |
-| `unanswerable.json` | 18 | two amounts, two tails, two directions, a card of unknown kind, a credit card beside an account balance, a foreign currency, no tail: stored when the sender is known, extractor answers null |
-| `negatives.json` | 89 | codes with an amount, every failed and not-yet marker of 8.5, mandates, offers, shop order confirmations, a personal number: nothing stored |
+| `unanswerable.json` | 16 | two amounts, two tails, two directions, a credit card beside an account balance, a foreign currency, no tail: stored when the sender is known, extractor answers null |
+| `footers.json` | 14 | a payment with a line after it about an EMI offer, points or cashback to come; a card of no stated kind: answered from the payment's own sentence |
+| `other-side.json` | 56 | what senders that are no bank (telecom, insurer, fund, bill-payment app, utility, wallet, lender, shop, cab) write about the user's card or account, in every directory: told from the other side, dropped by the body test and never answered; worded like a bank, answered, and left to the rule for whose card it is (8.7) |
+| `negatives.json` | 92 | codes with an amount, every failed and not-yet marker of 8.5, mandates, offers, shop order confirmations, a mobile number to call, a link to follow, a personal number: nothing stored |
 
 ## Format
 
@@ -34,6 +36,7 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 
 - `header`: the raw sender address. `body`: the message; it is already canonical text (template-format.md 5.2).
 - `directory`: where the phone's directory holds this case's key. `listed`: the catalog registry, kind transactional or service. `template`: named by a stored template that is not withdrawn. `learned`: in `learned_senders`. `none`: in no directory. A runner builds the directory for each case from this and `expected.header.key`.
+- The first message of a new sender to pass the gate is only held (8.5, "Confirming a new sender"). For `directory` `none`, `expected` is what happens when the sender has another stored message that passes: the runner puts one there.
 - `received_at`: an instant with offset, for year inference (template-format.md 7.2).
 
 `expected` is what the pipeline of 8.1 does, stage by stage. A stage that is not reached reads as "no":
@@ -43,7 +46,7 @@ python3 tools/sms-fixture-gen/gen.py --check    # fail when the files differ fro
 | `header` | `SenderFilter.parse`: `{"key", "category"}` (`category` is the suffix letter, upper case, or null), or null when the header does not normalise. A phone number without `+` normalises (5.1) and is rejected by the next rule. |
 | `verdict` | `SenderFilter.classify`: `known`, `unknown`, `rejected_unregistered`, `rejected_promotional` |
 | `admitted` | The admission gate's answer. Null unless `verdict` is `unknown`: the gate is not asked. |
-| `likely_event` | True when the event detector was reached (`known`, or `unknown` and admitted) and said yes. False for a rejected or unadmitted message, whatever its text. |
+| `likely_event` | True when the event detector was reached (`known`, or `unknown` and admitted) and said yes. False for a rejected or unadmitted message, whatever its text, and for a `learned` sender's message that fails the body test (8.5). |
 | `stored` | The raw SMS is stored (step 4 of 8.1). Always equal to `likely_event` here, because no case has a template. |
 | `structural` | The structural extractor's answer for a stored message: `{"event_type", "rail", "funding_source", "fields"}`, or null when it must decline. Null when the message is not stored. |
 

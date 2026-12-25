@@ -104,7 +104,7 @@ data class SettingsUiState(
     val missedCount: Int = 0,
     /** What the phone allows this app to do; null while it is not known (those rows are then left out). */
     val access: PhoneAccess? = null,
-    val about: AboutRow = SettingsPresenter.aboutRow("0.1.0"),
+    val about: AboutRow = SettingsPresenter.aboutRow("0.1.1"),
 )
 
 /** Android permissions the user can change, as they stand now. */

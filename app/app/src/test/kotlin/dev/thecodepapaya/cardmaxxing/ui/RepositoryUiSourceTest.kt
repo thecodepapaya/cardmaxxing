@@ -125,8 +125,6 @@ private class FakeUiStore(
     override suspend fun setProduct(id: InstrumentId, productId: String?) {
         instruments.update { l -> l.map { if (it.id == id) it.copy(productId = productId, unlisted = it.unlisted && productId == null) else it } }
     }
-    override suspend fun isSoft(instrument: Instrument) = IssuerKeys.isLocal(instrument.issuerId) ||
-        (instrument.discoveredFrom == null && events.value.none { it.instrumentId == instrument.id && it.source is EventSource.Sms })
     /** In place only; merging is tested on the real database ([RepositoryUiSourceCardsTest]). */
     override suspend fun rekey(id: InstrumentId, issuerKey: String): RekeyResult {
         updateInstrument(id) { it.copy(issuerId = issuerKey) } ?: return RekeyResult.NotFound
@@ -388,8 +386,13 @@ class RepositoryUiSourceTest {
         assertEquals(listOf(a.id, b.id), bothListed.events.first().map { it.id })
 
         val far = listOf(message(41, "AD-NWBANK-S", "NWBANK", "2026-12-22T10:00:00Z"), message(42, "VM-ZZTEST-T", "ZZTEST", "2026-12-22T10:10:01Z"))
-        val apart = source(FakeUiStore(FakeData.instruments, listOf(a, b), sms = far), hooksListing("NWBANK"), backgroundScope)
+        // The second sender stated the card's limit, so it is the bank's too and its report counts.
+        val proven = b.copy(balanceAfter = BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, Paise(9_000_000)))
+        val apart = source(FakeUiStore(FakeData.instruments, listOf(a, proven), sms = far), hooksListing("NWBANK"), backgroundScope)
         assertEquals(listOf(a.id, b.id), apart.events.first().map { it.id })
+        // One that never did is nobody's report of this card, however far apart (8.7).
+        val shop = source(FakeUiStore(FakeData.instruments, listOf(a, b), sms = far), hooksListing("NWBANK"), backgroundScope)
+        assertEquals(listOf(a.id), shop.events.first().map { it.id })
 
         // One sender repeating itself (two equal purchases) is two payments.
         val same = listOf(message(41, "AD-ZZTEST-S", "ZZTEST", "2026-12-22T10:00:00Z"), message(42, "VM-ZZTEST-T", "ZZTEST", "2026-12-22T10:01:00Z"))
@@ -726,11 +729,12 @@ class RepositoryUiSourceCardsTest {
         assertEquals(listOf(card), all())
     }
 
-    @Test fun aCardWithMessagesFromAListedBankKeepsItsBank() = run {
+    @Test fun aListedCardIsAddedWhenAnotherListedBanksCardHasTheSameDigits() = run {
         val lakeshore = fromMessages("cc:lsb:4321", "lsb", "4321")
-        val result = s.addCard(AddCardSpec.Listed("nwb-aurora-credit", "4321")) as AddCardResult.AlreadyAdded
-        assertEquals(lakeshore, result.card)
-        assertEquals(listOf(lakeshore), all())
+        val added = s.addCard(AddCardSpec.Listed("nwb-aurora-credit", "4321")) as AddCardResult.Added
+        assertEquals(setOf("lsb" to null, "nwb" to "nwb-aurora-credit"), all().map { it.issuerId to it.productId }.toSet())
+        assertEquals("the other bank's card is untouched", lakeshore, all().single { it.id == lakeshore.id })
+        assertTrue(added.id != lakeshore.id)
         assertEquals(0, hooks.refreshes)
     }
 
@@ -765,13 +769,13 @@ class RepositoryUiSourceCardsTest {
     @Test fun aNewCardNeverTakesTheIdOfOneThatMoved() = run {
         hooks.catalog.value = null
         val first = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
-        // It moved to a listed bank and was hidden; hidden cards are not joined (8.7 step 3).
+        // It moved to a listed bank, and another bank has a card with these digits: it could be either (8.7 step 3).
         hooks.catalog.value = FakeData.catalog
         assertEquals(first, s.markUnlisted(first, bank = BankRef.Listed("lsb")))
-        s.archiveInstrument(first, true)
+        fromMessages("cc:mrb:4321", "mrb", "4321")
         val second = (s.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, "4321")) as AddCardResult.Added).id
         assertTrue(first != second)
-        assertEquals(setOf("lsb", "user:tidewater"), all().map { it.issuerId }.toSet())
+        assertEquals(setOf("lsb", "mrb", "user:tidewater"), all().map { it.issuerId }.toSet())
     }
 
     // ------------------------------------------------------------------ "This is my card"

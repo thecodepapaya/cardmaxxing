@@ -89,8 +89,9 @@ class StructuralGenericFixturesTest {
             val got = extractor.extract(c.body, c.receivedAt, null)
             if (got == null || got.eventType !in moneyMoves) null else "${c.id}: ${c.body} -> ${render(got)}"
         }
-        // A header-only rejection carries an ordinary payment as its body; the text itself is not a negative.
-        val negatives = wrong.filter { it.startsWith("negatives-") && !it.contains("personal") }
+        // A header-only rejection carries an ordinary payment as its body; the text itself is not a negative. A call to
+        // a mobile number or a link refuses an unknown sender at the gate; a known bank's message is still read.
+        val negatives = wrong.filter { it.startsWith("negatives-") && !it.contains("personal") && !it.contains("call-a-mobile") && !it.contains("follow-a-link") }
         assertEquals(emptyList<String>(), negatives)
     }
 

@@ -9,7 +9,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -135,6 +137,13 @@ class HomeScreenshotTest : ScreenshotTest() {
         composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(1)
         // The question waits for the list: there is nothing to choose from yet.
         for (gone in listOf("Which card is this?", "Finish setting up", "once you're")) composeRule.onAllNodesWithText(gone, substring = true).assertCountEquals(0)
+    }
+
+    /** The same phone, connected: it is not told to connect. */
+    @Test fun withoutCatalogOnline() {
+        captureVariants("home_without_catalog_online") { CompositionLocalProvider(LocalOnline provides true) { HomeScreen(HomePreviewStates.withoutCatalog()) } }
+        composeRule.onAllNodesWithText("We don't have benefits for your cards yet.").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Connect to the internet", substring = true).assertCountEquals(0)
     }
 
     @Test fun tightNowListed() = captureTight("home_now_listed") {

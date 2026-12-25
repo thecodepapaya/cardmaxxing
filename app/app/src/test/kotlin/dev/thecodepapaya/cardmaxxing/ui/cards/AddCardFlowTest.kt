@@ -1,13 +1,19 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -18,9 +24,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -37,12 +44,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
 /**
  * "Add a card" and "Which card is this?" for any bank and any card: with lists of 0, 1 and 60 banks and with none, the
- * "isn't here" rows are always the last ones, and every path ends in a card.
+ * "isn't here" rows are always in view, and every path ends in a card.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
@@ -60,13 +68,11 @@ class AddCardFlowTest {
         CardMaxxingTheme(reduceMotion = true) { AddCardSheetContent(banks, onAdd = { added += it }, outcome = outcome, onOpen = onOpen, initialBank = initialBank) }
     }
 
-    /** [text] is on a row of the list, and no row of the list is below it. */
-    private fun lastRowIs(text: String) {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+    /** [text] is in view with nothing scrolled, on a row of its own under the list. */
+    private fun pinnedIs(text: String) {
         compose.onNodeWithText(text).assertIsDisplayed()
-        val rows = compose.onNode(hasScrollToNodeAction()).onChildren().fetchSemanticsNodes()
-        val lowest = rows.maxBy { it.boundsInRoot.top }
-        assertEquals(compose.onNodeWithText(text).fetchSemanticsNode().id, lowest.id)
+        val list = compose.onNode(hasScrollToNodeAction()).fetchSemanticsNode()
+        assertTrue("under the list", compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top >= list.boundsInRoot.bottom)
     }
 
     /** A tap, past the buttons' double-tap guard. */
@@ -81,11 +87,11 @@ class AddCardFlowTest {
 
     private fun type(label: String, text: String) = compose.onNode(hasSetTextAction() and hasText(label)).performTextInput(text)
 
-    @Test fun myBankIsntHereIsTheLastRowForAnyNumberOfBanks() {
+    @Test fun myBankIsntHereIsInViewForAnyNumberOfBanks() {
         for (n in listOf(1, 6, 7, 60)) {
             val banks = CardsPreviewStates.generatedBanks(n)
             compose.setContentOnce { AddCardSheetContent(banks, onAdd = {}) }
-            lastRowIs(NOT_MY_BANK)
+            pinnedIs(NOT_MY_BANK)
             // A search only once the list is long enough to need one.
             searchFields(if (n > 6) 1 else 0)
             compose.onNodeWithText("Bank accounts show up on their own from your bank's messages.").assertIsDisplayed()
@@ -129,8 +135,8 @@ class AddCardFlowTest {
         add(banks)
         tap(bare.name)
         compose.onNodeWithText("Not here? Add it anyway. We'll track its spending and bills.").assertIsDisplayed()
-        compose.onNode(hasScrollToNodeAction()).onChildren().assertCountEquals(1)
-        lastRowIs(NOT_MY_CARD)
+        compose.onNode(hasScrollToNodeAction()).onChildren().assertCountEquals(0)
+        pinnedIs(NOT_MY_CARD)
         tap(NOT_MY_CARD)
         tap("Credit card")
         tap("Next")
@@ -157,7 +163,7 @@ class AddCardFlowTest {
     @Test fun skipAddsTheCardWithoutTheDetails() {
         val banks = CardsPreviewStates.generatedBanks(3)
         add(banks, initialBank = banks.first { it.cards.isNotEmpty() }.issuerId)
-        lastRowIs(NOT_MY_CARD)
+        pinnedIs(NOT_MY_CARD)
         tap(NOT_MY_CARD)
         tap("Credit card")
         tap("Next")
@@ -182,27 +188,27 @@ class AddCardFlowTest {
         assertEquals(listOf<AddCardSpec>(AddCardSpec.Listed(bank.cards.first().productId, "1234")), added)
     }
 
-    @Test fun cardsAreSearchedPastSixAndMyCardIsntListedStaysLast() {
+    @Test fun cardsAreSearchedPastSixAndMyCardIsntListedStaysInView() {
         val banks = CardsPreviewStates.generatedBanks(2, cardsEach = 30)
         val bank = banks.single { it.cards.isNotEmpty() }
         compose.setContentOnce { AddCardSheetContent(banks, onAdd = {}, initialBank = bank.issuerId) }
         searchFields(1)
-        lastRowIs(NOT_MY_CARD)
+        pinnedIs(NOT_MY_CARD)
         compose.onNode(hasSetTextAction()).performTextInput("no such card")
         compose.onNodeWithText("We couldn't find “no such card”. Try fewer letters, or add your card below.").assertIsDisplayed()
-        lastRowIs(NOT_MY_CARD)
+        pinnedIs(NOT_MY_CARD)
         // Six cards or fewer: no search.
         val few = CardsPreviewStates.generatedBanks(2, cardsEach = 6)
         compose.setContentOnce { AddCardSheetContent(few, onAdd = {}, initialBank = few.single { it.cards.isNotEmpty() }.issuerId) }
         searchFields(0)
-        lastRowIs(NOT_MY_CARD)
+        pinnedIs(NOT_MY_CARD)
     }
 
     @Test fun aBankSearchThatFindsNothingCarriesTheNameOn() {
         add(CardsPreviewStates.generatedBanks(60))
         compose.onNode(hasSetTextAction()).performTextInput("Tidewater")
         compose.onNodeWithText("We couldn't find “Tidewater”. Check the spelling, or add your bank below.").assertIsDisplayed()
-        lastRowIs(NOT_MY_BANK)
+        pinnedIs(NOT_MY_BANK)
         tap(NOT_MY_BANK)
         compose.onNode(hasSetTextAction() and hasText("Tidewater")).assertIsDisplayed()
         // Back returns to the banks.
@@ -239,17 +245,17 @@ class AddCardFlowTest {
 
     @Test fun aFoundCardCanBeAnsweredForWithNoListAtAll() {
         val a = ask(CardsPreviewStates.cardFromMessagesWithoutList, catalogReady = false)
-        compose.onNodeWithText("From TDWTRB messages").assertIsDisplayed()
+        compose.onNodeWithText("First seen in an SMS on", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("TDWTRB", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("This is my card").assertCountEquals(0)
         compose.onNodeWithText("Not my card, hide it").assertIsDisplayed()
-        lastRowIs(NOT_MY_CARD)
-        tap(NOT_MY_CARD)
-        type("Name on the card", "Summit")
-        // The bank is not known, so it is asked; with no list that is one field.
+        // The bank is not known, so it is asked first; with no list that is one field.
+        compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
         tap("Next")
-        tap("Save")
         compose.onNodeWithText("Enter your bank's name").assertIsDisplayed()
         type("Bank name", "Tidewater")
+        tap("Next")
+        type("Name on the card", "Summit")
         tap("Save")
         assertEquals(listOf(UnlistedAnswer("Summit", BankRef.Typed("Tidewater"))), a.unlisted)
         compose.onNodeWithText("Tidewater Summit").assertIsDisplayed()
@@ -257,21 +263,56 @@ class AddCardFlowTest {
         compose.onNodeWithText("Done").assertIsDisplayed()
     }
 
-    @Test fun aFoundCardOfAnUnknownBankPicksItsBankFromTheList() {
+    @Test fun aFoundCardOfAnUnknownBankIsAskedItsBankThenShownOnlyThatBanksCards() {
         val row = CardsPreviewStates.cardFromMessages
         val a = ask(row)
-        lastRowIs(NOT_MY_CARD)
+        compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
+        compose.onNodeWithText("Not my card, hide it").assertIsDisplayed()
+        row.mappingOptions.forEach { compose.onAllNodesWithText(it.name).assertCountEquals(0) }
+        pinnedIs(NOT_MY_BANK)
+        tap("Northwind")
+        val own = row.banks.single { it.name == "Northwind" }.cards.map { it.productId }.toSet()
+        val (theirs, others) = row.mappingOptions.partition { it.productId in own }
+        assertTrue(theirs.isNotEmpty() && others.isNotEmpty())
+        theirs.forEach { compose.onNodeWithText(it.name).assertExists() }
+        others.forEach { compose.onAllNodesWithText(it.name).assertCountEquals(0) }
+        // Back changes the bank.
+        tap("Back")
+        tap("Northwind")
+        tap(theirs.first().name)
+        tap("This is my card")
+        assertEquals(theirs.first().productId, a.confirmed)
+    }
+
+    @Test fun aFoundCardThatItsBankDoesNotListKeepsThatBank() {
+        val a = ask(CardsPreviewStates.cardFromMessages)
+        tap("Northwind")
+        pinnedIs(NOT_MY_CARD)
         tap(NOT_MY_CARD)
+        tap("Save")
+        assertEquals(listOf(UnlistedAnswer(null, BankRef.Listed("nwb"))), a.unlisted)
+        compose.onNodeWithText("Northwind credit card").assertIsDisplayed()
+    }
+
+    @Test fun aBankWithNoCardsOfThatKindGoesStraightToTheName() {
+        val base = CardsPreviewStates.cardFromMessages
+        val row = base.copy(banks = base.banks.map { if (it.issuerId == "nwb") it.copy(cards = emptyList()) else it })
+        val a = ask(row)
+        tap("Northwind")
+        type("Name on the card", "Summit")
+        tap("Back")
+        compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
+        // The bank is not here after all: typed, it is the one that counts.
+        tap(NOT_MY_BANK)
+        type("Bank name", "Tidewater")
         tap("Next")
-        lastRowIs(NOT_MY_BANK)
-        tap("Meridian")
-        assertEquals(listOf(UnlistedAnswer(null, BankRef.Listed("mrb"))), a.unlisted)
-        compose.onNodeWithText("Meridian credit card").assertIsDisplayed()
+        tap("Save")
+        assertEquals(listOf(UnlistedAnswer("Summit", BankRef.Typed("Tidewater"))), a.unlisted)
     }
 
     @Test fun aCardOfAKnownBankIsNotAskedItsBank() {
         val a = ask(CardsPreviewStates.newCard)
-        lastRowIs(NOT_MY_CARD)
+        pinnedIs(NOT_MY_CARD)
         tap(NOT_MY_CARD)
         tap("Save")
         assertEquals(listOf(UnlistedAnswer(null, null)), a.unlisted)
@@ -281,18 +322,35 @@ class AddCardFlowTest {
     @Test fun noneOfTheseAsksNothingMore() {
         val a = ask(CardsPreviewStates.nowListed.nowListed!!.picker)
         compose.onNodeWithText("From Northwind").assertIsDisplayed()
-        lastRowIs(NOT_MY_CARD)
+        pinnedIs(NOT_MY_CARD)
         tap(NOT_MY_CARD)
         assertEquals(1, a.none)
         assertTrue(a.unlisted.isEmpty())
+    }
+
+    /** The card being asked about scrolls with the list at large text, so there is room to pick from it. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Real text sizes; the default measures every font as tiny.
+    @Test fun atLargeTextTheListKeepsRoomForItsCards() {
+        compose.setContent {
+            CardMaxxingTheme(reduceMotion = true) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    Box(Modifier.requiredSize(320.dp, 730.dp)) { MappingSheetContent(CardsPreviewStates.newCard, true, onConfirm = {}, onHide = {}) }
+                }
+            }
+        }
+        val first = CardsPreviewStates.newCard.mappingOptions.first { it.sameIssuer }
+        compose.onNodeWithText(first.name).assertIsDisplayed()
+        // Two rows' worth of list to scroll in.
+        compose.onNode(hasScrollToNodeAction()).assertHeightIsAtLeast(200.dp)
+        compose.onNodeWithText("My card isn't listed").assertIsDisplayed()
     }
 
     @Test fun aSearchThatFindsNothingStillEndsInMyCardIsntListed() {
         compose.setContent {
             CardMaxxingTheme(reduceMotion = true) { MappingSheetContent(CardsPreviewStates.newCard, true, onConfirm = {}, onHide = {}, initialQuery = "zzzz") }
         }
-        compose.onNodeWithText("We couldn't find “zzzz”. Try the bank's name, or fewer letters.").assertIsDisplayed()
-        lastRowIs(NOT_MY_CARD)
+        compose.onNodeWithText("We couldn't find “zzzz”. Try fewer letters, or add your card below.").assertIsDisplayed()
+        pinnedIs(NOT_MY_CARD)
     }
 
     /** Several contents in one test, each from a clean slate. */

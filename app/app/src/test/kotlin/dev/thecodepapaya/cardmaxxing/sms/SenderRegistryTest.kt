@@ -22,8 +22,9 @@ class SenderRegistryTest {
     private var templateLoads = 0
     private val stored = object : LearnedSenders {
         val keys = LinkedHashSet<String>()
+        val forgotten = LinkedHashSet<String>()
         var fail = false
-        override suspend fun keys(): Set<String> = if (fail) error("database closed") else keys.toSet()
+        override suspend fun keys(): Set<String> = if (fail) error("database closed") else keys - forgotten
         override suspend fun learn(key: String, seenAt: Instant): Boolean = if (fail) error("database closed") else keys.add(key)
     }
     private val catalogs = mutableListOf<List<Sender>>()
@@ -161,6 +162,34 @@ class SenderRegistryTest {
         val restarted = SenderRegistry({ null }, { null }, learnedStore = stored)
         restarted.refresh()
         assertEquals(setOf("LKSHOR"), restarted.knownKeys())
+    }
+
+    @Test
+    fun `a sender whose cards the user hid is unknown again until one is shown`() = runTest {
+        registry.refresh()
+        registry.learned.learn("LKSHOR", T0)
+        assertTrue(registry.isLearned("LKSHOR"))
+
+        stored.forgotten += "LKSHOR"
+        registry.refresh()
+        assertTrue(registry.filter.classify("JD-LKSHOR-S") is SenderVerdict.Unknown)
+        assertFalse(registry.isLearned("LKSHOR"))
+        // It writes again, twice even: the user's answer stands.
+        registry.learned.learn("LKSHOR", T0)
+        assertTrue(registry.filter.classify("JD-LKSHOR-S") is SenderVerdict.Unknown)
+
+        stored.forgotten.clear()
+        registry.refresh()
+        assertEquals(SenderStanding.LEARNED, known("JD-LKSHOR-S")?.standing)
+    }
+
+    @Test
+    fun `learned means the phone alone knows it`() = runTest {
+        stored.keys += listOf(SENDER_KEY, "TDWTRB", "LKSHOR")
+        templateKeys = setOf("TDWTRB")
+        version = 1
+        registry.refresh()
+        assertEquals(listOf(false, false, true, false), listOf(SENDER_KEY, "TDWTRB", "LKSHOR", "MRDNBK").map(registry::isLearned))
     }
 
     @Test

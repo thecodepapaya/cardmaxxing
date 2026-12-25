@@ -1,0 +1,388 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "footers",
+  "cases": [
+    {
+      "id": "footers-001-emi-offer",
+      "header": "JD-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 spent on credit card XX4321 at ACME STORE. Convert to EMI now.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-002-emi-offer",
+      "header": "AD-LKSHOR",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 spent on credit card XX4321 at ACME STORE. Convert to EMI now.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-003-emi-offer-figure",
+      "header": "BX-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 spent on credit card XX4321 at ACME STORE. Convert into EMIs of Rs.125 a month.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-004-emi-offer-figure",
+      "header": "TM-TDW-TRB-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 spent on credit card XX4321 at ACME STORE. Convert into EMIs of Rs.125 a month.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 240000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-005-points-earned",
+      "header": "VM-NWBANK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 spent on credit card XX9087 at ACME STORE. You have earned 50 points.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "9087",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-006-points-earned",
+      "header": "MRDNBK-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 spent on credit card XX9087 at ACME STORE. You have earned 50 points.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "9087",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-007-cashback-to-come",
+      "header": "MRDNBK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 spent on credit card XX4321 at ACME STORE. Rs.50 cashback will be credited.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-008-cashback-to-come",
+      "header": "VM-LKSHOR-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.125 spent on credit card XX4321 at ACME STORE. Rs.50 cashback will be credited.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 12500,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-009-bare-card",
+      "header": "ad-nwbank-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-010-bare-card",
+      "header": "TM-TDWTRB-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on card XX4321 at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-011-bare-card-limit",
+      "header": "JD-ZZTEST-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on card XX4321 at ACME STORE. Avl limit Rs.2,400.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "available_limit": 240000
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-012-bare-card-limit",
+      "header": "BX-TDW-TRB",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on card XX4321 at ACME STORE. Avl limit Rs.2,400.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "available_limit": 240000
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-013-bare-card-atm",
+      "header": "JD-MRDNBK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 withdrawn from ATM using card XX4321.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-014-bare-card-atm",
+      "header": "BX-TDWTRB-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 withdrawn from ATM using card XX4321.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -156,7 +156,7 @@ Examples: `AD-HDFCBK-S` → `HDFCBK`; `VM-ICICIT` → `ICICIT`; `jd-axisbk-t` �
 
 Until 2026-12-25 step 3 dropped only `-[STPG]` and step 4 did not exist; an engine built before that treats the two new examples as invalid, which only means no template applies there.
 
-A template applies to a message only if the normalised id is in its `senders`. Promotional (`-P`) senders normalise to the same id as transactional ones; templates reject promotional text by pattern, not by sender. The template engines ignore the category. The phone's sender filter, which runs before any template, uses it: a `P` message is dropped unread (phone-data-model.md 8.5).
+A template applies to a message only if the normalised id is in its `senders`. Promotional (`-P`) senders normalise to the same id as transactional ones; templates reject promotional text by pattern, not by sender. The template engines ignore the category. The phone's sender filter, which runs before any template, uses it: a `P` message is dropped unread, and so is one whose id has no letter or a run of 7 or more digits (phone-data-model.md 8.5).
 
 ### 5.2 Canonical text
 

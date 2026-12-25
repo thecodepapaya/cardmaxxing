@@ -9,6 +9,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.data.AppDatabase
 import dev.thecodepapaya.cardmaxxing.data.toEntity
 import dev.thecodepapaya.cardmaxxing.data.toModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -47,6 +51,14 @@ class InstrumentMerger(private val db: AppDatabase) {
     private val anchors = db.balanceAnchorDao()
     private val cycles = db.billingCycleEstimateDao()
 
+    private val merges = MutableStateFlow<Map<InstrumentId, InstrumentId>>(emptyMap())
+
+    /**
+     * The merges since the app started: the id that is gone to the id that was kept. Set just before the transaction
+     * commits, so a reader checks it against the stored instruments (UiSource.movedCards).
+     */
+    val merged: StateFlow<Map<InstrumentId, InstrumentId>> = merges.asStateFlow()
+
     /**
      * Gives instrument [id] the issuer key [issuerId]. A catalog issuer is never replaced by a local key.
      * Calling it again with the same arguments changes nothing.
@@ -65,6 +77,7 @@ class InstrumentMerger(private val db: AppDatabase) {
         val survivor = survivorOf(moving, there)
         val other = if (survivor.id == moving.id) there else moving
         absorb(survivor, other, issuerId)
+        merges.update { it + (other.id to survivor.id) }
         RekeyResult.Merged(survivor.id, other.id)
     }
 

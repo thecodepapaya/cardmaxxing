@@ -36,6 +36,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
 import dev.thecodepapaya.cardmaxxing.core.ports.StructuralExtractor
@@ -56,10 +57,13 @@ import kotlinx.coroutines.withContext
  * The parse order of phone-data-model.md 8.1 (D19), local first:
  *
  * 1. Sender admission (8.5, P34), from [SenderFilter.classify]. Rejected (a personal number, a promotional sender) ->
- *    Ignored, nothing stored, body never read. Known -> on, under the verdict's issuer key. Unknown (a business header
- *    in no directory) -> the [AdmissionGate] on the canonical text, in memory: fail -> Ignored(UNREGISTERED_SENDER),
- *    nothing stored, logged or counted; pass -> [LearnedSenders.learn], and the message goes on under the issuer key
- *    `sender:<KEY>`.
+ *    Ignored, nothing stored, body never read. Known -> on, under the verdict's issuer key; a LEARNED sender's message
+ *    first has to pass [AdmissionGate.admitsFromLearned], else Ignored(NOT_AN_EVENT), nothing stored. Unknown (a
+ *    business header in no directory) -> [AdmissionGate.admits] on the canonical text, in memory: fail ->
+ *    Ignored(UNREGISTERED_SENDER), nothing stored, logged or counted. Pass, and no other stored message of the sender
+ *    with another text passes too -> the message is stored PENDING and held: Ignored(SENDER_NOT_CONFIRMED), with no
+ *    card, no event, no model, no upload. Pass with such a message -> the sender is confirmed: [LearnedSenders.learn],
+ *    this message goes on under the issuer key `sender:<KEY>`, and then the held ones do.
  * 2. Templates (`NEW` for ON_ARRIVAL and BACKFILL, `REPARSE` for REPARSE) -> Parsed(TEMPLATE).
  * 3. Event detector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store the RawSms with status PENDING.
@@ -77,7 +81,8 @@ import kotlinx.coroutines.withContext
  * ParserVersion and parsedBy on the RawSms; template matches update the template's local state.
  *
  * Only [ScrubResult.scrubbedText] ever leaves the phone, and only through [TemplateBackend.requestTemplate], after
- * [UploadConsent] allowed it. Steps 1 to 6 send nothing. A learned sender is treated like any other from step 2 on.
+ * [UploadConsent] allowed it. Steps 1 to 6 send nothing. A learned sender is treated like any other from step 2 on, and
+ * nothing of its that fails the body test gets there.
  *
  * Step 1 is the same for a new message, a re-parse and a retry. A stored message whose sender is now Rejected, or
  * Unknown and not admitted by the gate, is reported as Ignored and left untouched.
@@ -97,9 +102,9 @@ import kotlinx.coroutines.withContext
  * @param senderLookup transitional, for a [SenderFilter] that has not moved to [SenderFilter.classify] and so reports
  *   every rejected sender as UNREGISTERED_SENDER: tells a promotional key from an unregistered one. Defaults to
  *   [senderFilter] when it implements [SenderLookup]. Goes with [SenderFilter.accept].
- * @param admissionGate the body test for an Unknown sender. Admission needs both this and [learnedSenders]; with
- *   either null an Unknown sender is ignored, as every unlisted sender was before P34.
- * @param learnedSenders where an admitted sender is remembered. A failure to remember is thrown, not swallowed: the
+ * @param admissionGate the body test for an Unknown sender and, more widely, for a LEARNED one. Admission needs both
+ *   this and [learnedSenders]; with either null an Unknown sender is ignored, as every unlisted sender was before P34.
+ * @param learnedSenders where a confirmed sender is remembered. A failure to remember is thrown, not swallowed: the
  *   message is not stored yet, and the caller tries it again.
  * @param structural step 5; null skips it.
  */
@@ -126,18 +131,15 @@ class DefaultParsePipeline(
 
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         // 1. Sender admission. Nothing is read from the store, and nothing written, for a sender that is not admitted.
-        val sender = when (val admission = admit(sms.senderHeader, sms.body, sms.receivedAt)) {
+        val sender = when (val admission = admit(sms.senderHeader, sms.body)) {
             is Admission.Refused -> return ParseOutcome.Ignored(admission.reason)
             is Admission.Admitted -> admission
         }
         val key = sender.key
         val id = RawSmsIds.of(key, sms.receivedAt, sms.body)
         val existing = store.find(id)
-        if (existing != null) {
-            if (mode != ParseMode.REPARSE) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
-            return run(existing, sender, mode, stored = true, openItem = store.reviewItem(id))
-        }
-        val raw = RawSms(
+        if (existing != null && mode != ParseMode.REPARSE) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+        val raw = existing ?: RawSms(
             id = id,
             senderHeader = sms.senderHeader,
             senderKey = key,
@@ -149,7 +151,39 @@ class DefaultParsePipeline(
             parserVersion = null,
             lastParsedAt = null,
         )
-        return run(raw, sender, mode, stored = false, openItem = null)
+        val held = if (sender.confirmed) emptyList() else {
+            // Asked before anything is kept, as step 3 does for every other message.
+            if (existing == null && !detector.detect(key, templateEngine.canonicalText(sms.body)).likelyEvent) {
+                return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+            }
+            confirm(raw) ?: run {
+                if (existing == null) store.insertPending(raw)
+                return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
+            }
+        }
+        val outcome = run(raw, sender, mode, stored = existing != null, openItem = if (existing != null) store.reviewItem(id) else null)
+        release(held, sender)
+        return outcome
+    }
+
+    /**
+     * Whether the sender of [raw], a message that passed the gate, is confirmed by another stored message of its own with
+     * another text that passes too (8.5): one message, however often it is repeated, never opens a card. When it is, the
+     * sender is remembered and the result is its messages that were held until now; null when it is not.
+     */
+    private suspend fun confirm(raw: RawSms): List<RawSms>? {
+        val gate = admissionGate ?: return null
+        val text = templateEngine.canonicalText(raw.body)
+        val others = store.fromSender(raw.senderKey).filter { it.id != raw.id }
+        if (others.none { other -> templateEngine.canonicalText(other.body).let { it != text && gate.admits(it) } }) return null
+        // Remembered before the message is stored, so that everything read has a known sender.
+        learnedSenders?.learn(raw.senderKey, raw.receivedAt)
+        return others.filter { it.status == ParseStatus.PENDING }
+    }
+
+    /** Messages held until their sender was confirmed, now read like an import's. One that fails stays PENDING for the batch. */
+    private suspend fun release(held: List<RawSms>, sender: Admission.Admitted) {
+        for (raw in held) attempt { run(raw, sender, ParseMode.BACKFILL, stored = true, openItem = store.reviewItem(raw.id)) }
     }
 
     /**
@@ -169,12 +203,20 @@ class DefaultParsePipeline(
             val raw = store.find(id) ?: continue
             val item = store.reviewItem(id)
             if (raw.status == ParseStatus.DISMISSED || raw.parsedBy == ParsedBy.MANUAL) continue
-            val sender = when (val admission = admit(raw.senderHeader, raw.body, raw.receivedAt)) {
+            val sender = when (val admission = admit(raw.senderHeader, raw.body)) {
                 is Admission.Refused -> {
                     out += ParseOutcome.Ignored(admission.reason)
                     continue
                 }
                 is Admission.Admitted -> admission
+            }
+            if (!sender.confirmed) {
+                val held = confirm(raw)
+                if (held == null) {
+                    out += ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
+                    continue
+                }
+                release(held.filter { it.id !in ids }, sender)
             }
             if (raw.status == ParseStatus.PARSED) {
                 val templates = templateRepository.templates()
@@ -203,42 +245,53 @@ class DefaultParsePipeline(
         // Read once: a "Not now" after this is seen by the save, which compares with the item this run started from.
         val item = store.reviewItem(id)
         if (mode == ParseMode.BACKFILL && RawSmsStore.declinedSince(item, readItem = null)) return null
-        val sender = when (val admission = admit(raw.senderHeader, raw.body, raw.receivedAt)) {
+        val sender = when (val admission = admit(raw.senderHeader, raw.body)) {
             is Admission.Refused -> return ParseOutcome.Ignored(admission.reason)
             is Admission.Admitted -> admission
         }
-        return run(raw, sender, mode, stored = true, openItem = item)
+        val held = if (sender.confirmed) emptyList() else confirm(raw) ?: return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
+        val outcome = run(raw, sender, mode, stored = true, openItem = item)
+        release(held, sender)
+        return outcome
     }
 
     // ---------------------------------------------------------------------------------------------- step 1
 
-    /** What step 1 decided. [Admitted.issuerKey]: a catalog issuer id, or `sender:<KEY>` for a template or learned sender. */
+    /**
+     * What step 1 decided from the header and, for a sender no catalog or template names, the text.
+     * [Admitted.issuerKey]: a catalog issuer id, or `sender:<KEY>`. [Admitted.confirmed] is false for a sender in no
+     * directory: the message passed the gate, and [confirm] still has to say whether the sender has shown enough.
+     */
     private sealed interface Admission {
-        class Admitted(val key: String, val issuerKey: String) : Admission
+        class Admitted(val key: String, val issuerKey: String, val confirmed: Boolean) : Admission
 
         class Refused(val reason: IgnoreReason) : Admission
     }
 
     /**
-     * Step 1 (8.5). The header alone decides for a Rejected or Known sender; [body] is read, in memory, only for an
-     * Unknown one. Nothing about a message that is refused is kept: not stored, not logged, not counted.
+     * Step 1 (8.5). The header alone decides for a Rejected sender and for one the catalog or a template names; [body] is
+     * read, in memory, for an Unknown one and for a LEARNED one. Nothing about a message that is refused is kept: not
+     * stored, not logged, not counted.
      */
-    private suspend fun admit(header: String, body: String, receivedAt: Instant): Admission {
+    private fun admit(header: String, body: String): Admission {
         // A header that does not normalise is a personal number or a short code; classify is not asked.
         val normalised = senderFilter.normalise(header) ?: return Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
         return when (val verdict = senderFilter.classify(header)) {
             is SenderVerdict.Rejected -> Admission.Refused(rejectionReason(normalised, verdict.reason))
-            is SenderVerdict.Known -> Admission.Admitted(verdict.key, verdict.issuerKey)
+            is SenderVerdict.Known -> {
+                val tested = verdict.standing == SenderStanding.LEARNED && admissionGate != null
+                if (tested && !admissionGate.admitsFromLearned(templateEngine.canonicalText(body))) {
+                    Admission.Refused(IgnoreReason.NOT_AN_EVENT)
+                } else {
+                    Admission.Admitted(verdict.key, verdict.issuerKey, confirmed = true)
+                }
+            }
             is SenderVerdict.Unknown -> {
                 val gate = admissionGate
-                val learned = learnedSenders
-                if (gate == null || learned == null || !gate.admits(templateEngine.canonicalText(body))) {
+                if (gate == null || learnedSenders == null || !gate.admits(templateEngine.canonicalText(body))) {
                     Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
                 } else {
-                    // Remembered before the message is stored, so a stored message always has a known sender. From the
-                    // directory's next rebuild the key is Known(LEARNED) and the gate is not asked again.
-                    learned.learn(verdict.key, receivedAt)
-                    Admission.Admitted(verdict.key, IssuerKeys.forSender(verdict.key))
+                    Admission.Admitted(verdict.key, IssuerKeys.forSender(verdict.key), confirmed = false)
                 }
             }
         }
@@ -335,12 +388,18 @@ class DefaultParsePipeline(
         when {
             known == null -> {
                 val fresh = TemplateLocalState(templateId = template.id, firstSeenAt = clock.instant(), lastMatchedAt = null)
-                templateRepository.saveDirect(template, fresh.afterMatch(raw.receivedAt))
+                templateRepository.saveDirect(template, fresh.afterMatch(raw.receivedAt), raw.senderKey)
             }
             // Spec 8.1 stores the template as returned: a newer version replaces the stored one, so a later reparse
             // runs the version this message was parsed with. firstSeenAt is kept (it is set once).
             template.version > known.template.version ->
-                templateRepository.saveDirect(template, known.state.afterMatch(raw.receivedAt))
+                templateRepository.saveDirect(template, known.state.afterMatch(raw.receivedAt), raw.senderKey)
+            // The server names an unverified sender only in the answer, for a template the phone may already have
+            // without it: kept, or the sender's next message would be asked about again.
+            raw.senderKey !in known.template.senders -> {
+                val widened = known.template.copy(senders = known.template.senders + raw.senderKey)
+                templateRepository.saveDirect(widened, known.state.afterMatch(raw.receivedAt), raw.senderKey)
+            }
             else -> recordMatch(known.state, raw.receivedAt)
         }
         return finish(raw, sender, tested, ParsedBy.BACKEND_TEMPLATE, template.id, openItem)
@@ -489,9 +548,11 @@ class DefaultParsePipeline(
     companion object {
         /**
          * Bump when the behaviour of this pipeline or the template engine changes (ParserVersion.pipeline).
-         * 2: the structural extractor and the negative rules (P34, P35). Stored messages are not re-parsed for that alone.
+         * 2: the structural extractor and the negative rules (P34, P35). 3: payments told from the other party's side,
+         * footers beside a payment, a bare "card" (P41). Parsed messages are not re-parsed for that alone; what waits in
+         * review is offered to the new version once (SmsBacklogProcessor).
          */
-        const val PIPELINE_VERSION: Int = 2
+        const val PIPELINE_VERSION: Int = 3
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

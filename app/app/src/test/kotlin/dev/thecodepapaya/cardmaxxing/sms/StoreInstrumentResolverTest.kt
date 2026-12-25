@@ -169,7 +169,7 @@ class StoreInstrumentResolverTest {
     }
 
     @Test
-    fun `a message from a listed bank joins a soft card, which takes that bank and keeps its id`() = runTest {
+    fun `a message from a listed bank joins a card whose bank is not known, which takes that bank and keeps its id`() = runTest {
         val typed = byHand("user:tidewater")
         val joined = resolver.resolve(ISSUER, templated, T0, RawSmsId("a"))!!
         assertEquals(typed.id, joined.id)
@@ -200,7 +200,7 @@ class StoreInstrumentResolverTest {
         assertEquals(ISSUER, made.issuerId)
         assertEquals(2, store.items.size)
 
-        // Added by hand under a listed bank but with messages already: no longer soft.
+        // Nor is one added by hand under a listed bank.
         val hand = byHand("thirdbank", last4 = "9087")
         store.messages[hand.id] = 1
         resolver.resolve(ISSUER, extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "9087")), T0, RawSmsId("b"))
@@ -227,23 +227,52 @@ class StoreInstrumentResolverTest {
     }
 
     @Test
-    fun `hidden cards and bank accounts of other kinds are never joined`() = runTest {
-        byHand("user:tidewater").let { store.items[it.id.value] = it.copy(archived = true) }
-        card("482", InstrumentKind.BANK_ACCOUNT, "user:tidewater").copy(discoveredFrom = null).also { store.items[it.id.value] = it }
+    fun `a bank account is never joined by a card's message`() = runTest {
+        card("4821", InstrumentKind.BANK_ACCOUNT, "user:tidewater").copy(discoveredFrom = null).also { store.items[it.id.value] = it }
         val made = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
         assertEquals(local, made.issuerId)
-        assertEquals(3, store.items.size)
+        assertEquals(2, store.items.size)
+    }
+
+    @Test
+    fun `a hidden card takes the messages of its bank's other sender and stays hidden`() = runTest {
+        val hidden = card("4821", issuer = "sender:TDWBNK").copy(archived = true)
+        store.items[hidden.id.value] = hidden
+        val found = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
+        assertEquals(hidden.id, found.id)
+        assertTrue(found.archived)
+
+        // A listed bank names itself: it is still the same card, and still hidden.
+        val named = resolver.resolve(ISSUER, extraction(), T0, RawSmsId("b"))!!
+        assertEquals(hidden.id to ISSUER, named.id to named.issuerId)
+        assertTrue(named.archived)
+        assertEquals(1, store.items.size)
+
+        // One that is not hidden comes first.
+        val visible = byHand("user:tidewater")
+        assertEquals(visible.id, resolver.resolve("sender:LKSHOR", extraction(), T0, RawSmsId("c"))!!.id)
+    }
+
+    @Test
+    fun `a listed bank's message never takes over another listed bank's card, not even one added by hand`() = runTest {
+        val other = byHand("lakeshore").copy(productId = "lakeshore-summit").also { store.items[it.id.value] = it }
+        val made = resolver.resolve(ISSUER, extraction(), T0, RawSmsId("a"))!!
+        assertEquals(ISSUER to null, made.issuerId to made.productId)
+        assertEquals(other, store.items[other.id.value])
+        assertEquals(2, store.items.size)
     }
 
     @Test
     fun `a new card gets the next free id when one that moved to another bank still has it`() = runTest {
-        // Found under the sender key, then moved to the listed bank by a catalog: the id stays.
-        val moved = card("4821", issuer = local).copy(issuerId = ISSUER, archived = true)
+        // Found under the sender key, then moved to the listed bank by a catalog: the id stays. With another bank's card
+        // of the same digits there, the sender's next one could be either, so it is a new card.
+        val moved = card("4821", issuer = local).copy(issuerId = ISSUER)
         store.items[moved.id.value] = moved
+        card("4821", issuer = "lakeshore").let { store.items[it.id.value] = it }
         val made = resolver.resolve(local, extraction(), T0, RawSmsId("a"))!!
         assertEquals(InstrumentId("cc:sender:TDWTRB:4821#2"), made.id)
         assertEquals(made, resolver.resolve(local, extraction(), T0, RawSmsId("b")))
-        assertEquals(2, store.items.size)
+        assertEquals(3, store.items.size)
     }
 
     @Test

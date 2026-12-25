@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
@@ -30,6 +31,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.FakeConsent
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.FakeLearnedSenders
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.FakeRawStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.FakeTemplateRepository
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
@@ -192,9 +194,15 @@ class GenericFixturesTest {
 
     private class CountingGate(private val real: AdmissionGate) : AdmissionGate {
         val shown = mutableListOf<String>()
+        val shownFromLearned = mutableListOf<String>()
         override fun admits(canonicalText: String): Boolean {
             shown += canonicalText
             return real.admits(canonicalText)
+        }
+
+        override fun admitsFromLearned(canonicalText: String): Boolean {
+            shownFromLearned += canonicalText
+            return real.admitsFromLearned(canonicalText)
         }
     }
 
@@ -209,6 +217,20 @@ class GenericFixturesTest {
     /** One phone: the real pipeline over in-memory stores, with the directory the case asks for. */
     private inner class Phone(standing: String, key: String?) {
         val store = FakeRawStore()
+
+        /**
+         * README: a sender in no directory has another message that passes the gate stored, already read, so the case's
+         * own message confirms it (8.5, "Confirming a new sender").
+         */
+        private val prior: RawSms? = if (standing != "none" || key == null) null else {
+            val at = Instant.parse("2026-01-02T00:00:00Z")
+            RawSms(
+                RawSmsIds.of(key, at, CONFIRMING), key, key, at, CONFIRMING, ParseStatus.PARSED, ParsedBy.STRUCTURAL, null, null, null,
+            ).also { store.raws[it.id] = it }
+        }
+
+        /** The messages the test sent that are stored. */
+        val kept: List<RawSms> get() = store.raws.values.filter { it.id != prior?.id }
         val learned = FakeLearnedSenders()
         val resolver = RecordingResolver()
         val backend = FakeBackend()
@@ -242,7 +264,7 @@ class GenericFixturesTest {
 
         /** Nothing of the message is on the phone, and nothing left it. */
         fun keptNothing(): Boolean =
-            store.raws.isEmpty() && store.reviews.isEmpty() && store.events.isEmpty() && store.pendingInserts.isEmpty() &&
+            kept.isEmpty() && store.reviews.isEmpty() && store.events.isEmpty() && store.pendingInserts.isEmpty() &&
                 resolver.asked.isEmpty() && backend.requests.isEmpty() && consent.previews.isEmpty()
     }
 
@@ -256,9 +278,9 @@ class GenericFixturesTest {
 
     @Test
     fun `the matrix is the one G1 generated`() {
-        assertEquals(662, cases.size)
+        assertEquals(733, cases.size)
         assertEquals(
-            setOf("amounts", "bills", "declined-types", "endings", "headers", "negatives", "transactions", "unanswerable"),
+            setOf("amounts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "other-side", "transactions", "unanswerable"),
             cases.map { it.group }.toSet(),
         )
         assertEquals(cases.size, cases.map { it.id }.toSet().size, "ids are unique")
@@ -307,7 +329,8 @@ class GenericFixturesTest {
     @Test
     fun `likely_event - the detector answers as expected wherever it is reached`() {
         val wrong = cases.mapNotNull { c ->
-            val reached = c.verdict == "known" || (c.verdict == "unknown" && c.admitted == true)
+            val tested = c.directory != "learned" || gate.admitsFromLearned(engine.canonicalText(c.body))
+            val reached = c.verdict == "known" && tested || (c.verdict == "unknown" && c.admitted == true)
             val got = reached && detector.detect(c.expectedHeader!!.key, engine.canonicalText(c.body)).likelyEvent
             if (got == c.likelyEvent) null else "${c.id}: want ${c.likelyEvent} got $got (reached=$reached)\n  body: ${c.body}"
         }
@@ -321,12 +344,12 @@ class GenericFixturesTest {
             val phone = c.phone()
             val out = phone.receive(c.header, c.body, c.receivedAt)
             val problems = buildList {
-                if (phone.store.raws.isNotEmpty() != c.stored) add("stored=${phone.store.raws.isNotEmpty()}")
+                if (phone.kept.isNotEmpty() != c.stored) add("stored=${phone.kept.isNotEmpty()}")
                 val learns = c.verdict == "unknown" && c.admitted == true
                 if (phone.learned.known != (if (learns) setOf(c.expectedHeader!!.key) else emptySet())) add("learned=${phone.learned.known}")
                 if (phone.backend.requests.isNotEmpty()) add("uploaded")
                 if (c.stored) {
-                    val raw = phone.store.raws.values.single()
+                    val raw = phone.kept.single()
                     if (raw.senderKey != c.expectedHeader!!.key || raw.body != c.body || raw.senderHeader != c.header) add("stored another message")
                     when {
                         c.structural != null && (out !is ParseOutcome.Parsed || out.by != ParsedBy.STRUCTURAL || out.templateId != null) -> add("not a structural parse: $out")
@@ -445,9 +468,11 @@ class GenericFixturesTest {
     @Test
     fun `property 3 - a negative never yields an event, in any mode and wherever its key is known`() {
         val negatives = cases.filter { it.group == "negatives" }
-        assertEquals(89, negatives.size)
+        assertEquals(92, negatives.size)
         val wrong = negatives.flatMap { c ->
-            listOf("listed", "template", "learned", "none").flatMap { standing ->
+            // "Not you? Call 90000 00001" refuses a sender nobody knows; a bank already known may write it.
+            val standings = if (c.callsToAction()) listOf("none") else listOf("listed", "template", "learned", "none")
+            standings.flatMap { standing ->
                 listOf(ParseMode.ON_ARRIVAL, ParseMode.BACKFILL).mapNotNull { mode ->
                     val phone = Phone(standing, c.expectedHeader?.key)
                     val out = phone.receive(c.header, c.body, c.receivedAt, mode)
@@ -460,6 +485,8 @@ class GenericFixturesTest {
         }
         failures(wrong, negatives.size * 8, "negative")
     }
+
+    private fun Case.callsToAction() = id.contains("call-a-mobile") || id.contains("follow-a-link")
 
     /** Every way an operator may write the header of [key] that is neither promotional nor a government notice. */
     private fun headerVariants(key: String): List<String> {
@@ -480,7 +507,7 @@ class GenericFixturesTest {
 
     /** What a phone ends with, without the header as it was written. */
     private fun result(phone: Phone, out: ParseOutcome): String {
-        val raws = phone.store.raws.values.map { it.copy(senderHeader = "") }
+        val raws = phone.kept.map { it.copy(senderHeader = "") }
         return "$out | $raws | ${phone.store.events} | ${phone.store.reviews} | ${phone.learned.known} | ${phone.resolver.asked}"
     }
 
@@ -529,6 +556,7 @@ class GenericFixturesTest {
 
     private companion object {
         const val ISSUER = "generic-listed-bank"
+        const val CONFIRMING = "Rs.77 spent on credit card XX4321 at BLUE KETTLE CAFE."
 
         val NO_CATEGORIES = object : MerchantNormaliser {
             override fun key(merchant: String?): String? = merchant?.lowercase()

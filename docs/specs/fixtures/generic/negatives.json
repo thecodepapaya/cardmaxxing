@@ -1573,7 +1573,61 @@
       }
     },
     {
-      "id": "negatives-088-personal-ten-digit-number",
+      "id": "negatives-088-call-a-mobile",
+      "header": "BX-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Dear customer, your a/c XX5566 debited Rs.2,400. If not you call 9000000001 immediately.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-089-call-a-mobile-plus-91",
+      "header": "AD-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 spent on credit card XX4321. Not you? Contact +91 9000000001.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-090-follow-a-link",
+      "header": "VM-MRDNBK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.2,400 debited from A/c XX5566. Not you? Visit www.example.com/block now.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-091-personal-ten-digit-number",
       "header": "9000000001",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
@@ -1591,7 +1645,7 @@
       }
     },
     {
-      "id": "negatives-089-personal-plus-91-number",
+      "id": "negatives-092-personal-plus-91-number",
       "header": "+919000000002",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",

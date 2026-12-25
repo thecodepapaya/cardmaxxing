@@ -62,7 +62,7 @@ class ListedBanksPropertyTest {
         phone.import(world.messages)
 
         // A listed sender is known from the start: nothing has to be learned, and no bill waits for a transaction.
-        val kept = world.keptOnImport(known = world.keys)
+        val kept = world.keptOnImport(listed = world.keys)
         assertEquals(world.messages.filter { it.effect != null && it.key != null }, kept)
         ok(phone.ledgerProblems(world, kept, Filing.BY_LISTED_BANK, expectLearned = emptySet()), "what the import left")
         val screens = phone.screens()
@@ -87,7 +87,7 @@ class ListedBanksPropertyTest {
         val world = l.world
         val phone = phone()
         phone.install(400, l.generated)
-        val kept = world.keptOnArrival(known = world.keys)
+        val kept = world.keptOnArrival(listed = world.keys)
         val keptSet = kept.toSet()
 
         val wrong = world.messages.mapNotNull { m ->
@@ -96,7 +96,7 @@ class ListedBanksPropertyTest {
         }
 
         ok(wrong, "each arrival")
-        assertEquals(world.keptOnImport(known = world.keys), kept)
+        assertEquals(world.keptOnImport(listed = world.keys), kept)
         ok(phone.ledgerProblems(world, kept, Filing.BY_LISTED_BANK, expectLearned = emptySet()), "what the arrivals left")
         ok(screenProblems(phone.screens(), world, kept), "what the screens say")
     }
@@ -108,7 +108,7 @@ class ListedBanksPropertyTest {
         val phone = phone()
         val catalog = phone.install(400, l.generated)
         phone.import(world.messages)
-        val kept = world.keptOnImport(known = world.keys)
+        val kept = world.keptOnImport(listed = world.keys)
 
         // "This is my card" for every card: the first card the list has for its bank and kind.
         val chosen = world.cards.filter { it.kind != InstrumentKind.BANK_ACCOUNT }.mapNotNull { card ->
@@ -151,7 +151,7 @@ class ListedBanksPropertyTest {
         val mine = first.associateWith { (phone.ui.addCard(AddCardSpec.Listed(productOf(it).id, it.digits)) as AddCardResult.Added).id }
 
         phone.import(world.messages)
-        val kept = world.keptOnImport(known = world.keys)
+        val kept = world.keptOnImport(listed = world.keys)
         val results = later.associateWith { phone.ui.addCard(AddCardSpec.Listed(productOf(it).id, it.digits)) }
 
         val instruments = phone.data.instruments.getAll()

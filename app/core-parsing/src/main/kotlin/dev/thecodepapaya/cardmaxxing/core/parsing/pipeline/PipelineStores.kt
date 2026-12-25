@@ -29,6 +29,9 @@ interface RawSmsStore {
      */
     suspend fun insertPending(sms: RawSms)
 
+    /** Every stored message of one sender key, oldest first: what confirms a new sender (8.5). */
+    suspend fun fromSender(senderKey: String): List<RawSms>
+
     /** The review item for a message, resolved or not; null if it was never queued. */
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
 
@@ -88,6 +91,8 @@ interface TemplateRepository {
     /**
      * D55: store a template the backend wrote for this phone, as returned, with its local state: fresh for a new id,
      * the existing state (same firstSeenAt) when a newer version of a known id replaces the stored one.
+     * [askedBy] is the sender key it was asked for. The server may name that sender in the answer only, so it stays
+     * with the template through later syncs until a synced version names it (8.1).
      */
-    suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState)
+    suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState, askedBy: String)
 }

@@ -47,20 +47,27 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     /** Not listed: the typed name, an expected bill with the user's pay-by date, the typed limit, one line for benefits. */
     @Test fun unlisted() = shot("unlisted", 1500, any.unlisted)
 
+    /** Nothing spent: no expected bill, no ₹0 and no date for one. */
+    @Test fun unlistedNothingSpent() {
+        shot("unlisted_nothing_spent", 1200, any.unlistedNothingSpent)
+        composeRule.onAllNodesWithText("Expected bill", substring = true).assertCountEquals(0)
+    }
+
     /** Not listed, bank not on the list, no pay-by day: the expected bill has no date. */
     @Test fun unlistedNoPayBy() = shot("unlisted_no_pay_by", 1400, any.unlistedNoPayBy)
 
-    /** Found in messages from a sender with no bank on the list: "From TDWTRB messages" and the prompt. */
+    /** Found in messages from a sender with no bank on the list: "Found in your messages" and the prompt. */
     @Test fun unknownBank() = shot("unknown_bank", 1000, any.fromMessages)
 
     /** A bank and a card the user typed. */
     @Test fun typedBank() = shot("typed_bank", 1100, any.typedBank)
 
-    /** No list of cards on the phone yet: one message, to connect. The question waits for the list. */
+    /** No list of cards on the phone yet: the card can still be given its bank and name, and that is the only notice. */
     @Test fun unknownBankNoList() {
         shot("unknown_bank_no_list", 1000, any.fromMessagesNoList)
-        composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Which card is this?").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Connect to the internet to see your cards' benefits.").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Which card is this?").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Add its bank and name.").assertCountEquals(1)
     }
 
     @Test fun typedBankNoList() = shot("typed_bank_no_list", 1000, any.typedBankNoList)

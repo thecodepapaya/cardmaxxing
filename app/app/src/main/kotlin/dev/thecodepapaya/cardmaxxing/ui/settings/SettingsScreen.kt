@@ -4,8 +4,6 @@ import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.Settings as AndroidSettings
 import androidx.compose.foundation.background
@@ -69,6 +67,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.theme.ThemeController
 import dev.thecodepapaya.cardmaxxing.theme.ThemeMode
+import dev.thecodepapaya.cardmaxxing.ui.common.isOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.ActionRow
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedReveal
 import dev.thecodepapaya.cardmaxxing.ui.design.CardGlyph
@@ -182,13 +181,6 @@ private fun Context.tryStart(intent: Intent): Boolean = try {
 } catch (_: SecurityException) {
     false
 }
-
-/** False only when the phone says there is no internet connection; true when it cannot tell. */
-private fun Context.isOnline(): Boolean = runCatching {
-    val connectivity = getSystemService(ConnectivityManager::class.java)
-    connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-}.getOrDefault(true)
 
 /** Time for a finished check's error, if any, to reach the screen before the result is announced. */
 private const val SyncResultSettleMillis = 150L

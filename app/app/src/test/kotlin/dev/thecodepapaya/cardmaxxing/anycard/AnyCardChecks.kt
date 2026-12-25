@@ -39,7 +39,7 @@ fun List<Instrument>.withDigitsOf(card: GenCard): List<Instrument> = filter { it
 
 /**
  * What [kept] must have left in the database, and nothing else: every message stored once under its sender key and
- * read by the structural rules, one card per ending filed as [filing] says, every spend, refund, payment, bill, due
+ * read by the structural rules (or, held for want of a second message from its sender, not read), one card per ending filed as [filing] says, every spend, refund, payment, bill, due
  * date and balance on its own card, nothing from any other message, and nothing sent anywhere.
  */
 suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>, filing: Filing, expectLearned: Set<String>? = null): List<String> {
@@ -49,7 +49,8 @@ suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>,
     val events = data.events.getAll()
 
     // Messages: exactly the kept ones.
-    val wantRaw = kept.associateBy { Triple(it.header, it.body, it.at) }
+    val held = (kept as? Kept)?.held.orEmpty()
+    val wantRaw = (kept + held).associateBy { Triple(it.header, it.body, it.at) }
     val gotRaw = raws.associateBy { Triple(it.senderHeader, it.body, it.receivedAt) }
     (wantRaw.keys - gotRaw.keys).forEach { problems += "not stored (${wantRaw.getValue(it).what}): ${it.first} | ${it.second}" }
     (gotRaw.keys - wantRaw.keys).forEach { k ->
@@ -60,6 +61,10 @@ suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>,
         val raw = gotRaw[k] ?: continue
         if (raw.senderKey != m.key) problems += "stored under key ${raw.senderKey}, not ${m.key}: ${m.body}"
         val derived = events.filter { (it.source as? EventSource.Sms)?.rawSmsId == raw.id }
+        if (m in held) {
+            if (raw.status != ParseStatus.PENDING || derived.isNotEmpty()) problems += "a held ${m.what} was used (${raw.status}): ${m.body}"
+            continue
+        }
         if (m.effect == Effect.KeptUnread) {
             if (raw.status == ParseStatus.PARSED || derived.isNotEmpty()) problems += "a ${m.what} was read as ${derived.map { it::class.simpleName }}: ${m.body}"
             continue
@@ -127,12 +132,12 @@ suspend fun AnyCardPhone.ledgerProblems(world: GenWorld, kept: List<GenMessage>,
     return problems
 }
 
-/** Net spend of [kept] this month in [WORLD_TODAY]'s month, as Home's hero states it. */
-fun spentThisMonth(kept: List<GenMessage>): Paise {
+/** Net spend of [kept] this month in [WORLD_TODAY]'s month, as Home's hero states it, with the senders in [listed] on the list of cards. */
+fun spentThisMonth(kept: List<GenMessage>, listed: Set<String> = emptySet()): Paise {
     val month = WORLD_TODAY.withDayOfMonth(1)
-    fun inMonth(m: GenMessage) = m.at.indiaDate().let { !it.isBefore(month) && !it.isAfter(WORLD_TODAY) }
-    val gross = kept.filter(::inMonth).sumOf { (it.effect as? Effect.Spend)?.amount?.value ?: 0L }
-    val refunds = kept.filter(::inMonth).sumOf { (it.effect as? Effect.Refund)?.amount?.value ?: 0L }
+    val counted = counted(kept, listed).filter { m -> m.at.indiaDate().let { !it.isBefore(month) && !it.isAfter(WORLD_TODAY) } }
+    val gross = counted.sumOf { (it.effect as? Effect.Spend)?.amount?.value ?: 0L }
+    val refunds = counted.sumOf { (it.effect as? Effect.Refund)?.amount?.value ?: 0L }
     return Paise((gross - refunds).coerceAtLeast(0))
 }
 
@@ -176,7 +181,7 @@ private val NULL_WORD = Regex("\\bnull\\b")
 
 /**
  * What no screen may show, whatever the bank: "Unknown", a stored issuer key (`sender:…`, `user:…`), the word "null",
- * or a sender key standing where a name belongs. A sender key is shown in one sentence only, "From KEY messages".
+ * or a sender key: a code, never shown.
  */
 fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
     val problems = mutableListOf<String>()
@@ -189,7 +194,7 @@ fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
         if ("sender:" in text || "user:" in text) problems += "$at shows a stored key: \"$text\""
         if (NULL_WORD.containsMatchIn(text)) problems += "$at says \"$text\""
         for (key in senderKeys) {
-            if (Regex("(?<![A-Za-z0-9])${Regex.escape(key)}(?![A-Za-z0-9])").containsMatchIn(text) && Format.fromSender(key) !in text) {
+            if (Regex("(?<![A-Za-z0-9])${Regex.escape(key)}(?![A-Za-z0-9])").containsMatchIn(text)) {
                 problems += "$at shows the sender key $key as a name: \"$text\""
             }
         }
@@ -212,7 +217,7 @@ fun namingProblems(screens: Screens, senderKeys: Set<String>): List<String> {
 fun screenProblems(screens: Screens, world: GenWorld, kept: List<GenMessage>): List<String> {
     val problems = mutableListOf<String>()
     val active = screens.instruments.filterNot { it.archived }
-    val wantSpent = Format.money(spentThisMonth(kept))
+    val wantSpent = Format.money(spentThisMonth(kept, listed = screens.catalog?.senders.orEmpty().mapTo(HashSet()) { it.key }))
     if (screens.home.spent?.amount != wantSpent) problems += "Home says ${screens.home.spent?.amount} spent this month, the messages add up to $wantSpent"
     if (screens.home.loading || screens.home.error != null) problems += "Home did not load: ${screens.home.error}"
     if (screens.cards.loading || screens.cards.error) problems += "Cards did not load"

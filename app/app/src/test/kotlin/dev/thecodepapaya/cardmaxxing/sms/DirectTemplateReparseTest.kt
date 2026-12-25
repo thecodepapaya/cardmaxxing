@@ -106,7 +106,7 @@ class DirectTemplateReparseTest {
         // A hook that throws leaves the stored template and the parsed message in place.
         val failing = DirectTemplateReparseTrigger(templates) { error("WorkManager unavailable") }
         val t: SmsTemplate = generatedTemplate()
-        failing.saveDirect(t, dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState(t.id, T0, T0))
+        failing.saveDirect(t, dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState(t.id, T0, T0), "ZZTEST")
         assertEquals(t, templates.stored.getValue(t.id).template)
     }
 }

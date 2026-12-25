@@ -3,26 +3,70 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 
 /**
- * The body test for a business header in no directory (phone-data-model.md 8.5). It decides from the structure every
- * bank's alert has and holds no bank, card or merchant name. A message passes when it has all of:
+ * The body tests for a sender the catalog and the templates do not name (phone-data-model.md 8.5). They decide from
+ * the structure every bank's alert has and hold no bank, card or merchant name.
+ *
+ * [admits], for a sender in no directory: the message has all of
  *
  * 1. a rupee figure;
  * 2. a completed-transaction verb;
- * 3. a masked instrument tail, with a card or account word in the message;
+ * 3. the masked tail of a card or account, with a card or account word in the message, that is not a wallet's, a
+ *    policy's, a loan's and so on ([PaymentSide.isOfHolding]);
  *
  * and none of: a one-time code being delivered, promotional wording (which always fails here, even beside a real
- * payment), a payment that failed, a payment that has not happened yet ([NegativeRules]).
+ * payment), a payment that failed, a payment that has not happened yet ([NegativeRules]), a payment told from the
+ * other party's side ([PaymentSide]), a call to a mobile number or to a link ([Lexicon.callsToAction]).
+ *
+ * [admitsFromLearned], for a sender the phone learned: the same without the last one, or a bill or balance message: a
+ * statement, a due date or a labelled balance, with a figure or a date and the masked tail, or "credit card" where a
+ * bill names no number. A learned sender may be a shop, so every one of its messages is tested.
  *
  * The text is tested in memory and nothing about it is kept; the caller drops a message that fails. Pure.
  */
 class StructuralAdmissionGate : AdmissionGate {
     override fun admits(canonicalText: String): Boolean {
         val t = Lexicon.fold(canonicalText)
+        return isTransaction(t) && !Lexicon.callsToAction(t)
+    }
+
+    override fun admitsFromLearned(canonicalText: String): Boolean {
+        val t = Lexicon.fold(canonicalText)
+        return isTransaction(t) || isBill(t)
+    }
+
+    private fun isTransaction(t: String): Boolean {
         if (t.isBlank()) return false
-        if (Lexicon.money(t).isEmpty()) return false
+        val money = Lexicon.money(t)
+        if (money.isEmpty()) return false
         if (!Lexicon.hasCompletedVerb(t)) return false
-        if (Lexicon.maskedTails(t).isEmpty()) return false
+        if (!hasBankTail(t)) return false
         if (Lexicon.deliversOtp(t) || Lexicon.hasPromotionalWording(t)) return false
-        return NegativeRules.check(t) == NegativeRules.Verdict.NONE
+        if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return false
+        return Lexicon.sentences(t).none { s ->
+            // "Recharge of Rs 125 done. Payment received using credit card XX4321." has its figure in the other sentence.
+            PaymentSide.isOtherParty(t, s) || (money.any { it.range.first in s } && PaymentSide.creditsHolding(t, s))
+        }
+    }
+
+    private fun isBill(t: String): Boolean {
+        if (t.isBlank()) return false
+        if (Lexicon.deliversOtp(t) || Lexicon.hasPromotionalWording(t)) return false
+        if (NegativeRules.check(t) == NegativeRules.Verdict.FAILED) return false
+        if (PaymentSide.mentionsHolding(t)) return false
+        val money = Lexicon.money(t)
+        // A sentence that moves money makes it a transaction, which has its own test.
+        if (Lexicon.sentences(t).any { s -> money.any { it.range.first in s } && Lexicon.hasCompletedVerb(t.substring(s)) }) return false
+        val labels = Lexicon.labels(t)
+        val names = hasBankTail(t)
+        val bill = DUE.containsMatchIn(t) || labels.any { it.label == Lexicon.Label.TOTAL_DUE || it.label == Lexicon.Label.MINIMUM_DUE }
+        if (bill) return names || (Lexicon.maskedTails(t).isEmpty() && CREDIT_CARD.containsMatchIn(t))
+        return names && money.isNotEmpty() && labels.isNotEmpty()
+    }
+
+    private fun hasBankTail(t: String): Boolean = Lexicon.maskedTails(t).any { !PaymentSide.isOfHolding(t, it) }
+
+    private companion object {
+        val DUE = Regex("""\b(?:due on|due by|pay by|due date)\b""")
+        val CREDIT_CARD = Regex("""\bcredit ?cards?\b""")
     }
 }

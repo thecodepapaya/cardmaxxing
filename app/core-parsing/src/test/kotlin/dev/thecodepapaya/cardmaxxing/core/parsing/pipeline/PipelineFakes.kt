@@ -115,7 +115,7 @@ class FakeTemplateRepository(initial: List<StoredTemplate> = emptyList(), var se
         stored[state.templateId] = t.copy(state = state)
     }
 
-    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState) {
+    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState, askedBy: String) {
         direct += template
         stored[template.id] = StoredTemplate(template, state)
     }
@@ -128,6 +128,7 @@ class FakeRawStore : RawSmsStore {
     val pendingInserts = mutableListOf<RawSmsId>()
 
     override suspend fun find(id: RawSmsId): RawSms? = raws[id]
+    override suspend fun fromSender(senderKey: String): List<RawSms> = raws.values.filter { it.senderKey == senderKey }.sortedBy { it.receivedAt }
     override suspend fun insertPending(sms: RawSms) {
         pendingInserts += sms.id
         raws[sms.id] = sms
@@ -270,9 +271,14 @@ class FakeDirectory(
     }
 }
 
-/** Admits what [admits] says; records every text it was shown. */
-class FakeGate(var admits: (String) -> Boolean = { true }) : AdmissionGate {
+/** Admits what [admits] says, and from a learned sender what [fromLearned] says; records every text it was shown for each. */
+class FakeGate(var admits: (String) -> Boolean = { true }, var fromLearned: (String) -> Boolean = { true }) : AdmissionGate {
     val seen = mutableListOf<String>()
+    val seenFromLearned = mutableListOf<String>()
+    override fun admitsFromLearned(canonicalText: String): Boolean {
+        seenFromLearned += canonicalText
+        return fromLearned.invoke(canonicalText)
+    }
     override fun admits(canonicalText: String): Boolean {
         seen += canonicalText
         return admits.invoke(canonicalText)

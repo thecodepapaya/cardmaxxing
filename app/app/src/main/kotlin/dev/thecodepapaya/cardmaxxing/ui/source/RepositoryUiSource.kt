@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.source
 
+import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitUsageLogged
@@ -13,13 +14,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
-import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
-import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
-import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
-import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
@@ -28,7 +25,6 @@ import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.BillingCycleEstimator
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
-import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
@@ -92,13 +88,13 @@ interface UiHooks {
     suspend fun refreshDerivedViews() {}
 }
 
-/** Events after deduplication, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
+/** The events that count, plus the balance readings the removed duplicates carried (phone-data-model 8.2). */
 internal data class DedupedLedger(val counted: List<Event>, val forBalances: List<Event>)
 
 /**
  * [UiSource] over the app's storage ([UiStore], normally [RepositoryUiStore]) and the pure core ports. Derived views
- * are recomputed from the event table whenever it changes: deduplicated events (one UPI payment reported twice, then
- * one payment reported by two senders, P34), balance estimates, billing-cycle estimates (BillingCycleEstimator, the
+ * are recomputed from the event table whenever it changes: the events that count (CountedEvents: a card's own bank's
+ * reports, each payment once), balance estimates, billing-cycle estimates (BillingCycleEstimator, the
  * user's overrides included) and entitlements. Nothing derived is written back.
  *
  * Adding and identifying cards follows phone-data-model.md 8.7: it needs no list of cards, never makes a second card
@@ -112,7 +108,7 @@ internal data class DedupedLedger(val counted: List<Event>, val forBalances: Lis
 class RepositoryUiSource(
     private val store: UiStore,
     private val hooks: UiHooks,
-    private val deduplicator: UpiDeduplicator,
+    deduplicator: UpiDeduplicator,
     private val balanceTracker: BalanceTracker,
     private val cycleEstimator: BillingCycleEstimator,
     private val benefitsEngine: BenefitsEngine,
@@ -125,7 +121,7 @@ class RepositoryUiSource(
     /** Merchant category corrections; null where they are not wired (setMerchantCategory then throws). */
     private val merchantCategories: MerchantCategories? = null,
     /** Removes a payment a second sender also reported (P34); null leaves such pairs in. */
-    private val crossSenderDeduplicator: CrossSenderDeduplicator? = null,
+    crossSenderDeduplicator: CrossSenderDeduplicator? = null,
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -134,6 +130,8 @@ class RepositoryUiSource(
     private val today: Flow<LocalDate> = today.distinctUntilChanged().shared(scope)
 
     override val instruments: Flow<List<Instrument>> = store.observeInstruments().shared(scope)
+    override val movedCards: Flow<Map<InstrumentId, InstrumentId>> =
+        combine(store.observeMerges(), instruments) { merges, cards -> movedCards(merges, cards) }.distinctUntilChanged()
     override val catalog: Flow<CatalogSnapshot?> = hooks.catalog.shared(scope)
 
     override val banks: Flow<List<BankChoice>> = catalog.map { bankChoices(it) }.distinctUntilChanged()
@@ -146,36 +144,20 @@ class RepositoryUiSource(
         list?.senders.orEmpty().filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
     }.distinctUntilChanged()
 
-    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments, listedSenders) { all, inst, listed ->
-        val upi = deduplicator.dedupe(all, inst)
-        val cross = crossSender(upi.kept, listed)
-        DedupedLedger(cross.kept, cross.kept + upi.readingsFromRemoved + cross.readingsFromRemoved)
-    }.shared(scope)
-
     /** Sender key and arrival time of a stored message; neither ever changes, so they are read once. */
     private val arrivals = ConcurrentHashMap<RawSmsId, Pair<String, Instant>>()
 
-    /**
-     * Cross-sender de-duplication (CrossSenderDeduplicator) of what the UPI step kept. Only events that share card,
-     * type and amount with another can be duplicates, so only their messages are looked up; a message's text is
-     * never used.
-     */
-    private suspend fun crossSender(events: List<Event>, listed: Set<String>): DedupResult {
-        val unchanged = DedupResult(events, emptyMap(), emptyList())
-        val dedup = crossSenderDeduplicator ?: return unchanged
-        val messages = events
-            .mapNotNull { e -> (e.source as? EventSource.Sms)?.let { sms -> e.amountKey()?.let { key -> key to (e.id to sms.rawSmsId) } } }
-            .groupBy({ it.first }, { it.second })
-            .values.filter { it.size > 1 }.flatten().toMap()
-        if (messages.isEmpty()) return unchanged
+    private val counted = CountedEvents(deduplicator, crossSenderDeduplicator)
+
+    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments, listedSenders) { all, inst, listed ->
+        val messages = all.mapNotNull { e -> (e.source as? EventSource.Sms)?.let { e.id to it.rawSmsId } }.toMap()
         val unread = messages.values.filterNot(arrivals::containsKey).distinct()
-        if (unread.isNotEmpty()) store.rawSms(unread).forEach { arrivals[it.id] = it.senderKey to it.receivedAt }
-        val origins = messages.mapNotNull { (event, sms) ->
-            arrivals[sms]?.let { (sender, at) -> event to EventOrigin(sender, sender in listed, at) }
-        }.toMap()
-        if (origins.values.distinctBy { it.senderKey }.size < 2) return unchanged
-        return dedup.dedupe(events, origins::get)
-    }
+        if (unread.isNotEmpty()) arrivals += store.arrivals(unread)
+        val result = counted.of(all, inst) { id ->
+            messages[id]?.let(arrivals::get)?.let { (sender, at) -> EventOrigin(sender, sender in listed, at) }
+        }
+        DedupedLedger(result.kept, result.kept + result.readingsFromRemoved)
+    }.shared(scope)
 
     override val events: Flow<List<Event>> = ledger.map { it.counted }
 
@@ -243,8 +225,8 @@ class RepositoryUiSource(
                 store.saveInstrument(card)
                 return@transaction AddCardResult.Added(card.id)
             }
-            // 8.7 step 3: the bank the user names becomes the bank of a soft card; a catalog issuer never turns local.
-            val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey && store.isSoft(existing)
+            // 8.7 step 3: the listed bank the user names becomes the bank of a card that had none the list knows.
+            val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey
             val id = if (takesBank) store.rekey(existing.id, checked.issuerKey).also { merged = merged || it is RekeyResult.Merged }.id ?: existing.id else existing.id
             val after = store.updateInstrument(id) { it.filledFrom(checked) } ?: existing
             if (countsAsAdded(existing, after)) AddCardResult.Added(id) else AddCardResult.AlreadyAdded(after)
@@ -411,6 +393,16 @@ class RepositoryUiSource(
     override suspend fun completeOnboarding() = hooks.completeOnboarding()
 
     companion object {
+        /** Each card of [merges] that is gone, with the card it is now: followed to the end when that one merged too. */
+        fun movedCards(merges: Map<InstrumentId, InstrumentId>, cards: List<Instrument>): Map<InstrumentId, InstrumentId> {
+            val there = cards.mapTo(HashSet()) { it.id }
+            return merges.keys.filter { it !in there }.mapNotNull { gone ->
+                var at: InstrumentId = gone
+                repeat(merges.size) { if (at !in there) at = merges[at] ?: at }
+                if (at in there) gone to at else null
+            }.toMap()
+        }
+
         /** Today's India date now, then again just after each India midnight. */
         fun indiaDates(clock: Clock): Flow<LocalDate> = flow {
             while (true) {
@@ -460,12 +452,4 @@ class RepositoryUiSource(
             return ManualEntry(eventId, at, BenefitUsageLogged(eventId, id, at, EventSource.Manual, type, 1))
         }
     }
-}
-
-/** Card, kind of money movement and amount: two events that differ in any of them are never one payment. */
-private fun Event.amountKey(): Triple<InstrumentId, String, Paise>? = when (this) {
-    is Spend -> Triple(instrumentId, "spend", amount)
-    is Refund -> Triple(instrumentId, "refund", amount)
-    is PaymentReceived -> Triple(instrumentId, "payment", amount)
-    else -> null
 }

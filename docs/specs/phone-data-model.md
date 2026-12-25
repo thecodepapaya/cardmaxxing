@@ -1378,10 +1378,14 @@ interface SenderFilter {
  */
 fun interface AdmissionGate {
     fun admits(canonicalText: String): Boolean
+
+    /** The test every message of a LEARNED sender passes, or it is not kept: what admits asks for, or a bill or balance (8.5). */
+    fun admitsFromLearned(canonicalText: String): Boolean = admits(canonicalText)
 }
 
-/** Remembers senders the admission gate let in (table learned_senders). Phone-only; never synced or sent. */
+/** Remembers senders two admitted messages have confirmed (table learned_senders). Phone-only; never synced or sent. */
 interface LearnedSenders {
+    /** The senders the phone reads. One whose every card the user has hidden is not among them (8.5). */
     suspend fun keys(): Set<String>
 
     /** Adds [key] or counts one more message for it. Returns true when the key is new. */
@@ -1654,12 +1658,13 @@ interface MerchantNormaliser {
 /**
  * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
  * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
- * promotional.
+ * promotional. SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored and
+ * nothing is read from it until a second, different one passes too (8.5).
  */
-enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED }
+enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED, SENDER_NOT_CONFIRMED }
 
 sealed interface ParseOutcome {
-    /** Nothing stored. */
+    /** Nothing stored, except for SENDER_NOT_CONFIRMED. */
     data class Ignored(val reason: IgnoreReason) : ParseOutcome
 
     data class Parsed(
@@ -1674,9 +1679,10 @@ sealed interface ParseOutcome {
 
 /**
  * D19 order, local first:
- * 1. SenderFilter.classify: Rejected -> Ignored, nothing stored. Unknown -> AdmissionGate on the canonical text:
- *    fail -> Ignored(UNREGISTERED_SENDER), nothing stored; pass -> LearnedSenders.learn, and the sender is Known
- *    (LEARNED) from here on.
+ * 1. SenderFilter.classify: Rejected -> Ignored, nothing stored. Known(LEARNED) -> AdmissionGate.admitsFromLearned:
+ *    fail -> Ignored(NOT_AN_EVENT), nothing stored. Unknown -> AdmissionGate.admits on the canonical text: fail ->
+ *    Ignored(UNREGISTERED_SENDER), nothing stored; the first message to pass -> stored PENDING and held,
+ *    Ignored(SENDER_NOT_CONFIRMED); a second, different one -> LearnedSenders.learn, and it and the held ones go on.
  * 2. TemplateEngine.match (mode per ParseMode) -> Parsed(TEMPLATE).
  * 3. EventDetector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
  * 4. Store RawSms (status PENDING).
@@ -1780,8 +1786,8 @@ fun interface UpiDeduplicator {
 data class EventOrigin(val senderKey: String, val listed: Boolean, val receivedAt: Instant)
 
 /**
- * P34: once any business sender can be admitted, a shop or payment app may report a payment the bank also reports.
- * Pure. Runs after UpiDeduplicator, on what it kept. Groups Spend, Refund and PaymentReceived events with an origin
+ * P34: two senders may report one payment. Pure. Runs after OwnReports (8.7), which leaves only the bank's own
+ * reports, and after UpiDeduplicator, on what it kept. Groups Spend, Refund and PaymentReceived events with an origin
  * that share (instrumentId, event type, amount), come from different sender keys of which at least one is not listed,
  * and whose messages arrived within 10 minutes of each other (chained: each within 10 minutes of the one before, by
  * receivedAt). Keeps one per group: an event from a listed sender if there is one, else the earliest by
@@ -1830,7 +1836,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 
 `ParsePipeline` follows D19 and the diagram in system-design.md:
 
-1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A business header in no directory goes on only if its message passes the admission gate, and is then remembered; otherwise ignored, nothing stored.
+1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A learned sender's message goes on only if it passes the body test for learned senders. A business header in no directory goes on only if its message passes the admission gate and another message of the sender did too; the first to pass is stored (`PENDING`) and held. Anything else: ignored, nothing stored.
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers, payments that failed or have not happened yet, 8.5): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
@@ -1839,7 +1845,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 7. **Backend templating** (not in `REPARSE`): `Scrubber` on the canonical text; the pipeline refuses to upload if the scrubbed text fails the shared scrubbed-text check ([scrub-check.md](scrub-check.md)); `UploadConsent`, asked with the message id and the exact text that would be sent (`ASK_LATER` queues with `AWAITING_UPLOAD_CONSENT`); `TemplateBackend.requestTemplate`; `TemplateEngine.test` against the original. A pass stores the template as returned (normally status `candidate`, D55) with fresh local state and parses; a fail queues with `TEMPLATE_TEST_FAILED`.
 8. **Review queue** otherwise, with the matching `ReviewReason`.
 
-A learned sender is treated like any other from step 2 on: the backend accepts a sender it has not verified (server-interfaces.md 3.4), so step 7 is the same for every bank. What leaves the phone does not change: only the scrubbed text, the sender key and a type hint, only after consent.
+A learned sender's message that passed step 1 is treated like any other from step 2 on: the backend accepts a sender it has not verified (server-interfaces.md 3.4), so step 7 is the same for every bank. What leaves the phone does not change: only the scrubbed text, the sender key and a type hint, only after consent.
 
 One message is worked on by one run at a time (arrival, inbox backfill, consent retry, re-parse or batch retry): a run that finds the message taken leaves it alone, and a consent retry then tells the user to try again in a moment. An arrival that finds it taken also schedules a batch run, because the other run may fail before it stores the message. So does an arrival that the on-device model has yet to try (step 6). The backfill waits for the message instead of moving its cursor past it.
 
@@ -1864,8 +1870,13 @@ The reason is only ever a first one: a message that has moved on does not go bac
 - An inbox that cannot be read (the provider gives no cursor) is a failed run, tried again later. A waiting row is dropped as deleted only when the inbox was read and the row is not in it.
 - The import's worker retries 3 times with growing delays (1, 2 and 3 minutes), then leaves the rest to the daily batch. Runs that only waited for the database to open, or that the system stopped, are not counted. It starts a charging batch only when something was stored or nothing is waiting.
 - While a failed message waits, the backfill is not finished and setup does not show it as done.
-- The inbox is read again from the start, given-up messages included, whenever the set of keys the directory knows has grown since the last complete read: a catalog or a template sync that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). A message already stored is skipped (`ALREADY_STORED`). Several additions while a read runs cause one more read, not one each: a read in progress goes on to the end of the inbox first and is never started over. Rows are not counted as read a second time. An install from before P34 saved no such set of keys and is read again once, at the next app start, so the banks it ignored show up.
+- The inbox is read again whenever the set of keys the directory knows has grown since the last complete read: a catalog or a template sync that adds a sender, or a newly learned sender (its earlier bills and reminders have no transaction verb, so they were passed over before it was learned). That read starts at the first row one of the new keys sent, found from the headers alone; there is none when all their messages are newer than the last read. When rows were given up it starts at the first row, so they are tried again.
+- Keys the phone only learned share a read (P41): once the import is done, at most one read in 6 hours is for learned keys alone. Learning a sender on arrival schedules one charging batch 6 hours later (`sms.batch.read_again`, `KEEP`), which reads for every key learned until then. A catalog or template key does not wait. A message already stored is skipped (`ALREADY_STORED`). Several additions while a read runs cause one more read, not one each: a read in progress goes on to the end of the inbox first and is never started over. Rows are not counted as read a second time. An install from before P34 saved no such set of keys and is read again once, at the next app start, so the banks it ignored show up.
 - One backfill runs at a time.
+
+**A sender the server has not verified stays with its template (N6).** `POST /v1/templates/generate` answers with a template whose `senders` include the sender that asked, also an unverified one; the daily sync names verified senders only. So the phone remembers, per directly fetched template, the keys it was fetched for (`sync_state`, `template_asked_by:<template id>`), and a synced version that does not name such a key does not take it off. Once a synced version names it, the mark is dropped, and from then on the server alone decides, removal included.
+
+**New rules see old messages once (P41).** When `ParserVersion.pipeline` is higher than the one the review queue was last offered to (`sync_state`, `review_offered_to_pipeline`), the next import or charging batch re-parses every open review item once, whatever its reason or number of attempts: declined, rejected by the guard, failed template test, card unknown, out of attempts. It runs in mode `REPARSE`, so it sends nothing and asks nothing, and an item that is still not understood keeps its reason ("Not now" stands). A run that is stopped, or in which every message failed, is repeated.
 
 **How the import runs (D99, P33).** The import is WorkManager job `sms.backfill` (`InboxBackfillWorker`), never app-scope work:
 
@@ -1892,7 +1903,7 @@ After a parse: `InstrumentResolver` (null result queues with `INSTRUMENT_UNKNOWN
 
 When a template sync adds or changes templates (D54), the daily job calls `reparse` on every `RawSms` that is `PENDING` or `IN_REVIEW`, on messages parsed by a template that became `withdrawn`, and on messages with `parsedBy = STRUCTURAL` from a sender one of the added or changed templates names: a template, where one matches, replaces the structural parse. A re-parse of a `STRUCTURAL` message that matches no template keeps its parse and its events.
 
-The app's parser code version (`ParserVersion.pipeline`) goes up by one with the structural extractor and the negative rules. Stored messages are not re-parsed for that alone.
+The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever the rules here change: 2 with the structural extractor and the negative rules, 3 with confirming, the side of a payment and footers (P41). `PARSED` messages are not re-parsed for that alone; those left in review are offered to the new rules once (above).
 
 ### 8.2 BalanceTracker rules
 
@@ -1944,7 +1955,7 @@ Revises D18. The aim: a card from any bank shows up, whether or not anyone has l
 
 | Header | Verdict |
 |---|---|
-| Does not normalise, or the key has no letter (a phone number, a numeric short code) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
+| Does not normalise, or the key has no letter (a phone number, a numeric short code) or a run of 7 or more digits (a phone or account number; the server refuses the same) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
 | Suffix `P`, or the catalog lists the key as `promotional` | `Rejected(PROMOTIONAL_SENDER)`. The body is never read. |
 | Key in the catalog registry (`transactional` or `service`) | `Known(LISTED, issuer id from the catalog)` |
 | Else, key named in `senders` of a stored template whose status is not `withdrawn` | `Known(TEMPLATE, "sender:<KEY>")` |
@@ -1960,9 +1971,27 @@ Any other suffix letter, or none, is treated as a service or transactional heade
 2. a completed-transaction verb: spent, debited, credited, withdrawn, paid, sent, received, deposited, refunded, reversed, charged, purchase, "txn of", "transaction of";
 3. a masked instrument tail: digits that follow a mask (`x`, `X`, `*`, `•` or `.` repeated, as in `XX4401`, `*4401`, `A/c ...4401`) or the words "ending", "ending with" or "ending in", with a card or account word (card, cc, a/c, ac, acct, account) in the message; the digit run is digit-isolated and 3 to 18 digits long;
 4. none of the detector's OTP-delivery shapes and none of its promotional wording (for an unknown sender promotional wording always fails, even beside a strong money event);
-5. the negative rules below do not apply.
+5. the negative rules below do not apply;
+6. the masked tail is a card's or a bank account's: not the number of a wallet, policy, loan, folio, trading or provident-fund account, membership, order and so on;
+7. it is not told from the other side of the payment (below);
+8. it does not ask the reader to call or text a mobile number, or to follow a link. Banks give a toll-free number; a made-up debit alert is there to get the call or the click.
 
-A message that fails is dropped: not stored, not logged, not counted per sender. A message that passes makes its key a learned sender (`LearnedSenders.learn`) and goes on to step 2 of 8.1. From then on the ordinary detector applies to that key, so its bills, reminders and reward messages are kept too, and the inbox is read once more for them (8.1). Learned senders stay on the phone: they are never uploaded, and a sender key leaves the phone only with a scrubbed message the user agreed to send.
+**The side of a payment** (`PaymentSide`, in the gate and in the structural extractor). A bank tells a payment from the card's or account's side: spent on, debited from, credited to. Whoever was paid tells it from the other side, and read as a bank's alert that books the money the wrong way round. In the sentence with the verb, a cue before the card or account word says what it is: from, via, using, by, through, with → where the money came from; to, towards, for, against, into → where it went. The message is the other party's when:
+
+- money was received or credited and the card or account is where it came from ("received via Credit Card XX4321", "received from your A/c XX8842 towards SIP");
+- money was received for, towards or against an account;
+- money was paid or sent and the card or account is where it went ("Rs 5,000 paid towards your Credit Card XX4321");
+- money was credited and the sentence names a holding that is no bank's card or account (wallet, policy, folio and so on).
+
+These are wordings, not senders: nothing here names a company or a kind of company.
+
+**Confirming a new sender** (P41, was: one message was enough). The first message of an unknown sender to pass is stored `PENDING` and held: no card, no event, no model, no upload, no prompt (`SENDER_NOT_CONFIRMED`). When a second message with another text passes, the key becomes a learned sender (`LearnedSenders.learn`) and both are read. The same text repeated confirms nothing. So one made-up or stray message never creates a card or a payment, and a bank shows up with its second payment.
+
+**Learned senders** (`admitsFromLearned`). Being learned opens nothing by itself: every message is tested, and one that fails is not stored. It passes when it passes the gate (rule 8 apart), or when it is a bill or a balance: a statement, a due date or a labelled balance or limit, with the masked tail (a bill that names no number may say "credit card" instead), no money moved in any sentence, no holding named, no code and no offer. So nothing else a learned shop or payment app writes is kept, queued for review or offered for sending.
+
+**Forgetting.** A learned sender whose events are all on hidden cards is not in the directory for as long as they are hidden: hiding the only card a shop produced stops the phone reading that shop's bills and balances. A payment it reports still goes to the hidden card, so the card does not come back. Showing the card again brings the sender back. Nothing is deleted.
+
+A message that fails is dropped: not stored, not logged, not counted per sender. When a sender is learned the inbox is read once more for its earlier bills (8.1). Learned senders stay on the phone: they are never uploaded, and a sender key leaves the phone only with a scrubbed message the user agreed to send.
 
 **Negative rules** (in `EventDetector`, for every sender, and in the gate). A payment that failed or has not happened is not an event:
 
@@ -1973,7 +2002,12 @@ A marker counts only in the sentence that holds the money figure the verb refers
 
 A message dropped by these rules is never stored, so they lean towards keeping: when in doubt about which sentence a marker belongs to, the message is kept.
 
-**Limits, stated plainly.** English only. A business that is not a bank but words its messages like one (a wallet, a shop confirming a card payment) is admitted; `CrossSenderDeduplicator` and the resolver (8.7) keep its messages from counting a payment twice or inventing a second card, and the user can hide a card that is not theirs. There is no per-sender ignore list.
+**Limits, stated plainly.**
+
+- English only. The tests of 8.5 are wordings; one nobody thought of can still pass. What then limits the damage is 8.7: a sender that is not the card's bank adds nothing to a card whose bank has proven itself.
+- A shop, a cab app or a subscription that words a card payment as a bank does ("Rs 640 paid using Credit Card XX4321") passes, and after its second message is learned. Its messages are stored and its events are on the card, but they do not count beside the bank's (8.7). Where the bank sends nothing at all, the shop's reports are all there is, and they count.
+- A bank that has sent one payment message so far is not shown yet.
+- There is no per-sender ignore list. Hiding the card does it.
 
 ### 8.6 Structural extractor (P35)
 
@@ -1983,15 +2017,15 @@ It returns claims with their raw substrings (`LlmExtraction`); `ExtractionGuard`
 
 | Part | Rule |
 |---|---|
-| Type and direction | From the verb of the main clause (the sentence holding the transaction amount), never from rule order. Out: spent, debited, paid, sent, withdrawn, purchase, "txn of", "transaction of", charged → `spend`. In: credited, received, deposited → `payment_received`; refunded, reversed, refund, reversal → `refund`. "statement" with a total or amount due and no out or in verb → `statement_generated`. A due date with "due" and no out or in verb → `due_reminder`. A balance, limit or outstanding figure and no other amount → `balance_update`. A payment named only as a noun ("txn of", "transaction of", "purchase of") beside refunded or reversed is the payment being undone → `refund` ("Txn of Rs 500 on card XX4321 reversed"). Any other verbs of two directions in the main clause → null. |
-| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). Two candidates → null. A currency other than INR beside it → null. |
-| Instrument | At most one masked tail (8.5, item 3). A card word before it → `card_last4`; an account word → `account_suffix`; the run converts by template-format.md 7.1 (a longer run gives its last 4 digits). Two different tails → null. None → allowed only for `statement_generated` and `due_reminder`. |
-| `funding_source` | "credit card" wording, or a limit, outstanding, statement or due figure → `credit_card`. An account word, "debit card", "savings", "current", or an available balance → `bank_account`. Both or neither → null, except that a bare card tail with no other sign is `credit_card` for `statement_generated` and `due_reminder` only. |
+| Type and direction | From the verb of the main clause (the sentence holding the transaction amount), never from rule order. Out: spent, debited, paid, sent, withdrawn, purchase, "txn of", "transaction of", charged → `spend`. In: credited, received, deposited → `payment_received`; refunded, reversed, refund, reversal → `refund`. "statement" with a total or amount due and no out or in verb → `statement_generated`. A due date with "due" and no out or in verb → `due_reminder`. A balance, limit or outstanding figure and no other amount → `balance_update`. A payment named only as a noun ("txn of", "transaction of", "purchase of") beside refunded or reversed is the payment being undone → `refund` ("Txn of Rs 500 on card XX4321 reversed"). Any other verbs of two directions in the main clause → null. A main clause told from the other side of the payment (8.5) → null. Fee, EMI, points and voucher words count only in the main clause: the detector's type for the whole message rules out a bill, not a payment with such a line after it. |
+| `amount` | Exactly one money figure tied to the verb, after balance, limit, outstanding, due and minimum figures are set aside by their labels (bal, balance, avl, available, limit, outstanding, total due, amount due, min, minimum). A figure in another sentence that only offers or promises something ("Convert into EMIs of Rs 750", "Rs 20 cashback will be credited") is a footer's and set aside: that sentence has no completed verb and an offer word, or says it has not happened yet. Two candidates left → null: two payments are never told apart by guessing. A currency other than INR beside it → null. |
+| Instrument | At most one masked tail (8.5, item 3). A card word before it → `card_last4`; an account word → `account_suffix`; the run converts by template-format.md 7.1 (a longer run gives its last 4 digits). Two different tails → null. A tail that is a wallet's, a policy's, a loan's and so on (8.5) → null. None → allowed only for `statement_generated` and `due_reminder`. |
+| `funding_source` | "credit card" wording, or a limit, outstanding, statement or due figure → `credit_card`. An account word, "debit card", "savings", "current", or an available balance → `bank_account`. Both → null. Neither, with a bare card tail ("card XX4321") → `credit_card`, or `bank_account` when the main clause is a cash withdrawal at an ATM; the resolver files it under the same bank's card of the other kind when there is one (8.7, step 2). A bare card tail with nothing but a balance → null. |
 | `rail` | For spend, refund and payment received: "upi", a VPA or a UPI reference → `upi`; neft, imps or rtgs → `bank_transfer`; atm, "cash withdrawal" → `atm` (spend from a bank account only); a card tail → `card`; else `other`. Null for the other types. |
 | `merchant` | Spend and refund: the text after "at", "to", "towards" or "for" (payment received: after "from" or "by") up to the next of " on ", " ref", " upi", " avl", " bal", " not you", a sentence end, or the end; trimmed; left out when empty, over 120 code points or all digits. Optional. |
 | `vpa`, `upi_ref`, `txn_ref` | A VPA by the 7.1 shape. A reference after "ref", "ref no", "rrn", "utr" or "txn id": `upi_ref` when the rail is `upi`, else `txn_ref`. Optional. |
 | `txn_date`, `txn_time` | The one date and time in the main clause, tried against the formats of template-format.md 7.2 and 7.3 in a fixed list (`dd-MM-yy`, `dd-MM-yyyy`, `dd/MM/yy`, `dd/MM/yyyy`, `dd-MMM-yy`, `dd-MMM-yyyy`, `dd MMM yyyy`, `dd MMM yy`, `ddMMMyy`, `ddMMMyyyy`, `yyyy-MM-dd`, `dd.MM.yy`, `dd.MM.yyyy`, `dd MMM`, `dd-MMM`; `HH:mm:ss`, `HH:mm`, `hh:mm a`, `hh:mm:ss a`). More than one candidate date → both left out. Optional. |
-| Balances | `available_balance`, `available_limit`, `total_outstanding` by their labels, each at most once. Optional. |
+| Balances | `available_balance`, `available_limit`, `total_outstanding` by their labels, each at most once. None is read when the message names a holding ("Wallet bal Rs 200"). Optional; a `balance_update` needs one. |
 | Bills | `total_due`, `minimum_due` by their labels; `due_date` after "due on", "due by", "pay by" or "due date"; `statement_date` after "statement dated" or "statement date". `statement_generated` needs `total_due`; `due_reminder` needs `due_date`. |
 
 The result must also satisfy template-format.md sections 3 and 4 for its type (required fields, rail and funding rules), or it is null. The negative rules of 8.5 run first: a failed or not-yet message gives null. The extractor never guesses a value, never fills a field from another message, and uses no clock but `receivedAt` (for year inference, 7.2).
@@ -2002,28 +2036,41 @@ A structural parse is `parsedBy = STRUCTURAL` with no template id. A template th
 
 ### 8.7 Which card a message belongs to (P34, P36)
 
-Identity is still (issuer key, kind, last digits), and an instrument's id never changes once made. Three things can now differ between a card and the message about it: the card was added by hand under another issuer key, the sender has no catalog issuer, or a rule-based or model parse guessed credit for debit. A card is *soft* when its issuer key is local, or it was added by hand (`discoveredFrom == null`) and has no SMS-derived event yet.
+Identity is still (issuer key, kind, last digits), and an instrument's id never changes once made. Three things can now differ between a card and the message about it: the card was added by hand under another issuer key, the sender has no catalog issuer, or a rule-based or model parse guessed credit for debit.
 
-`InstrumentResolver.resolve`, for a message with issuer key K, kind k and digits d:
+`InstrumentResolver.resolve`, for a message with issuer key K, kind k and digits d. Looking and creating are one transaction, shared with `addCard`, so the two can never make two cards of one identity:
 
-1. **Exact:** the instrument (K, k, d), archived or not.
+1. **Exact:** the instrument (K, k, d), hidden or not.
 2. **Other card kind, same issuer:** when the parse has no template (`templateId == null`) and k is a card kind, the one card (K, other card kind, d), if there is exactly one. Templates fix the funding source, so they never take this step.
-3. **Join:** when K is local, or the candidate is soft: the one non-archived instrument of kind k with digits d under any other issuer key, if there is exactly one (for a parse with no template, either card kind). Joining never changes a catalog issuer to a local one. When K is a catalog issuer and the card joined is soft, the card takes K as its issuer key: the bank that sends a card's messages is its issuer.
+3. **Join:** the one instrument of kind k with digits d under another issuer key that this can only be (for a parse with no template, either card kind). When K is local, that is a card under any issuer key: a local key says nothing about the bank. When K is a catalog issuer, only a card whose bank is not known yet (issuer key local or absent): never another listed bank's, whether or not a message has reached it, so its product stays its own. Visible cards come first; when none of them qualifies, a hidden one is joined and stays hidden, so a card the user hid does not come back when its bank writes from another sender. More than one candidate: no join. Joining never changes a catalog issuer to a local one; when K is a catalog issuer the card joined takes K as its issuer key.
 4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false.
 5. **No digits in the message:** the issuer's only card of that kind, as before, except that a `sender:` issuer with one card seen in fewer than two messages is not "the only card" yet: the message queues with `INSTRUMENT_UNKNOWN`.
 
-`addCard` by hand uses the same order with the user's bank as K and "added by hand" as the soft side, so a card the phone already found from messages is offered back (`AlreadyAdded`) instead of made twice.
+**Own reports** (`OwnReports`, P41). Any business can write about the user's card; only its bank knows what moved on it. Per card, spends, refunds, payments received, fees and balances count only from:
+
+1. senders the installed catalog lists, and senders that have proven themselves on that card: a message of theirs about it stated the available balance or the available credit limit;
+2. when there is neither, the one sender with the most such events on the card (then the earliest message, then the key).
+
+Everything else stays stored and on the card, is in no total, balance or list, and has no duplicate mark. Bills, manual entries and events of unknown origin are not touched by this. It is recomputed from the events every time, so a sender that proves itself later, or that a new catalog lists, counts from then on, past events included. Then `UpiDeduplicator` and `CrossSenderDeduplicator` run on what is left. One implementation (`CountedEvents`) serves the stored marks and the screens.
+
+What it does not solve: a second sender of an unlisted bank, or one of a listed bank that the catalog lacks, counts only once it has stated a balance or limit on the card; and where no sender has, a shop that writes about a card more often than its bank takes the bank's place until the bank states a limit or is listed.
+
+`addCard` by hand uses the same steps 1 to 4 with the user's bank as K, so a card the phone already found from messages is offered back (`AlreadyAdded`) instead of made twice, and a listed bank's card is never refused because another listed bank's card ends in the same four digits.
 
 **Merge** (`InstrumentMerger`, in `:app`). Two instruments become one when a change makes their identities equal:
 
 | Trigger | What changes |
 |---|---|
-| A catalog is installed that maps sender `KEY` to issuer Y | every `sender:KEY` instrument takes issuer Y |
+| A catalog is installed that maps sender `KEY` to issuer Y | every `sender:KEY` instrument takes issuer Y, and so does every other card with a local issuer key (a bank the user typed, another sender) that messages from listed senders of exactly one issuer, Y, have reached |
 | The user picks a product for a card whose issuer key is local | the card takes the product's issuer |
 | The user says which listed bank a card is from | the card takes that issuer |
 | The user types a bank for a `sender:` card | `bankName` only; the key stays, so later messages still find it |
 
 If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
+
+A screen that shows a card merged away in the background moves to the card that was kept (`UiSource.movedCards`: ids merged away since the app started, to the id that holds the card now).
+
+**When a catalog arrives**, spend categories follow it too: until then payments get the categories of the bundled merchant rules, and once per catalog version every stored SMS-derived spend and refund whose category that catalog does not define (or that has none) is categorised again by its merchant key. User corrections come first; duplicate marks and manual entries stay.
 
 **Known limit.** Two different cards with the same kind and last four digits, one of them at a bank the catalog does not know, are taken for one card (about one chance in ten thousand per pair). The user cannot split them.
 
@@ -2065,9 +2112,9 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `balance_anchors` | `BalanceAnchor` | Cache; recomputable from `events`. |
 | `billing_cycle_estimates` | `BillingCycleEstimate` | Cache; recomputable from `events`. |
 | `catalog_snapshots` | Verified snapshot bytes and envelope | The active snapshot and the one before it. |
-| `sync_state` | Template dataset version, catalog version, last sync time; for a moment, the storage check's row (8.1) | Phone state. |
+| `sync_state` | Template dataset version, catalog version, last sync time; the parser version the review queue was offered to (`review_offered_to_pipeline`), senders a direct template is kept for (`template_asked_by:<id>`), the catalog version the stored categories follow (`categories_of_catalog`); for a moment, the storage check's row (8.1) | Phone state. |
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. Added in database version 2 (migration 1 to 2 creates the table). |
-| `learned_senders` | Senders the admission gate let in (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. Added in database version 3. |
+| `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. Added in database version 3. |
 
 Database version 3 (P34, P36; migration 2 to 3): adds the `instruments` columns `bank_name`, `card_name`, `network`, `unlisted` (NOT NULL DEFAULT 0), `credit_limit`, `due_day_override`, `declined_product_ids` (NOT NULL DEFAULT `'[]'`), and creates `learned_senders`. No row is rewritten: existing instruments keep their issuer ids and a null issuer stays null.
 
@@ -2316,12 +2363,12 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 
 The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the failed rows that
 wait for another try (row id, counted attempts, time of the last counted one; at most 1,000), the sender keys the directory
-knew when the current read began (`directory_keys`: catalog and template keys are public, learned keys stay on the phone like this file), whether the inbox is being read again (`rereading`), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message.
+knew when the current read began (`directory_keys`: catalog and template keys are public, learned keys stay on the phone like this file), whether the inbox is being read again (`rereading`) and when that was last started (`reread_at`), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message.
 
 ## 11. Deviations and open points
 
 - **Template types not redefined.** `SmsTemplate` mirrors template.schema.json; `ParsedFields` uses the field names and conversions of template-format.md section 7; `TemplateLocalState` uses its section 10 (183-day retirement, `first_seen_at`). If template-format.md changes, these follow.
 - **Q1** (where the six-month clock lives) is still open in decisions.md. This model follows the working assumption and template-format.md: on the phone, in `template_state`.
 - **Lounge voucher benefit type** is inferred from the SMS text (section 8, `EventFactory`), because templates capture no benefit type.
-- **Any bank, any card (P34 to P36, P39)** is specified here and in ui-design.md and awaits the owner's confirmation (decisions.md). Sections 3, 8.1 step 1 and 5, 8.3 item 8, 8.5 to 8.7 and database version 3 describe the target; until the work packages land, the code still accepts catalog senders only, has no structural extractor and adds cards from the catalog only.
+- **Any bank, any card (P34 to P36, P39)** is specified here and in ui-design.md and awaits the owner's confirmation (decisions.md). Sections 3, 8.1 step 1 and 5, 8.3 item 8, 8.5 to 8.7 and database version 3 describe what the code does.
 - **Not covered by it** (decisions.md Q24): a spend whose message names no card or account at all, amounts in a foreign currency, wallets and prepaid cards as their own kind, and messages not in English. Such messages go to the model, the backend or the review queue as before.

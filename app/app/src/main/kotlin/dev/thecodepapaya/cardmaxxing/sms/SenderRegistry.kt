@@ -43,8 +43,11 @@ class SenderRegistry(
      * [refresh] tries again.
      */
     private val onCatalog: suspend (List<Sender>) -> Unit = {},
-    /** The directory knows a key it did not know: the inbox has to be read once more for it (8.1). */
-    private val onGrew: () -> Unit = {},
+    /**
+     * The directory knows a key it did not know: the inbox has to be read once more for it (8.1). `learned`: it was only
+     * learned by this phone, so that read can wait for others like it.
+     */
+    private val onGrew: (learned: Boolean) -> Unit = {},
 ) {
     /** Everything the directory was built from, swapped as one so readers never see a mix of two states. */
     private class Loaded(
@@ -54,15 +57,13 @@ class SenderRegistry(
         val templateVersion: Long?,
         val templateKeys: Set<String>,
         val learnedKeys: Set<String>,
-        /** False until the stored learned senders were read; [learnedKeys] then holds only those learned since. */
-        val learnedRead: Boolean,
     ) {
         val filter = DirectorySenderFilter.of(senders, templateKeys, learnedKeys)
         val listedKeys: Set<String> = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
     }
 
     @Volatile
-    private var loaded = Loaded(null, emptyList(), null, emptySet(), emptySet(), learnedStore == null)
+    private var loaded = Loaded(null, emptyList(), null, emptySet(), emptySet())
 
     @Volatile
     private var templatesDirty = false
@@ -77,6 +78,9 @@ class SenderRegistry(
     /** True when the installed catalog lists [key] as a transactional or service sender (EventOrigin.listed). */
     fun isListed(key: String): Boolean = key in loaded.listedKeys
 
+    /** True when [key] is known only because this phone learned it. */
+    fun isLearned(key: String): Boolean = loaded.let { key in it.learnedKeys && key !in it.listedKeys && key !in it.templateKeys }
+
     /** Answers from the directory as of the last [refresh] or learned sender. */
     val filter: SenderFilter = object : SenderFilter {
         override fun parse(header: String): SenderHeader? = loaded.filter.parse(header)
@@ -86,20 +90,24 @@ class SenderRegistry(
         override fun classify(header: String): SenderVerdict = loaded.filter.classify(header)
     }
 
-    /** What the pipeline remembers admitted senders through. A key that could not be stored is not in the directory. */
+    /**
+     * What the pipeline remembers admitted senders through. A key that could not be stored is not in the directory, and
+     * neither is one the store has but holds as forgotten, because the user hid its cards (8.5).
+     */
     val learned: LearnedSenders = object : LearnedSenders {
         override suspend fun keys(): Set<String> = checkNotNull(learnedStore) { "no learned-sender store" }.keys()
 
         override suspend fun learn(key: String, seenAt: Instant): Boolean {
-            val new = checkNotNull(learnedStore) { "no learned-sender store" }.learn(key, seenAt)
+            val store = checkNotNull(learnedStore) { "no learned-sender store" }
+            val new = store.learn(key, seenAt)
             val grew = mutex.withLock {
                 val now = loaded
-                if (key in now.learnedKeys) return@withLock false
-                val next = Loaded(now.catalogVersion, now.senders, now.templateVersion, now.templateKeys, now.learnedKeys + key, now.learnedRead)
+                if (key in now.learnedKeys || key !in store.keys()) return@withLock false
+                val next = Loaded(now.catalogVersion, now.senders, now.templateVersion, now.templateKeys, now.learnedKeys + key)
                 loaded = next
                 !now.filter.knownKeys.containsAll(next.filter.knownKeys)
             }
-            if (grew) notifyGrew()
+            if (grew) notifyGrew(learned = true)
             return new
         }
     }
@@ -114,6 +122,7 @@ class SenderRegistry(
      * when nothing changed. Call it before any message is handled.
      */
     suspend fun refresh() {
+        var learnedOnly = false
         val grew = mutex.withLock {
             val before = loaded
             var catalogVersion = before.catalogVersion
@@ -142,29 +151,24 @@ class SenderRegistry(
                 }
             }
 
-            var learnedKeys = before.learnedKeys
-            var learnedRead = before.learnedRead
-            if (!learnedRead && learnedStore != null) {
-                guarded { learnedStore.keys() }?.let {
-                    learnedKeys = learnedKeys + it
-                    learnedRead = true
-                }
-            }
+            // Read every time: hiding a card can forget a sender, and showing it again brings the sender back (8.5).
+            val learnedKeys = learnedStore?.let { store -> guarded { store.keys() } } ?: before.learnedKeys
 
             val unchanged = catalogVersion == before.catalogVersion && senders === before.senders &&
                 templateVersion == before.templateVersion && templateKeys == before.templateKeys &&
-                learnedKeys == before.learnedKeys && learnedRead == before.learnedRead
+                learnedKeys == before.learnedKeys
             if (unchanged) return@withLock false
-            val next = Loaded(catalogVersion, senders, templateVersion, templateKeys, learnedKeys, learnedRead)
+            val next = Loaded(catalogVersion, senders, templateVersion, templateKeys, learnedKeys)
             loaded = next
+            learnedOnly = senders === before.senders && templateKeys == before.templateKeys
             !before.filter.knownKeys.containsAll(next.filter.knownKeys)
         }
-        if (grew) notifyGrew()
+        if (grew) notifyGrew(learnedOnly)
     }
 
-    private fun notifyGrew() {
+    private fun notifyGrew(learned: Boolean) {
         try {
-            onGrew()
+            onGrew(learned)
         } catch (e: Exception) {
             Log.w(TAG, "directory change not announced: ${e.javaClass.simpleName}")
         }

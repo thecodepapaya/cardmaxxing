@@ -17,7 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
  *   alone ("Credit card"). Card detail, the Cards list, sheets, Settings, Benefits.
  * - The bank ([bankName]) is the list's short name for the card's issuer, else the bank name the user typed, else
  *   nothing: it is never guessed from a sender. A card with no bank yet has one caption where the bank would be,
- *   "From NWBANK messages" ([senderCaption], [issuerLine]).
+ *   "Found in your messages" ([senderCaption], [issuerLine]).
  * - A product id the installed list does not hold counts as no product ([product], [needsAnswer]).
  * - [short]: [full] without the bank in front ("Aurora Credit", "Summit"), for rows that share their width with an
  *   amount (Home, Spend). Nicknames and generic names are already short.
@@ -67,11 +67,11 @@ class Names(private val catalog: CatalogSnapshot?, instruments: List<Instrument>
         i.issuerId == null || IssuerKeys.isLocal(i.issuerId) || (catalog != null && issuer(i.issuerId) == null)
 
     /**
-     * "From NWBANK messages" for a card or account whose bank is not known yet (found in messages from a sender the
+     * "Found in your messages" for a card or account whose bank is not known yet (found in messages from a sender the
      * list has no bank for, and no bank name typed); null for every other.
      */
     fun senderCaption(i: Instrument): String? =
-        if (bankName(i) != null) null else IssuerKeys.senderOf(i.issuerId)?.takeIf { it.isNotBlank() }?.let(Format::fromSender)
+        if (bankName(i) != null) null else IssuerKeys.senderOf(i.issuerId)?.takeIf { it.isNotBlank() }?.let { Format.FOUND_IN_MESSAGES }
 
     /** What stands where the bank's name goes: [bankName], else [senderCaption], else null. */
     fun issuerLine(i: Instrument): String? = bankName(i) ?: senderCaption(i)

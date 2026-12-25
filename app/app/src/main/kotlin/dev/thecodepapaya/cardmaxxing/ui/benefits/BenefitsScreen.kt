@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.benefits
 
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -87,6 +88,7 @@ fun BenefitsScreen(
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
+    val online = LocalOnline.current
     // The search survives the app being killed in the background; the view model does not.
     var savedQuery by rememberSaveable { mutableStateOf(state.query) }
     LaunchedEffect(Unit) { if (savedQuery.isNotEmpty() && savedQuery != state.query) onQuery(savedQuery) }
@@ -111,26 +113,27 @@ fun BenefitsScreen(
                     onRetry = onRetry,
                 )
             }
-            !state.catalogReady -> item(key = "no-catalog", contentType = "state") {
+            !state.catalogReady && !online -> item(key = "no-catalog", contentType = "state") {
                 EmptyState(
-                    "Your benefits are on their way",
-                    Format.NO_CARD_LIST,
+                    NO_BENEFITS_TITLE,
+                    Format.noCardList(online = false),
                     Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
-            state.isEmpty -> item(key = "empty", contentType = "state") {
-                val unnamed = state.unmappedCards > 0
+            // No list of cards on a phone that is connected: nothing to choose from, so nobody is asked to choose.
+            state.isEmpty || !state.catalogReady -> item(key = "empty", contentType = "state") {
+                val unnamed = state.unmappedCards > 0 && state.catalogReady
                 EmptyState(
                     when {
                         unnamed && state.unmappedCards == 1 -> "Which card do you have?"
                         unnamed -> "Which cards do you have?"
-                        state.hasCards -> "No benefits listed yet"
+                        state.hasCards -> NO_BENEFITS_TITLE
                         else -> "No cards yet"
                     },
                     when {
-                        state.unmappedCards == 1 -> "Choose your card to see its benefits."
+                        unnamed && state.unmappedCards == 1 -> "Choose your card to see its benefits."
                         unnamed -> "Choose your cards to see their benefits."
-                        state.hasCards -> "We don't have benefits for your cards yet. Their spending and bills are still\u00A0tracked."
+                        state.hasCards -> Format.noCardList(online = true) + " Their spending and bills are still\u00A0tracked."
                         else -> "Add a card to see its benefits."
                     },
                     Modifier.animateItem().padding(top = Spacing.xxl),
@@ -156,6 +159,8 @@ fun BenefitsScreen(
         },
     )
 }
+
+private const val NO_BENEFITS_TITLE = "No benefits to show yet"
 
 private fun LazyListScope.content(
     state: BenefitsUiState,

@@ -1,24 +1,38 @@
 package dev.thecodepapaya.cardmaxxing.anycard
 
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
+import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.home.AttentionKind
+import dev.thecodepapaya.cardmaxxing.ui.source.AddCardSpec
 import dev.thecodepapaya.cardmaxxing.ui.source.BankRef
+import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,9 +84,9 @@ class AnyBankAnyCardPropertyTest {
         for (i in screens.instruments) {
             val key = IssuerKeys.senderOf(i.issuerId)!!
             val row = screens.cards.find(i.id.value)!!
-            assertEquals(Format.fromSender(key), row.senderCaption)
+            assertEquals(Format.FOUND_IN_MESSAGES, row.senderCaption)
             assertNull(row.issuer)
-            assertEquals(Format.fromSender(key), screens.details.getValue(i.id).issuerLine)
+            assertEquals(Format.FOUND_IN_MESSAGES, screens.details.getValue(i.id).issuerLine)
             if (i.isCard) assertTrue(row.needsMapping && row.askBank && row.mappingOptions.isEmpty())
         }
         assertFalse(screens.benefits.catalogReady)
@@ -80,7 +94,7 @@ class AnyBankAnyCardPropertyTest {
     }
 
     @Test
-    fun `message by message with no list of cards, a bank is read from its first transaction on`() = runBlocking {
+    fun `message by message with no list of cards, a bank is read from its second transaction on, the first included`() = runBlocking {
         val world = generator(2).world(bankCount = 12)
         val phone = phone()
         val kept = world.keptOnArrival()
@@ -88,16 +102,18 @@ class AnyBankAnyCardPropertyTest {
 
         val wrong = world.messages.mapNotNull { m ->
             val out = phone.arrive(m)
+            val held = out is ParseOutcome.Ignored && out.reason == IgnoreReason.SENDER_NOT_CONFIRMED
             val stored = out !is ParseOutcome.Ignored
             when {
-                stored != (m in keptSet) -> "${m.what} ${m.header} | ${m.body} -> $out"
+                held != (m in kept.held || m in kept.waited) -> "${m.what} held=$held: ${m.header} | ${m.body}"
+                stored != (m in keptSet && !held) -> "${m.what} ${m.header} | ${m.body} -> $out"
                 out is ParseOutcome.Ignored && out.reason == IgnoreReason.ALREADY_STORED -> "stored twice: ${m.body}"
                 else -> null
             }
         }
 
         ok(wrong, "each arrival")
-        // A bill that came before its bank's first transaction is not kept this way; the import is what goes back for it.
+        // A bill that came before its bank's second transaction is not kept this way; the import is what goes back for it.
         assertTrue(kept.size < world.keptOnImport().size)
         ok(phone.ledgerProblems(world, kept, Filing.BY_SENDER, expectLearned = learnedBy(kept)), "what the arrivals left")
         ok(screenProblems(phone.screens(), world, kept), "what the screens say")
@@ -291,7 +307,16 @@ class AnyBankAnyCardPropertyTest {
             if (now == was.copy(issuerId = bank.issuerId)) null else "${was.id.value}: was $was, is $now"
         }
         ok(moved, "every card moved and kept what it had")
-        assertEquals(eventsBefore, phone.data.events.getAll().toSet())
+        // A payment's category follows the list's own categories; nothing else about it changes.
+        fun Event.plain() = when (this) {
+            is Spend -> copy(category = null)
+            is Refund -> copy(category = null)
+            else -> this
+        }
+        val eventsAfter = phone.data.events.getAll()
+        assertEquals(eventsBefore.map { it.plain() }.toSet(), eventsAfter.map { it.plain() }.toSet())
+        val categories = eventsAfter.mapNotNull { (it as? Spend)?.category }
+        assertTrue("payments read before the list have a category of it", categories.isNotEmpty() && categories.all { c -> catalog.spendCategories.any { it.id == c } })
         assertEquals(rawBefore, phone.data.rawSms.getAll().toSet())
         ok(phone.ledgerProblems(world, kept, Filing.BY_LISTED_BANK), "after the list")
 
@@ -367,7 +392,6 @@ class AnyBankAnyCardPropertyTest {
         ok(namingProblems(phone.screens(), world.keys), "names")
     }
 
-    @Ignore("finding 1: a card added by hand under a typed bank stays under user:<bank> when a list naming its sender is installed; it moves only at its next message (sms/RepositoryStores.kt rekeyForCatalog)")
     @Test
     fun `a card added by hand under a typed bank moves to the listed bank as soon as the list arrives`() = runBlocking {
         val world = cardsWorld(10, banks = 8)
@@ -439,7 +463,6 @@ class AnyBankAnyCardPropertyTest {
         assertEquals(Format.money(spentThisMonth(counted)), phone.screens().home.spent?.amount)
     }
 
-    @Ignore("finding 2: a hidden card of an unlisted bank comes back as a second, visible card when the bank's other sender writes about it; the join of 8.7 step 3 skips archived cards (sms/StoreInstrumentResolver.kt:91)")
     @Test
     fun `a hidden card stays one card when its bank writes from its other sender`() = runBlocking {
         // The smallest case: one bank nobody lists, two sender keys, one account.
@@ -447,17 +470,149 @@ class AnyBankAnyCardPropertyTest {
         val bank = generateSequence(0) { it + 1 }.map { g.bank(it, cardCount = 1) }.first { it.keys.size == 2 }
         val card = bank.cards.single()
         val phone = phone()
-        assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), 0, from = bank.keys[0])) is ParseOutcome.Parsed)
-        // Not hidden: the other sender's message joins the same card (8.7 step 3).
-        assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), 1, from = bank.keys[1])) is ParseOutcome.Parsed)
+        suspend fun twoFrom(key: String, minute: Int) {
+            // The first message of a sender waits for a second (8.5).
+            phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), minute, from = key))
+            assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(3), minute + 1, from = key)) is ParseOutcome.Parsed)
+        }
+        twoFrom(bank.keys[0], 0)
         val one = phone.data.instruments.getAll().single()
         phone.ui.archiveInstrument(one.id, true)
 
-        assertTrue(phone.arrive(g.laterSpend(card, WORLD_TODAY.minusDays(2), 2, from = bank.keys[1])) is ParseOutcome.Parsed)
+        twoFrom(bank.keys[1], 2)
+        twoFrom(bank.keys[0], 4)
 
         val after = phone.data.instruments.getAll()
         assertEquals("the hidden card came back as a second card: ${after.map { "${it.id.value} archived=${it.archived}" }}", listOf(one.id), after.map { it.id })
         assertEquals(Format.money(Paise(0)), phone.screens().home.spent?.amount)
+    }
+
+    @Test
+    fun `a card added by hand while its message is read is one card`() = runBlocking {
+        val phone = phone()
+        val endings = (1000..1039).map { it.toString() }
+        for (digits in endings) {
+            val seen = FieldExtraction(null, null, EventType.SPEND, Rail.CARD, FundingSource.CREDIT_CARD, ParsedFields(amount = Paise(100), cardLast4 = digits))
+            coroutineScope {
+                launch(Dispatchers.Default) { phone.sms.resolver.resolve("sender:TDWTRB", seen, WORLD_NOW, RawSmsId("raw-$digits")) }
+                launch(Dispatchers.Default) { phone.ui.addCard(AddCardSpec.Unlisted(BankRef.Typed("Tidewater"), InstrumentKind.CREDIT_CARD, digits)) }
+            }
+        }
+        assertEquals("one card per ending", endings, phone.data.instruments.getAll().map { it.last4 }.sorted())
+    }
+
+    // ------------------------------------------------------------------------------------------ senders that are not banks
+
+    /**
+     * What [others] must not have done: a message told from the other side of a payment is stored nowhere; one worded
+     * like a bank's is, at most, a spend or refund of its own amount on the user's card; none makes a card.
+     */
+    private suspend fun AnyCardPhone.otherSenderProblems(others: List<WorldGenerator.OtherSender>, cards: Collection<GenCard>): List<String> {
+        val problems = mutableListOf<String>()
+        val raws = data.rawSms.getAll().associateBy { it.senderHeader to it.body }
+        val events = data.events.getAll().groupBy { (it.source as EventSource.Sms).rawSmsId }
+        val instruments = data.instruments.getAll()
+        for (o in others) for (m in o.messages) {
+            val raw = raws[m.header to m.body] ?: continue
+            if (m.effect == null) problems += "stored (${o.what}): ${m.body}"
+            for (e in events[raw.id].orEmpty()) {
+                val right = when (val want = m.effect) {
+                    is Effect.Spend -> e is Spend && e.amount == want.amount
+                    is Effect.Refund -> e is Refund && e.amount == want.amount
+                    else -> false
+                }
+                if (!right) problems += "a ${o.what}'s message is ${e::class.simpleName}: ${m.body}"
+                if (instruments.single { it.id == e.instrumentId }.last4 != o.card.digits) problems += "on the wrong card (${o.what}): ${m.body}"
+            }
+        }
+        val known = cards.mapTo(HashSet()) { it.digits }
+        instruments.filter { it.last4 !in known }.forEach { problems += "a card from nowhere: ${it.id.value}" }
+        instruments.groupBy { it.last4 }.filterValues { it.size > 1 }.forEach { (d, all) -> problems += "$d is ${all.size} cards" }
+        if (uploads.isNotEmpty()) problems += "${uploads.size} messages were sent to the backend"
+        return problems
+    }
+
+    /** [world] with, for every card, a message from each of its bank's senders that says what is available on it. */
+    private fun GenWorld.withAvailable(g: WorldGenerator) =
+        GenWorld(seed, banks, (messages + cards.flatMap { g.availableFromEach(it, WORLD_TODAY.minusDays(4)) }).sortedBy { it.at })
+
+    private fun GenWorld.othersFrom(g: WorldGenerator) =
+        g.otherSenders(cards, messages.filter { it.effect is Effect.Spend && it.key != null }.groupBy { it.card!! })
+
+    private fun List<GenMessage>.with(others: List<WorldGenerator.OtherSender>) = (this + others.flatMap { it.messages }).sortedBy { it.at }
+
+    @Test
+    fun `businesses that write about the user's card add nothing to any total, with no list of cards`() = runBlocking {
+        for (n in listOf(14, 15, 16)) {
+            val g = generator(n)
+            val world = g.world(bankCount = 8).withAvailable(g)
+            val others = world.othersFrom(g)
+            assertTrue(others.map { it.what }.distinct().size >= 14)
+            val phone = phone()
+
+            phone.import(world.messages.with(others))
+
+            val kept = world.keptOnImport()
+            ok(phone.otherSenderProblems(others, world.cards), "what they left")
+            val screens = phone.screens()
+            assertEquals("the banks' own messages, and only they, make the month", Format.money(spentThisMonth(kept)), screens.home.spent?.amount)
+            ok(namingProblems(screens, world.keys + others.map { it.key }), "names")
+        }
+    }
+
+    @Test
+    fun `message by message, a business that writes first does not keep the bank's place`() = runBlocking {
+        val g = generator(17)
+        val world = g.world(bankCount = 6).withAvailable(g)
+        // All of them before the bank's first message.
+        val others = g.otherSenders(world.cards, from = LocalDate.of(2026, 10, 1))
+        val phone = phone()
+
+        others.flatMap { it.messages }.sortedBy { it.at }.forEach { phone.arrive(it) }
+        world.messages.forEach { phone.arrive(it) }
+
+        ok(phone.otherSenderProblems(others, world.cards), "what they left")
+        assertEquals(Format.money(spentThisMonth(world.keptOnArrival())), phone.screens().home.spent?.amount)
+        // The list that names the banks finds every card, whoever wrote about it first.
+        phone.install(300, world.banks)
+        val kept = world.keptOnArrival()
+        val wrong = phone.data.instruments.getAll().mapNotNull { i ->
+            val card = world.cards.single { it.digits == i.last4 }
+            if (i.issuerId == card.bank.issuerId || kept.none { it.card == card }) null else "$card is under ${i.issuerId}"
+        }
+        ok(wrong, "cards after the list")
+        assertEquals(Format.money(spentThisMonth(kept, listed = world.keys)), phone.screens().home.spent?.amount)
+    }
+
+    @Test
+    fun `an update that reads the inbox again changes no total of a user with listed cards and history`() = runBlocking {
+        for (n in listOf(18, 19)) {
+            val g = generator(n)
+            val world = g.world(bankCount = 8)
+            val others = world.othersFrom(g)
+            val phone = phone()
+            phone.install(200, world.banks)
+            // The history 0.1.0 has: the listed banks' messages. It passed every other sender over.
+            phone.import(world.messages)
+            val cardsBefore = phone.data.instruments.getAll().toSet()
+            val eventsBefore = phone.data.events.getAll().toSet()
+            val before = phone.screens()
+            val kept = world.keptOnImport(listed = world.keys)
+            assertEquals(Format.money(spentThisMonth(kept, listed = world.keys)), before.home.spent?.amount)
+
+            phone.updatedFrom010()
+            phone.import(world.messages.with(others))
+
+            ok(phone.otherSenderProblems(others, world.cards), "what they left")
+            val after = phone.data.instruments.getAll()
+            assertEquals("no card moved, changed or came", cardsBefore, after.toSet())
+            assertTrue("no event was lost", phone.data.events.getAll().containsAll(eventsBefore))
+            val screens = phone.screens()
+            assertEquals(before.home.spent?.amount, screens.home.spent?.amount)
+            assertEquals("the ledger the screens use", before.events.map { it.id }.toSet(), screens.events.map { it.id }.toSet())
+            assertEquals(before.balances.toSet(), screens.balances.toSet())
+            ok(screenProblems(screens, world, kept), "what the screens say")
+        }
     }
 
     private fun Instrument.brief() = "${id.value} $issuerId"

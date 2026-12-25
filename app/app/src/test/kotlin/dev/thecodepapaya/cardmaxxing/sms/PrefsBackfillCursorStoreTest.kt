@@ -68,6 +68,20 @@ class PrefsBackfillCursorStoreTest {
     }
 
     @Test
+    fun `when the inbox was last read again is remembered`() {
+        assertEquals(null, PrefsBackfillCursorStore(context).lastRereadAt())
+        PrefsBackfillCursorStore(context).setLastRereadAt(T0)
+        assertEquals(T0, PrefsBackfillCursorStore(context).lastRereadAt())
+    }
+
+    @Test
+    fun `the read for learned senders waits for others and for a charger`() {
+        val spec = SmsWork.readAgainRequest().workSpec
+        assertEquals(InboxBackfill.REREAD_SPACING.toMillis(), spec.initialDelay)
+        assertTrue(spec.constraints.requiresCharging())
+    }
+
+    @Test
     fun `reading again is remembered across the process`() {
         assertEquals(false, PrefsBackfillCursorStore(context).rereading())
         PrefsBackfillCursorStore(context).setRereading(true)

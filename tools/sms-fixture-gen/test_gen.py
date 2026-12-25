@@ -78,9 +78,27 @@ def masked_tails(text: str) -> set[str]:
     return out
 
 
+# 8.5, "The other side of a payment", for the wordings the generator uses.
+CARD_OR_ACCOUNT = r"(?:your |the )?(?:credit card|debit card|card|a/c|account)\b"
+OTHER_SIDE = [
+    re.compile(rf"\breceived\b.* (?:from|via|using|by) {CARD_OR_ACCOUNT}"),
+    re.compile(r"\breceived (?:for|towards|against) (?:your )?(?:a/c|account)\b"),
+    re.compile(rf"\b(?:paid|sent) (?:to|towards) {CARD_OR_ACCOUNT}"),
+    re.compile(r"\bcredited to your (?:wallet|loan|gift card|policy|folio)\b"),
+]
+TO_ACT_ON = re.compile(r"\b(?:call|contact) (?:\+91 ?)?[6-9][0-9]{9}\b|\bvisit (?:www|http)")
+
+
 def reference_gate(body: str) -> bool:
     t = body.lower()
-    if any(p.search(t) for p in OTP_DELIVERY) or PROMO.search(t) or FAILED.search(t) or NOT_YET.search(t):
+    if any(p.search(t) for p in OTP_DELIVERY) or PROMO.search(t) or TO_ACT_ON.search(t):
+        return False
+    if any(p.search(s) for s in sentences(t) for p in OTHER_SIDE):
+        return False
+    # A marker counts unless another money sentence states a completed payment.
+    money = [s for s in sentences(t) if MONEY.search(s)]
+    clean = [s for s in money if not FAILED.search(s) and not NOT_YET.search(s)]
+    if len(clean) < len(money) and not any(VERB.search(s) for s in clean):
         return False
     return bool(MONEY.search(t) and VERB.search(t) and masked_tails(t) and INSTRUMENT_WORD.search(t))
 
@@ -140,7 +158,7 @@ class Format(unittest.TestCase):
                 self.assertRegex(case["id"], r"^[a-z0-9-]+$")
                 ids.append(case["id"])
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertTrue(550 <= len(ids) <= 700, len(ids))
+        self.assertTrue(700 <= len(ids) <= 850, len(ids))
 
 
 class Headers(unittest.TestCase):
@@ -212,7 +230,8 @@ class Bodies(unittest.TestCase):
                 continue
             self.assertTrue(case.body.event, js["id"])
             self.assertTrue(EVENT_WORDS.search(t), js["id"])
-            self.assertFalse(FAILED.search(t) or NOT_YET.search(t), f"{js['id']}: {t}")
+            if group != "footers":  # there the marker is the footer's
+                self.assertFalse(FAILED.search(t) or NOT_YET.search(t), f"{js['id']}: {t}")
             self.assertFalse(any(p.search(t) for p in OTP_DELIVERY), js["id"])
             self.assertFalse(PROMO.search(t), js["id"])
 

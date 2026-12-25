@@ -58,6 +58,7 @@ import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.cards.MappingSheet
 import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.BalanceLine
 import dev.thecodepapaya.cardmaxxing.ui.design.Banner
@@ -117,7 +118,13 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
     val moved by rememberUpdatedState(onMoved)
-    LaunchedEffect(shown) { if (shown != instrumentId) moved(instrumentId, shown) }
+    val before = remember { mutableStateOf(instrumentId) }
+    LaunchedEffect(shown) {
+        if (shown != before.value) {
+            moved(before.value, shown)
+            before.value = shown
+        }
+    }
     LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
@@ -189,6 +196,7 @@ fun CardDetailScreen(
     // Product ids, one per line: a plain string survives a configuration change.
     var declined by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
+    val online = LocalOnline.current
     val settle by rememberUpdatedState {
         when {
             chosen != null -> chosen?.let(onChoose)
@@ -240,7 +248,7 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onLogUse, pick, { settingBillDay = true }, { editingDetails = true }, paymentDetailsOpen, expanded, onToggle)
+                content(state, onLogUse, online, pick, { settingBillDay = true }, { editingDetails = true }, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
@@ -283,6 +291,7 @@ fun CardDetailScreen(
 private fun LazyListScope.content(
     state: CardDetailUiState,
     onLogUse: (BenefitType) -> Unit,
+    online: Boolean,
     onPick: () -> Unit,
     onSetBillDay: () -> Unit,
     onEditDetails: () -> Unit,
@@ -290,7 +299,7 @@ private fun LazyListScope.content(
     expanded: List<String>,
     onToggle: (String) -> Unit,
 ) {
-    notices(state, onPick, onSetBillDay)
+    notices(state, online, onPick, onSetBillDay)
 
     val cycle = state.cycle
     if (cycle != null) {
@@ -355,13 +364,13 @@ private fun LazyListScope.content(
     }
 
     // Always there for a card, except while something at the top already stands in for it: the notice asking which
-    // card this is (an empty section would only ask again), or the one saying the list of cards is not here yet.
-    if (state.showsBenefits && !state.needsMapping && (!state.catalogMissing || state.unlisted)) {
+    // card this is (an empty section would only ask again), or the one saying to connect.
+    if (state.showsBenefits && !state.needsMapping && !state.awaitsBenefits(online)) {
         sectionHeader("benefits", "Benefits")
         if (state.benefits.isEmpty()) {
             item(key = "benefits-empty", contentType = "inline-empty") {
                 Column(Modifier.animateItem().gutter()) {
-                    InlineEmpty("We don't have benefits listed for this card yet.")
+                    InlineEmpty(Format.NO_CARD_BENEFITS)
                     // The list of cards grows: a card that was not on it can be looked for again, here.
                     if (state.canLookAgain) {
                         TextAction("Is it listed now? Choose your card", onPick, Modifier.padding(top = Spacing.xs).offset(x = -Spacing.md + Spacing.lg))
@@ -421,26 +430,26 @@ private fun LazyListScope.content(
 }
 
 /** What still needs the user, between the title and the figures. */
-private fun LazyListScope.notices(state: CardDetailUiState, onPick: () -> Unit, onSetBillDay: () -> Unit) {
-    if (state.catalogMissing) {
+private fun LazyListScope.notices(state: CardDetailUiState, online: Boolean, onPick: () -> Unit, onSetBillDay: () -> Unit) {
+    if (state.awaitsBenefits(online)) {
         item(key = "notice-catalog", contentType = "banner") {
             Banner(
-                body = Format.NO_CARD_LIST,
+                body = Format.noCardList(online = false),
                 tone = Tone.Neutral,
                 icon = CcIcons.Info,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )
         }
     }
-    // Shown only while the card needs an answer. With no list of cards there is nothing to choose from and no benefit
-    // to promise, so the notice above is the one message; the question waits for the list (ui-design.md "Card detail").
-    if (state.needsMapping && !state.catalogMissing) {
+    // Shown only while the card needs an answer. With no list of cards there is nothing to choose from and no benefit to
+    // promise, but the bank and the name can still be typed (ui-design.md "Card detail").
+    if (state.needsMapping) {
         item(key = "notice-mapping", contentType = "banner") {
             Banner(
                 title = state.issuer?.let { "Which $it card is this?" } ?: "Which card is this?",
-                body = "Choose it to see its benefits.",
+                body = if (state.catalogMissing) "Add its bank and name." else "Choose it to see its benefits.",
                 tone = Tone.Accent,
-                actionLabel = "Choose",
+                actionLabel = if (state.catalogMissing) "Add" else "Choose",
                 onAction = onPick,
                 modifier = Modifier.animateItem().gutter().padding(bottom = Spacing.xl),
             )
@@ -459,7 +468,7 @@ private fun LazyListScope.notices(state: CardDetailUiState, onPick: () -> Unit, 
 
 /**
  * What was spent since the last bill, then the time to the next one as a bar that fills to today, with its first and
- * last day. [showNextBill] adds what the next bill is expected to come to. An expected amount always says so, and is
+ * last day. [showNextBill] adds what the next bill is expected to come to, when that is anything. An expected amount always says so, and is
  * never added to a real one.
  */
 @Composable
@@ -494,7 +503,7 @@ private fun CycleCard(cycle: CycleSection, showNextBill: Boolean, modifier: Modi
                 Text(cycle.window + " · " + cycle.daysLeft, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
         }
-        if (showNextBill) {
+        if (showNextBill && cycle.predictedStatement != null) {
             Hairline()
             KeyValueRow("Expected bill on ${cycle.predictedStatementShort}", cycle.predictedStatement, estimated = true)
         }

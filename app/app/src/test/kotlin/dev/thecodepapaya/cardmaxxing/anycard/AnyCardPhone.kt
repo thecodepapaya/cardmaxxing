@@ -234,6 +234,14 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         return CoreJson.decodeFromString(CatalogSnapshot.serializer(), stored.bytes.toString(Charsets.UTF_8))
     }
 
+    /** AppContainer.useCategories. */
+    private suspend fun useCategories(catalog: CatalogSnapshot) {
+        merchants.update(catalog)
+        if (data.syncState.categoriesOfCatalog() == catalog.snapshotVersion) return
+        data.events.recategorise(merchants::recategorised)
+        data.syncState.setCategoriesOfCatalog(catalog.snapshotVersion)
+    }
+
     val sms = SmsModule(
         context = app,
         data = data,
@@ -246,7 +254,7 @@ class AnyCardPhone(app: Application) : AutoCloseable {
         backend = backend,
         factory = DefaultEventFactory { merchants.normaliser },
         installedCatalogVersion = { data.syncState.catalogVersion() },
-        loadSenders = { activeCatalog()?.also(merchants::update)?.senders },
+        loadSenders = { activeCatalog()?.also { useCategories(it) }?.senders },
         clock = clock,
         live = live,
     )
@@ -291,11 +299,16 @@ class AnyCardPhone(app: Application) : AutoCloseable {
     /** The first import of an inbox holding [messages], oldest first, through the real backfill. */
     suspend fun import(messages: List<GenMessage>, batchSize: Int = 40): BackfillStats {
         val inbox = FakeInbox(messages.mapIndexed { i, m -> InboxMessage(i + 1L, dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms(m.header, m.body, m.at)) })
-        val backfill = InboxBackfill(inbox, sms.senders.filter, sms.pipeline, cursor, sms.derived, sms.senders::knownKeys, { true }, batchSize = batchSize, clock = clock, live = live)
+        val backfill = InboxBackfill(inbox, sms.senders.filter, sms.pipeline, cursor, sms.derived, sms.senders::knownKeys, { true }, batchSize = batchSize, clock = clock, live = live, isLearned = sms.senders::isLearned)
         sms.senders.refresh()
         val run = backfill.run()
         check(run.finished) { "the import did not finish: $run" }
         return run
+    }
+
+    /** As an update from 0.1.0 finds it: the inbox was read to its end, by an app that kept listed senders only. */
+    fun updatedFrom010() {
+        cursor.keys = null
     }
 
     private val hooks = object : UiHooks {

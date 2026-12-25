@@ -275,6 +275,7 @@ class Body:
 
     gate:   the admission gate of 8.5 passes (asked only for a sender in no directory).
     event:  the event detector says "likely event" for a sender the phone knows.
+    learned: a learned sender's message passes the body test of 8.5: the gate's, or a bill or balance. None: as gate.
     structural: the structural extractor's answer (8.6), or None when it must decline.
     raws:   field -> the printed substring a digit value was read from; used only by the self-check.
     """
@@ -286,6 +287,11 @@ class Body:
     raws: dict = field(default_factory=dict)
     moment: str = "A"
     meta: dict = field(default_factory=dict)
+    learned: bool | None = None
+
+    @property
+    def kept_from_learned(self) -> bool:
+        return self.gate if self.learned is None else self.learned
 
 
 def structural(event_type: str, rail: str | None, funding: str, fields: dict) -> dict:
@@ -572,7 +578,7 @@ def bill(s: Sampler, kind: str, inst: str) -> Body:
         fields["statement_date"] = iso(statement_ymd)
     event_type = "statement_generated" if kind.startswith("statement") else "due_reminder"
     return Body(
-        text=text, gate=False, event=True,
+        text=text, gate=False, event=True, learned=True,
         structural=structural(event_type, None, "credit_card", fields), raws=raws, moment="bill-" + moment,
         meta=dict(kind="bill", bill=kind, inst=inst, style=style.name, ending=ending.name, footer=footer),
     )  # fmt: skip
@@ -591,14 +597,14 @@ def balance_update(s: Sampler, inst: str) -> Body:
     fields = {tail: ending.value, name: paise(number)}
     funding = "credit_card" if inst == "credit" else "bank_account"
     return Body(
-        text=text, gate=False, event=True, structural=structural("balance_update", None, funding, fields),
+        text=text, gate=False, event=True, learned=True, structural=structural("balance_update", None, funding, fields),
         raws={tail: ending.raw, name: number},
         meta=dict(kind="balance", inst=inst, style=style.name, ending=ending.name),
     )  # fmt: skip
 
 
-def fixed(text: str, *, gate: bool, event: bool, **meta) -> Body:
-    return Body(text=text, gate=gate, event=event, meta=meta)
+def fixed(text: str, *, gate: bool, event: bool, read: dict | None = None, raws: dict | None = None, **meta) -> Body:
+    return Body(text=text, gate=gate, event=event, structural=read, raws=raws or {}, meta=meta)
 
 
 # Types the structural extractor leaves to the phone's model (8.6): stored, never answered by rule.
@@ -616,13 +622,56 @@ UNANSWERABLE = (
     ("two-amounts", "Rs.1,234.56 and Rs.50 spent on credit card XX4321 at ACME STORE.", True),
     ("two-tails", "Rs.2,400 sent from A/c XX5566 to A/c XX778.", True),
     ("two-directions", "Rs.125 debited from A/c XX5566 and credited to TEST USER.", True),
-    ("card-kind-unknown", "Rs.50 spent on card XX4321 at ACME STORE.", True),
     ("credit-card-with-account-balance", "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.", True),
     ("foreign-currency", "USD 50 spent on credit card XX4321 at ACME STORE.", False),  # no INR figure
     ("foreign-currency-inr-limit", "USD 50 spent on credit card XX4321 at ACME STORE. Avl limit Rs.98,765.43.", True),
     ("no-tail-card", "Rs.500 spent on your credit card at ACME STORE.", False),
     ("no-tail-account", "Rs.500 credited to your A/c from TEST USER.", False),
 )
+
+
+
+def _spend(amount: str, tail: str = "4321", merchant: str | None = "ACME STORE", funding: str = "credit_card", rail: str = "card"):
+    fields = {"amount": paise(amount), "card_last4": tail}
+    if merchant:
+        fields["merchant"] = merchant
+    return structural("spend", rail, funding, fields), {"amount": amount, "card_last4": tail}
+
+
+# A payment with a line about something else after it, and a card of no stated kind (8.6): read by the payment's own
+# sentence. (slug, text, the answer and its raws)
+FOOTED = (
+    ("emi-offer", "Rs.2,400 spent on credit card XX4321 at ACME STORE. Convert to EMI now.", _spend("2,400")),
+    ("emi-offer-figure", "Rs.2,400 spent on credit card XX4321 at ACME STORE. Convert into EMIs of Rs.125 a month.", _spend("2,400")),
+    ("points-earned", "Rs.125 spent on credit card XX9087 at ACME STORE. You have earned 50 points.", _spend("125", "9087")),
+    ("cashback-to-come", "Rs.125 spent on credit card XX4321 at ACME STORE. Rs.50 cashback will be credited.", _spend("125")),
+    ("bare-card", "Rs.50 spent on card XX4321 at ACME STORE.", _spend("50")),
+    ("bare-card-limit", "Rs.50 spent on card XX4321 at ACME STORE. Avl limit Rs.2,400.",
+     (structural("spend", "card", "credit_card", {"amount": 5000, "card_last4": "4321", "merchant": "ACME STORE", "available_limit": 240000}),
+      {"amount": "50", "card_last4": "4321", "available_limit": "2,400"})),
+    ("bare-card-atm", "Rs.500 withdrawn from ATM using card XX4321.", _spend("500", merchant=None, funding="bank_account", rail="atm")),
+)  # fmt: skip
+
+# Messages of senders that are no bank (8.5, "The other side of a payment"), each naming the user's card or account:
+# invented kinds, no names. (slug, text, passes the body test, likely event, the extractor's answer from a listed or
+# template sender.) What passes is worded exactly as a bank words it; whose card it is decides then (8.7).
+OTHER_SIDE = (
+    ("telecom-received-via-card", "Payment of Rs.500 received for your mobile via Credit Card ending 4321. Thank you.", False, True, None),
+    ("telecom-recharge-using-card", "Recharge of Rs.125 done. Payment received using credit card XX4321.", False, True, None),
+    ("insurer-premium-from-account", "Premium of Rs.7,00,000.00 received for your policy from your account ending 5566.", False, True, None),
+    ("fund-sip-from-account", "We have received Rs.2,400 from your a/c XX5566 towards SIP in your folio.", False, True, None),
+    ("bill-pay-towards-card", "Rs.2,400 paid towards your Credit Card XX4321.", False, True, None),
+    ("bill-pay-sent-to-card", "Rs.2,400 sent to your Credit Card XX4321.", False, True, None),
+    ("utility-towards-account", "Rs.500 received towards your account XX5566.", False, True, None),
+    ("wallet-cashback", "Rs.50 cashback credited to your wallet a/c XX5566.", False, True, None),
+    ("wallet-loaded-from-card", "Rs.500 credited to your wallet from credit card XX4321.", False, True, None),
+    ("loan-instalment", "Rs.2,400 credited to your loan account no. XX5566.", False, True, None),
+    ("shop-gift-card", "Rs.500 credited to your gift card XX4321.", False, True, None),
+    ("shop-order-paid", "Rs.500 paid using credit card XX4321 at ACME STORE.", True, True, _spend("500")),
+    ("cab-ride-charged", "Rs.125 charged on your credit card XX4321.", True, True, _spend("125", merchant=None)),
+    ("app-bill-received", "Payment of Rs.2,400 received for your credit card XX4321.", True, True,
+     (structural("payment_received", "card", "credit_card", {"amount": 240000, "card_last4": "4321"}), {"amount": "2,400", "card_last4": "4321"})),
+)  # fmt: skip
 
 # Not events for any sender (8.5): codes, payments that failed, payments that have not happened, offers.
 # Each failed or not-yet marker stands in the sentence that holds the money figure.
@@ -670,6 +719,9 @@ NEGATIVES_UNKNOWN_SENDER = (
     ("offer-beside-money-event", "Pre-approved offer on credit card XX4321: Rs.125 cashback credited on your next purchase. Apply now."),
     ("shop-order-no-ending", "Order confirmed. Rs.500 paid at ACME STORE. Thank you."),
     ("shop-order-card-word-no-ending", "Order confirmed. Rs.500 paid by card at ACME STORE."),
+    ("call-a-mobile", "Dear customer, your a/c XX5566 debited Rs.2,400. If not you call 9000000001 immediately."),
+    ("call-a-mobile-plus-91", "Rs.2,400 spent on credit card XX4321. Not you? Contact +91 9000000001."),
+    ("follow-a-link", "Rs.2,400 debited from A/c XX5566. Not you? Visit www.example.com/block now."),
 )
 PERSONAL_BODY = "Hi, I sent you Rs 500 from my A/c XX5566 for lunch."
 
@@ -723,6 +775,9 @@ def expect(header: str, directory: str, body: Body) -> dict:
         return dict(header=header_out, verdict="rejected_unregistered", **rejected)
     else:
         verdict, admitted, reached = "unknown", body.gate, body.gate
+    # Every message of a learned sender passes a body test first (8.5): being known opens nothing by itself.
+    if directory == "learned":
+        reached = body.kept_from_learned
     likely = reached and body.event
     return dict(header=header_out, verdict=verdict, admitted=admitted, likely_event=likely, stored=likely,
                 structural=body.structural if likely else None)  # fmt: skip
@@ -897,6 +952,22 @@ def group_unanswerable() -> list[Case]:
     return _fixed_cases(s, UNANSWERABLE, event=True, kind="unanswerable", directories=lambda s: ("none", s.known()))
 
 
+def group_footers() -> list[Case]:
+    s = Sampler("footers")
+    return [Case(slug, s.header(), directory, fixed(text, gate=True, event=True, read=read, raws=raws, kind="footer", name=slug))
+            for slug, text, (read, raws) in FOOTED for directory in ("none", s.known())]  # fmt: skip
+
+
+def group_other_side() -> list[Case]:
+    s = Sampler("other-side")
+    cases = []
+    for slug, text, gate, event, read in OTHER_SIDE:
+        answer, raws = read or (None, None)
+        for directory in DIRECTORIES:
+            cases.append(Case(slug, s.header(), directory, fixed(text, gate=gate, event=event, read=answer, raws=raws, kind="other_side", name=slug)))
+    return cases
+
+
 def group_negatives() -> list[Case]:
     s = Sampler("negatives")
     cases = _fixed_cases(s, NEGATIVES_EVERY_DIRECTORY, event=False, kind="negative", directories=lambda s: DIRECTORIES)
@@ -918,6 +989,8 @@ GROUPS = {
     "bills": ("Statements, due reminders and balance messages.", group_bills),
     "declined-types": ("Fee, EMI and reward-point messages: stored, left to the phone's model by the structural extractor.", group_declined_types),
     "unanswerable": ("Stored messages the structural extractor must not answer: one ambiguity each.", group_unanswerable),
+    "footers": ("Payments with a line about something else after them, and cards of no stated kind.", group_footers),
+    "other-side": ("Messages of senders that are no bank about the user's card or account.", group_other_side),
     "negatives": ("Messages that must store nothing: codes, failed and not-yet payments, offers, shop and personal messages.", group_negatives),
 }  # fmt: skip
 

@@ -73,7 +73,8 @@ data class CycleSection(
     /** Purchases since the last bill, less refunds: the same net figure as every other "spent" in the app. */
     val spendThisCycle: String,
     val unbilled: String,
-    val predictedStatement: String,
+    /** What the next bill is expected to come to; null when there is nothing to bill, which is never shown as ₹0. */
+    val predictedStatement: String?,
     val predictedStatementDate: String,
     /** Shown under the prediction when the previous statement's unpaid balance is unknown. */
     val caveat: String?,
@@ -215,7 +216,7 @@ data class CardDetailUiState(
     /** This card for the bill-date sheet; null for anything but a credit card. */
     val billDate: CycleRow? = null,
     /**
-     * What stands under the kind beside the card plate: the bank ([issuer]), or "From NWBANK messages" for a card whose
+     * What stands under the kind beside the card plate: the bank ([issuer]), or "Found in your messages" for a card whose
      * bank nobody has named yet. Null when neither is known.
      */
     val issuerLine: String? = issuer,
@@ -229,6 +230,12 @@ data class CardDetailUiState(
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
     /** Bank accounts have no benefits section. */
     val showsBenefits: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+
+    /**
+     * Connecting would show this card's benefits: it was chosen from the list of cards, which this phone does not have
+     * now. Never for a card the user has still to name or said is not listed, nor for an account.
+     */
+    fun awaitsBenefits(online: Boolean): Boolean = catalogMissing && !online && showsBenefits && !needsMapping && !unlisted
 
     /** "Is it listed now? Choose your card": for a card that is not listed, once there is a list to look in. */
     val canLookAgain: Boolean get() = unlisted && !catalogMissing && picker != null
@@ -498,7 +505,7 @@ object CardDetailPresenter {
         val i = names.instrument(id) ?: return CardDetailUiState(loading = false, notFound = true, id = id)
         val product = names.product(i.productId)
         val rules = catalog?.benefitRules?.associateBy { it.id }.orEmpty()
-        val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays, today)
+        val estimate = Bills.effectiveEstimate(i, cycles.firstOrNull { it.instrumentId == id }, names.issuer(i.issuerId)?.typicalGraceDays)
 
         var cycle: CycleSection? = null
         var hint: String? = null
@@ -508,7 +515,9 @@ object CardDetailPresenter {
             if (f != null) {
                 val due = Bills.currentDue(i, events, estimate, today)
                 val stated = due?.takeIf { it.status != DueStatus.PREDICTED }
-                val dueDate = due?.dueDate ?: f.dueDate ?: estimate?.nextDueDate
+                val expected = f.predictedAmount.takeIf { it.value > 0 }
+                // With nothing to bill there is no expected bill, so no date for one either.
+                val dueDate = due?.dueDate ?: f.dueDate.takeIf { expected != null }
                 val unbilled = f.unbilledActivity.net.let { if (it.value > 0) it else Paise.ZERO }
                 val totalDays = ChronoUnit.DAYS.between(f.cycle.start, f.cycle.end) + 1
                 val elapsed = ChronoUnit.DAYS.between(f.cycle.start, today) + 1
@@ -517,9 +526,9 @@ object CardDetailPresenter {
                     window = Format.date(f.cycle.start, today) + " – " + Format.date(f.cycle.end, today),
                     spendThisCycle = Format.money(f.unbilledSpend),
                     unbilled = Format.money(unbilled),
-                    predictedStatement = Format.money(f.predictedAmount),
+                    predictedStatement = expected?.let(Format::money),
                     predictedStatementDate = Format.date(f.statementDate, today),
-                    caveat = if (f.hasBaseline) null else "Your actual bill may be higher.",
+                    caveat = if (f.hasBaseline || expected == null) null else "Your actual bill may be higher.",
                     dueDate = dueDate?.let { Format.date(it, today) },
                     dueWhen = dueDate?.let { Format.dueIn(it, today) },
                     dueAmount = stated?.let(Bills::remaining)?.let(Format::money),

@@ -265,8 +265,8 @@ class CardDetailPresenterTest {
         assertEquals("Credit card ending 4321", s.name)
         assertNull("the title already says the kind", s.kindLabel)
         assertNull("a bank is never guessed from a sender", s.issuer)
-        assertEquals("From TDWTRB messages", s.issuerLine)
-        assertEquals("From TDWTRB messages", s.subtitle)
+        assertEquals("Found in your messages", s.issuerLine)
+        assertEquals("Found in your messages", s.subtitle)
         val typed = any.typedBank
         assertEquals("Tidewater Harbour Debit", typed.title)
         assertEquals("Tidewater", typed.issuer)
@@ -343,6 +343,22 @@ class CardDetailPresenterTest {
         assertTrue(any.unlisted.billDate!!.asksPayBy)
         assertEquals(2, any.unlisted.billDate!!.payByDay)
         assertFalse("a listed bank's usual days are known", CardDetailSamples.credit.billDate!!.asksPayBy)
+    }
+
+    @Test fun nothingSpentIsNoExpectedBill() {
+        val c = any.unlistedNothingSpent.cycle!!
+        assertNull(c.predictedStatement)
+        assertNull(c.dueDate)
+        assertNull(c.dueWhen)
+        assertNull(c.caveat)
+        assertEquals("the days to the next bill are still said", "20 days to next bill", c.daysLeft)
+    }
+
+    @Test fun connectingIsAskedOnlyWhereItWouldHelp() {
+        val chosen = CardDetailSamples.catalogMissing
+        assertTrue(chosen.awaitsBenefits(online = false))
+        assertFalse("already connected", chosen.awaitsBenefits(online = true))
+        for (s in listOf(any.fromMessagesNoList, any.typedBankNoList, any.unlisted, CardDetailSamples.credit)) assertFalse(s.title, s.awaitsBenefits(online = false))
     }
 
     @Test fun choosingACardFollowsTheCardThatWasKept() = runTest(dispatcher) {

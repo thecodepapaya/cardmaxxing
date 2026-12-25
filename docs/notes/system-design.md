@@ -153,7 +153,7 @@ flowchart TD
     S --> V["Spend, balances, billing cycles, benefits"]
 ```
 
-Proposed 2026-12-25 (P34, P35, specified, not built): the first steps for any bank. The rest of the diagram above is unchanged.
+Added 2026-12-25 (P34, P35, P41, built, not confirmed by the owner): the first steps for any bank. The rest of the diagram above is unchanged.
 
 ```mermaid
 flowchart TD
@@ -162,10 +162,15 @@ flowchart TD
     H -- "yes" --> PR{"Promotional?<br/>(suffix P, or listed as such)"}
     PR -- "yes" --> X
     PR -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned"}
-    K -- "yes" --> C{"Template<br/>matches?"}
-    K -- "no" --> G{"Admission gate, in memory:<br/>money figure, completed verb,<br/>masked ending; not OTP, offer,<br/>failed or not yet happened"}
+    K -- "listed or named by a template" --> C{"Template<br/>matches?"}
+    K -- "learned" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
+    GL -- "fails" --> X2
+    GL -- "passes" --> C
+    K -- "no" --> G{"Admission gate, in memory:<br/>money figure, completed verb,<br/>masked ending; not OTP, offer,<br/>failed or not yet happened, told from<br/>the other side, a call or a link to follow"}
     G -- "fails" --> X2["Ignore, never stored"]
-    G -- "passes" --> LS["Remember the sender on this phone,<br/>read the inbox again for it"]
+    G -- "passes" --> TW{"Another message of<br/>the sender passed too?"}
+    TW -- "no" --> HO["Store and hold:<br/>no card, no event, no upload"]
+    TW -- "yes" --> LS["Remember the sender on this phone,<br/>read the held one, and the inbox again later"]
     LS --> C
     C -- "yes" --> P["Parsed event"]
     C -- "no" --> D{"Likely event?<br/>(failed and future payments are not)"}
@@ -177,4 +182,5 @@ flowchart TD
     LG -- "no" --> M
     SE -- "no" --> M["On-device LLM, then backend<br/>templating, then review (as above)"]
     P --> R["Find the card: exact, then a card added by hand<br/>or under a local key with the same digits,<br/>else a new card"]
+    R --> O["Totals: per card only its own bank's reports<br/>(listed, or stated the balance or limit)"]
 ```

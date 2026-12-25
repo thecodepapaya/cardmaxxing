@@ -72,6 +72,12 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         prefs.edit { putBoolean(K_REREADING, rereading) }
     }
 
+    override fun lastRereadAt(): Instant? = prefs.getLong(K_REREAD_AT, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+
+    override fun setLastRereadAt(at: Instant) {
+        prefs.edit { putLong(K_REREAD_AT, at.toEpochMilli()) }
+    }
+
     /**
      * True for a cursor that moved before the phone admitted senders by itself (P34): its keys were saved under the
      * older name, which is no longer read, so [senderKeys] is null and [InboxBackfill] reads the inbox once more.
@@ -125,6 +131,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_KEYS = "directory_keys"
         const val K_OLD_KEYS = "sender_keys"
         const val K_REREADING = "rereading"
+        const val K_REREAD_AT = "reread_at"
     }
 }
 

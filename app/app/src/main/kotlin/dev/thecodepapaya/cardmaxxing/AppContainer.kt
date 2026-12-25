@@ -155,16 +155,29 @@ class AppContainer(context: Context, openDatabase: (Context) -> AppDatabase = { 
             backend = currentBackend,
             factory = eventFactory,
             installedCatalogVersion = { data.syncState.catalogVersion() },
-            loadSenders = { activeCatalog()?.also(merchants::update)?.senders },
+            loadSenders = { activeCatalog()?.also { useCategories(it) }?.senders },
             clock = clock,
             // D54: a template the backend wrote for one message re-runs over the other waiting messages too.
             onDirectTemplateStored = { SmsWork.enqueueReparse(appContext, it.senders) },
             // Corrections must be in memory before the pipeline categorises anything; messages are read with no
             // catalog too (8.5), so this cannot wait for one to load.
             beforeMessages = { categoryOverrides.load() },
-            // A sender the directory did not know: the next charging batch reads the inbox once more for it (8.1).
-            onDirectoryGrew = { SmsWork.enqueueBatch(appContext) },
+            // A sender the directory did not know: a charging batch reads the inbox once more for it (8.1), the next one
+            // for a listed or template sender, a later one for all the senders the phone learned meanwhile.
+            onDirectoryGrew = { learned -> if (learned) SmsWork.enqueueReadAgain(appContext) else SmsWork.enqueueBatch(appContext) },
         )
+    }
+
+    /**
+     * Spend categories come from [catalog] from now on. Payments stored before it was installed had none, or the bundled
+     * rules' (CatalogMerchants), so once per catalog version the stored ones are settled too.
+     */
+    private suspend fun useCategories(catalog: CatalogSnapshot) {
+        categoryOverrides.load()
+        merchants.update(catalog)
+        if (data.syncState.categoriesOfCatalog() == catalog.snapshotVersion) return
+        data.events.recategorise(merchants::recategorised)
+        data.syncState.setCategoriesOfCatalog(catalog.snapshotVersion)
     }
 
     /**

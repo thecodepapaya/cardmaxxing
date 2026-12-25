@@ -21,6 +21,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -106,14 +108,25 @@ class CardsViewModel(private val env: UiEnv) : ViewModel() {
 
     fun messageShown() { message.value = null }
 
+    private val mergedInto = MutableStateFlow(emptyMap<InstrumentId, InstrumentId>())
+
+    /** Cards an answer given here made one with another, each with the card that was kept, until [movesTold]. */
+    val moves: StateFlow<Map<InstrumentId, InstrumentId>> = mergedInto.asStateFlow()
+
+    fun movesTold(told: Map<InstrumentId, InstrumentId>) = mergedInto.update { it - told.keys }
+
+    private fun movedTo(id: InstrumentId, kept: InstrumentId) {
+        if (kept != id) mergedInto.update { it + (id to kept) }
+    }
+
     /** "This is my card": records which card of the list this is. */
     fun map(id: InstrumentId, productId: String) {
-        save { s.chooseProduct(id, productId) }
+        save { movedTo(id, s.chooseProduct(id, productId)) }
     }
 
     /** "My card isn't listed": ends the question for this card, with the name on it and its bank when they were given. */
     fun markUnlisted(id: InstrumentId, cardName: String?, bank: BankRef?) {
-        save { s.markUnlisted(id, cardName, bank) }
+        save { movedTo(id, s.markUnlisted(id, cardName, bank)) }
     }
 
     /** "None of these" on a "Now listed" row: these cards are not offered for this one again. */

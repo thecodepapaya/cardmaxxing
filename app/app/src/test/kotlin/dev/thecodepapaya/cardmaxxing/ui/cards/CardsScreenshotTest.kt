@@ -2,6 +2,8 @@ package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -164,6 +166,11 @@ class CardsScreenshotTest : ScreenshotTest() {
     /** No list of cards on the phone: the cards are there, and so is "Add a card". */
     @Test fun withoutList() = captureVariants("cards_without_list") { CardsScreen(CardsPreviewStates.withoutList) }
 
+    @Test fun withoutListOnline() {
+        captureVariants("cards_without_list_online") { CompositionLocalProvider(LocalOnline provides true) { CardsScreen(CardsPreviewStates.withoutList) } }
+        composeRule.onNodeWithText("Connect to the internet", substring = true).assertDoesNotExist()
+    }
+
     @Test fun emptyWithoutList() = captureVariants("cards_empty_without_list") { CardsScreen(CardsPreviewStates.emptyWithoutList) }
 
     @Test fun addCardManyBanks() = captureVariants("cards_add_bank_many") {
@@ -259,6 +266,11 @@ class CardsScreenshotTest : ScreenshotTest() {
         SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Bank) }
     }
 
+    /** The bank is said: only its cards. */
+    @Test fun mappingSheetThatBanksCards() = captureVariants("cards_sheet_that_banks_cards") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
+    }
+
     @Test fun mappingSheetNotListedDone() = captureVariants("cards_sheet_not_listed_done") {
         SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Reveal) }
     }
@@ -324,6 +336,18 @@ class CardsScreenshotTest : ScreenshotTest() {
 
     @Test fun tightMappingSheetUnknownBank() = captureTight("cards_sheet_unknown_bank") {
         SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}) }
+    }
+
+    @Test fun tightMappingSheetThatBanksCards() = captureTight("cards_sheet_that_banks_cards") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.cardFromMessages, catalogReady = true, onConfirm = {}, onHide = {}, initialStage = MappingStage.Pick, initialBank = "nwb") }
+    }
+
+    @Test fun tightMappingSheet() = captureTight("cards_sheet") {
+        SheetPreview { MappingSheetContent(CardsPreviewStates.newCard, catalogReady = true, onConfirm = {}, onHide = {}, initialSelection = "nwb-pulse-upi-credit") }
+    }
+
+    @Test fun tightAddCardManyBanks() = captureTight("cards_add_bank_many") {
+        SheetPreview { AddCardSheetContent(CardsPreviewStates.generatedBanks(60), onAdd = {}) }
     }
 
     @Test fun tightMappingSheetWithoutList() = captureTight("cards_sheet_without_list") {

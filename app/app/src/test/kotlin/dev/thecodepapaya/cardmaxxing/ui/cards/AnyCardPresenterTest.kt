@@ -89,7 +89,7 @@ class AnyCardPresenterTest {
     @Test fun aCardFromABankNobodyListedSaysWhereItCameFrom() {
         val s = CardsPreviewStates.unknownBanks
         val found = s.newlyDetected.single { it.id == FakeUiSource.FROM_MESSAGES }
-        assertEquals("From TDWTRB messages", found.senderCaption)
+        assertEquals("Found in your messages", found.senderCaption)
         assertNull(found.issuer)
         assertTrue(found.askBank)
         assertEquals(s.banks, found.banks)
@@ -236,6 +236,24 @@ class AnyCardViewModelTest {
         assertEquals("Tidewater", row.issuer)
         assertNull(row.senderCaption)
         assertNotNull(row.glance)
+    }
+
+    @Test fun anAnswerThatMakesTwoCardsOneSaysWhichWasKept() = runTest(dispatcher) {
+        val twin = FakeData.instruments.first { it.id == FakeData.NEW_CARD }.copy(id = InstrumentId("card-twin"), last4 = "4321")
+        for (answer in listOf<(CardsViewModel) -> Unit>(
+            { it.map(FakeUiSource.FROM_MESSAGES, "nwb-aurora-credit") },
+            { it.markUnlisted(FakeUiSource.FROM_MESSAGES, "Summit", BankRef.Listed("nwb")) },
+        )) {
+            val vm = CardsViewModel(UiEnv(FakeUiSource(instruments = FakeData.instruments + twin + FakeUiSource.cardFromMessages), clock))
+            answer(vm)
+            assertEquals(mapOf(FakeUiSource.FROM_MESSAGES to twin.id), vm.moves.value)
+            vm.movesTold(vm.moves.value)
+            assertTrue(vm.moves.value.isEmpty())
+        }
+        // An answer that leaves the card itself is no move.
+        val vm = CardsViewModel(UiEnv(FakeUiSource.withUnknownBanks(), clock))
+        vm.markUnlisted(FakeUiSource.FROM_MESSAGES, "Summit", BankRef.Typed("Tidewater"))
+        assertTrue(vm.moves.value.isEmpty())
     }
 
     @Test fun noneOfTheseIsRememberedAndTheRowGoes() = runTest(dispatcher) {

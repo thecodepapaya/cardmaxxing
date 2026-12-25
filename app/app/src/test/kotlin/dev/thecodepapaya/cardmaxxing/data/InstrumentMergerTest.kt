@@ -320,32 +320,22 @@ class InstrumentMergerTest {
     }
 
     @Test
-    fun smsDerivedEventsAndSoftCards() = run {
+    fun onlyMessagesCountAsMessagesOfACard() = run {
         val byHand = card("hand", northwind, from = null)
         val local = card("local", senderKey, last4 = "0042")
-        val listed = card("listed", northwind, last4 = "1111")
-        listOf(byHand, local, listed).forEach { data.instruments.insert(it) }
+        listOf(byHand, local).forEach { data.instruments.insert(it) }
 
-        assertFalse(data.instruments.hasSmsEvents(byHand.id))
         assertEquals(0, data.instruments.smsMessageCount(byHand.id))
-        assertTrue(data.instruments.isSoft(byHand))
-        assertTrue(data.instruments.isSoft(local))
-        assertFalse(data.instruments.isSoft(listed))
 
         // A manual entry is not a message.
         data.events.saveManual(manual("m-1", byHand))
-        assertFalse(data.instruments.hasSmsEvents(byHand.id))
-        assertTrue(data.instruments.isSoft(byHand))
+        assertEquals(0, data.instruments.smsMessageCount(byHand.id))
 
         saveSms(spend("raw-1", byHand))
-        assertTrue(data.instruments.hasSmsEvents(byHand.id))
         assertEquals(1, data.instruments.smsMessageCount(byHand.id))
-        assertFalse(data.instruments.isSoft(byHand))
         saveSms(spend("raw-2", byHand, t0.plusSeconds(60)), spend("raw-3", local))
         assertEquals(2, data.instruments.smsMessageCount(byHand.id))
-        // A local key stays soft however many messages it has.
         assertEquals(1, data.instruments.smsMessageCount(local.id))
-        assertTrue(data.instruments.isSoft(local))
     }
 
     @Test

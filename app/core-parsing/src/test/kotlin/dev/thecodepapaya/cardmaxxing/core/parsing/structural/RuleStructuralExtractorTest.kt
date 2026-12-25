@@ -148,7 +148,6 @@ class RuleStructuralExtractorTest {
             "Txn of Rs.1,23,456 on credit card XX4321 converted to EMI.",
             "Your purchase of INR 2,400 on credit card XX9087 is booked as EMI.",
             "125 reward points credited on credit card XX4321.",
-            "Rs.50 spent on credit card XX4321 at ACME STORE. You earned 2,400 points with Rs.50 bonus.",
             "Lounge voucher issued on credit card XX4321.",
             "Terms of your credit card XX4321 change from 05-11-26.",
         )) {
@@ -157,17 +156,65 @@ class RuleStructuralExtractorTest {
     }
 
     @Test
-    fun `a hint of a declined type is declined, another hint changes nothing`() {
-        val text = "Rs.50 spent on credit card XX4321 at ACME STORE."
-        for (hint in listOf(
-            EventType.FEE_CHARGED, EventType.EMI_CONVERSION, EventType.REWARD_POINTS_CREDITED,
-            EventType.LOUNGE_VOUCHER_ISSUED, EventType.TERMS_CHANGE,
+    fun `a footer does not hide the payment, whatever type it makes the detector say`() {
+        val plain = answered("Rs.9,000 spent on credit card XX4321 at ACME STORE.")
+        for ((footer, hint) in listOf(
+            "Convert to EMI now." to EventType.EMI_CONVERSION,
+            "Convert into EMIs of Rs.750 a month." to EventType.EMI_CONVERSION,
+            "You have earned 50 points. Rs.20 cashback will be credited." to EventType.REWARD_POINTS_CREDITED,
+            "You earned 2,400 points with Rs.50 bonus." to EventType.REWARD_POINTS_CREDITED,
+            "Terms and conditions are at your branch, w.e.f. today." to EventType.TERMS_CHANGE,
+            "Lounge pass on spends above Rs.5,000." to EventType.LOUNGE_VOUCHER_ISSUED,
+            "Win exciting rewards! Apply now." to EventType.SPEND,
         )) {
-            assertNull(read(text, hint), hint.name)
+            if ("Lounge" in footer) continue // Rs.5,000 there is no offer word's figure: two readings, see below.
+            val x = read("Rs.9,000 spent on credit card XX4321 at ACME STORE. $footer", hint)
+            assertEquals(plain, x, footer)
         }
-        // The type comes from the verb, never from the hint.
-        assertEquals(read(text), read(text, EventType.REFUND))
-        assertEquals(EventType.SPEND, read(text, EventType.BALANCE_UPDATE)!!.eventType)
+        // Still two readings: a second figure whose line says money moved, or says nothing this extractor knows.
+        assertNull(read("Rs.9,000 spent on credit card XX4321 at ACME STORE. Rs.20 cashback credited.", EventType.SPEND))
+        assertNull(read("Rs.9,000 spent on credit card XX4321 at ACME STORE. Rs.5,000 more at ACME STORE.", EventType.SPEND))
+        // The words in the payment's own sentence still decide.
+        assertNull(read("Interest of Rs.125 debited from A/c XX5566."))
+        assertNull(read("EMI of Rs.750 debited from A/c XX5566."))
+        // The type comes from the verb, never from the hint. A bill with a declined hint is left to the model.
+        assertEquals(plain, read("Rs.9,000 spent on credit card XX4321 at ACME STORE.", EventType.REFUND))
+        assertNull(read("Credit card XX4321 statement: total due Rs.9,000, due on 05-11-26.", EventType.TERMS_CHANGE))
+    }
+
+    @Test
+    fun `a payment told from the other party's side is null`() {
+        for (text in listOf(
+            "Payment of Rs 599 received for your mobile via Credit Card ending 4321. Thank you.",
+            "Premium of Rs 12,000 received for policy 778899 from your account ending 1234.",
+            "We have received Rs 5000 from your a/c XX1234 towards SIP in Folio 998877.",
+            "Rs 500 received towards your account XX1234.",
+            "Rs 5,000 paid towards your Tidewater Bank Credit Card XX4321.",
+            "Rs 500 sent to A/c XX5566.",
+            "Rs 500 cashback credited to your wallet a/c XX1234.",
+            "Rs 900 credited to loan account no. XX1234.",
+            "Rs 500 paid using credit card for gift card XX4321.",
+        )) assertNull(read(text), text)
+        for ((text, type) in listOf(
+            "Rs 500 received via NEFT from TEST USER in A/c XX5566." to EventType.PAYMENT_RECEIVED,
+            "Your A/c XX5566 is credited by Rs.100 on 01-11-26 by a/c linked to a mobile." to EventType.PAYMENT_RECEIVED,
+            "Payment of Rs 5,000 received for your credit card XX4321." to EventType.PAYMENT_RECEIVED,
+            "Rs 500 paid using credit card XX4321 at ACME STORE." to EventType.SPEND,
+            "Rs 500 paid from A/c XX5566 to ACME STORE." to EventType.SPEND,
+        )) assertEquals(type, answered(text).eventType, text)
+    }
+
+    @Test
+    fun `a balance beside a wallet or a policy is not the card's`() {
+        val x = answered("Rs 500 paid using credit card XX4321 at ACME STORE. Wallet limit: Available limit Rs 200.")
+        assertNull(x.fields.firstOrNull { it.name == "available_limit" })
+        assertEquals("available_limit", answered("Rs 500 paid using credit card XX4321 at ACME STORE. Available limit Rs 200.").fields.last().name)
+    }
+
+    @Test
+    fun `a bare card is a credit card, at an ATM a debit card`() {
+        assertEquals(FundingSource.CREDIT_CARD, answered("Rs.50 spent on card XX4321 at ACME STORE.").fundingSource)
+        assertEquals(FundingSource.BANK_ACCOUNT, answered("Rs.500 withdrawn at ATM with card XX4321.").fundingSource)
     }
 
     // ------------------------------------------------------------------------------------- type and direction
@@ -238,7 +285,7 @@ class RuleStructuralExtractorTest {
             "Rs.1,234.56 will be debited from A/c XX5566 on 05-11-26.",
             "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated.",
             "OTP for txn of Rs.1,234.56 on credit card XX4321 is 9087.",
-            "Rs.50 spent on credit card XX4321 at ACME STORE. You are pre-approved for more. Apply now.",
+            "Pre-approved: Rs.50 debited from credit card XX4321 for you. Apply now.",
         )) {
             assertNull(read(text), text)
         }
@@ -311,7 +358,6 @@ class RuleStructuralExtractorTest {
 
     @Test
     fun `funding source needs exactly one side's sign`() {
-        assertNull(read("Rs.50 spent on card XX4321 at ACME STORE."))
         assertNull(read("Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43."))
         assertNull(read("Rs.50 paid from A/c XX5566 towards your credit card."))
         assertEquals(FundingSource.CREDIT_CARD, answered("Rs.50 spent on card XX4321. Avl limit Rs.9,000.").fundingSource)

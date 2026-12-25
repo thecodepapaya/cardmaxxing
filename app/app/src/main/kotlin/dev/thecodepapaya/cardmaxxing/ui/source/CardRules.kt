@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
+import dev.thecodepapaya.cardmaxxing.sms.StoreInstrumentResolver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 
@@ -85,15 +86,15 @@ internal data class ExistingCard(val card: Instrument, val how: CardMatch)
 
 /**
  * The card the phone already has that a card added by hand under issuer key [issuerKey], with [kind] and [last4],
- * could be, in the resolver's order (8.7) with "added by hand" as the soft side: the same identity; the same bank's
- * card of the other card kind; else the one card that is not hidden with those digits under any other issuer key.
- * Null when a new card is to be made.
+ * could be, in the resolver's order (8.7): the same identity; the same bank's
+ * card of the other card kind; else the card it joins (step 3, [StoreInstrumentResolver.joined]), which for a listed
+ * bank is never another listed bank's card: two banks may use the same last four digits. Null when a new card is to be made.
  */
 internal fun findExistingCard(instruments: List<Instrument>, issuerKey: String, kind: InstrumentKind, last4: String): ExistingCard? {
     val sameDigits = instruments.filter { it.kind in CARD_KINDS && it.last4 == last4 }
     sameDigits.firstOrNull { it.issuerId == issuerKey && it.kind == kind }?.let { return ExistingCard(it, CardMatch.EXACT) }
     sameDigits.singleOrNull { it.issuerId == issuerKey && it.kind != kind }?.let { return ExistingCard(it, CardMatch.OTHER_KIND) }
-    return sameDigits.singleOrNull { it.issuerId != issuerKey && !it.archived }?.let { ExistingCard(it, CardMatch.JOINED) }
+    return StoreInstrumentResolver.joined(sameDigits, issuerKey)?.let { ExistingCard(it, CardMatch.JOINED) }
 }
 
 /** What an [AddCardSpec] comes to once checked against the installed list. */

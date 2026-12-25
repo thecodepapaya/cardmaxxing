@@ -20,14 +20,16 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
-import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
+import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SignatureEnvelope
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
@@ -90,15 +92,8 @@ class InstrumentRepository(private val db: AppDatabase) {
     /** Every instrument under one issuer key, oldest first. */
     suspend fun withIssuer(issuerId: String): List<Instrument> = dao.withIssuer(issuerId).map { it.toModel() }
 
-    /** True when at least one SMS-derived event is on the instrument. */
-    suspend fun hasSmsEvents(id: InstrumentId): Boolean = dao.hasSmsEvents(id.value)
-
     /** How many different messages gave the instrument an event (8.7 step 5: fewer than two is not "the only card" yet). */
     suspend fun smsMessageCount(id: InstrumentId): Int = dao.smsMessageCount(id.value)
-
-    /** 8.7: the issuer key is local, or the card was added by hand and no message has reached it yet. */
-    suspend fun isSoft(instrument: Instrument): Boolean =
-        IssuerKeys.isLocal(instrument.issuerId) || (instrument.discoveredFrom == null && !hasSmsEvents(instrument.id))
 
     /** Deletes an instrument that has no events and that the user has not changed. False when it was kept or unknown. */
     suspend fun deleteIfUnused(id: InstrumentId): Boolean = dao.deleteIfUnused(id.value) == 1
@@ -126,6 +121,22 @@ class RawSmsRepository(private val db: AppDatabase) {
 
     suspend fun parsedByTemplates(templateIds: Collection<String>): List<RawSms> =
         templateIds.toList().chunked(SQL_BATCH).flatMap { dao.parsedByTemplates(it) }.map { it.toModel() }
+
+    /** Messages the structural extractor parsed, from [senderKeys] or, when null, from any sender. */
+    suspend fun parsedStructurally(senderKeys: Set<String>?): List<RawSms> {
+        val status = ParseStatus.serializer().dbName(ParseStatus.PARSED)
+        val by = ParsedBy.serializer().dbName(ParsedBy.STRUCTURAL)
+        val rows = if (senderKeys == null) dao.parsedBy(status, by) else senderKeys.toList().chunked(SQL_BATCH).flatMap { dao.parsedByFrom(status, by, it) }
+        return rows.map { it.toModel() }
+    }
+
+    /** Every stored message from one sender key, oldest first. */
+    suspend fun fromSender(senderKey: String): List<RawSms> = dao.fromSender(senderKey).map { it.toModel() }
+
+    /** Sender key and arrival time of the stored messages [ids]; unknown ids are left out. The text is not read. */
+    suspend fun arrivals(ids: Collection<RawSmsId>): Map<RawSmsId, Pair<String, Instant>> =
+        ids.map { it.value }.chunked(SQL_BATCH).flatMap { dao.arrivals(it) }
+            .associate { RawSmsId(it.id) to (it.senderKey to Instant.ofEpochMilli(it.receivedAt)) }
 
     suspend fun getAll(): List<RawSms> = dao.getAll().map { it.toModel() }
 
@@ -164,6 +175,28 @@ class EventRepository(private val db: AppDatabase) {
             if (derived.isNotEmpty()) events.upsertAll(derived.map { it.toEntity() })
         }
     }
+
+    /**
+     * Gives every SMS-derived spend and refund the category [decide] answers for its merchant key and present category,
+     * keeping duplicate marks. Manual entries are the user's own and stay. Returns how many events changed.
+     */
+    suspend fun recategorise(decide: (merchantKey: String?, category: String?) -> String?): Int = db.withWriteTransaction {
+        val changed = events.withSourceAndTypes(EventSourceColumn.SMS, listOf("spend", "refund")).mapNotNull { row ->
+            val event = row.toModel()
+            val updated = when (event) {
+                is Spend -> event.copy(category = decide(event.merchantKey, event.category))
+                is Refund -> event.copy(category = decide(event.merchantKey, event.category))
+                else -> event
+            }
+            if (updated == event) null else updated.toEntity(duplicateOf = row.duplicateOf?.let(::EventId))
+        }
+        if (changed.isNotEmpty()) events.upsertAll(changed)
+        changed.size
+    }
+
+    /** For each card with a local issuer key that messages reached: the keys of the senders they came from. */
+    suspend fun localCardSenders(): Map<InstrumentId, Set<String>> =
+        events.localCardSenders().groupBy({ InstrumentId(it.instrumentId) }, { it.senderKey }).mapValues { it.value.toSet() }
 
     suspend fun manualEntries(): List<ManualEntry> = manual.getAll().map { it.toModel() }
 
@@ -207,21 +240,49 @@ class EventRepository(private val db: AppDatabase) {
 /** Synced template records plus the phone-only template_state (template-format.md section 10). */
 class TemplateRepository(private val db: AppDatabase) {
     private val dao = db.templateDao()
+    private val marks = db.syncStateDao()
 
     /**
-     * Upserts templates by id. Sender rows are replaced; template_state gets a row with firstSeenAt = [now] only if
-     * none exists, so lastMatchedAt and firstSeenAt survive upserts.
+     * Upserts synced templates by id. Sender rows are replaced; template_state gets a row with firstSeenAt = [now] only
+     * if none exists, so lastMatchedAt and firstSeenAt survive upserts.
+     *
+     * A sender this phone got a template for directly ([saveDirect]) is kept while the synced version does not name it:
+     * the server names an unverified sender in its answer only (8.1). Once a version names it, the server has it, and
+     * from then on the server alone says whether the template is for that sender.
      */
     suspend fun upsert(templates: List<SmsTemplate>, now: Instant) {
         if (templates.isEmpty()) return
         db.withWriteTransaction {
             templates.forEach { t ->
-                dao.upsert(t.toEntity())
-                dao.deleteSenders(t.id)
-                dao.insertSenders(t.senderEntities())
-                dao.insertStateIfAbsent(TemplateLocalState(t.id, now, null).toEntity())
+                val asked = askedBy(t.id)
+                val unnamed = asked.filter { it !in t.senders }
+                if (unnamed.size != asked.size) setAskedBy(t.id, unnamed)
+                store(if (unnamed.isEmpty()) t else t.copy(senders = t.senders + unnamed), now)
             }
         }
+    }
+
+    /** Stores [template], which the backend returned for a message from sender key [askedBy], and remembers that it did. */
+    suspend fun saveDirect(template: SmsTemplate, now: Instant, askedBy: String) {
+        db.withWriteTransaction {
+            val asked = (askedBy(template.id) + askedBy).distinct()
+            setAskedBy(template.id, asked)
+            store(template.copy(senders = (template.senders + asked).distinct()), now)
+        }
+    }
+
+    private suspend fun store(t: SmsTemplate, now: Instant) {
+        dao.upsert(t.toEntity())
+        dao.deleteSenders(t.id)
+        dao.insertSenders(t.senderEntities())
+        dao.insertStateIfAbsent(TemplateLocalState(t.id, now, null).toEntity())
+    }
+
+    private suspend fun askedBy(templateId: String): List<String> =
+        marks.get(KEY_ASKED_BY + templateId)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+
+    private suspend fun setAskedBy(templateId: String, senders: List<String>) {
+        if (senders.isEmpty()) marks.delete(KEY_ASKED_BY + templateId) else marks.put(SyncStateEntity(KEY_ASKED_BY + templateId, senders.joinToString(",")))
     }
 
     suspend fun get(id: String): StoredTemplate? {
@@ -252,6 +313,11 @@ class TemplateRepository(private val db: AppDatabase) {
             .flatMap { dao.getStates(it) }
             .associate { it.templateId to it.toModel() }
         return templates.mapNotNull { t -> states[t.id]?.let { StoredTemplate(t, it) } }
+    }
+
+    private companion object {
+        /** sync_state, one row per directly fetched template: the sender keys it was fetched for and no sync has named yet. */
+        const val KEY_ASKED_BY = "template_asked_by:"
     }
 }
 
@@ -374,6 +440,16 @@ class SyncStateRepository(private val db: AppDatabase) {
 
     fun observeLastDailySyncAt(): Flow<Instant?> = dao.observe(KEY_LAST_SYNC).map { v -> v?.toLong()?.let(Instant::ofEpochMilli) }
 
+    /** The parser version whose rules every message left in review has been offered to (8.1); 0 before the first time. */
+    suspend fun reviewOfferedTo(): Int = dao.get(KEY_REVIEW_OFFERED)?.toInt() ?: 0
+
+    suspend fun setReviewOfferedTo(pipelineVersion: Int) = dao.put(SyncStateEntity(KEY_REVIEW_OFFERED, pipelineVersion.toString()))
+
+    /** The catalog version whose spend categories the stored events have; null before the first. */
+    suspend fun categoriesOfCatalog(): Long? = dao.get(KEY_CATEGORIES)?.toLong()
+
+    suspend fun setCategoriesOfCatalog(version: Long) = dao.put(SyncStateEntity(KEY_CATEGORIES, version.toString()))
+
     /**
      * Writes a row of a message's size or more and deletes it again. Throws when the database cannot be written, for
      * example because the disk is full. A row left by a process killed in between is overwritten by the next check.
@@ -389,6 +465,8 @@ class SyncStateRepository(private val db: AppDatabase) {
         const val KEY_TEMPLATE_SET = "template_set_version"
         const val KEY_CATALOG = "catalog_version"
         const val KEY_LAST_SYNC = "last_daily_sync_at"
+        const val KEY_REVIEW_OFFERED = "review_offered_to_pipeline"
+        const val KEY_CATEGORIES = "categories_of_catalog"
     }
 }
 

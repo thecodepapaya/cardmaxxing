@@ -251,6 +251,7 @@ object SmsWork {
     const val BACKFILL_WORK = "sms.backfill"
     const val BATCH_WORK = "sms.batch"
     const val REPARSE_WORK = "sms.batch.reparse"
+    const val READ_AGAIN_WORK = "sms.batch.read_again"
     const val DAILY_BATCH_WORK = "sms.batch.daily"
 
     private val charging: Constraints = Constraints.Builder().setRequiresCharging(true).build()
@@ -292,6 +293,20 @@ object SmsWork {
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(BATCH_WORK, ExistingWorkPolicy.KEEP, request)
     }
+
+    /**
+     * The phone learned a sender: the inbox is read again for it on a charge some hours from now, together with every
+     * sender learned until then (8.1). One that is already waiting stays, so learning ten senders reads the inbox once.
+     */
+    fun enqueueReadAgain(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(READ_AGAIN_WORK, ExistingWorkPolicy.KEEP, readAgainRequest())
+    }
+
+    internal fun readAgainRequest(): OneTimeWorkRequest = OneTimeWorkRequestBuilder<SmsBatchWorker>()
+        .setConstraints(charging)
+        .setInitialDelay(InboxBackfill.REREAD_SPACING.toMinutes(), TimeUnit.MINUTES)
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+        .build()
 
     /**
      * D54: templates were added or changed. Re-parse PENDING and IN_REVIEW messages, those parsed by a template now

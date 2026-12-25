@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Direction
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWordKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Label
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PaymentSide
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
@@ -44,9 +45,8 @@ import java.time.LocalDate
 class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtractionGuard()) : StructuralExtractor {
 
     override fun extract(canonicalText: String, receivedAt: Instant, hint: EventType?): LlmExtraction? {
-        if (hint != null && hint !in HANDLED) return null
         if (canonicalText.length > MAX_LENGTH) return null
-        val reading = Reading(canonicalText, receivedAt).read() ?: return null
+        val reading = Reading(canonicalText, receivedAt).read(hint) ?: return null
         return when (val verdict = guard.check(canonicalText, receivedAt, reading)) {
             is GuardVerdict.Rejected -> null
             is GuardVerdict.Accepted ->
@@ -83,17 +83,37 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             sentences.filter { s -> marks.any { it in s } }.ifEmpty { sentences }
         }
 
-        fun read(): LlmExtraction? {
+        /**
+         * [hint] is the detector's type for the whole message, so a footer decides it as easily as the payment does
+         * ("Convert to EMI now", "You earned 50 points"). It rules out a bill of a type not handled here; a payment is
+         * judged by its own sentence.
+         */
+        fun read(hint: EventType?): LlmExtraction? {
             if (t.isBlank()) return null
             if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return null
-            if (Lexicon.deliversOtp(t) || Lexicon.hasPromotionalWording(t)) return null
+            if (Lexicon.deliversOtp(t)) return null
             if (Lexicon.foreignMoney(t).isNotEmpty()) return null
-            val free = money.indices.filter { it !in labelled }
+            // A masked number that is a wallet's or a policy's: what the message says of the money is about that.
+            if (tails.any { PaymentSide.isOfHolding(t, it) }) return null
+            val free = money.indices.filter { it !in labelled }.filterNot { isFooterFigure(money[it]) }
             return when (free.size) {
-                0 -> bill()
+                0 -> if (hint != null && hint !in HANDLED || Lexicon.hasPromotionalWording(t)) null else bill()
                 1 -> transaction(money[free[0]])
                 else -> null
             }
+        }
+
+        /**
+         * A figure of an offer or a promise beside the payment ("Rs 20 cashback will be credited", "Convert into EMIs of
+         * Rs 750"): its sentence states no completed movement of money, and says it is one or has not happened yet. The
+         * message must have another free figure, or this one is what it is about.
+         */
+        private fun isFooterFigure(figure: Lexicon.Money): Boolean {
+            val range = Lexicon.sentenceAt(sentences, figure.number.first) ?: return false
+            if (money.indices.none { it !in labelled && money[it].number.first !in range }) return false
+            val s = t.substring(range)
+            if (NegativeRules.check(s) == NegativeRules.Verdict.NOT_YET) return true
+            return OFFER_WORDS.containsMatchIn(s) && !Lexicon.hasCompletedVerb(s)
         }
 
         // ------------------------------------------------------------------------------------- transactions
@@ -101,7 +121,9 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private fun transaction(amount: Lexicon.Money): LlmExtraction? {
             val main = Lexicon.sentenceAt(sentences, amount.number.first) ?: return null
             val sentence = t.substring(main)
-            if (DECLINED_WORDS.containsMatchIn(sentence)) return null
+            if (DECLINED_WORDS.containsMatchIn(sentence) || Lexicon.hasPromotionalWording(sentence)) return null
+            // A shop's or a payment app's side of the payment: the direction would be read the wrong way round.
+            if (PaymentSide.isOtherParty(t, main)) return null
             // A bill figure or a due date beside a payment: two messages in one, not ours to split.
             if (labelled.values.any { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE }) return null
             if (dueDates.isNotEmpty()) return null
@@ -123,7 +145,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
             if (distinctTails() != 1) return null
             val instrument = instrument() ?: return null
-            val funding = funding(billType = false, instrument) ?: return null
+            val funding = funding(bareCard = if (ATM.containsMatchIn(sentence)) FundingSource.BANK_ACCOUNT else FundingSource.CREDIT_CARD, instrument) ?: return null
 
             val vpas = VPA.findAll(text.substring(main)).map { it.value }.toList()
             val refs = REFERENCE.findAll(t).toList()
@@ -221,12 +243,12 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             val instrument = if (tailCount == 1) instrument() ?: return null else null
             val isBill = type != EventType.BALANCE_UPDATE
             if (!isBill && instrument == null) return null
-            val funding = funding(isBill, instrument) ?: return null
+            val funding = funding(FundingSource.CREDIT_CARD.takeIf { isBill }, instrument) ?: return null
 
             val fields = ArrayList<LlmField>()
             if (instrument != null) fields += instrumentField(instrument) ?: return null
             if (!isBill) {
-                fields += balances(funding)
+                fields += balances(funding).ifEmpty { return null }
                 return LlmExtraction(type, null, funding, fields)
             }
             totalDue?.let { r -> claim("total_due", r)?.let { fields += it } }
@@ -270,6 +292,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private fun balances(funding: FundingSource): List<LlmField> {
             val credit = funding == FundingSource.CREDIT_CARD
             val out = ArrayList<LlmField>()
+            // "Wallet bal Rs 200" beside a card's digits is not the card's.
+            if (PaymentSide.mentionsHolding(t)) return out
             if (credit) {
                 // "Available Rs 9,000" on a credit card is what is left of the limit.
                 figure { (it.label == Label.LIMIT && it.available) || it.label == Label.AVAILABLE }
@@ -295,8 +319,12 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private fun instrumentField(instrument: Instrument): LlmField? =
             claim(if (instrument.card) "card_last4" else "account_suffix", instrument.digits)
 
-        /** 8.6, `funding_source`. [instrument] is null when the message has no masked ending. */
-        private fun funding(billType: Boolean, instrument: Instrument?): FundingSource? {
+        /**
+         * 8.6, `funding_source`. [instrument] is null when the message has no masked ending. [bareCard] is what a card
+         * of no stated kind ("card XX4321") is taken for: a credit card on a bill or a payment, a debit card at an ATM.
+         * The resolver files a parse made by rule under the same bank's card of the other kind when there is one (8.7).
+         */
+        private fun funding(bareCard: FundingSource?, instrument: Instrument?): FundingSource? {
             fun said(re: Regex) = re.findAll(t).any { m -> scope.any { m.range.first in it } }
             val credit = said(CREDIT_CARD) || labelled.values.any { it.label in CREDIT_LABELS }
             val bank = said(DEBIT_CARD) || said(SAVINGS) ||
@@ -306,8 +334,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 credit && bank -> null
                 credit -> FundingSource.CREDIT_CARD
                 bank -> FundingSource.BANK_ACCOUNT
-                // A statement or a due reminder for a bare "card XX4321" is a credit card's.
-                billType && instrument != null && instrument.card -> FundingSource.CREDIT_CARD
+                instrument != null && instrument.card -> bareCard
                 else -> null
             }
         }
@@ -379,8 +406,11 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** Fee, EMI, reward-point, voucher and terms messages are left to the model (8.6). */
         private val DECLINED_WORDS = Regex(
-            """\b(?:fees?|charges|penalty|surcharge|markup|emis?|instal?lments?|points?|miles|vouchers?|terms)\b""",
+            """\b(?:fees?|charges|penalty|surcharge|markup|emis?|instal?lments?|points?|miles|vouchers?|terms|interest|gst|charge)\b""",
         )
+
+        /** What a line about something other than the payment is about (8.6, "Amount"). */
+        private val OFFER_WORDS = Regex("""\b(?:emis?|convert|points?|cash ?back|rewards?|offers?|vouchers?|save|earn|win|off)\b""")
         private val CREDIT_CARD = Regex("""\bcredit ?cards?\b""")
         private val DEBIT_CARD = Regex("""\bdebit ?cards?\b""")
         private val SAVINGS = Regex(

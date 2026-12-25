@@ -1,8 +1,12 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import java.time.Instant
 
 /**
  * Card detail for cards the list of cards does not have, built by the real presenter from [FakeUiSource]'s samples
@@ -21,8 +25,16 @@ object CardDetailAnyCardSamples {
         FakeData.TODAY,
     )
 
+    /** One purchase on the unlisted card since its last bill, so there is a bill to expect. */
+    private val spent = FakeData.events + FakeData.events.filterIsInstance<Spend>().first()
+        .copy(id = EventId("sms:u1:0"), instrumentId = FakeUiSource.UNLISTED, occurredAt = Instant.parse("2026-12-15T10:00:00Z"), amount = Paise(245_000))
+
     /** "Northwind Summit": a listed bank, a card that is not; bill and pay-by days and a credit limit typed. */
-    val unlisted: CardDetailUiState get() = build(FakeUiSource.UNLISTED, FakeUiSource.withUnlistedCard())
+    val unlisted: CardDetailUiState
+        get() = build(FakeUiSource.UNLISTED, FakeUiSource(instruments = FakeData.instruments + FakeUiSource.unlistedCard, events = spent))
+
+    /** The same card with nothing spent on it: no bill to expect. */
+    val unlistedNothingSpent: CardDetailUiState get() = build(FakeUiSource.UNLISTED, FakeUiSource.withUnlistedCard())
 
     /** The same card with no pay-by day and a bank the list does not have: the expected bill has no pay-by date. */
     val unlistedNoPayBy: CardDetailUiState
@@ -32,6 +44,7 @@ object CardDetailAnyCardSamples {
                 instruments = FakeData.instruments + FakeUiSource.unlistedCard.copy(
                     issuerId = FakeUiSource.typedBankCard.issuerId, bankName = "Tidewater", dueDayOverride = null,
                 ),
+                events = spent,
             ),
         )
 

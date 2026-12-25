@@ -2,6 +2,8 @@ package dev.thecodepapaya.cardmaxxing.ui.benefits
 
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.preview.BenefitsPreviewData
@@ -54,6 +56,14 @@ class BenefitsScreenshotTest : ScreenshotTest() {
 
     @Test fun noCatalog() = captureVariants("benefits_no_catalog") { BenefitsScreen(BenefitsPreviewData.noCatalog) }
 
+    /** The same phone, connected: nothing to connect for, and nothing to choose from either. */
+    @Test fun noCatalogOnline() {
+        captureVariants("benefits_no_catalog_online") { CompositionLocalProvider(LocalOnline provides true) { BenefitsScreen(BenefitsSamples.withoutCatalog) } }
+        composeRule.onNodeWithText("We don't have benefits for your cards yet.", substring = true).assertExists()
+        composeRule.onNodeWithText("Connect to the internet", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Choose").assertDoesNotExist()
+    }
+
     @Test fun noCards() = captureVariants("benefits_no_cards") { BenefitsScreen(BenefitsPreviewData.noCards) }
 
     @Test fun unmatched() = captureVariants("benefits_unmatched") { BenefitsScreen(BenefitsPreviewData.unmatched, onOpenCards = {}) }
@@ -61,7 +71,7 @@ class BenefitsScreenshotTest : ScreenshotTest() {
     /** Every card answered, none on the list of cards: no prompt, no zero, one plain sentence. */
     @Test fun allUnlisted() {
         captureVariants("benefits_all_unlisted") { BenefitsScreen(BenefitsSamples.allUnlisted) }
-        composeRule.onNodeWithText("No benefits listed yet").assertExists()
+        composeRule.onNodeWithText("No benefits to show yet").assertExists()
         composeRule.onNodeWithText("We don't have benefits for your cards yet. Their spending and bills are still\u00A0tracked.").assertExists()
         for (gone in listOf("Choose", "new card", "Which card")) composeRule.onAllNodesWithText(gone, substring = true).assertCountEquals(0)
     }

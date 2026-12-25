@@ -60,6 +60,9 @@ interface BacklogQueries {
 }
 
 interface InstrumentStore {
+    /** Runs [block] as one write: no other writer, such as a card being added by hand, comes in between. */
+    suspend fun <T> transaction(block: suspend () -> T): T = block()
+
     suspend fun all(): List<Instrument>
 
     suspend fun get(id: InstrumentId): Instrument?
@@ -69,9 +72,6 @@ interface InstrumentStore {
 
     /** Every instrument of one of [kinds] with these digits, under any issuer key, hidden ones included, oldest first. */
     suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument>
-
-    /** 8.7: its issuer key is local, or it was added by hand and no message has given it an event yet. */
-    suspend fun isSoft(instrument: Instrument): Boolean
 
     /** How many different messages have given [id] an event (8.7, step 5). */
     suspend fun smsMessageCount(id: InstrumentId): Int
@@ -128,6 +128,11 @@ interface BackfillCursorStore {
     fun rereading(): Boolean
 
     fun setRereading(rereading: Boolean)
+
+    /** When the inbox was last read again for new senders; null before the first time. */
+    fun lastRereadAt(): Instant? = null
+
+    fun setLastRereadAt(at: Instant) {}
 
     /** Inbox rows the pipeline failed on and has not given up, least recently tried first; later runs try them again. */
     fun failedRows(): List<FailedRow>

@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,7 +63,10 @@ import dev.thecodepapaya.cardmaxxing.theme.ccPressIndication
  * A sheet that picks one item from a list that may be long (a catalog of hundreds of cards). Like [SheetContent] —
  * title, supporting text, actions pinned at the bottom — but the body is a lazy list, so it never composes rows that
  * are off screen and never nests a scrolling container in a scrolling one. [header] sits above the list and does not
- * scroll (a [SearchField], a notice). A row cut off at the bottom fades out. Put [ChoiceRow]s and [pickerGroupLabel]s in [content] with stable keys.
+ * scroll (a [SearchField], a notice). [about] is what is being asked about (a card's face and name), above [header]; with
+ * large text or a short window it scrolls with the list instead, and steps aside during a search ([holdHeight]), so the
+ * list always has room for its rows. [footer] sits under the list and does not scroll either: the way out for something
+ * that is not in the list ("My bank isn't here"), in view however long the list is, set off by a hairline. A row cut off at the bottom fades out. Put [ChoiceRow]s and [pickerGroupLabel]s in [content] with stable keys.
  *
  * [listState] lets the caller keep or reset the scroll position. [holdHeight] keeps the sheet at its full height, the list taking the space left: set it while a search is active
  * so the sheet does not shrink and grow under the user's fingers as results narrow.
@@ -72,11 +77,15 @@ fun PickerSheetContent(
     modifier: Modifier = Modifier,
     supporting: String? = null,
     holdHeight: Boolean = false,
+    about: (@Composable () -> Unit)? = null,
     header: (@Composable ColumnScope.() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
+    val tight = isTight()
+    val pinnedAbout = about.takeUnless { tight }
     // No animateContentSize here: with a search field in the header it swallowed the sheet's first draw.
     Column(
         modifier
@@ -88,9 +97,12 @@ fun PickerSheetContent(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { SheetTitle(title, supporting) }
-            if (header != null) {
+            if (pinnedAbout != null || header != null) {
                 Spacer(Modifier.size(Spacing.xs))
-                Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) { header() }
+                Column(Modifier.entrance(), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+                    pinnedAbout?.invoke()
+                    header?.invoke(this)
+                }
             }
         }
         LazyColumn(
@@ -98,8 +110,18 @@ fun PickerSheetContent(
             modifier = Modifier.weight(1f, fill = holdHeight).fillMaxWidth().entrance().fadeBottom(listState).selectableGroup(),
             contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            content = content,
-        )
+        ) {
+            if (about != null && tight && !holdHeight) {
+                item(key = "about", contentType = "about") { Box(reflowItem().fillMaxWidth().padding(horizontal = Spacing.sm)) { about() } }
+            }
+            content()
+        }
+        if (footer != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
+                Hairline(Modifier.padding(horizontal = Spacing.sm))
+                footer()
+            }
+        }
         if (actions != null) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.md),
@@ -112,6 +134,17 @@ fun PickerSheetContent(
         }
     }
 }
+
+/** Large text or a short window (a phone on its side): fixed parts of a sheet would leave its list no room. */
+@Composable
+private fun isTight(): Boolean {
+    val density = LocalDensity.current
+    val height = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return density.fontScale >= TIGHT_FONT_SCALE || height < TIGHT_HEIGHT
+}
+
+private const val TIGHT_FONT_SCALE = 1.5f
+private val TIGHT_HEIGHT = 560.dp
 
 /**
  * Fades the last [FADE] of a list into whatever is behind it while there is more to scroll to, so a row cut by the

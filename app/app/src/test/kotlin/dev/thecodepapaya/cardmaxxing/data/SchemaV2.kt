@@ -1,8 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.data
 
 /**
- * The schema of database version 2, statement for statement as Room wrote it in the released app v0.1.0 (copied from
- * the generated AppDatabase_Impl before version 3). Frozen: [MigrationTest] builds an old database from it. Do not
+ * The schema of database version 2, statement for statement as Room wrote it in the released app v0.1.0: the
+ * AppDatabase_Impl generated from the tag's own sources (`git archive v0.1.0`, `:app:kspDebugKotlin`) holds the same 27
+ * statements in the same order, identity hash included (compared by script on 2026-12-25). Frozen: [MigrationTest] builds an old database from it. Do not
  * edit it when the entities change; add a new file for a later version instead.
  */
 internal object SchemaV2 {

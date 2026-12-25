@@ -22,8 +22,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +37,8 @@ import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsRoute
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailRoute
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsRoute
+import dev.thecodepapaya.cardmaxxing.ui.common.LocalOnline
+import dev.thecodepapaya.cardmaxxing.ui.common.rememberOnline
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.design.LocalScreenBack
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenSkeleton
@@ -45,6 +50,9 @@ import dev.thecodepapaya.cardmaxxing.ui.spend.SpendRoute
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 
 /**
  * The card another screen wants "Which card is this?" opened for (Home's "Now listed" row), by id, until the Cards
@@ -79,6 +87,7 @@ object UiScreens : ScreenProvider {
                     onOpenCard = { nav.openCard(it.value) },
                     askAbout = question.value,
                     onAsked = { question.value = null },
+                    onMoved = { from, to -> nav.cardMoved(from.value, to.value) },
                 )
                 TopLevelDestination.REVIEW -> ReviewRoute()
                 // Opened from Home's top bar, so it needs the way back that a tab does not have.
@@ -92,12 +101,29 @@ object UiScreens : ScreenProvider {
     @Composable
     override fun CardDetail(instrumentId: String, modifier: Modifier) {
         val nav = LocalShellNavigator.current
+        val source = LocalUiEnv.current.source
+        var opened by remember(instrumentId) { mutableStateOf(InstrumentId(instrumentId)) }
+        val shown = remember(instrumentId) { mutableStateOf(InstrumentId(instrumentId)) }
+        // A message merged the card on screen into another. The page follows its own answers itself, so it goes first.
+        LaunchedEffect(source, instrumentId) {
+            source.movedCards.collectLatest { moves ->
+                if (shown.value !in moves) return@collectLatest
+                delay(OWN_ANSWER_MS)
+                moves[shown.value]?.let {
+                    shown.value = it
+                    opened = it
+                }
+            }
+        }
         Box(modifier) {
             CardDetailRoute(
-                InstrumentId(instrumentId),
+                opened,
                 onMapCard = { nav.openTab(TopLevelDestination.CARDS) },
                 // Two cards became one: the shell remembers the one that was kept.
-                onMoved = { from, to -> nav.cardMoved(from.value, to.value) },
+                onMoved = { from, to ->
+                    shown.value = to
+                    nav.cardMoved(from.value, to.value)
+                },
             )
         }
     }
@@ -128,12 +154,18 @@ fun AppUi(env: UiEnv) {
                 false -> CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) { OnboardingRoute(onDone = {}) }
                 true -> {
                     val question = rememberSaveable { mutableStateOf<String?>(null) }
-                    CompositionLocalProvider(LocalCardQuestion provides question) { AppShell(UiScreens) }
+                    val online by rememberOnline()
+                    CompositionLocalProvider(LocalCardQuestion provides question, LocalOnline provides online) {
+                        AppShell(UiScreens, movedCards = remember(env) { env.source.movedCards.map { all -> all.entries.associate { it.key.value to it.value.value } } })
+                    }
                 }
             }
         }
     }
 }
+
+/** How long a card page has to follow a merge its own answer caused, before it is reopened on the card that was kept. */
+private const val OWN_ANSWER_MS = 500L
 
 /** The moment before the onboarding flag is read: a skeleton shaped like a typical screen, never a lone spinner. */
 @Composable

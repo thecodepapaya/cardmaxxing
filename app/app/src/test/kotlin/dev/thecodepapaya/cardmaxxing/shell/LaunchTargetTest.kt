@@ -49,6 +49,17 @@ class LaunchTargetTest {
         assertNull(LaunchTarget.pending.value)
     }
 
+    /** A card page left open on a tab comes back on the card that was kept, wherever the two became one. */
+    @Test fun aSavedCardPageFollowsAMergeMadeElsewhere() {
+        openCardThenLeave()
+        compose.runOnIdle { nav.openTab(TopLevelDestination.HOME) }
+        compose.onNodeWithText("screen HOME").assertExists()
+        compose.runOnIdle { nav.cardMoved("a", "b") }
+        compose.runOnIdle { nav.openTab(TopLevelDestination.CARDS) }
+        compose.onNodeWithText("card b").assertExists()
+        compose.onNodeWithText("card a").assertDoesNotExist()
+    }
+
     @Test fun opensTheListWhenAnotherTabIsShowing() {
         openCardThenLeave()
         compose.runOnIdle { nav.openTab(TopLevelDestination.SPEND) }

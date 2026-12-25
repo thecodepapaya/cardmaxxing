@@ -23,6 +23,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** An open review queue item with its message. The body never leaves the phone; only a scrub preview is shown for upload. */
@@ -172,6 +173,12 @@ data class SyncStatus(
  */
 interface UiSource {
     val instruments: Flow<List<Instrument>>
+
+    /**
+     * Cards that are gone because they became one with another, whoever found that out (a message, a new list, the
+     * user's own answer): the id that is gone to the id the card has now. Since the app started.
+     */
+    val movedCards: Flow<Map<InstrumentId, InstrumentId>> get() = flowOf(emptyMap())
     val catalog: Flow<CatalogSnapshot?>
     val events: Flow<List<Event>>
     val balances: Flow<List<BalanceEstimate>>

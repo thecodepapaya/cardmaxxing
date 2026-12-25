@@ -37,6 +37,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import java.io.File
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -295,7 +297,7 @@ class RoomTransactionTest(private val path: String) {
         assertEquals(1, data.templates.all().size)
 
         val direct = spendTemplate(id = "gen-direct-1")
-        RepositoryPipelineTemplateStore(data).saveDirect(direct, TemplateLocalState(direct.id, T0, T0.plusSeconds(5)))
+        RepositoryPipelineTemplateStore(data).saveDirect(direct, TemplateLocalState(direct.id, T0, T0.plusSeconds(5)), direct.senders.first())
         val stored = data.templates.get(direct.id)!!
         assertEquals(T0.plusSeconds(5), stored.state.lastMatchedAt)
         assertEquals(11L, data.syncState.templateSetVersion())
@@ -326,47 +328,63 @@ private class SessionNestingDriver(private val delegate: BundledSQLiteDriver) : 
 
     override val hasConnectionPool: Boolean get() = true
 
-    // Room shares a pass-through connection between threads (SQLCipher's is thread-safe), so serialise this one.
     override fun open(fileName: String): SQLiteConnection =
         Connection(delegate.open(fileName, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE or SQLITE_OPEN_FULLMUTEX))
 
+    /**
+     * One connection, which Room uses from several threads: its invalidation tracker reads in a transaction of its own
+     * after every write. SQLCipher gives each thread its own session, so a transaction belongs to the thread that began
+     * it and another thread's waits until it ends. [owner] does the same here: held from the outermost BEGIN to its END,
+     * and for every other statement. Without it the tracker's transaction would nest in the test's, and rows the test
+     * rolled back would still be there until the tracker's ended.
+     */
     private inner class Connection(private val c: SQLiteConnection) : SQLiteConnection {
+        private val owner = ReentrantLock()
         private var depth = 0
         private var failed = false
 
-        override fun inTransaction(): Boolean = depth > 0
+        override fun inTransaction(): Boolean = owner.isHeldByCurrentThread && depth > 0
 
         override fun prepare(sql: String): SQLiteStatement {
             val s = sql.trim().uppercase()
             return when {
-                s.startsWith("BEGIN") -> Control(this) {
-                    if (depth == 0) c.execSQL("BEGIN IMMEDIATE TRANSACTION")
-                    depth++
-                    maxDepth = maxOf(maxDepth, depth)
-                }
-                s.startsWith("END") || s.startsWith("COMMIT") -> Control(this) { end(success = true) }
-                s.startsWith("ROLLBACK") && " TO " !in s -> Control(this) { end(success = false) }
-                else -> c.prepare(sql)
+                s.startsWith("BEGIN") -> Control(::begin)
+                s.startsWith("END") || s.startsWith("COMMIT") -> Control { end(success = true) }
+                s.startsWith("ROLLBACK") && " TO " !in s -> Control { end(success = false) }
+                else -> Owned(owner, owner.withLock { c.prepare(sql) })
             }
         }
 
+        private fun begin() {
+            owner.lock()
+            if (depth == 0) c.execSQL("BEGIN IMMEDIATE TRANSACTION")
+            depth++
+            maxDepth = maxOf(maxDepth, depth)
+        }
+
         private fun end(success: Boolean) {
-            check(depth > 0) { "not in a transaction" }
+            check(inTransaction()) { "this thread is not in a transaction" }
             if (!success) failed = true
             depth--
             if (depth == 0) {
                 c.execSQL(if (failed) "ROLLBACK" else "COMMIT")
                 failed = false
             }
+            owner.unlock()
         }
 
         override fun close() = c.close()
     }
 
+    /** An ordinary statement: it does not run while another thread is in a transaction. */
+    private class Owned(private val owner: ReentrantLock, private val s: SQLiteStatement) : SQLiteStatement by s {
+        override fun step(): Boolean = owner.withLock { s.step() }
+    }
+
     /** A transaction-control statement: runs [action] on step(), returns no rows. */
-    private class Control(private val lock: Any, private val action: () -> Unit) : SQLiteStatement {
+    private class Control(private val action: () -> Unit) : SQLiteStatement {
         override fun step(): Boolean {
-            synchronized(lock) { action() }
+            action()
             return false
         }
         override fun bindBlob(index: Int, value: ByteArray) = unsupported()

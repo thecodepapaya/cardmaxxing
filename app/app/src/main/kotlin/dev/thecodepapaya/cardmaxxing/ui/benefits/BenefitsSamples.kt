@@ -12,7 +12,7 @@ object BenefitsSamples {
     private val f = FakeData
     private val settled = f.instruments.filterNot { it.id == f.NEW_CARD }
 
-    /** Every card answered and none on the list: "No benefits listed yet", with nothing to do. */
+    /** Every card answered and none on the list: "No benefits to show yet", with nothing to do. */
     val allUnlisted: BenefitsUiState =
         BenefitsPresenter.build(BenefitsPreviewData.catalog, listOf(FakeUiSource.unlistedCard, FakeUiSource.typedBankCard), null, "", f.TODAY)
 

@@ -23,9 +23,10 @@ import kotlinx.coroutines.sync.withLock
  * 1. the instrument (K, k, d), hidden or not;
  * 2. for a parse with no template and a card kind, the card (K, other card kind, d): a rule-based or model parse can
  *    take credit for debit, a template cannot;
- * 3. the one visible instrument with those digits under another issuer key (kind k; either card kind for a parse with
- *    no template), when K is a local key or that instrument is soft: a card added by hand, or found under a sender
- *    nobody had listed, is the same card. When K is a catalog issuer the joined card takes it as its issuer key;
+ * 3. the instrument with those digits under another issuer key (kind k; either card kind for a parse with no
+ *    template) that it can only be ([joined]): a card found under a sender nobody had listed, or added with a bank the
+ *    user typed, is the same card. When K is a catalog issuer the joined card takes it as its issuer key. A hidden card
+ *    is joined too, when no visible one is there, and stays hidden;
  * 4. otherwise a new instrument (K, k, d), unmapped (productId null).
  *
  * Instruments are looked up by identity, never by a recomputed id: an id never changes once made, so after a card's
@@ -64,7 +65,7 @@ class StoreInstrumentResolver(
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
         mutex.withLock {
-            find(issuerId, extraction, seenAt, from)?.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
+            store.transaction { find(issuerId, extraction, seenAt, from) }?.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
         }
 
     private suspend fun find(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
@@ -86,13 +87,10 @@ class StoreInstrumentResolver(
         if (existing != null) return sighted(existing, seenAt, from)
 
         // 3. Join.
-        val local = IssuerKeys.isLocal(issuerId)
-        val joinable = store.findByDigits(setOfNotNull(kind, otherCardKind), digits)
-            .filter { !it.archived && it.issuerId != issuerId && (local || store.isSoft(it)) }
-        joinable.singleOrNull()?.let { card ->
+        joined(store.findByDigits(setOfNotNull(kind, otherCardKind), digits), issuerId)?.let { card ->
             // The bank that sends a card's messages is its issuer; a catalog issuer is never replaced by a local key.
-            val joined = if (local) card else store.rekey(card.id, issuerId) ?: card
-            return sighted(joined, seenAt, from)
+            val now = if (IssuerKeys.isLocal(issuerId)) card else store.rekey(card.id, issuerId) ?: card
+            return sighted(now, seenAt, from)
         }
 
         // 4. Create.
@@ -148,6 +146,20 @@ class StoreInstrumentResolver(
     }
 
     companion object {
+        /**
+         * 8.7 step 3, for a message and for a card added by hand alike: which of [sameDigits] is the card meant under
+         * issuer key [issuerId], when it is under another one. A local key says nothing about the bank, so it may be any
+         * of them; a catalog issuer is one bank, so only a card whose bank is not known yet, never another listed
+         * bank's. The one visible card, or, when no such card is visible, the one hidden card. Null when there is none, or
+         * more than one it could be.
+         */
+        fun joined(sameDigits: List<Instrument>, issuerId: String): Instrument? {
+            val bankKnown = !IssuerKeys.isLocal(issuerId)
+            val others = sameDigits.filter { it.issuerId != issuerId && (!bankKnown || it.issuerId == null || IssuerKeys.isLocal(it.issuerId)) }
+            val (hidden, visible) = others.partition { it.archived }
+            return visible.ifEmpty { hidden }.singleOrNull()
+        }
+
         /**
          * The id a new instrument with this identity gets. Deterministic, so a rebuild or a second phone install gives
          * the same card the same id. Only for making one: never a way to find a card, whose issuer key may have changed

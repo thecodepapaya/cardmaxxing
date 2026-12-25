@@ -15,6 +15,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,6 +93,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenScaffold
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.serialization.Serializable
 
@@ -146,9 +150,9 @@ fun interface ScreenProvider {
 /**
  * Navigation actions the screens may trigger, provided by [AppShell] through [LocalShellNavigator]. [openTab] returns to
  * a tab as the user left it; [openTabRoot] always shows the tab's own screen (a tapped notification). [cardMoved]
- * tells the shell that the card detail on screen, opened for the first id, now shows the card with the second (two
- * cards became one): the back stack remembers it, so the screen comes back on the card that was kept, also after the
- * app was closed in the background.
+ * tells the shell that the card with the first id became one with the card with the second: every card page opened for the
+ * first, on this tab or saved with another, comes back on the card that was kept, also after the app was closed in the
+ * background.
  */
 class ShellNavigator(
     val openTab: (TopLevelDestination) -> Unit,
@@ -158,14 +162,40 @@ class ShellNavigator(
     val cardMoved: (from: String, to: String) -> Unit = { _, _ -> },
 )
 
-/** Where a card detail entry keeps the id of the card it follows, once that is not the one it was opened for. */
-internal const val FOLLOWED_CARD_KEY = "followed-card"
-
 /**
- * The card a detail screen shows: the one it was [opened] for, or the one it has [followed] it into since
- * ([ShellNavigator.cardMoved]). A blank followed id is no id.
+ * Cards that became one with another ([ShellNavigator.cardMoved]): the id that is gone to the id that was kept. A card
+ * can move more than once, so [shown] follows it to the end. Saved with the shell, for the back stacks of all tabs.
  */
-internal fun shownCardId(opened: String, followed: String?): String = followed?.takeIf { it.isNotBlank() } ?: opened
+internal class CardMoves(moves: Map<String, String> = emptyMap()) {
+    private val to = LinkedHashMap(moves)
+
+    fun moved(from: String, kept: String) {
+        if (from.isBlank() || kept.isBlank() || from == kept) return
+        // The card that was kept is there: an older move away from it no longer holds, and would make a circle.
+        to.remove(kept)
+        to[from] = kept
+    }
+
+    /** [id] was opened from a list of the cards there are now, so it has not moved. */
+    fun opened(id: String) {
+        to.remove(id)
+    }
+
+    /** The card a page opened for [id] shows. */
+    fun shown(id: String): String {
+        var at = id
+        // Bounded, so not even a circle could hang the screen.
+        repeat(to.size) { at = to[at] ?: return at }
+        return at
+    }
+
+    companion object {
+        val Saver: Saver<CardMoves, Any> = listSaver(
+            save = { m -> m.to.flatMap { listOf(it.key, it.value) } },
+            restore = { saved -> CardMoves(saved.chunked(2).associate { it[0] to it[1] }) },
+        )
+    }
+}
 
 val LocalShellNavigator = staticCompositionLocalOf { ShellNavigator({}, {}, {}) }
 
@@ -231,25 +261,26 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boo
  * tabs make room for the bar, always the same amount: it slides over a detail screen without resizing any page.
  */
 @Composable
-fun AppShell(screens: ScreenProvider = DefaultScreens) {
+fun AppShell(screens: ScreenProvider = DefaultScreens, movedCards: Flow<Map<String, String>> = emptyFlow()) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val current = backStackEntry?.destination
-    val navigator = remember(navController) {
+    val moves = rememberSaveable(saver = CardMoves.Saver) { CardMoves() }
+    // Merges no screen asked for, such as a message that showed two cards to be one.
+    LaunchedEffect(moves, movedCards) { movedCards.collect { all -> all.forEach(moves::moved) } }
+    val navigator = remember(navController, moves) {
         ShellNavigator(
             openTab = { dest -> if (dest.inBottomBar) navController.openTab(dest) else navController.navigate(dest.route) { launchSingleTop = true } },
             // Single top: a double tap on a card opens it once.
-            openCard = { id -> navController.navigate(CardDetailRoute(id)) { launchSingleTop = true } },
+            openCard = { id ->
+                moves.opened(id)
+                navController.navigate(CardDetailRoute(id)) { launchSingleTop = true }
+            },
             // Never past the first screen, or a double tap on Back would leave an empty app.
             back = { if (navController.previousBackStackEntry != null) navController.popBackStack() },
             openTabRoot = { dest -> if (dest.inBottomBar) navController.openTab(dest, atRoot = true) else navController.navigate(dest.route) { launchSingleTop = true } },
-            // Kept in the entry's saved state: it is restored with the back stack, and the screen is not rebuilt now.
-            cardMoved = { from, to ->
-                navController.currentBackStackEntry
-                    ?.takeIf { it.destination.hasRoute<CardDetailRoute>() }
-                    ?.takeIf { shownCardId(it.toRoute<CardDetailRoute>().instrumentId, it.savedStateHandle[FOLLOWED_CARD_KEY]) == from }
-                    ?.let { it.savedStateHandle[FOLLOWED_CARD_KEY] = to }
-            },
+            // Read when a page is built, so the one on screen (which follows by itself) is not rebuilt now.
+            cardMoved = moves::moved,
         )
     }
     // NavDestination is not stable; the bar only needs the selected tab, worked out once per destination change.
@@ -291,9 +322,8 @@ fun AppShell(screens: ScreenProvider = DefaultScreens) {
                 composable<ReviewRoute> { Screen { screens.Content(TopLevelDestination.REVIEW, Modifier) } }
                 composable<SettingsRoute> { Screen { screens.Content(TopLevelDestination.SETTINGS, Modifier) } }
                 composable<CardDetailRoute> { entry ->
-                    // Read once per entry: the screen follows a merged card by itself while it is open; the saved id
-                    // only matters when the entry is built again (after the app was closed in the background).
-                    val id = remember(entry) { shownCardId(entry.toRoute<CardDetailRoute>().instrumentId, entry.savedStateHandle[FOLLOWED_CARD_KEY]) }
+                    // Read once each time the page is built: while it is open the screen follows a merged card by itself.
+                    val id = remember(entry) { moves.shown(entry.toRoute<CardDetailRoute>().instrumentId) }
                     Screen { screens.CardDetail(id, Modifier) }
                 }
             }

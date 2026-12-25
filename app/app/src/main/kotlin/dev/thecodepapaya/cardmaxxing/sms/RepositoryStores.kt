@@ -9,7 +9,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
-import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.data.repository.RekeyResult
@@ -36,6 +35,8 @@ import kotlin.coroutines.cancellation.CancellationException
 /** RawSmsStore: each write for one message runs in one transaction. */
 class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
     override suspend fun find(id: RawSmsId): RawSms? = data.rawSms.get(id)
+
+    override suspend fun fromSender(senderKey: String): List<RawSms> = data.rawSms.fromSender(senderKey)
 
     override suspend fun insertPending(sms: RawSms) {
         data.rawSms.insertIfAbsent(sms)
@@ -75,9 +76,9 @@ class RepositoryPipelineTemplateStore(private val data: DataModule) : TemplateRe
         state.lastMatchedAt?.let { data.templates.recordMatch(state.templateId, it) }
     }
 
-    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState) {
+    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState, askedBy: String) {
         data.database.withWriteTransaction {
-            data.templates.upsert(listOf(template), state.firstSeenAt)
+            data.templates.saveDirect(template, state.firstSeenAt, askedBy)
             state.lastMatchedAt?.let { data.templates.recordMatch(template.id, it) }
         }
     }
@@ -93,8 +94,8 @@ class DirectTemplateReparseTrigger(
     private val delegate: TemplateRepository,
     private val onDirectTemplateStored: suspend (SmsTemplate) -> Unit,
 ) : TemplateRepository by delegate {
-    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState) {
-        delegate.saveDirect(template, state)
+    override suspend fun saveDirect(template: SmsTemplate, state: TemplateLocalState, askedBy: String) {
+        delegate.saveDirect(template, state, askedBy)
         try {
             onDirectTemplateStored(template)
         } catch (e: CancellationException) {
@@ -117,12 +118,14 @@ class RepositoryBacklogQueries(private val data: DataModule) : BacklogQueries {
     override suspend fun withdrawnTemplateIds(): List<String> = data.templates.idsWithStatus(TemplateStatus.WITHDRAWN)
 
     override suspend fun rawParsedStructurally(senderKeys: Set<String>?): List<RawSms> =
-        data.rawSms.withStatus(ParseStatus.PARSED).filter { it.parsedBy == ParsedBy.STRUCTURAL && (senderKeys == null || it.senderKey in senderKeys) }
+        data.rawSms.parsedStructurally(senderKeys)
 
     override suspend fun raw(id: RawSmsId): RawSms? = data.rawSms.get(id)
 }
 
 class RepositoryInstrumentStore(private val data: DataModule) : InstrumentStore {
+    override suspend fun <T> transaction(block: suspend () -> T): T = data.database.withWriteTransaction { block() }
+
     override suspend fun all(): List<Instrument> = data.instruments.getAll()
 
     override suspend fun get(id: InstrumentId): Instrument? = data.instruments.get(id)
@@ -132,8 +135,6 @@ class RepositoryInstrumentStore(private val data: DataModule) : InstrumentStore 
 
     override suspend fun findByDigits(kinds: Set<InstrumentKind>, last4: String): List<Instrument> =
         data.instruments.findByDigits(kinds, last4)
-
-    override suspend fun isSoft(instrument: Instrument): Boolean = data.instruments.isSoft(instrument)
 
     override suspend fun smsMessageCount(id: InstrumentId): Int = data.instruments.smsMessageCount(id)
 
@@ -157,7 +158,7 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
     override suspend fun allEvents(): List<Event> = data.events.getAll()
 
     override suspend fun arrivals(ids: List<RawSmsId>): Map<RawSmsId, Arrival> =
-        data.rawSms.getMany(ids).associate { it.id to Arrival(it.senderKey, it.receivedAt) }
+        data.rawSms.arrivals(ids).mapValues { (_, from) -> Arrival(from.first, from.second) }
 
     override suspend fun markDuplicates(duplicateOf: Map<EventId, EventId>) {
         data.events.markDuplicates(duplicateOf)
@@ -170,16 +171,26 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
 
 /**
  * 8.7 "Merge", first row: the installed catalog names an issuer for a sender, so every card found under
- * `sender:<KEY>` takes that issuer, merging with the card that already has that identity. True when any card changed.
+ * `sender:<KEY>` takes that issuer, merging with the card that already has that identity. So does any other card with
+ * a local issuer key (the bank the user typed, or another sender of the same bank) that messages from listed senders of
+ * exactly one issuer have reached: it is that bank's card, and does not wait for the next message to say so.
+ * True when any card changed.
  */
 suspend fun rekeyForCatalog(data: DataModule, senders: List<Sender>): Boolean {
-    val local = data.instruments.getAll().mapNotNullTo(HashSet()) { IssuerKeys.senderOf(it.issuerId) }
-    if (local.isEmpty()) return false
-    var changed = false
-    for (sender in senders) {
-        if (sender.kind == SenderKind.PROMOTIONAL || sender.key !in local) continue
-        val results = data.instrumentMerger.rekeyIssuer(IssuerKeys.forSender(sender.key), sender.issuerId)
-        if (results.any { it is RekeyResult.Rekeyed || it is RekeyResult.Merged }) changed = true
+    val issuers = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+    return data.database.withWriteTransaction {
+        val local = data.instruments.getAll().filter { IssuerKeys.isLocal(it.issuerId) }
+        if (local.isEmpty()) return@withWriteTransaction false
+        val reachedBy = data.events.localCardSenders()
+        var changed = false
+        for (card in local) {
+            val issuer = card.issuerId?.let(IssuerKeys::senderOf)?.let(issuers::get)
+                ?: reachedBy[card.id].orEmpty().mapNotNullTo(HashSet(), issuers::get).singleOrNull()
+                ?: continue
+            // A card merged away meanwhile is NotFound.
+            val result = data.instrumentMerger.rekey(card.id, issuer)
+            if (result is RekeyResult.Rekeyed || result is RekeyResult.Merged) changed = true
+        }
+        changed
     }
-    return changed
 }
