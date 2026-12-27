@@ -19,15 +19,17 @@ class BankSenderList private constructor(
     val names: Map<String, String>,
 ) {
     /**
-     * What this list adds to a catalog with [senders]: header to issuer id. A bank the catalog gives senders for is the
-     * catalog's alone, so a header the owner retired there, or gave to another issuer, is not brought back by this
-     * list. [refused] are senders the phone had learned and the user refused by hiding their card (8.5).
+     * The senders known by their bank alone, whose every message is tested: header to issuer id. They are the keys the
+     * catalog's [senders] have as promotional, under the catalog's issuer (P89), and what this list adds to that catalog.
+     * A bank the catalog gives other senders for is the catalog's alone, so a header the owner retired there, or gave to
+     * another issuer, is not brought back by this list. [refused] are senders the phone had learned and the user refused by hiding their card (8.5).
      */
     fun under(senders: Collection<Sender>, refused: Set<String> = emptySet()): Map<String, String> {
         if (senders.isEmpty() && refused.isEmpty()) return issuers
-        val keys = senders.mapTo(HashSet()) { it.key }
-        val banks = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.issuerId }
-        return issuers.filter { (key, issuer) -> key !in keys && issuer !in banks && key !in refused }
+        val (offers, own) = senders.partition { it.kind == SenderKind.PROMOTIONAL }
+        val keys = own.mapTo(HashSet()) { it.key }
+        val banks = own.mapTo(HashSet()) { it.issuerId }
+        return issuers.filter { (key, issuer) -> key !in keys && issuer !in banks && key !in refused } + offers.associate { it.key to it.issuerId }
     }
 
     @Serializable

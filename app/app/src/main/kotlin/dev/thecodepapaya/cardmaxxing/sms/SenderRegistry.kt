@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.ports.LearnedSenders
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderHeader
+import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import dev.thecodepapaya.cardmaxxing.pack.Pack
 import java.time.Instant
@@ -51,6 +52,8 @@ class SenderRegistry(
     /** What one pack gives the directory; [without] are the refused learned senders its bank list was taken without. */
     private class Listed(val pack: Pack?, val banks: Map<String, String>, val without: Set<String>) {
         val senders: List<Sender> = pack?.catalog?.senders.orEmpty()
+
+        /** Without the promotional ones: those are in [banks]. */
         val keys: Set<String> = senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
         val classes: HeaderClasses = pack?.senderHeaders ?: HeaderClasses { null }
     }
@@ -77,14 +80,15 @@ class SenderRegistry(
     /** Every key the directory answers `Known` for. When it grows, the inbox is read once more (8.1). */
     fun knownKeys(): Set<String> = loaded.filter.knownKeys
 
-    /** True when the catalog lists [key] as a transactional or service sender, or the bank-sender list names its bank (EventOrigin.listed). */
+    /** True when the catalog lists [key] as a sender of any kind, or the bank-sender list names its bank (EventOrigin.listed). */
     fun isListed(key: String): Boolean = loaded.listed.let { key in it.keys || key in it.banks }
 
     /** True when [key] is known only because this phone learned it. */
     fun isLearned(key: String): Boolean = loaded.let { key in it.learnedKeys && key !in it.listed.keys && key !in it.templateKeys }
 
-    /** True when no catalog or template names [key], only this phone or the bank-sender list: its messages are tested (8.5). */
-    fun isTested(key: String): Boolean = isLearned(key) || loaded.let { key in it.listed.banks && key !in it.templateKeys }
+    /** True when every message of [key] is tested (8.5): it is learned, on the bank-sender list or promotional in the catalog. */
+    fun isTested(key: String): Boolean =
+        (loaded.filter.classify(key) as? SenderVerdict.Known)?.standing.let { it == SenderStanding.LEARNED || it == SenderStanding.BANK_LIST }
 
     /** Answers from the directory as of the last [refresh] or learned sender. */
     val filter: SenderFilter = object : SenderFilter {

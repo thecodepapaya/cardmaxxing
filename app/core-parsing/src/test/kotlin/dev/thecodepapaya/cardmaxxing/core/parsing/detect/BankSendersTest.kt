@@ -62,8 +62,9 @@ class BankSendersTest {
         assertEquals(mapOf("TDWTRB" to "tidewater-bank"), list.under(listOf(Sender("NWBANK", "northwind-bank", SenderKind.TRANSACTIONAL))))
         // Another issuer's in the catalog: the catalog wins, and the bank's other headers stay.
         assertEquals(setOf("NWCARD", "TDWTRB"), list.under(listOf(Sender("NWBANK", "meridian", SenderKind.SERVICE))).keys)
-        // Promotional: that header only.
-        assertEquals(setOf("NWBANK", "TDWTRB"), list.under(listOf(Sender("NWCARD", "northwind-bank", SenderKind.PROMOTIONAL))).keys)
+        // Promotional in the catalog: tested like the list's, under the catalog's issuer, and the bank's other headers stay.
+        val offers = listOf(Sender("NWCARD", "meridian", SenderKind.PROMOTIONAL), Sender("MROFFR", "meridian", SenderKind.PROMOTIONAL))
+        assertEquals(list.issuers + mapOf("NWCARD" to "meridian", "MROFFR" to "meridian"), list.under(offers))
         assertEquals(setOf("NWBANK", "NWCARD"), list.under(emptyList(), refused = setOf("TDWTRB")).keys)
     }
 

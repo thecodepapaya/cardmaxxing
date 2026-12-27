@@ -44,8 +44,8 @@ object It {
     const val CARD_SENDER_KEY = "NWBCRD"
     const val CARD_SENDER_HEADER = "AD-NWBCRD"
 
-    /** Promotional sender of the same issuer (registered, but never stored). */
-    const val PROMO_SENDER_HEADER = "AD-NWBOFR"
+    /** A promotional message (`-P`) of a sender of the same issuer: never stored. */
+    const val PROMO_SENDER_HEADER = "AD-NWBOFR-P"
 
     /** Not in the catalog at all. */
     const val UNREGISTERED_SENDER_HEADER = "AD-SYNTHX"

@@ -3,12 +3,10 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.RegistrySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
@@ -54,7 +52,7 @@ class PipelineWithRealEngineTest {
         val repo = FakeTemplateRepository()
         val pipeline = DefaultParsePipeline(
             scrubRules = { bundledScrubRules },
-            senderFilter = RegistrySenderFilter(listOf(Sender(key, "sample-issuer", SenderKind.TRANSACTIONAL))),
+            senderFilter = DirectorySenderFilter(listed = mapOf(key to "sample-issuer")),
             templateEngine = DefaultTemplateEngine(),
             templateRepository = repo,
             detector = KeywordEventDetector(),

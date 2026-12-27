@@ -51,7 +51,7 @@ enum class SenderStanding {
     /** Two of its messages passed the admission gate; remembered on this phone. */
     LEARNED,
 
-    /** In none of these, but the operators' header list registers the header to a bank (the bank-sender list, D104). Read from its first message; each is tested as a learned sender's is. */
+    /** In none of these, but the operators' header list registers the header to a bank (the bank-sender list, D104), or the catalog lists it as promotional (P89). Read from its first message; each is tested as a learned sender's is. */
     BANK_LIST,
 }
 
@@ -401,8 +401,8 @@ interface MerchantNormaliser {
 
 /**
  * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
- * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
- * promotional. SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored
+ * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P.
+ * SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored
  * once and nothing is read from it until a second, different one passes too; it is deleted after 45 days (8.5).
  */
 enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED, SENDER_NOT_CONFIRMED }

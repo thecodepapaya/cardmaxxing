@@ -255,7 +255,6 @@ class FakeDirectory(
     val listed: Map<String, String> = emptyMap(),
     val templateKeys: Set<String> = emptySet(),
     val learned: Set<String> = emptySet(),
-    val promotional: Set<String> = emptySet(),
 ) : SenderFilter {
     val classified = mutableListOf<String>()
 
@@ -274,7 +273,7 @@ class FakeDirectory(
         val parsed = parse(header) ?: return SenderVerdict.Rejected(IgnoreReason.UNREGISTERED_SENDER)
         val key = parsed.key
         return when {
-            parsed.category == 'P' || key in promotional -> SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER)
+            parsed.category == 'P' -> SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER)
             key in listed -> SenderVerdict.Known(key, SenderStanding.LISTED, listed.getValue(key))
             key in templateKeys -> SenderVerdict.Known(key, SenderStanding.TEMPLATE, "sender:$key")
             key in learned -> SenderVerdict.Known(key, SenderStanding.LEARNED, "sender:$key")

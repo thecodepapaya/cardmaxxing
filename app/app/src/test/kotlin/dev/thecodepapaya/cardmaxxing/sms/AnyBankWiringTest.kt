@@ -687,6 +687,38 @@ class AnyBankWiringTest {
         assertEquals("the choice itself is kept", listOf("TDWTRB", "TDWXTR"), cards().single().countedSenders)
     }
 
+    /** D116: only `-P` refuses a message of a bank's header; a known sender's `-G` is read too. */
+    @Test
+    fun `the service and transactional messages of one header are one sender in the totals`() = runBlocking {
+        ships("TDWTRB" to "tidewater")
+        for ((n, header) in listOf("AD-TDWTRB-S", "VM-TDWTRB-T", "JD-TDWTRB-G", "TDWTRB").withIndex()) {
+            assertTrue(header, arrive(spend.replace("640.50", "7$n.00"), header, at(n * 60L)) is ParseOutcome.Parsed)
+        }
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), arrive(spend.replace("640.50", "79.00"), "AD-TDWTRB-P", at(300)))
+        assertEquals("tidewater", cards().single().issuerId)
+        assertEquals(setOf("TDWTRB"), data.rawSms.getAll().map { it.senderKey }.toSet())
+        assertEquals(listOf(7000L, 7100L, 7200L, 7300L), counted().map { (it as Spend).amount.value }.sorted())
+    }
+
+    /** P89: a header the catalog calls promotional may carry payments too. */
+    @Test
+    fun `a payment on a header the catalog lists as promotional counts, an offer on it is dropped, and a P message is never read`() = runBlocking {
+        lists(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL), Sender("TDWOFR", "tidewater", SenderKind.PROMOTIONAL)))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), arrive(spend, "AD-TDWOFR-P"))
+        for (offer in listOf(
+            "Get a loan of Rs 5,00,000 credited to your A/c XX1234 instantly. Apply now.",
+            "Amt due Rs 5,000 on Tidewater Bank Credit Card XX4321? Pay with TidePay and get 10% cashback. Apply now.",
+            "Shop for Rs 2,000 with your Tidewater Bank Credit Card XX4321 and win a voucher.",
+        )) assertEquals(offer, ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), arrive(offer, "AD-TDWOFR-S"))
+        assertTrue(cards().isEmpty() && data.rawSms.getAll().isEmpty() && data.reviewQueue.open().isEmpty() && uploads.isEmpty())
+
+        assertTrue(arrive(spend, "AD-TDWOFR-S", at(10)) is ParseOutcome.Parsed)
+        assertTrue(arrive(secondSpend, bank, at(3_000)) is ParseOutcome.Parsed)
+        assertEquals("tidewater", cards().single().issuerId)
+        assertEquals(setOf("TDWOFR", "TDWTRB"), counted().map { senderOf(it) }.toSet())
+        assertTrue(data.learnedSenders.keys().isEmpty())
+    }
+
     @Test
     fun `every sender of the bank counts on its card, and a shop beside them does not`() = runBlocking {
         ships("TDWTRB" to "tidewater", "TDWALT" to "tidewater")

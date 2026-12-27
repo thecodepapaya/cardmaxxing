@@ -26,7 +26,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
@@ -180,13 +179,13 @@ class RepositoryUiSource(
         }.toMap()
     }.distinctUntilChanged().shared(scope)
 
-    /** Keys of the senders the installed list names, promotional ones left out (SenderStanding.LISTED, 8.5), or an earlier one named. */
+    /** Keys of the senders the installed list names, whatever their kind (EventOrigin.listed), or an earlier one named. */
     private val listedSenders: Flow<Set<String>> = combine(catalog, store.observeListedSenders()) { list, once ->
         listedKeys(list, once)
     }.distinctUntilChanged()
 
     private fun listedKeys(list: CatalogSnapshot, once: Set<String>): Set<String> =
-        list.senders.filter { it.kind != SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key } + once
+        list.senders.mapTo(HashSet()) { it.key } + once
 
     /** Sender key and arrival time of a stored message; neither ever changes, so they are read once. */
     private val arrivals = ConcurrentHashMap<RawSmsId, Pair<String, Instant>>()
@@ -365,7 +364,7 @@ class RepositoryUiSource(
         val messages = store.events().filter { it.instrumentId == card.id }.mapNotNullTo(HashSet()) { (it.source as? EventSource.Sms)?.rawSmsId }
         card.discoveredFrom?.let(messages::add)
         val senders = list.senders
-        val issuers = bankSenders().under(senders) + senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+        val issuers = bankSenders().under(senders) + senders.associate { it.key to it.issuerId }
         return store.arrivals(messages.toList()).values.mapNotNullTo(HashSet()) { (sender, _) -> issuers[sender] }
     }
 

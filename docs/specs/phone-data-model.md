@@ -1496,7 +1496,7 @@ enum class SenderStanding {
     /** Admitted earlier by the admission gate and remembered on this phone. */
     LEARNED,
 
-    /** In none of these, but the operators' header list registers the header to a bank (the bank-sender list, D104). Read from its first message; each is tested as a learned sender's is. */
+    /** In none of these, but the operators' header list registers the header to a bank (the bank-sender list, D104), or the catalog lists it as promotional (P89). Read from its first message; each is tested as a learned sender's is. */
     BANK_LIST,
 }
 
@@ -1820,8 +1820,8 @@ interface MerchantNormaliser {
 
 /**
  * UNREGISTERED_SENDER: a header that does not normalise or has no letter (a personal number), or a business header in
- * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P, or a key the catalog lists as
- * promotional. SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored and
+ * no directory whose message failed the admission gate. PROMOTIONAL_SENDER: suffix P.
+ * SENDER_NOT_CONFIRMED: the first message of a new sender to pass the gate; the message is stored and
  * nothing is read from it until a second, different one passes too; after 45 days without one it is deleted (8.5).
  */
 enum class IgnoreReason { UNREGISTERED_SENDER, PROMOTIONAL_SENDER, NOT_AN_EVENT, ALREADY_STORED, SENDER_NOT_CONFIRMED }
@@ -2001,7 +2001,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 
 `ParsePipeline` follows D19 and the diagram in system-design.md:
 
-1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A message of a learned sender, or of one only the bank-sender list names, goes on only if it passes the body test for learned senders. A business header in no directory goes on only if its message passes the admission gate and another message of the sender did too; the first to pass is stored (`PENDING`) and held. A new message of a sender the user refused by hiding its card, and anything else: ignored, nothing stored.
+1. **Sender admission** (8.5). A personal number or a promotional message: ignored, nothing stored, body never read. A sender in the phone's directory goes on. A message of a learned sender, or of one only the bank-sender list names or the catalog lists as `promotional`, goes on only if it passes the body test for learned senders. A business header in no directory goes on only if its message passes the admission gate and another message of the sender did too; the first to pass is stored (`PENDING`) and held. A new message of a sender the user refused by hiding its card, and anything else: ignored, nothing stored.
 2. **Templates.** `TemplateEngine.match`, mode `NEW` for `ON_ARRIVAL` and `BACKFILL`, `REPARSE` for `REPARSE`.
 3. **Likely event?** `EventDetector`. Not an event (OTPs, offers, payments that failed or have not happened yet, 8.5): ignored, nothing stored.
 4. **Store** the `RawSms` (status `PENDING`).
@@ -2135,23 +2135,24 @@ Revises D18. The aim: a card from any bank shows up, whether or not anyone has l
 - `ABCDEF`, the header assigned to the business (the sender key). Six characters as a rule; the regulations allow up to 11.
 - `Z`, the type of message, appended by the provider since May 2025: `P` promotional, `S` service, `T` transactional, `G` government.
 
-`SenderFilter.parse` applies template-format.md 5.1 and keeps the type letter. The prefix says which network carried a message, never who sent it, so nothing depends on it: `SenderPrefixes` reads it by the two tables, and a prefix they do not have (a provider licensed later, a digit) is dropped like one they have. The type is evidence about the sender's side only. `P` is the provider's own word that the message is promotional: it founds no card, makes no event and is never queued, whatever it says. `S`, `T` and no letter are treated alike, because a message from before May 2025 has none: its absence proves nothing.
+`SenderFilter.parse` applies template-format.md 5.1 and keeps the type letter. The prefix says which network carried a message, never who sent it, so nothing depends on it: `SenderPrefixes` reads it by the two tables, and a prefix they do not have (a provider licensed later, a digit) is dropped like one they have. Only two types decide anything. `P` (D116) is the provider's own word that the message is promotional, so whoever sent it, the message is refused from its header alone: never read, stored, held, learned from or offered for sending. `G`, a government notice, is refused unread when the sender is in no directory (P88): subsidy, tax-refund and pension notices are worded like a bank's credit, and some print the ending of an ID number. `S`, `T`, any other letter and no letter are treated alike: banks send completed payments as `S` as well as `T`, and a message from before May 2025 has no letter. `AD-NWBANK-S`, `VM-NWBANK-T` and `NWBANK` are one sender, `NWBANK`, everywhere: in the directory, the bank-sender list, the header-class file, templates' `senders`, learned senders, the two-message rule and own reports.
 
 **Header.**
 
 | Header | Verdict |
 |---|---|
 | Does not normalise, or the key has no letter (a phone number, a numeric short code) or a run of 7 or more digits (a phone or account number; the server refuses the same) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
-| Suffix `P`, or the catalog lists the key as `promotional` | `Rejected(PROMOTIONAL_SENDER)`. The body is never read. |
+| Suffix `P` | `Rejected(PROMOTIONAL_SENDER)`. The body is never read. |
 | Key in the catalog registry (`transactional` or `service`) | `Known(LISTED, issuer id from the catalog)` |
-| Else, key named in `senders` of a stored template whose status is not `withdrawn` | `Known(TEMPLATE, …)`: the bank-sender list's issuer id for the key, else `"sender:<KEY>"` |
+| Else, key named in `senders` of a stored template whose status is not `withdrawn`, and not `promotional` in the catalog | `Known(TEMPLATE, …)`: the bank-sender list's issuer id for the key, else `"sender:<KEY>"` |
 | Else, key in `learned_senders` | `Known(LEARNED, …)`: the same |
+| Else, the catalog lists the key as `promotional` (P89) | `Known(BANK_LIST, issuer id from the catalog)`: every message is tested, below |
 | Else, key in the bank-sender list (below, D104) | `Known(BANK_LIST, issuer id from the list)` |
-| Else, suffix `G` | `Rejected(UNREGISTERED_SENDER)`: a government notice is not a bank alert |
+| Else, suffix `G` (P88) | `Rejected(UNREGISTERED_SENDER)`: a government notice is not a bank alert. The body is never read. |
 | Else, key in the header-class file (the header list, below) | `Rejected(UNREGISTERED_SENDER)`. The body is never read. |
 | Else | `Unknown(key, category)` |
 
-Any other suffix letter, or none, is treated as a service or transactional header: the set of letters operators use is not fixed, so only the two that mean "not a transaction" are named. The directory is held in memory and rebuilt when a new data pack changes the catalog, the templates or the bank-sender list, when a template is stored directly, and when a sender is learned. The catalog may lack a bank: its senders are then `TEMPLATE`, `LEARNED`, `BANK_LIST` or `Unknown`. Cards found that way carry their bank's issuer id when the bank-sender list has the header, else a `sender:` key until a catalog names their bank (8.7).
+The set of letters operators use is not fixed, so only the two that mean "not a transaction" are named. The directory is held in memory and rebuilt when a new data pack changes the catalog, the templates or the bank-sender list, when a template is stored directly, and when a sender is learned. The catalog may lack a bank: its senders are then `TEMPLATE`, `LEARNED`, `BANK_LIST` or `Unknown`. Cards found that way carry their bank's issuer id when the bank-sender list has the header, else a `sender:` key until a catalog names their bank (8.7).
 
 **The header list** (D102; `HeaderClasses`, `PackedHeaderClasses`, the pack's `sender_headers`). Every business header is registered with an access provider to a named business (the "principal entity") for a purpose. The providers publish the whole register as one list, "List of Headers associated with Principal Entities Registered in DLT", linked from each provider's header site; TRAI's header portal lists those sites (`tools/sender-headers/source/README.md`). The list as on 25 December 2026 has 968,169 rows: header, entity name, purpose. The list itself is in neither the repository nor the app, because it names every registered business, sole traders under their own names among them. The data pack has one file `tools/sender-headers/gen.py` derives from it: the headers of businesses whose name says that they are no bank, card issuer or payment-account provider, and nothing else. No name, no purpose.
 
@@ -2179,10 +2180,10 @@ A key (2 to 12 characters of `0-9A-Z`, normalised as in template-format.md 5.1) 
 
 The bundled file has 168,409 keys in 287,528 bytes (about 260 KB compressed in the APK). It is read on the first message of a sender in no directory, or when a downloaded pack is checked, never at start-up of a phone on the bundled pack; the bytes are kept as they are with one index entry for every 64 keys (about 32 KB more), and a lookup is a binary search and at most 64 small reads. A newer pack's copy counts from the next message.
 
-**The bank-sender list** (D104; `BankSenderList`, the pack's `bank_senders`). The data pack also has the headers the operators' list registers to card-issuing banks, each under the issuer id the catalog and the seeds use, with the bank's name: what `db/seeds/senders/issuer_headers.json` holds (`db/seeds/senders/README.md` says how it is matched and checked), less the headers the seeds call promotional, because only a catalog can say that. So a bank is known from its first message on a phone whose catalog does not have that bank yet. It is the floor of the directory:
+**The bank-sender list** (D104; `BankSenderList`, the pack's `bank_senders`). The data pack also has the headers the operators' list registers to card-issuing banks, each under the issuer id the catalog and the seeds use, with the bank's name: what `db/seeds/senders/issuer_headers.json` holds (`db/seeds/senders/README.md` says how it is matched and checked), less the headers the seeds call promotional, which only a catalog names. So a bank is known from its first message on a phone whose catalog does not have that bank yet. It is the floor of the directory:
 
-- **The catalog decides first.** A key the catalog lists, under any issuer or as promotional, is the catalog's. A bank the catalog gives any `transactional` or `service` sender for is the catalog's alone: the list adds no header to it, so a header the owner retired is not brought back by the list. Such a header is `Unknown` again, as before D104.
-- **A template or learned sender keeps its standing** and the rules that go with it, the body test of a learned sender included. Neither says which bank it is, so there the list gives the issuer id.
+- **The catalog decides first.** A key the catalog lists, under any issuer and of any kind, is the catalog's. One it lists as `promotional` is treated as the headers of this list are, under the catalog's issuer: the bank sends offers from it, and may send payments too, so each message is judged by itself, also when a template names the key (P89). Hiding a card does not refuse it. A bank the catalog gives any `transactional` or `service` sender for is the catalog's alone: the list adds no header to it, so a header the owner retired is not brought back by the list. Such a header is `Unknown` again, as before D104.
+- **Any other template or learned sender keeps its standing** and the rules that go with it, the body test of a learned sender included. Neither says which bank it is, so there the list gives the issuer id.
 - **`BANK_LIST` is read from its first message, and every message is tested.** No second message is needed: the header is the bank's. But a registration says who sends, not what: from the same headers a bank writes about loans, deposits, policies, funds, lockers and KYC, and the detector alone takes many of those for a due reminder, a statement or a change of terms. So each message has to pass the body test of a learned sender (`admitsFromLearned`, below), and one that fails is not stored, queued or offered for sending. The structural extractor loses nothing by it. A message only a template or the phone's model could read (points without an amount, a spend in another currency, a statement notice that names no card) is passed over until the catalog or a template names the sender. "Third parties" (below) holds too: while the sender counts on no card, what nothing could read is deleted, not queued. After that it is queued and offered as a listed sender's is, only with the user's consent. A `-P` message is refused as ever, and a personal number is no business key.
 - **It counts as listed in "Own reports"** (8.7).
 - **A refused sender stays refused.** A learned sender the user refused by hiding its card is left out of the list while the card is hidden. A sender never learned is not refused by hiding, like a listed one.
@@ -2311,7 +2312,7 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 
 **Own reports** (`OwnReports`, P41). Any business can write about the user's card; only its bank knows what moved on it. Per card, every event from a message (spend, refund, payment received, fee, balance, bill, reminder) counts only when its sender is one of:
 
-1. where a listed sender has reported on the card: the listed senders, and nobody else. Listed means named by the active pack's catalog, or by an earlier one used here (`sync_state`, `listed_senders`), unless the active one now calls it promotional; or named by the bank-sender list where the catalog leaves the bank to it (8.5, D104), kept in the same set. It has to count so: the card is under the bank's issuer id, so no `sender:` key says whose report is the bank's, and rule 3 would let a shop that wrote first stand in for it. And nothing changes when a catalog later lists the same headers;
+1. where a listed sender has reported on the card: the listed senders, and nobody else. Listed means named by the active pack's catalog, or by an earlier one used here (`sync_state`, `listed_senders`), of any `kind`; or named by the bank-sender list where the catalog leaves the bank to it (8.5, D104), kept in the same set. It has to count so: the card is under the bank's issuer id, so no `sender:` key says whose report is the bank's, and rule 3 would let a shop that wrote first stand in for it. And nothing changes when a catalog later lists the same headers;
 2. where none has: the senders in the card's `countedSenders`; when that is empty, the sender the card was found from (`sender:<KEY>`);
 3. else, on a card added by hand, the sender of the earliest message about it.
 

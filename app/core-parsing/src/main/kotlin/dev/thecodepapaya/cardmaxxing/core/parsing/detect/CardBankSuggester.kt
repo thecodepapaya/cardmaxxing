@@ -8,7 +8,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Product
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.ProductStatus
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 
 /** The bank a card is from, as far as its sender says, and which of that bank's cards it can be. */
 data class CardSuggestion(
@@ -57,8 +56,8 @@ object CardBankSuggester {
         if (!IssuerKeys.isLocal(key)) return key
         val sender = IssuerKeys.senderOf(key) ?: return null
         val listed = catalog.senders
-        // A key the catalog lists is the catalog's to name, also when it is only its offers.
-        listed.firstOrNull { it.key == sender }?.let { return if (it.kind == SenderKind.PROMOTIONAL) null else it.issuerId }
+        // A key the catalog lists is the catalog's to name.
+        listed.firstOrNull { it.key == sender }?.let { return it.issuerId }
         return banks().under(listed)[sender]
     }
 }

@@ -14,11 +14,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.RegistrySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -73,12 +71,7 @@ class DefaultParsePipelineTest {
     private var scrubber: Scrubber = RuleScrubber()
     private var scrubRules: () -> ScrubRules = { bundledScrubRules }
 
-    private val senders = RegistrySenderFilter(
-        listOf(
-            Sender("SMPLBK", "sample-bank", SenderKind.TRANSACTIONAL),
-            Sender("SMPLAD", "sample-bank", SenderKind.PROMOTIONAL),
-        ),
-    )
+    private val senders = DirectorySenderFilter(listed = mapOf("SMPLBK" to "sample-bank"))
 
     private fun pipeline(withLlm: Boolean = true, filter: SenderFilter = senders, at: Instant = now) = DefaultParsePipeline(
         scrubRules = { scrubRules() },
@@ -106,7 +99,7 @@ class DefaultParsePipelineTest {
     fun `unregistered, promotional and invalid senders are ignored and nothing is stored`() = runTest {
         val p = pipeline()
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), p.process(sms.copy(senderHeader = "AD-OTHERB-S"), ParseMode.ON_ARRIVAL))
-        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), p.process(sms.copy(senderHeader = "VM-SMPLAD-P"), ParseMode.ON_ARRIVAL))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), p.process(sms.copy(senderHeader = "VM-SMPLBK-P"), ParseMode.ON_ARRIVAL))
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), p.process(sms.copy(senderHeader = "+919000000001"), ParseMode.ON_ARRIVAL))
         assertTrue(store.raws.isEmpty())
         assertTrue(engine.matchModes.isEmpty())
@@ -545,24 +538,6 @@ class DefaultParsePipelineTest {
         assertTrue(p.reparse(listOf(id)).isEmpty())
         assertEquals(ParseStatus.PARSED, store.raws.getValue(id).status)
         assertEquals(1, store.events.getValue(id).size)
-    }
-
-    @Test
-    fun `promotional senders are told apart through an injected lookup, not a cast`() = runTest {
-        val plain = object : SenderFilter {
-            override fun normalise(header: String): String? = senders.normalise(header)
-            override fun accept(header: String): Sender? = senders.accept(header)
-        }
-        val promo = sms.copy(senderHeader = "VM-SMPLAD-P")
-        assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), pipeline(filter = plain).process(promo, ParseMode.ON_ARRIVAL))
-        val withLookup = DefaultParsePipeline(
-            scrubRules = { bundledScrubRules },
-            senderFilter = plain, templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
-            llm = null, guard = guard, scrubber = scrubber, consent = consent, backend = backend,
-            instrumentResolver = resolver, eventFactory = FakeEventFactory(), store = store,
-            clock = Clock.fixed(now, ZoneOffset.UTC), senderLookup = senders,
-        )
-        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), withLookup.process(promo, ParseMode.ON_ARRIVAL))
     }
 
     @Test

@@ -17,7 +17,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
@@ -199,12 +198,11 @@ suspend fun rekeyForCatalog(
     banks: Map<String, String> = emptyMap(),
     bankList: Map<String, String> = emptyMap(),
 ): Boolean {
-    val catalog = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId }
+    val catalog = senders.associate { it.key to it.issuerId }
     val issuers = banks + catalog
-    val promotional = senders.filter { it.kind == SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key }
     return data.database.withWriteTransaction {
         val before = data.syncState.listedSenders()
-        val everListed = before - promotional + issuers.keys
+        val everListed = before + issuers.keys
         if (everListed != before) data.syncState.setListedSenders(everListed)
         var changed = everListed != before
         if (correctBanks(data, catalog, bankList)) changed = true

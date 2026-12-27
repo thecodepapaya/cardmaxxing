@@ -1,8 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -11,7 +9,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
@@ -44,25 +41,6 @@ class SenderKeysTest {
                     assertEquals(want, SenderKeys.normalise(f["sender"]!!.jsonPrimitive.content))
                 }
             }
-}
-
-class RegistrySenderFilterTest {
-    private val hdfc = Sender("HDFCBK", "sample-issuer", SenderKind.TRANSACTIONAL)
-    private val svc = Sender("SVCBNK", "sample-issuer", SenderKind.SERVICE)
-    private val promo = Sender("OFFERS", "sample-issuer", SenderKind.PROMOTIONAL)
-    private val filter = RegistrySenderFilter(listOf(hdfc, svc, promo))
-
-    @Test
-    fun `accepts transactional and service, rejects promotional and unknown`() {
-        assertSame(hdfc, filter.accept("AD-HDFCBK-S"))
-        assertSame(hdfc, filter.accept("VM-HDFCBK-P"))
-        assertSame(svc, filter.accept("JD-SVCBNK"))
-        assertNull(filter.accept("AD-OFFERS-P"))
-        assertNull(filter.accept("AX-OTHERB-T"))
-        assertNull(filter.accept("+919000000001"))
-        assertEquals(SenderKind.PROMOTIONAL, filter.lookup("OFFERS")?.kind)
-        assertEquals("OTHERB", filter.normalise("AX-OTHERB-T"))
-    }
 }
 
 class KeywordEventDetectorTest {

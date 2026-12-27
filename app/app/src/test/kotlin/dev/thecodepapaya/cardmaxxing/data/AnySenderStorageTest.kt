@@ -155,8 +155,8 @@ class AnySenderStorageTest {
         assertFalse(rekeyForCatalog(data, list))
         assertEquals("sender:ZZTEST", data.instruments.get(found.id)!!.issuerId)
         assertTrue(rekeyForCatalog(data, listOf(listed("TDWTRB", "tidewater", SenderKind.PROMOTIONAL))))
-        assertEquals("a promotional sender is nobody's bank", "sender:ZZTEST", data.instruments.get(found.id)!!.issuerId)
-        assertEquals("what an earlier list named still counts, unless this one calls it promotional", setOf("MRDNBK"), data.syncState.listedSenders())
+        assertEquals("a promotional sender names its bank too", "tidewater", data.instruments.get(found.id)!!.issuerId)
+        assertEquals("what an earlier list named still counts", setOf("TDWTRB", "MRDNBK"), data.syncState.listedSenders())
     }
 
     @Test

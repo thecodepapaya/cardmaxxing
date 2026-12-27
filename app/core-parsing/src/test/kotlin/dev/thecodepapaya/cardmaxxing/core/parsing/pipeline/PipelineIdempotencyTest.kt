@@ -9,11 +9,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.RegistrySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -53,7 +51,7 @@ class PipelineIdempotencyTest {
 
     private val pipeline = DefaultParsePipeline(
         scrubRules = { bundledScrubRules },
-        senderFilter = RegistrySenderFilter(listOf(Sender("SMPLBK", "sample-bank", SenderKind.TRANSACTIONAL))),
+        senderFilter = DirectorySenderFilter(listed = mapOf("SMPLBK" to "sample-bank")),
         templateEngine = engine,
         templateRepository = templates,
         detector = KeywordEventDetector(),

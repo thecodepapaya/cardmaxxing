@@ -506,7 +506,7 @@ class SyncStateRepository(private val db: AppDatabase) {
 
     suspend fun setReviewOfferedTo(pipelineVersion: Int) = dao.put(SyncStateEntity(KEY_REVIEW_OFFERED, pipelineVersion.toString()))
 
-    /** Sender keys a catalog installed here or the bank-sender list (D104) names or once named, less those it now calls promotional (8.7, "Own reports"). */
+    /** Sender keys a catalog installed here or the bank-sender list (D104) names or once named, of any kind (8.7, "Own reports"). */
     suspend fun listedSenders(): Set<String> = keysOf(dao.get(KEY_LISTED_SENDERS))
 
     fun observeListedSenders(): Flow<Set<String>> = dao.observe(KEY_LISTED_SENDERS).map(::keysOf)

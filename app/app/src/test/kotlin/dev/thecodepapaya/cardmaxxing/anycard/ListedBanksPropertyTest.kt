@@ -176,7 +176,7 @@ class ListedBanksPropertyTest {
     }
 
     @Test
-    fun `a sender the list calls promotional is never read, whatever it sends`() = runBlocking {
+    fun `a P message is never read, also from a sender the list calls promotional`() = runBlocking {
         val l = listedWorld(24, generatedBanks = 2)
         val phone = phone()
         phone.install(400, l.generated)
@@ -184,7 +184,7 @@ class ListedBanksPropertyTest {
         val card = l.sample.first().cards.first()
 
         // NWBOFR is the sample list's promotional sender for Northwind.
-        for (header in listOf("AD-NWBOFR-S", "NWBOFR", "vm-nwbofr-t")) {
+        for (header in listOf("AD-NWBOFR-P", "NWBOFR-P", "vm-nwbofr-p")) {
             val m = g.laterSpend(card, WORLD_TODAY.minusDays(2)).copy(header = header)
             assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), phone.arrive(m))
         }

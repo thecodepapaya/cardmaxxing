@@ -233,14 +233,14 @@ The first steps for any bank in detail (P34, P35, P41; built 2026-12-25, not con
 flowchart TD
     A["SMS arrives, or inbox backfill"] --> H{"Business header?<br/>(has a letter, normalises)"}
     H -- "no: a personal number" --> X["Ignore, body never read"]
-    H -- "yes" --> PR{"Promotional?<br/>(suffix P, or listed as such)"}
+    H -- "yes" --> PR{"Promotional?<br/>(suffix P)"}
     PR -- "yes" --> X
     PR -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned,<br/>else the banks' headers the app ships"}
     K -- "listed or named by a template" --> C{"Template<br/>matches?"}
-    K -- "learned, or a bank's header" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
+    K -- "learned, a bank's header,<br/>or listed as promotional" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
     GL -- "fails" --> X2
     GL -- "passes" --> C
-    K -- "no" --> HL{"Header given to a non-financial<br/>business by the operators' header list?"}
+    K -- "no" --> HL{"Suffix G (government notice), or<br/>header given to a non-financial<br/>business by the operators' header list?"}
     HL -- "yes" --> X
     HL -- "no, or not in the list" --> G{"Admission gate, in memory:<br/>money figure, completed verb,<br/>masked ending; not OTP, offer,<br/>failed or not yet happened, or told<br/>from the other side"}
     G -- "fails" --> X2["Ignore, never stored"]

@@ -85,9 +85,9 @@ class CardBankSuggesterTest {
     }
 
     @Test
-    fun `a sender the catalog lists is its bank's, and its offers header names none`() {
+    fun `a sender the catalog lists is its bank's, and so is its offers header`() {
         assertEquals("lakeshore", of(card(IssuerKeys.forSender("LKSHOR")))!!.issuerId)
-        assertNull(of(card(IssuerKeys.forSender("LKSOFR"))))
+        assertEquals("lakeshore", of(card(IssuerKeys.forSender("LKSOFR")))!!.issuerId)
     }
 
     @Test

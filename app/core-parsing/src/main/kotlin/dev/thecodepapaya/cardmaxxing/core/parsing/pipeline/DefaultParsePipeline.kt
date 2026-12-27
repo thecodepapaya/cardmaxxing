@@ -10,9 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.SenderLookup
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
@@ -101,9 +99,6 @@ import kotlinx.coroutines.withContext
  *
  * @param llm null on phones without an on-device model (D17).
  * @param pipelineVersion version of this parsing code, recorded in every ParserVersion.
- * @param senderLookup transitional, for a [SenderFilter] that has not moved to [SenderFilter.classify] and so reports
- *   every rejected sender as UNREGISTERED_SENDER: tells a promotional key from an unregistered one. Defaults to
- *   [senderFilter] when it implements [SenderLookup]. Goes with [SenderFilter.accept].
  * @param admissionGate the body test for an Unknown sender and, more widely, for a LEARNED or BANK_LIST one. Admission needs both
  *   this and [learnedSenders]; with either null an Unknown sender is ignored, as every unlisted sender was before P34.
  * @param learnedSenders where a confirmed sender is remembered. A failure to remember is thrown, not swallowed: the
@@ -126,7 +121,6 @@ class DefaultParsePipeline(
     private val store: RawSmsStore,
     private val clock: Clock,
     private val pipelineVersion: Int = PIPELINE_VERSION,
-    private val senderLookup: SenderLookup? = senderFilter as? SenderLookup,
     private val admissionGate: AdmissionGate? = null,
     private val learnedSenders: LearnedSenders? = null,
     private val structural: StructuralExtractor? = null,
@@ -305,9 +299,9 @@ class DefaultParsePipeline(
      */
     private suspend fun admit(header: String, body: String, stored: ParseStatus?): Admission {
         // A header that does not normalise is a personal number or a short code; classify is not asked.
-        val normalised = senderFilter.normalise(header) ?: return Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
+        senderFilter.normalise(header) ?: return Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
         return when (val verdict = senderFilter.classify(header)) {
-            is SenderVerdict.Rejected -> Admission.Refused(rejectionReason(normalised, verdict.reason))
+            is SenderVerdict.Rejected -> Admission.Refused(verdict.reason)
             is SenderVerdict.Known -> {
                 val tested = verdict.standing == SenderStanding.LEARNED || verdict.standing == SenderStanding.BANK_LIST
                 if (tested && admissionGate != null && !admissionGate.admitsFromLearned(templateEngine.canonicalText(body))) {
@@ -571,14 +565,6 @@ class DefaultParsePipeline(
         if (!store.saveQueued(queued, item, readAs = raw, readItem = previous)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
         return ParseOutcome.Queued(raw.id, item)
     }
-
-    /** The filter's own reason, except that [senderLookup] may know an "unregistered" key to be promotional (transitional). */
-    private fun rejectionReason(key: String, reason: IgnoreReason): IgnoreReason =
-        if (reason == IgnoreReason.UNREGISTERED_SENDER && senderLookup?.lookup(key)?.kind == SenderKind.PROMOTIONAL) {
-            IgnoreReason.PROMOTIONAL_SENDER
-        } else {
-            reason
-        }
 
     /** A failing optional collaborator (model, guard, consent prompt) must not lose the message: treat it as "no". */
     private suspend fun <T> attempt(block: suspend () -> T): T? =

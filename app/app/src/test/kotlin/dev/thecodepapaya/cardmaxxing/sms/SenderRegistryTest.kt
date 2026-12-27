@@ -66,14 +66,14 @@ class SenderRegistryTest {
     }
 
     @Test
-    fun `a catalog lists its senders under their issuer and leaves out promotional ones`() = runTest {
+    fun `a catalog lists its senders under their issuer, and the messages of a promotional one are tested`() = runTest {
         activate()
         registry.refresh()
         assertEquals(SenderVerdict.Known(SENDER_KEY, SenderStanding.LISTED, ISSUER), registry.filter.classify(SENDER_HEADER))
-        assertEquals(SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER), registry.filter.classify("VM-NWBOFR-S"))
-        assertEquals(setOf(SENDER_KEY), registry.knownKeys())
-        assertTrue(registry.isListed(SENDER_KEY))
-        assertFalse(registry.isListed("NWBOFR"))
+        assertEquals(SenderVerdict.Known("NWBOFR", SenderStanding.BANK_LIST, ISSUER), registry.filter.classify("VM-NWBOFR-S"))
+        assertEquals(setOf(SENDER_KEY, "NWBOFR"), registry.knownKeys())
+        assertTrue(registry.isListed(SENDER_KEY) && registry.isListed("NWBOFR"))
+        assertTrue(!registry.isTested(SENDER_KEY) && registry.isTested("NWBOFR"))
         assertFalse(registry.isListed("TDWTRB"))
         assertEquals("cards found under a sender key can move to its bank", listOf(SENDERS), catalogs)
         assertEquals(1, grew)
@@ -129,10 +129,20 @@ class SenderRegistryTest {
         stored.keys += SENDER_KEY
         registry.refresh()
         assertEquals("sender:$SENDER_KEY", known(SENDER_HEADER)?.issuerKey)
-        activate()
+        activate(SENDERS.filter { it.key == SENDER_KEY })
         registry.refresh()
         assertEquals(SenderVerdict.Known(SENDER_KEY, SenderStanding.LISTED, ISSUER), registry.filter.classify(SENDER_HEADER))
         assertEquals("the key was known already", 1, grew)
+    }
+
+    @Test
+    fun `a template that names a promotional sender does not lift the test of its messages`() = runTest {
+        templateKeys = setOf("NWBOFR", "TDWTRB")
+        activate()
+        registry.refresh()
+        assertEquals(SenderVerdict.Known("NWBOFR", SenderStanding.BANK_LIST, ISSUER), registry.filter.classify("VM-NWBOFR-S"))
+        assertEquals(SenderStanding.TEMPLATE, known("AD-TDWTRB-S")?.standing)
+        assertTrue(registry.isTested("NWBOFR") && !registry.isTested("TDWTRB"))
     }
 
     @Test
@@ -233,7 +243,7 @@ class SenderRegistryTest {
         activate(banks = mapOf("wrong-bank" to listOf(SENDER_KEY, "NWBOFR"), ISSUER to listOf("NWOLD"), "tidewater" to listOf("TDWTRB")))
         registry.refresh()
         assertEquals(SenderVerdict.Known(SENDER_KEY, SenderStanding.LISTED, ISSUER), registry.filter.classify(SENDER_HEADER))
-        assertEquals(SenderVerdict.Rejected(IgnoreReason.PROMOTIONAL_SENDER), registry.filter.classify("VM-NWBOFR-S"))
+        assertEquals(SenderVerdict.Known("NWBOFR", SenderStanding.BANK_LIST, ISSUER), registry.filter.classify("VM-NWBOFR-S"))
         assertTrue("a header the catalog no longer gives the bank", registry.filter.classify("AD-NWOLD-S") is SenderVerdict.Unknown)
         assertEquals("tidewater", known("AD-TDWTRB-S")?.issuerKey)
     }

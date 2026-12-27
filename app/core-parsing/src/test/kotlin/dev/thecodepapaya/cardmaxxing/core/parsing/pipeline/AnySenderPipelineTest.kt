@@ -167,6 +167,7 @@ class AnySenderPipelineTest {
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), p.process(sms.copy(senderHeader = "567678"), ParseMode.ON_ARRIVAL))
         assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), p.process(sms.copy(senderHeader = "VM-TDWTRB-P"), ParseMode.ON_ARRIVAL))
         assertEquals(ParseOutcome.Ignored(IgnoreReason.UNREGISTERED_SENDER), p.process(sms.copy(senderHeader = "VM-ZZTEST-G"), ParseMode.BACKFILL))
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.PROMOTIONAL_SENDER), p.process(sms.copy(senderHeader = "VM-NWBANK-P"), ParseMode.BACKFILL), "a listed bank's too")
         assertTrue(gate.seen.isEmpty(), "the body is never read")
         assertTrue(learned.calls.isEmpty())
         assertNothingKept()
@@ -235,6 +236,22 @@ class AnySenderPipelineTest {
         assertEquals(2, store.events.values.flatten().size)
         assertEquals("AD-TDWTRB-S", store.raws.getValue(id).senderHeader)
         assertNothingSent()
+    }
+
+    @Test
+    fun `the suffixes S, T and none are one sender to the two-message rule`() = runTest {
+        structural.result = structuralClaims
+        for ((n, pair) in listOf("S" to "T", "T" to "S", "S" to "", "" to "S", "T" to "").withIndex()) {
+            val key = "ZZTST" + ('A' + n)
+            fun header(suffix: String) = "AD-$key" + if (suffix.isEmpty()) "" else "-$suffix"
+            val p = pipeline()
+            val first = p.process(sms.copy(senderHeader = header(pair.first)), ParseMode.ON_ARRIVAL)
+            assertEquals(ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED), first, "$pair")
+            val second = p.process(sms.copy(senderHeader = header(pair.second), body = "$body Ref 7001"), ParseMode.ON_ARRIVAL)
+            assertTrue(second is ParseOutcome.Parsed, "$pair: $second")
+            assertEquals(setOf(ParseStatus.PARSED), store.raws.values.filter { it.senderKey == key }.map { it.status }.toSet(), "$pair")
+            assertTrue(key in learned.known, "$pair")
+        }
     }
 
     @Test

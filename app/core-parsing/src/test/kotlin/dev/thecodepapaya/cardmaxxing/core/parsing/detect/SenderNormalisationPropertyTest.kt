@@ -1,12 +1,9 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
-import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
 import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -110,42 +107,5 @@ class SenderNormalisationPropertyTest {
         assertNull(SenderKeys.normalise("AB-S")) // "AB-" is read as the operator prefix, leaving "S"
         assertEquals("A".repeat(20), SenderKeys.normalise("JD-" + "a".repeat(20) + "-t"))
         assertNull(SenderKeys.normalise("JD-" + "A".repeat(21) + "-T"))
-    }
-
-    // ------------------------------------------------------------------------------------------------ the filter
-
-    private val txn = Sender("TSTBNK", "sample-issuer", SenderKind.TRANSACTIONAL)
-    private val svc = Sender("TSTSVC", "sample-issuer", SenderKind.SERVICE)
-    private val promo = Sender("TSTOFR", "sample-issuer", SenderKind.PROMOTIONAL)
-    private val filter = RegistrySenderFilter(listOf(txn, svc, promo))
-
-    @Test
-    fun `every header shape of a registered key reaches the same sender, promotional keys never do`() {
-        val r = Random(520)
-        for (s in listOf(txn, svc, promo)) {
-            repeat(300) {
-                val header = randomCase("${alnum[r.nextInt(26)]}${alnum[r.nextInt(26)]}-${s.key}-${alnum[r.nextInt(26)]}", r)
-                if (s.kind == SenderKind.PROMOTIONAL) assertNull(filter.accept(header), header) else assertSame(s, filter.accept(header), header)
-            }
-        }
-    }
-
-    @Test
-    fun `keys that are not registered are refused, however close they look`() {
-        val near = listOf("TSTBN", "TSTBNKK", "TSTBNK1", "TST8NK", "TSTBNK\u200B", "AD-TSTBNK-SS", "AD-TSTBNK-X-S", "AD-TSTBNK-9")
-        for (h in near) assertNull(filter.accept(h), h)
-        // The same key written another way is the same sender (5.1 steps 3 and 4).
-        for (h in listOf("T-STBNK", "AD-TSTBNK-X", "AD-TST-BNK")) assertSame(txn, filter.accept(h), h)
-        val r = Random(521)
-        repeat(3000) {
-            val k = key(r)
-            if (k != txn.key && k != svc.key && k != promo.key) assertNull(filter.accept("AD-$k-T"), k)
-        }
-    }
-
-    @Test
-    fun `an empty registry accepts nothing`() {
-        val empty = RegistrySenderFilter(emptyList())
-        for (h in listOf("AD-TSTBNK-S", "TSTBNK", "")) assertNull(empty.accept(h))
     }
 }

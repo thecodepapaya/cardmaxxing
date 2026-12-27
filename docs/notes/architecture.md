@@ -87,7 +87,7 @@ Issuers and the issuer registry (their domains and listing pages), the nine hand
 
 ## Phone app
 
-1. **Sender admission first.** A message is processed when its sender is in the phone's directory (the catalog's registry, senders named by held templates, senders learned on the phone, the banks' headers the app ships), or when an unknown business header's message passes the structural gate; see "Any bank, any card" (P34, P41). Personal numbers are never read, and a message that fails is never stored.
+1. **Sender admission first.** A message is processed when its sender is in the phone's directory (the catalog's registry, senders named by held templates, senders learned on the phone, the banks' headers the app ships), or when an unknown business header's message passes the structural gate; see "Any bank, any card" (P34, P41). Personal numbers, `-P` (promotional) messages and `-G` (government) ones from a sender in no directory are never read (D116, P88); `-S`, `-T` and no suffix are treated alike. A message that fails is never stored.
 2. **Parsing order,** local first.
    1. Deterministic templates per sender
    2. Structural extractor: rules with no bank names, answering only when the message is unambiguous (P35)
