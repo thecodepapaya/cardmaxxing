@@ -518,7 +518,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `the parser code version went up with the references payments keep`() {
-        assertEquals(10, DefaultParsePipeline.PIPELINE_VERSION)
+        assertEquals(11, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test

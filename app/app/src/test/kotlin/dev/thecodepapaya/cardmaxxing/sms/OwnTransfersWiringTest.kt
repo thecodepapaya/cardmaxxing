@@ -147,6 +147,26 @@ class OwnTransfersWiringTest {
         assertEquals(2, data.events.getAll().filterIsInstance<MoneyEvent>().size)
     }
 
+    @Test
+    fun `a debit delivered twice and then confirmed is one payment, also after everything is read again`() = runBlocking {
+        val debit = "A/c XX5566 is debited with INR 40.00 on 20-12-26 with UTR TDWT600112345 as NEFT to NWND A/c XX9087 TEST USER."
+        inbox.rows = listOf(
+            Triple(TIDEWATER, debit, 0L),
+            Triple("JD-TDWTRB-S", debit, 3L),
+            Triple(TIDEWATER, "Your NEFT transaction of INR 40.00 from A/c XX5566 with UTR TDWT600112345 has been credited to the A/c XX9087 of TEST USER on 20-12-26.", 900L),
+            // The same amount again, later: a payment of its own.
+            Triple(TIDEWATER, debit.replace("112345", "112399"), 1200L),
+        ).mapIndexed { n, (header, body, at) -> InboxMessage(n + 1L, incoming(body, header, T0.plusSeconds(at))) }
+        phone().runBackfill({ false }, onProgress = {}, onBatch = {})
+        assertEquals("every message is kept", 4, data.events.getAll().filterIsInstance<Spend>().size)
+        assertEquals(listOf("5566" to 40L, "5566" to 40L), spent())
+        val before = counted().map { it.id }
+
+        phone().catchUp()
+        phone(DefaultParsePipeline.PIPELINE_VERSION + 1).runBackfill({ false }, onProgress = {}, onBatch = {})
+        assertEquals(before, counted().map { it.id })
+    }
+
     private companion object {
         const val TIDEWATER = "AD-TDWTRB-S"
         const val NORTHWIND = "AD-NWNDBK-S"

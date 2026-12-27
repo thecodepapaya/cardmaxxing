@@ -417,6 +417,8 @@ The on-device LLM path, and the phone's deterministic structural extractor (phon
 
 An `amount`, `card_last4` or `currency` that fails these checks makes the whole extraction fail; other fields that fail are dropped. For `currency` on this path the raw substring is the mark at the amount, which may also be a symbol or a name (`$`, `US$`, `€`, "US dollars"), read by phone-data-model.md 8.8. An amount claimed with no currency, or as INR, fails when another currency's mark is beside it, or when no mark is and the message has a figure in another currency. Template matches are not checked for this; the phone's `EventFactory` reads the currency from the message.
 
+An amount with no digit before the point (`.50` in "Rs .50") is claimed as `.50`, value 50 paise; the raw substring `50` cut from it is refused, like any part of a longer number. Only claims of the rules and the model are read so: 7.1, which the server shares, is unchanged, and a template does not match such a figure.
+
 For `card_last4` and `account_suffix` the raw substring is the whole printed run and the claimed value is its conversion (7.1): `raw` `91234`, value `1234`. A claim whose raw substring is only part of a longer digit run fails rule 2.
 
 ## 9. Scrubbed text and placeholders

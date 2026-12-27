@@ -439,11 +439,11 @@
       }
     },
     {
-      "id": "unanswerable-025-no-tail-card",
+      "id": "unanswerable-025-book-line-sign",
       "header": "JD-MRDNBK-S",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "body": "From NWBK: 05NOV26 TT Payment to 011-xxx***-778 USD 500.00- Your available balance is USD 2,400.00",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -457,11 +457,11 @@
       }
     },
     {
-      "id": "unanswerable-026-no-tail-card",
+      "id": "unanswerable-026-book-line-sign",
       "header": "BX-TDWTRB",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on your credit card at ACME STORE.",
+      "body": "From NWBK: 05NOV26 TT Payment to 011-xxx***-778 USD 500.00- Your available balance is USD 2,400.00",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -475,11 +475,11 @@
       }
     },
     {
-      "id": "unanswerable-027-no-tail-account",
+      "id": "unanswerable-027-no-tail-card",
       "header": "NWBANK-X",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "body": "Rs.500 spent on your credit card at ACME STORE.",
       "expected": {
         "header": {
           "key": "NWBANK",
@@ -493,15 +493,51 @@
       }
     },
     {
-      "id": "unanswerable-028-no-tail-account",
+      "id": "unanswerable-028-no-tail-card",
       "header": "TM-ZZTEST-T",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "body": "Rs.500 spent on your credit card at ACME STORE.",
       "expected": {
         "header": {
           "key": "ZZTEST",
           "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-029-no-tail-account",
+      "header": "AD-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "unanswerable-030-no-tail-account",
+      "header": "VM-TDW-TRB",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c from TEST USER.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
         },
         "verdict": "known",
         "admitted": null,

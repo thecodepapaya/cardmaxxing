@@ -45,16 +45,23 @@ object Lexicon {
     }
 
     private const val NUM = """[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?(?![0-9])"""
+
+    /**
+     * "USD .99", "Rs .50": less than one unit, printed with no digit before the point. Only after a mark that ends before the
+     * point: in "Rs.50" the point is the mark's, and three digits or one are not cents. Nor is ".50 lakh", or a date. The number
+     * starts at the point.
+     */
+    private const val CENTS = """(?<=[ ₹$€£¥])\.[0-9]{2}(?![0-9]|[.,/\-][0-9]| ?(?:lakh|lac|crore)s?\b)"""
     private const val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
 
     // "INR Dr. 500" on a bill is 500 owed. "INR Cr. 500" is money the bank owes the user, so it is no figure here.
-    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?($NUM)""")
+    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?($NUM|$CENTS)""")
     private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:inr|rs)(?![a-z])|₹)(?! ?[0-9])""")
     private val CODES = ForeignCurrency.CODE_PATTERN
-    private val FOREIGN_BEFORE = Regex("""(${ForeignCurrency.BEFORE_PATTERN}) ?(${ForeignCurrency.NUMBER_PATTERN})""")
+    private val FOREIGN_BEFORE = Regex("""(${ForeignCurrency.BEFORE_PATTERN}) ?(${ForeignCurrency.NUMBER_PATTERN}|$CENTS)""")
     private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN(${ForeignCurrency.NUMBER_PATTERN}) ?\(?(${ForeignCurrency.AFTER_PATTERN})(?! ?[0-9])""")
     private val LOOSE_MONEY = Regex(
-        """(?:\brs[.:]?|\binr[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?(?:[dc]r\.? ?)?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b|(?:$CODES)\b|[$€£¥])""",
+        """(?:\brs[.:]?|\binr[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?(?:[dc]r\.? ?)?(?:[0-9]|$CENTS)|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b|(?:$CODES)\b|[$€£¥])""",
     )
 
     /**
@@ -142,9 +149,11 @@ object Lexicon {
         Triple(Regex("""\b(?:refund|reversal)\b"""), Direction.REFUND, false),
     )
 
-    private val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]|(?:$CODES)[.:]? ?[0-9]|[a-z.]{0,4}[$€£¥]))"""
-    private val MARKED_FIGURE = """(?=(?:(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?[0-9]|(?:$CODES)[.:]? ?[0-9]|[$€£¥] ?[0-9])"""
-    private val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹|\b(?:$CODES) ?[0-9]|[$€£¥]|[0-9] ?(?:$CODES)\b))"""
+    private val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]|(?:$CODES)[.:]? ?\.?[0-9]|[a-z.]{0,4}[$€£¥]))"""
+    private val MARKED_FIGURE = """(?=(?:(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?\.?[0-9]|(?:$CODES)[.:]? ?\.?[0-9]|[$€£¥] ?\.?[0-9])"""
+    /** A whole figure, mark first, for the forms that say what stands right after it. */
+    private val PLAIN_FIGURE = """(?:(?:rs|inr)[.:]?|₹|(?:$CODES)\.?|[$€£¥]) ?(?:[0-9][0-9,]*(?:\.[0-9]{1,2})?|\.[0-9]{2})"""
+    private val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹|\b(?:$CODES) ?\.?[0-9]|[$€£¥]|[0-9] ?(?:$CODES)\b))"""
 
     /** The card or account was used: "has been used for Rs 500", "was used at … for Rs 500". Not "can be used". */
     private val USED = Regex("""(?<!\bbe )(?<!\bnot )\b(?:used|swiped) (?:for|at|to|in|on)\b$FIGURE_AHEAD""")
@@ -176,6 +185,27 @@ object Lexicon {
     /** "Your A/c XX1234 has a debit by NACH of Rs 500", "has credit for … of Rs 500": the entry named as a noun. */
     private val ENTRY = Regex("""\bhas (?:an? )?(debit|credit)(?= (?:(?:by|for|from|to)\b[^!?]{0,80}? )?of $MARKED_FIGURE)""")
 
+    /**
+     * "Your payment of Rs 500 for Card XX4321 has been processed": the card's bill was paid. The ending stands right before the
+     * outcome, so a purchase at a shop is not one, nor is a payment for anything but a card. One that names the account or card it was paid
+     * from is told by whoever paid.
+     */
+    private val PROCESSED = Regex(
+        """\bpayment of $PLAIN_FIGURE (?:for|to|towards) (?:your )?(?:(?!(?:on|at|by|from|via|using|with|through|debit)\b)[a-z&.'’\-]+ ){0,6}?(?:credit)?(?:card|cc)(?: (?:no\.?|number|ending(?: with| in)?))? """ +
+            """?[0-9x*•.]*[0-9]{4} (?:has been|was|is) (?:successfully )?(processed)\b(?! (?:from|by|via|using|through) [^.!?]{0,60}?\b(?:a/c|acct?|acc|account|cards?|cc)\b)""",
+    )
+
+    /**
+     * "TT Payment to 011-xxx***-778 USD 500.00+", "Transfer from 011-xxx***-778 USD 20.00-": a line of the account's book. The sign
+     * after the figure says which way the money went, and "from" or "to" before the account must say the same.
+     * Group 1 is that word, 2 the account number, 3 its ending, 4 the figure, 5 the sign.
+     */
+    private val BOOKED = Regex(
+        """(?<![a-z0-9])(from|to) ([0-9x*•\-]*[x*•]-([0-9]{3,18})) ($PLAIN_FIGURE)([+\-])(?![0-9a-z])""",
+    )
+    private val UNDONE_ENTRY = Regex("""\b(?:reversal|refund) (?:of|for)\b""")
+    private val BY_CARD = Regex("""^ ?(?:by|using|via|with|on) (?:your )?(?:[a-z]+ ){0,3}?(?:cards?|cc)\b""")
+
     /** Beside a payment told by a noun alone: it is to come, was only tried, is held, or came back. */
     private val NOT_MADE = Regex(
         """\b(?:due|reminder|upcoming|pending|scheduled|awaiting|under process|in process|being processed|initiated|on hold|blocked|approval|under review|disputed|""" +
@@ -206,7 +236,23 @@ object Lexicon {
 
     private fun entries(t: String): List<Verb> =
         ENTRY.findAll(t).filter { isMade(t, it) }
-            .map { Verb(it.range, if (it.groupValues[1] == "debit") Direction.OUT else Direction.IN, true) }.toList()
+            .map { Verb(it.range, if (it.groupValues[1] == "debit") Direction.OUT else Direction.IN, true) }.toList() +
+            PROCESSED.findAll(t).filter { isMade(t, it) }.map { Verb(it.groups[1]!!.range, Direction.IN, true) } +
+            BOOKED.findAll(t).filter { isMade(t, it) }.mapNotNull { m -> booked(t, m)?.let { Verb(m.groups[4]!!.range, it, true) } }
+
+    /** Which way [m] of [BOOKED] says the money went; null when its sign and its words do not agree. */
+    private fun booked(t: String, m: MatchResult): Direction? {
+        val out = m.groupValues[1] == "from"
+        val undone = UNDONE_ENTRY.containsMatchIn(t.substring(sentenceStart(t, m.range.first), m.range.first))
+        return when (m.groupValues[5]) {
+            "-" -> Direction.OUT.takeIf { out && !undone }
+            else -> if (undone) Direction.REFUND.takeIf { out } else Direction.IN.takeIf { !out }
+        }
+    }
+
+    /** The entries of [BOOKED] that name no card after them ("… USD 5.00- by Card ending 4321"): the account is what they are on. */
+    private fun bookedAccounts(t: String): List<MatchResult> =
+        BOOKED.findAll(t).filter { !BY_CARD.containsMatchIn(t.substring(it.range.last + 1)) }.toList()
 
     /** A footer that runs on from the payment ("…, if disputed call …") says nothing about it. */
     private fun isMade(t: String, m: MatchResult): Boolean {
@@ -239,13 +285,18 @@ object Lexicon {
     data class InstrumentWord(val range: IntRange, val kind: InstrumentWordKind)
 
     private val CARD_WORD = Regex("""(?<![a-z0-9])(?:(?:credit|debit)?cards?|cc)(?![a-z0-9])""")
-    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?<!credit card )(?:a/c|ac|acct|accounts?)(?:(?![a-z0-9])|(?=x+[0-9]))""")
+
+    /** "acc" is also a company's name, so it is a word for an account only right before a masked ending. */
+    private const val ACC = """acc(?=(?: (?:no|number)\b)?[.:]? ?(?:[x*•.]+[0-9]|ending\b))"""
+    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?<!credit card )(?:a/c|ac|$ACC|acct|accounts?)(?:(?![a-z0-9])|(?=x+[0-9]))""")
 
     /** Card and account words, in text order. */
     fun instrumentWords(folded: String): List<InstrumentWord> =
         (
             CARD_WORD.findAll(folded).map { InstrumentWord(it.range, InstrumentWordKind.CARD) } +
-                ACCOUNT_WORD.findAll(folded).map { InstrumentWord(it.range, InstrumentWordKind.ACCOUNT) }
+                ACCOUNT_WORD.findAll(folded).map { InstrumentWord(it.range, InstrumentWordKind.ACCOUNT) } +
+                // The number without its ending stands for the word.
+                bookedAccounts(folded).map { InstrumentWord(it.groups[2]!!.range.first until it.groups[3]!!.range.first, InstrumentWordKind.ACCOUNT) }
             ).sortedBy { it.range.first }.toList()
 
     /** A masked ending. [digits] is the whole digit run (3 to 18, digit-isolated); [range] adds the mask or word. */
@@ -255,7 +306,7 @@ object Lexicon {
     private const val NOT_AN_ADDRESS = """(?![a-z0-9._\-]*@)"""
 
     // A mask is `x`, `*` or `•` (one or more), or two or more dots; one dot is a decimal point or a full stop.
-    private val MASK_TAIL = Regex("""(?:(?:(?<![a-z])|(?<=a/c)|(?<=acct))x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])$NOT_AN_ADDRESS""")
+    private val MASK_TAIL = Regex("""(?:(?:(?<![a-z])|(?<=a/c)|(?<=acct)|(?<=\bacc))x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])$NOT_AN_ADDRESS""")
     private val ENDING_TAIL = Regex("""\bending(?: with| in)? ([0-9]{3,18})(?![0-9])""")
 
     /** "a/c 011-223***-566": the mask is in the middle of the number, and a dash parts it from the ending. Only right after the word. */
@@ -275,27 +326,39 @@ object Lexicon {
     )
 
     /**
+     * "Sent Rs 500 from Northwind Bank A/c 5566 to …": four digits with no mask after an account word, only where the money of the
+     * sentence left that account.
+     */
+    private val BARE_ACCOUNT_TAIL = Regex(
+        """(?<!\bbe )(?<!\bbeing )\b(?:sent|paid|debited|withdrawn) $PLAIN_FIGURE from (?:your )?(?:(?!(?:to|for|by|a/c|ac|acct|account)\b)[a-z&.'’\-]+ ){0,6}?""" +
+            """(?:a/c|ac|acct|account) ([0-9]{4})(?![0-9a-z%]|[.,/:\-][0-9]| [0-9]{3})$NOT_AN_ADDRESS""",
+    )
+
+    /**
      * Masked instrument tails (8.5 item 3), in text order: digits after a mask (`XX4401`, `*4401`, `A/c ...4401`)
      * or after "ending", "ending with", "ending in"; the mask may be in the middle of the number (`A/c 011-223***-566`) or
      * apart from the ending (`card ** 54321`). Empty when the message has no card or account word, because
      * a masked number alone can be an order or a ticket.
      */
     fun maskedTails(folded: String): List<MaskedTail> {
-        if (!CARD_WORD.containsMatchIn(folded) && !ACCOUNT_WORD.containsMatchIn(folded)) return emptyList()
+        val booked = bookedAccounts(folded).map { MaskedTail(it.groups[3]!!.range, it.groups[3]!!.range) }
+        if (!CARD_WORD.containsMatchIn(folded) && !ACCOUNT_WORD.containsMatchIn(folded)) return booked
         return (MASK_TAIL.findAll(folded) + ENDING_TAIL.findAll(folded) + SPACED_MASK_TAIL.findAll(folded))
             .map { MaskedTail(it.range, it.groups[1]!!.range) }
             .plus(MIDDLE_MASK_TAIL.findAll(folded).map { MaskedTail(it.groups[1]!!.range, it.groups[2]!!.range) })
+            .plus(booked)
+            .distinctBy { it.digits }
             .sortedBy { it.range.first }
             .toList()
     }
 
     /**
-     * [maskedTails] and the four bare digits right after a card word ("Card 4321") in a sentence with a money figure, in text
+     * [maskedTails] and the four bare digits right after a card word ("Card 4321"), or after the account the money left, in a sentence with a money figure, in text
      * order: what the structural extractor reads. A footer ("SMS BLOCK CC 4321 to …") names no ending of its own. The
      * admission gate asks for a mask, so an unknown sender still needs one.
      */
     fun endings(folded: String): List<MaskedTail> {
-        val bare = BARE_CARD_TAIL.findAll(folded).map { it.groups[1]!!.range }.toList()
+        val bare = (BARE_CARD_TAIL.findAll(folded) + BARE_ACCOUNT_TAIL.findAll(folded)).map { it.groups[1]!!.range }.toList()
         if (bare.isEmpty()) return maskedTails(folded)
         val money = figures(folded)
         val told = sentences(folded).filter { s -> money.any { it.range.first in s } }
@@ -329,8 +392,8 @@ object Lexicon {
     private const val AVL = """(?:avlbl|avl|avbl|available|avail)\.?"""
     private val AVAILABLE_WORD = Regex("""\b$AVL""")
     private val LABELS = listOf(
-        Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: ?(?:due|payable))?"""),
-        Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due|(?:amt\b\.?|amount) due)\b|\btotal (?:amt|amount)\b(?=[^!?]{0,40}\bmin(?:imum)?\b)"""),
+        Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: ?(?:due|payable)(?: (?:amt|amount)\b)?)?"""),
+        Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due(?: (?:amt|amount)\b)?|(?:amt\b\.?|amount) due)\b|\btotal (?:amt|amount)\b(?=[^!?]{0,40}\bmin(?:imum)?\b)"""),
         Label.OUTSTANDING to Regex("""\b(?:total )?outstanding\b"""),
         Label.LIMIT to Regex("""\b(?:$AVL ?)?(?:(?:credit|cr\.?) )?(?:limit|lmt)\b"""),
         Label.BALANCE to Regex("""\b(?:(?:$AVL|closing|current|ledger|clear|total) ?)?(?:bal|balance)\b"""),
@@ -358,11 +421,11 @@ object Lexicon {
 
     // ------------------------------------------------------------------------------------------------ sentences
 
-    private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acct", "ref", "txn", "avl", "bal")
+    private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acc", "acct", "ref", "txn", "avl", "bal")
 
     /**
      * Sentences (8.5): one ends at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit
-     * and a letter. A dot inside a number, or after `rs`, `inr`, `no`, `a/c`, `ac`, `acct`, `ref`, `txn`, `avl`, `bal` or
+     * and a letter. A dot inside a number, or after `rs`, `inr`, `no`, `a/c`, `ac`, `acc`, `acct`, `ref`, `txn`, `avl`, `bal` or
      * a single letter ("w.e.f."), or after a currency code before its number ("USD. 25"), does not end one. Each range runs from the first character that is not a space to the closing mark, so the ranges cover the text
      * except the spaces between them. Blank text gives no sentence.
      */

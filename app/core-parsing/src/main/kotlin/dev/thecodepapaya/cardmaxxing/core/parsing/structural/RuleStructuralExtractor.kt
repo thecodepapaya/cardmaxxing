@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StatedMoney
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
+import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldType
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldTypes
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
@@ -152,11 +153,18 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 directions == setOf(Direction.OUT) -> EventType.SPEND
                 // "INR 500 credited to … Card XX4321 from ACME STORE. Refund adjusted against total outstanding."
                 directions == setOf(Direction.IN) ->
-                    if (REFUND_LINE.containsMatchIn(t.substring(main.last + 1))) EventType.REFUND else EventType.PAYMENT_RECEIVED
+                    if (REFUND_LINE.containsMatchIn(t.substring(main.last + 1)) || isFromShop(main)) EventType.REFUND else EventType.PAYMENT_RECEIVED
                 // "Refund of Rs 500 credited to your card": a refund, said twice.
                 Direction.OUT !in directions -> EventType.REFUND
                 // "Txn of Rs 500 reversed": the payment is named as a noun, and what happened is the reversal.
                 verbs.any { it.direction == Direction.REFUND && it.completed } &&
+                    verbs.filter { it.direction == Direction.OUT }.all { PAYMENT_NOUN.matchesAt(sentence, it.range.first) } ->
+                    EventType.REFUND
+                // "Refund for your transaction of Rs 500 at ACME STORE has been credited to your Card XX4321": the noun says what came back.
+                REFUND_FOR.containsMatchIn(sentence) && !PROMISED.containsMatchIn(sentence) &&
+                    // "… is not credited", "… credited to your wallet".
+                    !NOT_COMPLETE.containsMatchIn(NegativeRules.beforeFooter(sentence)) && !PaymentSide.mentionsHolding(sentence) &&
+                    verbs.last().let { it.direction == Direction.IN && it.completed } &&
                     verbs.filter { it.direction == Direction.OUT }.all { PAYMENT_NOUN.matchesAt(sentence, it.range.first) } ->
                     EventType.REFUND
                 // "Rs 500 spent on Card XX4321 is credited back to your card": the payment, then what became of it.
@@ -166,8 +174,10 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 else -> return null
             }
 
-            if (hasBill() && !(type == EventType.REFUND && billComesAfter(main))) return null
+            if (hasBill() && !(type != EventType.SPEND && billComesAfter(main))) return null
             val instrument = instrument(own.tail) ?: return null
+            // A bill beside money that came in is a card's.
+            if (hasBill() && !instrument.card) return null
             val others = words.filter { it.range.first in main && isOthersWord(main, it, own.tail) }
             val bareCard = if (ATM.containsMatchIn(sentence)) FundingSource.BANK_ACCOUNT else FundingSource.CREDIT_CARD
             val funding = funding(bareCard, instrument, others, paidOut = type == EventType.SPEND) ?: return null
@@ -189,7 +199,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             val fields = ArrayList<LlmField>()
             fields += amountFields(amount) ?: return null
             fields += instrumentField(instrument) ?: return null
-            merchant(main, type)?.let { fields += it }
+            merchant(main, if (type == EventType.REFUND && isFromShop(main)) EventType.PAYMENT_RECEIVED else type)?.let { fields += it }
             if (vpas.distinctBy { it.lowercase() }.size == 1) {
                 val from = text.indexOf(vpas[0], main.first)
                 claim("vpa", from until from + vpas[0].length)?.let { fields += it }
@@ -230,7 +240,20 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private fun hasBill() =
             labelled.values.any { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE } || dueDates.isNotEmpty()
 
-        /** "… refund of Rs 500 credited to … Card XX4321 on …. Revised total due Rs 900": sentences after a refund that is complete. */
+        /**
+         * "An amount of Rs 500 received on your … Credit Card ending 4321 from ACME STORE": a shop gave it back. When the holder
+         * pays the bill the message calls it a payment, or names a way of paying (a payment app too) or an account it came from.
+         */
+        private fun isFromShop(main: IntRange): Boolean {
+            val sentence = t.substring(main)
+            return SHOP_CREDIT.containsMatchIn(sentence) && !PAYS_A_BILL.containsMatchIn(sentence) &&
+                merchant(main, EventType.PAYMENT_RECEIVED) != null
+        }
+
+        /**
+         * "… refund of Rs 500 credited to … Card XX4321 on …. Revised total due Rs 900", "Payment of Rs 500 received on …. Total due
+         * Rs 900": sentences after a refund or a payment that is complete.
+         */
         private fun billComesAfter(main: IntRange) =
             labelled.filterValues { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE }.keys.all { money[it].range.first > main.last } &&
                 dueDates.all { it.range.first > main.last } && tails.all { it.range.first in main }
@@ -309,7 +332,9 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             val cue = if (type == EventType.PAYMENT_RECEIVED) PAYER_CUE else PAYEE_CUE
             val stops = if (type == EventType.PAYMENT_RECEIVED) PAYER_STOPS else PAYEE_STOPS
             val end = main.first + Lexicon.beforeOffer(NegativeRules.beforeFooter(t.substring(main))).length
-            val cues = cue.findAll(t, main.first).takeWhile { it.range.first < end }.toList()
+            // "From Northwind Bank: …" says who writes.
+            val start = main.first + (WRITTEN_BY.find(t.substring(main))?.range?.last ?: 0)
+            val cues = cue.findAll(t, start).takeWhile { it.range.first < end }.toList()
             val found = ArrayList<IntRange>()
             for ((i, c) in cues.withIndex()) {
                 var stop = if (i + 1 < cues.size) cues[i + 1].range.first else end
@@ -364,13 +389,21 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 // A statement or a reminder has no out or in verb beside its figures.
                 if (money.any { it.range.first in s } && Lexicon.verbs(sentence).isNotEmpty()) return null
             }
-            val labelledDue = figure { it.label == Label.TOTAL_DUE }
+            val isStatement = STATEMENT.containsMatchIn(t)
+            val labelledDue = when {
+                // The bank owes the card: nothing is due, and the message prints that as the minimum. Never the total without its sign.
+                CREDIT_BALANCE.containsMatchIn(t) ->
+                    figure { it.label == Label.MINIMUM_DUE }?.takeIf { isStatement && FieldConversion.claimedAmount(t.substring(it)) == 0L } ?: return null
+                // A bill in another currency is still a statement; what is due is then in no rupee total (8.8).
+                isStatement -> figure { it.label == Label.TOTAL_DUE } ?: figure(rupees = false) { it.label == Label.TOTAL_DUE }
+                else -> figure { it.label == Label.TOTAL_DUE }
+            }
             // Two totals: not ours to choose between.
             if (due != null && labelled.values.any { it.label == Label.TOTAL_DUE }) return null
             val totalDue = due?.number ?: labelledDue
             val dueDate = dueDates.distinctBy { it.date }.singleOrNull()
             val type = when {
-                STATEMENT.containsMatchIn(t) && totalDue != null -> EventType.STATEMENT_GENERATED
+                isStatement && totalDue != null -> EventType.STATEMENT_GENERATED
                 dueDate != null && DUE.containsMatchIn(t) -> EventType.DUE_REMINDER
                 labelled.values.any { it.label in BALANCE_LABELS } -> EventType.BALANCE_UPDATE
                 else -> return null
@@ -431,8 +464,8 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         }
 
         /** The number of the one figure whose label passes [wanted]; null when there is none or two that differ. */
-        private fun figure(wanted: (Lexicon.LabelHit) -> Boolean): IntRange? {
-            val numbers = labelled.filter { money[it.key].isRupees && wanted(it.value) }.keys.sorted().map { money[it].number }
+        private fun figure(rupees: Boolean = true, wanted: (Lexicon.LabelHit) -> Boolean): IntRange? {
+            val numbers = labelled.filter { money[it.key].isRupees == rupees && wanted(it.value) }.keys.sorted().map { money[it].number }
             return if (numbers.map { t.substring(it) }.distinct().size == 1) numbers[0] else null
         }
 
@@ -514,6 +547,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             if (range.isEmpty()) return null
             val type = FieldTypes.typeOf(name) ?: return null
             val raw = text.substring(range)
+            if (type == FieldType.AMOUNT) return FieldConversion.claimedAmount(raw)?.let { LlmField(name, raw, it.toString()) }
             val value = FieldConversion.convert(type, raw, format, receivedAt) as? Conversion.Value ?: return null
             return LlmField(name, raw, value.value.asClaimString())
         }
@@ -591,7 +625,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val OWED = Regex("""\bdr\b""")
         private val DEBIT_CARD = Regex("""\bdebit ?cards?\b""")
         private val SAVINGS = Regex(
-            """\bsavings?\b|\bcurrent\b(?! (?:bal|balance|outstanding|o/s|dues?|limit|lmt|statement|bill|month|cycle)\b)""",
+            """\bsavings?\b|\bcurrent\b(?! (?:bal|balance|outstanding|o/s|dues?|limit|lmt|statement|bill|month|cycle|total (?:(?:amt|amount) )?due|min(?:imum)?|(?:amt|amount) due)\b)""",
         )
         private val PAYMENT_NOUN = Regex("""(?:txn|transaction|purchase|withdrawal|debit) of\b|(?:txn|transaction):? """)
         private val UPI = Regex("""\bupi\b""")
@@ -599,7 +633,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val ATM = Regex("""\batm\b|\bcash withdrawal\b""")
         private val STATEMENT = Regex("""\b${Lexicon.STATEMENT_WORD}\b""")
         private val DUE = Regex("""\bdue\b""")
-        private val DUE_PHRASE = Regex("""\b${Lexicon.DUE_CUE}(?: is| of)?:? """)
+        private val DUE_PHRASE = Regex("""\b${Lexicon.DUE_CUE}(?: is| of)?(?::? |:)""")
         private val STATEMENT_DATE_PHRASE = Regex("""\b${Lexicon.STATEMENT_WORD} dated?(?: is| of)?:? """)
         private val BILL_PHRASE = Regex("""\b(?:${Lexicon.DUE_CUE}|${Lexicon.STATEMENT_WORD})\b""")
 
@@ -611,7 +645,9 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** What may stand right before a figure that is due: nothing, or a word for the bill itself. */
         private val WHAT_IS_DUE = Regex(
-            """(?:^|[:,!] ?|\b(?:payment|bill|dues|due|amount|amt|total|outstanding)(?: (?:amount|amt))?(?: (?:of|is|for))?[ :\-]*)$""",
+            """(?:^|[:,!] ?|\b(?:payment|bill|dues|due|amount|amt|total|outstanding)(?: (?:amount|amt))?(?: (?:of|is|for))?[ :\-]*|""" +
+                // "Statement for your … Credit Card XX4321 of Rs 500 … with due date …"
+                """\b${Lexicon.STATEMENT_WORD} (?:for|of|on) (?:your )?(?:[a-z&.'’\-]+ ){0,8}?(?:credit)?cards? (?:(?:no\.?|number|ending(?: with| in)?) )?[x*•.]*[0-9]{4,6} (?:of|for|is) )$""",
         )
 
         /** "for", "to" or "at" something that is no card or account. */
@@ -649,6 +685,29 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
 
         /** "Rs 500 to be paid on …", "not yet paid", "if already paid", "purchase of Rs 500 can be converted": no payment that was made. */
         private val NOT_COMPLETE = Regex("""\b(?:to be|can be|not|if|yet|must|should|please|convert(?:ed)?|eligible)\b|\?""")
+
+        /**
+         * "Total due: Rs.-500.00", "Total due -Rs 500", "Total due INR Cr. 500", "Total due Rs 500.00 Cr": the bank owes the card. In
+         * "Total due - Rs 500" and "Total due:-Rs 500" the dash only parts the two, and "Rs 500.00 Cr Limit" begins the next figure.
+         */
+        private val CREDIT_BALANCE = Regex(
+            """\b(?:total (?:(?:amt\.?|amount) )?due(?: (?:amt|amount))?|(?:amt\.?|amount) due)[ .:=]*(?:is |of )?[ :=]*""" +
+                """(?:(?:(?:rs|inr)[.:]?|₹) ?(?:-|cr\b\.?) ?[0-9]|(?<= )-(?:(?:rs|inr)[.:]?|₹) ?[0-9]|(?:(?:rs|inr)[.:]?|₹) ?[0-9][0-9,]*(?:\.[0-9]{1,2})? ?cr\b(?!\.? ?(?:limit|lmt)\b))""",
+        )
+
+        private val WRITTEN_BY = Regex("""^from [a-z&.'’\- ]{2,40}: """)
+
+        /** "Rs 500 received on your … Credit Card ending 4321 from …". */
+        private val SHOP_CREDIT = Regex("""\breceived (?:on|in|to) your (?:[a-z&.'’\-]+ ){0,8}?credit ?card\b[^!?;]{0,40}? from [a-z0-9]""")
+
+        /** What says that the holder paid the bill, or which way the money came. */
+        private val PAYS_A_BILL = Regex(
+            """\b(?:payment|paid|bill|dues|towards|transfer|transferred|deposit|cash|cheque|upi|neft|imps|rtgs|bbps|nach|ecs|auto-?pay|auto-?debit|net ?banking|""" +
+                """mobile banking|atm|branch|a/c|acct?|acc|account|savings?|bank a/c|self)\b|\bfrom (?:[a-z&.'’\-]+ ){0,4}bank\b|\b(?:pay|bill)[a-z]*|pay\b|\bwallet\b|@""",
+        )
+
+        /** "Refund for your transaction of …", "Refund against txn of …". */
+        private val REFUND_FOR = Regex("""\brefund (?:for|of|against|towards) (?:the |your |a )?(?:[a-z\-]+ ){0,2}?(?:txn|transaction|purchase)\b""")
 
         private val REFUND_LINE = Regex("""^ ?refund adjusted\b""")
 

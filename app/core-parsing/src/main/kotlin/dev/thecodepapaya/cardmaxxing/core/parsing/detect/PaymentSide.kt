@@ -260,7 +260,7 @@ object PaymentSide {
             """(?:(?!(?:your|to|into|in|from|for|by|on|is|was|has|and)\b)[a-z&.'’\-]+ ){0,4}$""",
     )
     private val YOUR = Regex("""\byour (?:(?!(?:and|or|to|from|for|by|on|is|was|has)\b)[a-z&.'’\-]+ ){0,8}$""")
-    private val OWN_PAYMENT = Regex("""\byour (?:(?!(?:to|from|for|by|on|is|was|has|account|acct|ac|card|cc)\b)[a-z\-]+ ){0,3}?payment\b""")
+    private val OWN_PAYMENT = Regex("""\byour (?:(?!(?:to|from|for|by|on|is|was|has|account|acct|acc|ac|card|cc)\b)[a-z\-]+ ){0,3}?payment\b""")
     private val CHARGED = Regex("""debited|charged""")
     private val MOVED = Regex("""\b(?:transfer|transferred|neft|imps|rtgs)\b""")
     private val UNDONE = Regex("""\b(?:txn|transaction|payment|purchase|order|transfer)\b""")
@@ -274,7 +274,7 @@ object PaymentSide {
     /** "your transfer", "your NEFT transaction", with only a bank's name or the like between. "Your salary transfer" came in, and so did
      * "refund for your transaction". */
     private val OWN_TRANSFER = Regex(
-        """(?<!\b(?:refund|reversal) (?:for|of|against) )\byour (?:(?!(?:and|or|to|from|for|by|via|in|on|is|was|has|account|acct|ac|card|cc|salary|pension|deposit|refund|inward|incoming)\b)[a-z&.'’\-]+ ){0,4}?""" +
+        """(?<!\b(?:refund|reversal) (?:for|of|against) )\byour (?:(?!(?:and|or|to|from|for|by|via|in|on|is|was|has|account|acct|acc|ac|card|cc|salary|pension|deposit|refund|inward|incoming)\b)[a-z&.'’\-]+ ){0,4}?""" +
             """(?:transfer|transaction|txn|remittance|neft|imps|rtgs)\b""",
     )
     private val TRANSFER_NOUN = Regex("""(?:txn|transaction)(?: of|:? ?)""")

@@ -60,6 +60,7 @@ object ForeignCurrency {
     internal fun isMoney(mark: String, number: String): Boolean = bare(mark) !in NEEDS_DECIMALS || TWO_DECIMALS.containsMatchIn(number)
 
     private val TWO_DECIMALS = Regex("""[.,][0-9]{2}$""")
+    private val CENTS = Regex("""\.[0-9]{2}""")
     private val PLAIN = Regex("""[0-9]{1,13}""")
 
     /** Thousands (`1,234,567`), and the Indian way with commas (`1,25,000`). */
@@ -73,6 +74,8 @@ object ForeignCurrency {
      */
     fun hundredths(number: String, currency: String): Long? {
         val three = currency in THREE_DECIMALS
+        // "USD .99": the figure begins at the point.
+        if (CENTS.matches(number)) return number.substring(1).toLong()
         val last = number.lastIndexOfAny(charArrayOf('.', ','))
         if (last < 0) return whole(number)?.times(100)
         val mark = number[last]

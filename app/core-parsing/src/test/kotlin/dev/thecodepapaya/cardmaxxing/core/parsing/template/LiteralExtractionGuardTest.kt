@@ -85,4 +85,19 @@ class LiteralExtractionGuardTest {
             guard.check(text, at, spend(LlmField("amount", "1,500.75", "150075"), LlmField("card_last4", "4321", "4321"), rail = null)),
         )
     }
+
+    @Test
+    fun `cents with no digit before the point are read as cents, and their digits alone are no amount`() {
+        val cents = "INR .50 spent on Sample Bank Card XX4321 at ACME STORE"
+        val v = guard.check(cents, at, spend(LlmField("amount", ".50", "50"), LlmField("card_last4", "4321", "4321"))) as GuardVerdict.Accepted
+        assertEquals(Paise(50), v.extraction.fields.amount)
+        for (claim in listOf(LlmField("amount", "50", "5000"), LlmField("amount", ".50", "5000"))) {
+            assertEquals(GuardVerdict.Rejected("amount"), guard.check(cents, at, spend(claim, LlmField("card_last4", "4321", "4321"))))
+        }
+        // In "Rs.50" the point is the mark's.
+        val rupees = "Rs.50 spent on Sample Bank Card XX4321 at ACME STORE"
+        assertEquals(Paise(5000), (guard.check(rupees, at, spend(LlmField("amount", "50", "5000"), LlmField("card_last4", "4321", "4321"))) as GuardVerdict.Accepted).extraction.fields.amount)
+        // A template's capture keeps the rule it shares with the server.
+        assertEquals(null, FieldConversion.amount(".50"))
+    }
 }

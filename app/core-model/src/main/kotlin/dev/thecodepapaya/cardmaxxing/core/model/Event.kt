@@ -171,6 +171,8 @@ sealed interface EventSource {
         @SerialName("parser_version") val parserVersion: ParserVersion,
         /** When the message arrived: orders events of one [Event.occurredAt] (8.2). Null only in hand-written fixtures. */
         @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("received_at") val receivedAt: Instant? = null,
+        /** The hash of the message's text: tells one message delivered twice from two that read alike (8.2). Null as above. */
+        @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("text_hash") val textHash: Int? = null,
     ) : EventSource
 
     /** Entered by the user. Stored in manual_entries, never derived, so it survives a rebuild. */
@@ -264,6 +266,8 @@ data class Spend(
      * all cards, because what the wallet pays is counted there. OwnTransfers works it out whenever the ledger is read; never in JSON.
      */
     @Transient val loadedTo: InstrumentId? = null,
+    /** The message says that the user's transfer reached somebody, which most banks say after the debit's own message (8.2). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val confirmsTransfer: Boolean = false,
 ) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
@@ -321,6 +325,7 @@ data class PaymentReceived(
  * Money the user moved from a bank account to a card, a wallet or another account of their own (8.2, P94, P95): out of the account like a
  * [Spend], but in no spend total. OwnTransfers makes it from a [Spend], with its id, whenever the ledger is read; it is never stored.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("own_transfer")
 data class OwnTransfer(
@@ -333,6 +338,8 @@ data class OwnTransfer(
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
     /** The card, account or wallet the money went to. */
     @SerialName("to_instrument_id") val to: InstrumentId,
+    /** The debit's, when it is in another currency: [amount] is then its rupee value (8.8). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val foreign: ForeignAmount? = null,
 ) : Event
 
 @Serializable

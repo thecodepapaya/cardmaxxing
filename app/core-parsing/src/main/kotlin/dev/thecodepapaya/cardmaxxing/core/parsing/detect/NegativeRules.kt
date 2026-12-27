@@ -32,6 +32,9 @@ object NegativeRules {
     private val WILL_BE = Regex(
         """\b(?:will|to|shall|can|may|could|would|might|should) (?:be|get) (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|credited|charged|deducted|processed|refunded|reversed)\b""",
     )
+
+    /** "Rs 500 will be received in your A/c XX1234", "will be sent from …". */
+    private val WILL_MOVE = Regex("""\b(?:will|to|shall) be (?:auto[- ]?)?(?:(?:sent|paid|withdrawn|transferred) from|received|deposited)\b""")
     private val SCHEDULED = Regex("""\bis scheduled\b|\bscheduled for\b""")
     private val MANDATE = Regex("""\bmandate\b""")
     private val MANDATE_STATE = Regex("""\b(?:created|registered|set up|setup|approved)\b""")
@@ -83,10 +86,14 @@ object NegativeRules {
     /** The part of the sentence [s] that states the payment, without a footer that runs on from it. */
     fun beforeFooter(s: String): String =
         FOOTER.findAll(s).map { s.substring(0, it.range.first) }
-            .firstOrNull { Lexicon.mentionsMoney(it) && Lexicon.hasCompletedVerb(it) } ?: s
+            .firstOrNull(::tellsPayment) ?: s
+
+    /** "Rs 500 debited from A/c XX1234 by NEFT, to be received in 2 hours": the money has left, whatever follows. */
+    private fun tellsPayment(s: String): Boolean = Lexicon.mentionsMoney(s) && Lexicon.hasCompletedVerb(s)
 
     private fun isNotYet(s: String): Boolean =
         WILL_BE.containsMatchIn(s) ||
+            WILL_MOVE.find(s)?.let { !tellsPayment(s.substring(0, it.range.first)) } == true ||
             SCHEDULED.containsMatchIn(s) ||
             (MANDATE.containsMatchIn(s) && MANDATE_STATE.containsMatchIn(s)) ||
             (REQUEST.containsMatchIn(s) && REQUEST_STATE.containsMatchIn(s)) ||

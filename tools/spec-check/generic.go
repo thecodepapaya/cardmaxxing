@@ -75,6 +75,7 @@ var (
 	genericPrefixRe = regexp.MustCompile(`^[A-Z0-9]{2}-(.+)$`)
 	genericSuffixRe = regexp.MustCompile(`^.+-([A-Z])$`)
 	genericNumberRe = regexp.MustCompile(`[0-9]+(?:,[0-9]+)*(?:\.[0-9]+)?`)
+	genericCentsRe  = regexp.MustCompile(`(?:^|[ ₹$€£¥])\.([0-9]{2})(?:[^0-9.,]|[.,]?(?: |$))`)
 	genericDigitsRe = regexp.MustCompile(`[0-9]+`)
 	genericAlnumRe  = regexp.MustCompile(`[A-Za-z0-9]+`)
 	genericVPARe    = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9._\-]*@[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)*`)
@@ -108,7 +109,8 @@ var genericMoneyOptional = []string{
 
 // A figure in another currency (phone-data-model.md 8.8) and the marks the fixtures write beside one.
 var (
-	genericForeignRe    = regexp.MustCompile(`(US\$|\$|€|£|[A-Z]{3}) ?([0-9]+(?:[.,][0-9]+)*)|([0-9]+(?:[.,][0-9]+)*) ?([A-Z]{3})\b`)
+	genericForeignRe    = regexp.MustCompile(`(US\$|\$|€|£|[A-Z]{3}) ?([0-9]+(?:[.,][0-9]+)*|\.[0-9]{2})`)
+	genericForeignAfter = regexp.MustCompile(`([0-9]+(?:[.,][0-9]+)*) ?([A-Z]{3})\b`)
 	genericForeignParts = regexp.MustCompile(`^([0-9]{1,3}(?:[.,][0-9]{3})*)(?:[.,]([0-9]{2}))?$`)
 	genericSymbols      = map[string]string{"US$": "USD", "$": "USD", "€": "EUR", "£": "GBP"}
 )
@@ -491,11 +493,20 @@ func checkGenericStructural(fail func(string, ...any), c *genericCase, st *gener
 
 // genericForeign reports whether the body has the amount, in hundredths, written beside a mark of the currency.
 func genericForeign(body string, amount, currency any) bool {
+	// Looked for one after the other: in "A/c 011-223***-778 USD 50.00" the ending must not take the mark from the figure.
+	var figures [][2]string
 	for _, m := range genericForeignRe.FindAllStringSubmatch(body, -1) {
-		mark, number := m[1]+m[4], m[2]+m[3]
+		figures = append(figures, [2]string{m[1], m[2]})
+	}
+	for _, m := range genericForeignAfter.FindAllStringSubmatch(body, -1) {
+		figures = append(figures, [2]string{m[2], m[1]})
+	}
+	for _, figure := range figures {
+		mark, number := figure[0], figure[1]
 		if iso, ok := genericSymbols[mark]; ok {
 			mark = iso
 		}
+		number = genericCents(number)
 		parts := genericForeignParts.FindStringSubmatch(number)
 		if parts == nil || mark == "INR" || mark != currency {
 			continue
@@ -512,6 +523,14 @@ func genericForeign(body string, amount, currency any) bool {
 	return false
 }
 
+// genericCents writes ".99", cents with no digit before the point (template-format.md 8.4), as "0.99".
+func genericCents(number string) string {
+	if strings.HasPrefix(number, ".") {
+		return "0" + number
+	}
+	return number
+}
+
 // genericLiteral reports whether some span of the body converts to want as field name.
 func genericLiteral(body, name string, want any, recv time.Time) bool {
 	try := func(re *regexp.Regexp) bool {
@@ -524,7 +543,15 @@ func genericLiteral(body, name string, want any, recv time.Time) bool {
 	}
 	switch fieldType(name) {
 	case "amount":
-		return try(genericNumberRe)
+		if try(genericNumberRe) {
+			return true
+		}
+		for _, m := range genericCentsRe.FindAllStringSubmatch(body, -1) {
+			if cents, err := strconv.ParseInt(m[1], 10, 64); err == nil && fmt.Sprint(cents) == fmt.Sprint(want) {
+				return true
+			}
+		}
+		return false
 	case "last4", "account_suffix":
 		return try(genericDigitsRe)
 	case "ref":

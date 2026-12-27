@@ -176,4 +176,19 @@ class OwnTransfersTest {
     fun `a payment its bank tells twice is one match`() {
         assertEquals(mapOf("d" to CARD), transfers(debit("d"), credit("c1"), credit("c2", day = 11, time = "10:00", step = PaymentStep.CREDITED)))
     }
+
+    @Test
+    fun `a card bill paid in another currency is one movement when both messages state the same sum of it`() {
+        fun abroad(hundredths: Long, currency: String = "USD", rupees: RupeeSource? = RupeeSource.ESTIMATED) = ForeignAmount(hundredths, currency, rupees)
+        val debit = debit("d", amount = 42_000).copy(foreign = abroad(50_000))
+        val got = credit("c", amount = 42_100).copy(foreign = abroad(50_000))
+        assertEquals(mapOf("d" to CARD), transfers(debit, got), "two estimates of one sum may differ")
+        val moved = counted(listOf(debit, got)).kept.filterIsInstance<OwnTransfer>().single()
+        assertEquals(rupees(42_000) to debit.foreign, moved.amount to moved.foreign)
+        val none = emptyMap<String, InstrumentId>()
+        assertEquals(none, transfers(debit, credit("c", amount = 42_000).copy(foreign = abroad(50_001))))
+        assertEquals(none, transfers(debit, credit("c", amount = 42_000).copy(foreign = abroad(50_000, "EUR"))))
+        assertEquals(none, transfers(debit, credit("c", amount = 42_000)))
+        assertEquals(none, transfers(debit.copy(foreign = abroad(50_000, rupees = null)), got), "with no rupees it is in no total, and shown so")
+    }
 }

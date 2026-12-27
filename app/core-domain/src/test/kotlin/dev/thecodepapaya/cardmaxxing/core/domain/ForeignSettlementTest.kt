@@ -180,7 +180,7 @@ class ForeignSettlementTest {
         assertFalse(joined(posting(50_000, international = true)), "what does not fit is another payment, whatever it is called")
         assertFalse(joined(posting(210_000, merchant = "other")))
         assertFalse(joined(posting(210_000), posting(211_000)), "two that fit: neither is taken")
-        val twin = estimated()
+        val twin = estimated().arrived("2026-12-05", "12:05")
         assertEquals(mapOf(a.id to "p"), counted(a, twin, posting(210_000)).duplicateOf.mapValues { "p" }, "two equal payments, one posted: one estimate is left")
         val both = counted(a, twin, posting(210_000), posting(211_000))
         assertEquals(421_000L, both.kept.sumOf { (it as Spend).amount.value }, "two equal payments, two postings: counted twice, not four times")
@@ -226,7 +226,7 @@ class ForeignSettlementTest {
             assertEquals(a.amount, value(other))
         }
         assertEquals(a.amount, value(fee(7_350), fee(7_400)), "two that could be it")
-        assertEquals(a.amount, value(estimated(), fee(7_350)), "two payments it could be of")
+        assertEquals(a.amount, value(estimated().arrived("2026-12-05", "12:05"), fee(7_350)), "two payments it could be of")
         val posted = spend(CARD, "2026-12-05", rupees(2_100), merchantKey = "other", foreign = stated).arrived("2026-12-05")
         assertEquals(a.amount, value(posted, fee(7_350)), "one of them told in rupees")
         // A fee the catalog states is known: another figure is another fee.

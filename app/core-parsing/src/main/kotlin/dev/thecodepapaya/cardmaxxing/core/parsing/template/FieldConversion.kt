@@ -51,6 +51,7 @@ sealed interface Conversion {
 object FieldConversion {
 
     private val AMOUNT = Regex("^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\\.[0-9]{1,2})?$")
+    private val CENTS = Regex("^\\.[0-9]{2}$")
     private val INTEGER = Regex("^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)$")
     private val LAST4 = Regex("^[0-9]{4,8}$")
     private val ACCOUNT_SUFFIX = Regex("^[0-9]{3,18}$")
@@ -123,6 +124,16 @@ object FieldConversion {
         }
         return intPart.toLong() * 100 + fracValue
     }
+
+    /**
+     * An amount as the structural extractor and the model claim it (8.4): [amount], or cents with no digit before the point
+     * (`.99`, 99 hundredths). A template's capture has no such form, which is why 7.1 does not either.
+     */
+    fun claimedAmount(raw: String): Long? = amount(raw) ?: if (CENTS.matches(raw)) raw.substring(1).toLong() else null
+
+    /** The digits at [start] are the cents of a figure that begins at the point (" .99"), so they alone are no amount. In "Rs.99" they are. */
+    private fun isAfterBarePoint(text: String, start: Int) =
+        start >= 2 && text[start - 1] == '.' && text[start - 2] in " ₹$€£¥"
 
     /**
      * The card ending of a printed run of 4 to 8 digits: its last 4 ("91234" -> "1234"). Null for anything else.
@@ -204,7 +215,7 @@ object FieldConversion {
         if (needsIsolation(type)) {
             var isolated = false
             while (idx >= 0) {
-                if (isDigitIsolated(canonicalText, idx, idx + raw.length)) {
+                if (isDigitIsolated(canonicalText, idx, idx + raw.length) && !(type == FieldType.AMOUNT && isAfterBarePoint(canonicalText, idx))) {
                     isolated = true
                     break
                 }
@@ -212,6 +223,7 @@ object FieldConversion {
             }
             if (!isolated) return null
         }
+        if (type == FieldType.AMOUNT) return claimedAmount(raw)?.let { FieldValue.Amount(it) }?.takeIf { it.asClaimString() == claimed }
         val formats: List<String?> = when {
             format != null -> listOf(format)
             type == FieldType.DATE -> COMMON_DATE_FORMATS

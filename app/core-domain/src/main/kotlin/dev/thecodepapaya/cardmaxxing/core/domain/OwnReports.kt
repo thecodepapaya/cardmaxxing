@@ -19,7 +19,8 @@ data class CardReporter(val senderKey: String, val listed: Boolean, val counts: 
  * the user's card: a shop, a telecom, an insurer, a bill-payment app. Only the card's bank knows what moved on it. So per
  * instrument the events of these senders count, and nobody else's:
  *
- * 1. when a sender the catalog lists has reported on it: the listed senders, only they, whatever the others say;
+ * 1. when a sender the catalog lists has reported on it: the listed senders, and a bank's older header without its suffix
+ *    (`NWBK`, which wrote before the listed `NWBKIN` did), only they, whatever the others say;
  * 2. else the senders the card names ([Instrument.countedSenders], what the user chose on Card detail); with none named,
  *    the sender the card was found from (its `sender:<KEY>` issuer key);
  * 3. else, on a card added by hand, the sender of the earliest message about it.
@@ -62,10 +63,21 @@ object OwnReports {
         // Only its provider's headers, which the wallet list names, ever reach a wallet: each is its own report (P95).
         if (card?.isWallet == true) return inOrder.mapTo(HashSet()) { it.key }
         val listed = inOrder.filter { it.listed }.mapTo(HashSet()) { it.key }
-        if (listed.isNotEmpty()) return listed
+        if (listed.isNotEmpty()) return inOrder.filter { it.listed || isOlderHeader(it, inOrder) }.mapTo(HashSet()) { it.key }
         val own = card?.countedSenders.orEmpty().ifEmpty { listOfNotNull(card?.issuerId?.let(IssuerKeys::senderOf)) }
         return inOrder.map { it.key }.filterTo(HashSet()) { it in own }.ifEmpty { setOf(inOrder.first().key) }
     }
+
+    /**
+     * True when [sender] is how a listed one of [all], the senders that report on the same card, begins, and wrote about the card
+     * before that one did: many banks wrote as `NWBK` before they wrote as `NWBKIN`. One that begins like a bank and turns up
+     * beside it later is somebody else: in the operators' header list such short headers belong to brokers, lenders and shops.
+     * Three letters begin too many names to prove anything.
+     */
+    private fun isOlderHeader(sender: Sender, all: List<Sender>): Boolean =
+        sender.key.length >= SHORTEST_HEADER && all.any { it.listed && it.key.startsWith(sender.key) && sender.first < it.first }
+
+    private const val SHORTEST_HEADER = 4
 
     /** The ids of the events in [events] that do not count. */
     fun notCounted(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Set<EventId> {
@@ -107,7 +119,8 @@ object OwnReports {
 /**
  * The events that count, from all of them, in one place for what is stored (DerivedViewsRefresher) and what is shown
  * (RepositoryUiSource): [OwnReports] first, so a message that is nobody's report can never stand in for the bank's own;
- * then one UPI payment reported twice (D35); then one payment reported by two senders (P34); then one card payment told
+ * then one message delivered twice and a transfer the bank confirms after its debit (P96, [RepeatedReports]); then one UPI payment
+ * reported twice (D35); then one payment reported by two senders (P34); then one card payment told
  * as received and again as credited (P92, [CreditedPayments]); then one payment told in another currency first and posted in
  * rupees later (P62, [ForeignSettlement]). What is left is each payment once, so the user's money between their own cards and
  * accounts can be told by one debit and one credit (P94, [OwnTransfers]): the debit stays, as an OwnTransfer, which is no spend.
@@ -123,7 +136,8 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
     fun of(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): DedupResult {
         val notCounted = OwnReports.notCounted(events, instruments, originOf)
         val own = if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }
-        val once = upi.dedupe(own, instruments)
+        val told = RepeatedReports.join(own, instruments, originOf)
+        val once = then(told, upi.dedupe(told.kept, instruments))
         // Listed senders are never copies of one another, because they are one bank's. Not so on a card the user moved to
         // another bank (P76): two banks' senders can count there, and a payment both report is one payment.
         val moved = instruments.filter { it.movedFrom.isNotEmpty() }.mapTo(HashSet()) { it.id }

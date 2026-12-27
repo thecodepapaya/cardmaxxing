@@ -192,19 +192,21 @@ NUMBER_FORMS = {
 BALANCE_NUMBERS = ("98,765.43", "7,00,000.00")
 BILL_NUMBERS = (("1,234.56", "50"), ("2,400", "125"), ("98,765.43", "2,400"), ("7,00,000.00", "1,234.56"))
 
-_AMOUNT_RE = re.compile(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?")
+_AMOUNT_RE = re.compile(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2,3})+)(?:\.[0-9]{1,2})?|\.[0-9]{2}")
 
 
 def paise(number: str) -> int:
-    """template-format.md 7.1, amount."""
+    """template-format.md 7.1, amount, and the cents with no digit before the point of 8.4."""
     if not _AMOUNT_RE.fullmatch(number):
         raise ValueError(f"not an amount: {number}")
     whole, _, frac = number.replace(",", "").partition(".")
-    return int(whole) * 100 + (int(frac) * (10 if len(frac) == 1 else 1) if frac else 0)
+    return int(whole or 0) * 100 + (int(frac) * (10 if len(frac) == 1 else 1) if frac else 0)
 
 
 def hundredths(number: str) -> int:
     """A figure in another currency (phone-data-model.md 8.8), for the unambiguous ways the fixtures write one."""
+    if re.fullmatch(r"\.[0-9]{2}", number):
+        return int(number[1:])
     m = re.fullmatch(r"([0-9]{1,3}(?:[.,][0-9]{3})*)(?:[.,]([0-9]{2}))?", number)
     if not m:
         raise ValueError(f"not a figure: {number}")
@@ -640,6 +642,7 @@ UNANSWERABLE = (
     ("two-directions", "Rs.125 debited from A/c XX5566 and credited to TEST USER.", True),
     ("foreign-figure-unclear", "EUR 1.234 spent on credit card XX4321 at ACME STORE.", True),  # 1.234 or 1234
     ("foreign-and-rupee-amounts", "USD 50 and Rs.125 spent on credit card XX4321 at ACME STORE.", True),
+    ("book-line-sign", "From NWBK: 05NOV26 TT Payment to 011-xxx***-778 USD 500.00- Your available balance is USD 2,400.00", False),
     ("no-tail-card", "Rs.500 spent on your credit card at ACME STORE.", False),
     ("no-tail-account", "Rs.500 credited to your A/c from TEST USER.", False),
 )
@@ -770,6 +773,19 @@ OTHER_CURRENCIES = (
     ("cc-purchase-offer", "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Available Balance AED 2400.00 0% instalments up to 12 months, NO fees on international purchases.",
      _abroad(amount="25.00", currency="USD", date=D, time="09:05:00")),
     ("rupees-international", f"Rs.2,104.55 spent on credit card XX4321 at {SHOP}. Intl txn.", _card(amount="2,104.55", merchant=SHOP)),
+    # Cents with no digit before the point, lines of an account's book, and a card payment that was processed (P96).
+    ("cents-only", f"USD .50 spent on credit card XX4321 at {SHOP} on 05-Nov-26.", _abroad(amount=".50", currency="USD", date=D, merchant=SHOP)),
+    ("cents-reversed", "Transaction of EUR .50 on credit card XX4321 has been reversed.", _abroad("refund", amount=".50", currency="EUR")),
+    ("book-line-in", "From NWBK: 05NOV26 TT Payment to 011-xxx***-778 USD 500.00+ Your available balance is USD 2,400.00",
+     _abroad("payment_received", "other", "bank_account", card=None, acct="778", amount="500.00", currency="USD", date=D)),
+    ("book-line-out", "From NWBK: 05NOV26 Online Money Transfer from 011-xxx***-778 USD 50.00- Your available balance is USD 2,400.00",
+     _abroad("spend", "other", "bank_account", card=None, acct="778", amount="50.00", currency="USD", date=D)),
+    ("book-line-back", "From NWBK: 05NOV26 Reversal of Payment from 011-xxx***-778 USD 50.00+ Your available balance is USD 2,400.00",
+     _abroad("refund", "other", "bank_account", card=None, acct="778", amount="50.00", currency="USD", date=D)),
+    ("book-line-by-card", "From NWBK: 05NOV26 ATM Cash Withdrawal from 011-xxx***-778 USD 500.00- by Card Ending with 9087. Your available balance is USD 2,400.00",
+     _abroad("spend", "atm", "bank_account", card="9087", amount="500.00", currency="USD", date=D)),
+    ("card-payment-processed", "Dear Customer, Your Payment of USD 500.00 for card XXXXXXXXXXXX4321 has been processed on 05/11/2026",
+     _abroad("payment_received", amount="500.00", currency="USD", date=D)),
 )  # fmt: skip
 
 # The shapes Indian banks' alerts commonly have, written out one by one with invented names: greetings, run-together
@@ -922,6 +938,17 @@ ALERTS = (
      _acc("payment_received", acct="5566", amount="50.00", date=D, available_balance="2,400.00")),
     ("neft-dotted-time", "Northwind: A/c XX5566 is credited with INR 2,400.00+ on 05NOV26 at 09.05.07 with UTR 600112345678 as NEFT. Your Avl Bal is INR 7,00,000.00 .",
      _acc("payment_received", "bank_transfer", acct="5566", amount="2,400.00", date=D, time="09:05:07", ref="600112345678", available_balance="7,00,000.00")),
+    # Money a shop gave back, a payment with the dues after it, a refund named by its transaction, "Acc", four bare digits (P96).
+    ("cc-shop-credit-dues", f"An amount of INR 500 received on your Northwind Bank Credit Card ending 4321 from {SHOP} on 05-11-26. Current Total Amount Due is INR 50 and Min Amount Due INR 50 due on 28-01-27.",
+     _card("refund", amount="500", date=D, merchant=SHOP)),
+    ("cc-payment-dues", "Payment of INR 500 received on your Northwind Bank Credit Card ending 4321 on 05-11-26. Current Total Amount Due is INR 50 and Min Amount Due INR 50 due on 28-01-27.",
+     _card("payment_received", amount="500", date=D)),
+    ("cc-refund-for-transaction", f"Refund for your transaction of Rs 500 at {SHOP} has been credited to your Card XX4321 on 05-11-26.", _card("refund", amount="500", date=D, merchant=SHOP)),
+    ("ac-acc-word", "Your Northwind Acc XXXXXX5566 is credited for INR 500.00 on 05-Nov-26 from TEST USER. UPI Ref No 600112345678",
+     _acc("payment_received", "upi", acct="5566", amount="500.00", date=D, merchant="TEST USER", ref="600112345678")),
+    ("ac-bare-ending", f"UPI Mandate: Sent Rs.500.00 from Northwind Bank A/c 5566 To {SHOP} 05/11/26 Ref 600112345678 Not You? {TO_BLOCK}",
+     _acc(rail="upi", acct="5566", amount="500.00", date=D, ref="600112345678")),
+    ("ac-cents-only", "Rs .50 debited from A/c XX5566 on 05-11-26. Avl Bal Rs 2,400.00", _acc(acct="5566", amount=".50", date=D, available_balance="2,400.00")),
 )  # fmt: skip
 
 
@@ -965,6 +992,15 @@ BILL_ALERTS = (
      _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400.00", date=DUE)),
     ("statement-dr", "Your statement for Northwind Bank Credit Card no. XX4321 is generated. Due on: 05-11-26 Total amt: INR Dr. 2,400.00 Min amt due: INR Dr. 125.00 Pay at example.com To view fees & charges: https://example.com/f",
      _bill("statement_generated", total_due="2,400.00", minimum_due="125.00", due_date=DUE)),
+    ("statement-of", "Statement for your Northwind Bank Credit Card XX4321 of INR 2,400.00 has been generated with due date 05-11-26. View it at example.com & to view the fees & charges, visit example.com ; Minimum amount due is INR 125.",
+     _bill("statement_generated", total_due="2,400.00", minimum_due="125", due_date=DUE)),
+    ("statement-due-amt", "Northwind Bank Credit Card XX4321 Statement: Total due amt: Rs.2,400.00 Min due amt: Rs.125.00 Due by:05-11-2026.",
+     _bill("statement_generated", total_due="2,400.00", minimum_due="125.00", due_date=DUE)),
+    ("statement-bank-owes", "Northwind Bank Credit Card XX4321 Statement: Total due amt: Rs.-500.00 Min due amt: Rs.0.00 Due by:Nil.",
+     _bill("statement_generated", total_due="0.00", minimum_due="0.00")),
+    # The total stands in its own currency's hundredths; the event keeps no rupee total from it (8.8).
+    ("statement-other-currency", "Your statement of the card ending with 4321 is ready. The total amount due is USD 500.00. Minimum due is USD 50.00. Due date is 05Nov26",
+     _bill("statement_generated", total_due="500.00", due_date=DUE)),
     ("balance-as-on", "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400", date=DUE)),
 )  # fmt: skip
 
@@ -1007,6 +1043,11 @@ NEGATIVES_TWO_DIRECTORIES = (
     ("not-yet-txn-figure", "Txn Rs.500 on Card XX4321 will be debited on 05-11-26."),
     ("not-yet-credited-back", "Rs.500 spent on credit card XX4321 will be credited back to your card."),
     ("failed-spent-at", "INR500 spent @ ACME STORE on Northwind Bank Credit Card XX4321 was declined."),
+    ("not-yet-will-be-sent", "Rs.500 will be sent from A/c XX5566 to ACME STORE on 05-11-26."),
+    ("not-yet-will-be-received", "Rs.500 will be received in your A/c XX5566 on 05-11-26."),
+    ("not-yet-card-payment", "Your payment of Rs.500 for Card XX4321 will be processed on 05-11-26."),
+    ("not-yet-refund-for", "Refund for your transaction of Rs.500 at ACME STORE will be credited to your Card XX4321."),
+    ("failed-card-payment", "Your payment of Rs.500 for Card XX4321 was not processed."),
     ("not-yet-is-scheduled", "Payment of Rs.2,400 from A/c XX5566 to ACME STORE is scheduled."),
     ("not-yet-scheduled-for", "Payment of Rs.2,400 from A/c XX5566 scheduled for 28-01-27."),
     ("not-yet-mandate-registered", "UPI mandate of Rs.125 on A/c XX5566 registered."),
@@ -1274,7 +1315,7 @@ def group_other_currencies() -> list[Case]:
 
 
 # A bare ending is read from a bank the phone knows; it opens no unknown sender (8.5).
-NO_MASK = {"cc-bare-ending"}
+NO_MASK = {"cc-bare-ending", "ac-bare-ending"}
 
 
 def group_bank_alerts() -> list[Case]:

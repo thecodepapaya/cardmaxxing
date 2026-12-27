@@ -22,9 +22,9 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Last verified, 2026-12-25 (app and SMS fixtures: 2026-12-27):**
 
-- App: 3,331 unit tests (0 failed, 2 skipped: one applies only to a `PRODUCTION` build, `PrivateInboxTest` only with an SMS backup of your own), lint 0 errors and 13 warnings, 873 screenshots.
-- Server side: scraper 3,369 tests, end-to-end 65 of 65, contract checker 829 with a database (799 without), Compose smoke 126, deploy smoke 99.
-- Generic SMS fixture matrix: 1,101 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
+- App: 3,405 unit tests (0 failed, 2 skipped: one applies only to a `PRODUCTION` build, `PrivateInboxTest` only with an SMS backup of your own), lint 0 errors and 13 warnings, 873 screenshots.
+- Server side: scraper 3,369 tests, end-to-end 65 of 65, contract checker 829 with a database (804 without, 2026-12-27), Compose smoke 126, deploy smoke 99.
+- Generic SMS fixture matrix: 1,151 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
 **Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against any real inbox but the owner's.
 
@@ -33,7 +33,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 - TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
-- Confirm P34 to P48, P63, P66, P67, P77, P86 and P88 to P95 (built, not confirmed). P63's migration `0011` puts every discovered card confirmed so far back to waiting on `/discovered`: until they are confirmed again they are not in the snapshot.
+- Confirm P34 to P48, P63, P66, P67, P77, P86 and P88 to P96 (built, not confirmed). P63's migration `0011` puts every discovered card confirmed so far back to waiting on `/discovered`: until they are confirmed again they are not in the snapshot.
 - 18 of the 97 issuer-registry listing pages (9 banks) refuse the scraper. All 97 are active since seed `0314` (not deployed yet), but these give no card, and most go `blocked` and inactive after 6 failed nights (about 3 weeks), unless the ScrapingBee key is installed on the VM and `scraper fetch --retry-failed` run once (D110; deploy/README.md "ScrapingBee"; P46; list: [db/seeds/GAPS.md](db/seeds/GAPS.md#issuer-registry)).
 - Open questions and unconfirmed proposals: decisions.md.
 
@@ -155,7 +155,7 @@ Design and reasons are in [docs/notes/architecture.md](docs/notes/architecture.m
 - The header's type letter (D116, P88): a `-P` message is refused from its header alone, whoever sent it, and a `-G` (government) one when its sender is in no directory. `-S`, `-T` and no letter are treated alike, and all of a header's messages are one sender. A key the catalog lists as `promotional` is read like one of the bank-sender list, each message tested (P89).
 - An unknown business header is admitted on structure alone, in memory: a money figure, a completed-transaction verb and a masked ending; not an OTP, an offer, a failed or future payment, or one told from the other side. Personal numbers are never read.
 - Two-message rule: the first message to pass is held (no card, no event, no upload); a second, different one confirms the sender. Without one the held message is deleted after 45 days.
-- Own reports only (`OwnReports`): on each card only its bank's senders count (listed ones; else the sender it was found from and those the user counts). A payment told by a bank and by a shop is counted once (`CrossSenderDeduplicator`), and so is a card payment its bank tells as "received" and up to 4 days later as "credited" (`CreditedPayments`, P92).
+- Own reports only (`OwnReports`): on each card only its bank's senders count (listed ones; else the sender it was found from and those the user counts). A payment told by a bank and by a shop is counted once (`CrossSenderDeduplicator`), and so is a card payment its bank tells as "received" and up to 4 days later as "credited" (`CreditedPayments`, P92). So are a message delivered twice within 10 seconds, and a transfer whose arrival the bank confirms after its debit (`RepeatedReports`, P96). A bank's shorter, older header (`NWBK`, which wrote before the listed `NWBKIN`) counts where the listed one reports.
 - Money moved to the user's own card or account is no spend (`OwnTransfers`, last step of `CountedEvents`, P94): the debit becomes an `OwnTransfer`, never stored, joined by the same reference, or for a card bill by amount within a day; two accounts are never joined without the same reference.
 - Wallets (`InstrumentKind.WALLET`, P95): one per provider, no digits, no card (`isCard` is false, `isAccount` too). What a wallet pays is spend; money put in it from an account is an `OwnTransfer`, from a card a `Spend` with the never-stored `loadedTo`, which `Ledger.counted` leaves out of the totals over all cards. Credits that run out leave the balance (`DefaultBalanceTracker`). Reading wallet messages is not wired yet: it must call `InstrumentResolver.wallet`.
 - Events are ordered by `EVENT_ORDER` (P92): when it happened, then the message's arrival, then the id. Balances and limits take the newest reading by it; no event is later than its message, and a date without a time is the end of that day.

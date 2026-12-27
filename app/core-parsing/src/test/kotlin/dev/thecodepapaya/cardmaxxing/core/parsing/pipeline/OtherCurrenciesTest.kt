@@ -135,6 +135,12 @@ class OtherCurrenciesTest {
     }
 
     @Test
+    fun `a bill in another currency has no rupee total, only its day`() {
+        val e = byRules("Your statement of the card ending with 1234 is ready. The total amount due is USD 500.00. Minimum due is USD 50.00. Due date is 05Jan27") as StatementGenerated
+        assertEquals(listOf(null, null, "2027-01-05"), listOf(e.totalDue, e.minimumDue, e.dueDate?.toString()))
+    }
+
+    @Test
     fun `declined payments and forex card loads are no events, an unclear figure is not guessed`() {
         for (body in listOf(
             "Your transaction of USD 25.00 on Credit Card XX1234 at AMAZON.COM was declined due to insufficient limit.",

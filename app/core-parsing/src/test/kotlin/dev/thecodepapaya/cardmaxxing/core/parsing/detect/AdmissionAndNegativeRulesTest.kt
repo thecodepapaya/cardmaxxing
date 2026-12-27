@@ -205,6 +205,8 @@ class AdmissionAndNegativeRulesTest {
         "Refund of Rs 500 will be credited to card XX4321 in 5 days.",
         "Rs 500 to be charged to card XX4321 on renewal.",
         "Rs 500 to be deducted from A/c XX556.",
+        "Rs 500 will be received in your A/c XX556 on 05-01-27.",
+        "Rs 500 to be sent from A/c XX556 to ACME STORE.",
         "Your payment of Rs 500 from A/c XX556 will be processed shortly.",
         "A payment of Rs 500 from A/c XX556 is scheduled on 05-01-27.",
         "Rs 500 paid monthly from A/c XX556 scheduled for 05-01-27.",
@@ -226,6 +228,14 @@ class AdmissionAndNegativeRulesTest {
             assertFalse(d.type in setOf(EventType.SPEND, EventType.REFUND, EventType.PAYMENT_RECEIVED, EventType.FEE_CHARGED), sms)
             assertFalse(d.likelyEvent, sms)
         }
+    }
+
+    @Test
+    fun `money that left and is still to arrive has moved`() {
+        for (sms in listOf(
+            "Rs 500 debited from A/c XX556 by NEFT, to be received by the beneficiary in 2 hours.",
+            "Rs 500 debited from A/c XX556 and will be received by TEST USER in 30 minutes.",
+        )) assertEquals(Verdict.NONE, negative(sms), sms)
     }
 
     @Test

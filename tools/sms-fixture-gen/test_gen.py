@@ -22,23 +22,25 @@ import gen  # noqa: E402
 # --- reference rules, from the spec text ---------------------------------------------------------------
 
 FOREIGN = r"usd|eur|gbp|aed|sgd|jpy"
-MONEY = re.compile(rf"(?:\b(?:rs[.:]?|inr|{FOREIGN})|[₹$€£]) ?[0-9]|[0-9] ?(?:inr|rs|{FOREIGN})\b")
+MONEY = re.compile(rf"(?:\b(?:rs[.:]?|inr|{FOREIGN})|[₹$€£]) ?[0-9]|(?:\b(?:rs|inr|{FOREIGN})) \.[0-9]{{2}}\b|[0-9] ?(?:inr|rs|{FOREIGN})\b")
 VERB = re.compile(
     r"\b(?:spent|debited|credited|withdrawn|paid|sent|received|deposited|refunded|reversed|charged|purchase|"
-    r"txn of|txn(?= rs)|transaction of|has a (?:debit|credit) by|thank you for using|withdrawal of|(?<!can be )used (?:for|at)|(?:auto-)?debit of(?=.*\bwas successful))\b"
+    r"txn of|txn(?= rs)|transaction of|has a (?:debit|credit) by|thank you for using|withdrawal of|(?<!can be )used (?:for|at)|(?<=\d )has been processed(?= on)|"
+    r"to [0-9x*-]+ usd [0-9.]+(?=\+)|from [0-9x*-]+ usd [0-9.]+(?=-)|(?<=reversal of payment )from [0-9x*-]+ usd [0-9.]+(?=\+)|(?:auto-)?debit of(?=.*\bwas successful))\b"
 )
 # A mask is x, X, * or • (one or more) or two or more dots; "Rs.500" is not a masked tail.
 TAIL = re.compile(r"(?:[x*•]+|\.{2,}|\bending (?:with |in )?|[x*•]{2,} (?=[0-9]{4,6}\b))([0-9]+)(?![a-z0-9._-]*@)")
 # "a/c 011-223***-566": the mask in the middle, only right after the account word.
-MIDDLE_MASK = re.compile(r"\ba/c [0-9x*-]*[x*]-([0-9]{3,18})\b(?!-)")
+# "to 011-xxx***-778 USD 5.00+": in a line of the account's book no word stands before it; one that names a card is the card's.
+MIDDLE_MASK = re.compile(r"\b(?:a/c|to|from) [0-9x*-]*[x*]-([0-9]{3,18})\b(?!-)(?!.*\bby card\b)")
 OUT = re.compile(r"\b(?:spent|debited|withdrawn|paid|sent|charged|purchase|txn of|txn(?= rs)|transaction of|used (?:for|at)|thank you for using)\b")
-INSTRUMENT_WORD = re.compile(r"\b(?:card|cc|a/c|ac|acct|account)\b")
+INSTRUMENT_WORD = re.compile(r"\b(?:card|cc|a/c|ac|acct|account)\b|\bacc x+[0-9]|[0-9]-x+\*+-[0-9]")
 FAILED = re.compile(
     r"declined|failed|unsuccessful|not successful|not processed|could not be|couldn't be|unable to|was blocked|"
     r"is blocked|cancelled|canceled|rejected|not completed|insufficient"
 )
 NOT_YET = re.compile(
-    r"(?:will be|to be|can be) (?:debited|credited|charged|deducted|processed|auto-debited)|is scheduled|scheduled for|"
+    r"(?:will be|to be|can be) (?:debited|credited|charged|deducted|processed|auto-debited|received|sent from)|is scheduled|scheduled for|"
     r"mandate\b.*\b(?:created|registered|set up|approved)|request\b.*\b(?:received|raised)|\binitiated\b"
 )
 OTP_WORD = r"(?:\botp\b|one[- ]time password|verification code|security code|\bpasscode\b|\bauth(?:entication)? code\b)"
@@ -58,6 +60,7 @@ EVENT_WORDS = re.compile(
     r"\bstatement\b|\bemis?\b|\bpoints?\b|\bfee\b|\brefund|\brevers(?:ed|al)\b|due (?:on|by|date)|is due|pay(?:able)? by|\bstmt\b|"
     r"\breminder\b|\bspent\b|\bdebited\b|\bwithdrawn\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btxn rs|\bhas a (?:debit|credit) by\b|\btransaction of\b|"
     r"\bused (?:for|at)\b|\bthank you for using\b|\bwithdrawal\b|\bdebit of\b|"
+    r"\bpayment of\b.*\bfor card\b.*\bhas been processed\b|\b(?:to|from) [0-9x*-]+ usd [0-9.]+[+-]|"
     r"\bcharged\b|\bcredited\b|\breceived\b|(?:avl|available) (?:bal|balance|(?:credit )?limit)\b|\bbalance is\b|\boutstanding\b"
 )
 
@@ -334,7 +337,7 @@ class Bodies(unittest.TestCase):
                 self.assertRegex(case.body.text, rf"^[^@]*?A/c [0-9X*-]*{raw}\b.* (?:to|from) (?:the )?(?:TDWT )?A/c [X*]+[0-9]+", js["id"])
             elif case.slug in gen.NO_MASK:
                 self.assertEqual(tails, set(), js["id"])
-                self.assertIn(f"Card {raw} ", case.body.text, js["id"])
+                self.assertRegex(case.body.text, rf"(?:Card|Sent Rs\.500\.00 from Northwind Bank A/c) {raw} ", js["id"])
             else:
                 self.assertEqual(tails, {raw} if raw else set(), js["id"])
             if raw:

@@ -15,11 +15,13 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleMethod
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import java.time.LocalDate
@@ -140,6 +142,13 @@ class WalletsTest {
             val d = debit("d", on = card, category = "wallet_load")
             assertEquals(d.copy(loadedTo = wallet), counted(listOf(d, load("l"), walletSpend())).single { it.id.value == "d" })
         }
+    }
+
+    @Test
+    fun `a payment in another currency never loads a wallet, whatever its rupees are`() {
+        val usd = ForeignAmount(500, "USD", RupeeSource.ESTIMATED)
+        assertEquals(none, loads(debit("d", ref = "R1").copy(foreign = usd), load("l", ref = "R1"), walletSpend()))
+        assertEquals(none, loads(debit("d", on = CARD, category = "wallet_load").copy(foreign = usd), load("l").copy(foreign = usd), walletSpend()))
     }
 
     @Test

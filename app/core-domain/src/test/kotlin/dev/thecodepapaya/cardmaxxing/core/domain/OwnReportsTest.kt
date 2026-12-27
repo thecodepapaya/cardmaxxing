@@ -174,4 +174,22 @@ class OwnReportsTest {
             assertEquals(listOf<Event>(bank), counted(instrument(CARD).copy(issuerId = issuer, movedFrom = listOf("northwind")), bank, shop))
         }
     }
+
+    @Test
+    fun `a listed bank's older header without its suffix counts too, nothing that only looks like it does`() {
+        val bank = spend(CARD, day, rupees(700)).from("NWBKIN", 100, listed = true)
+        val older = spend(CARD, day, rupees(300)).from("NWBK")
+        assertEquals(listOf<Event>(bank, older), counted(byHand, bank, older))
+        for (key in listOf("NWB", "WBKIN", "NWBKX", "NWBKINS", "LKSHOR")) assertEquals(listOf<Event>(bank), counted(byHand, bank, spend(CARD, day, rupees(300)).from(key)), key)
+        // The listed sender it begins like reports on another card only.
+        val other = spend(CARD2, day, rupees(5)).from("TDWTRBIN", listed = true)
+        val shop = spend(CARD, day, rupees(300)).from("TDWT")
+        assertEquals(setOf(shop.id), OwnReports.notCounted(listOf(bank, other, shop), listOf(byHand, instrument(CARD2))) { origins[it] })
+        // A payment both headers told of is still one.
+        val twice = spend(CARD, day, rupees(700)).from("NWBK", 104)
+        assertEquals(listOf<Event>(bank, older), CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(bank, twice, older), listOf(byHand)) { origins[it] }.kept)
+        // A broker, a shop or a made-up sender that begins like the bank and turns up beside it is not its older header.
+        assertEquals(listOf<Event>(bank), counted(byHand, bank, spend(CARD, day, rupees(300)).from("NWBK", 101)))
+        assertEquals(listOf<Event>(bank), counted(byHand, bank, spend(CARD, day, rupees(300)).from("NWBK", 100)))
+    }
 }

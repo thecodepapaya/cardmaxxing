@@ -114,9 +114,9 @@ class DefaultEventFactoryTest {
     }
 
     @Test
-    fun `an event carries the arrival of its message, and a rebuild gives the same event`() {
+    fun `an event carries the arrival of its message and the hash of its text, and a rebuild gives the same event`() {
         assertEquals(spentOn(LocalDate.of(2026, 12, 14)), spentOn(LocalDate.of(2026, 12, 14)))
-        assertEquals(EventSource.Sms(RawSmsId("abc"), version, received), spentOn(LocalDate.of(2026, 12, 14)).source)
+        assertEquals(EventSource.Sms(RawSmsId("abc"), version, received, sms().body.hashCode()), spentOn(LocalDate.of(2026, 12, 14)).source)
     }
 
     @Test

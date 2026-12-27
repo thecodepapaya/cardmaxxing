@@ -18,6 +18,8 @@ class ForeignCurrencyTest {
             "1.234,56" to 123456L, "12.345.678,90" to 1234567890L, "1,234,567" to 123456700L, "1.234.567" to 123456700L, "1,25,000" to 12500000L,
             "1,25,000.50" to 12500050L, "0.99" to 99L, "0,99" to 99L,
         )) assertEquals(v, ForeignCurrency.hundredths(n, "USD"), n)
+        assertEquals(99L, ForeignCurrency.hundredths(".99", "USD"))
+        for (n in listOf(".9", ".999", ",99")) assertNull(ForeignCurrency.hundredths(n, "USD"), n)
         assertEquals(1234L, ForeignCurrency.hundredths("12.340", "KWD"))
         assertEquals(1234L, ForeignCurrency.hundredths("12.34", "KWD"))
     }

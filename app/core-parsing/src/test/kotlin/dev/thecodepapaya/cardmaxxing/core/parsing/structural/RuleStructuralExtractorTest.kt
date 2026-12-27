@@ -671,7 +671,8 @@ class RuleStructuralExtractorTest {
         assertEquals(EventType.PAYMENT_RECEIVED, answered("INR 50 credited to Credit Card XX4321 on 05-11-26. Refunds take 7 days.").eventType)
         val revised = answered("ACME STORE refund of Rs 500 credited to Credit Card XX4321 on 05-NOV-26. Revised total due Rs 2,400, minimum due Rs 125")
         assertEquals(EventType.REFUND to "50000", revised.eventType to revised.value("amount"))
-        assertNull(read("Payment of Rs 500 received on Credit Card XX4321. Total due Rs 2,400, minimum due Rs 125"))
+        val paid = answered("Payment of Rs 500 received on Credit Card XX4321. Total due Rs 2,400, minimum due Rs 125")
+        assertEquals(EventType.PAYMENT_RECEIVED to "50000", paid.eventType to paid.value("amount"))
     }
 
     @Test
@@ -921,7 +922,10 @@ class RuleStructuralExtractorTest {
 
     @Test
     fun `a bill beside a payment is null`() {
-        assertNull(read("Rs.50 received on credit card XX4321. Total due Rs.2,400."))
+        assertNull(read("Rs.50 spent on credit card XX4321. Total due Rs.2,400."))
+        assertNull(read("Rs.50 received on credit card XX4321, total due Rs.2,400."))
+        assertNull(read("Rs.50 received in A/c XX5566. Total due Rs.2,400."))
+        assertNull(read("Total due Rs.2,400. Rs.50 received on credit card XX4321."))
         assertNull(read("Statement generated for credit card XX4321. Total due Rs.2,400. Last payment of Rs.50 received."))
         assertNull(read("Total due Rs.2,400 on credit card XX4321 paid. Due on 05-11-26."))
         // "if already paid" in a sentence with no figure is the usual footer.
@@ -1037,6 +1041,183 @@ class RuleStructuralExtractorTest {
         // The generator must actually reach the extractor's answers, or the property proves nothing.
         println("structural fuzz: $answers answers in 40,000 texts")
         assertTrue(answers > 2000, "only $answers answers in 40,000 texts")
+    }
+
+    // ------------------------------------------------------------------------------------- P96
+
+    private fun LlmExtraction.told() = listOf(eventType.name, value("amount"), value("currency"), value("card_last4") ?: value("account_suffix"))
+
+    private fun unread(vararg texts: String) = texts.forEach { assertNull(read(it), it) }
+
+    @Test
+    fun `cents with no digit before the point`() {
+        val x = answered("USD .99 spent on Northwind Credit Card XX4321 at ACME STORE on 05-11-26. Avl limit INR 900.00")
+        assertEquals(listOf("SPEND", "99", "USD", "4321"), x.told())
+        assertEquals(".99" to "90000", x.raw("amount") to x.value("available_limit"))
+        assertEquals("50", answered("Rs .50 debited from A/c XX5566 on 05-11-26.").value("amount"))
+        assertEquals("99", answered("Txn USD .99 on Northwind Credit Card XX4321 at ACME STORE.").value("amount"))
+        assertEquals("90", answered("Rs.50 debited from A/c XX5566. Avl bal Rs .90").value("available_balance"))
+        assertEquals("5000", answered("Rs.50 debited from A/c XX5566.").value("amount"), "the point is the mark's")
+        assertEquals("REFUND", answered("Your transaction of EUR .75 on Northwind Credit Card XX4321 at ACME STORE has been reversed.").told()[0])
+        val nil = answered("Northwind Credit Card XX4321 statement is generated. Total amount due: INR .00 and Min amount due: INR .00 Payment due by 28/11/2026.")
+        assertEquals(listOf("STATEMENT_GENERATED", "0", "0"), listOf(nil.eventType.name, nil.value("total_due"), nil.value("minimum_due")))
+        unread(
+            "Rs .500 debited from A/c XX5566.", "Rs .5 debited from A/c XX5566.", "Rs .50.25 debited from A/c XX5566.",
+            // Fifty thousand rupees and more, or a date: no cents.
+            "Rs .50 lakh credited to A/c XX5566.", "INR .50 crores credited to A/c XX5566.", "INR .05-11-26 debited from A/c XX5566.",
+            "USD .99 spent on Northwind Credit Card XX4321 failed.", "USD .99 will be charged to your Northwind Credit Card XX4321.",
+        )
+    }
+
+    @Test
+    fun `a line of the account's book, by its sign`() {
+        fun line(what: String, amount: String, rest: String = "") = "From NWBK: 03NOV26 $what 011-xxx***-778 $amount$rest Your available balance is USD 1,900.10"
+        for ((text, told) in listOf(
+            line("TT Payment to", "USD 640.25+") to listOf("PAYMENT_RECEIVED", "64025", "USD", "778"),
+            line("Salary to", "USD 1,640.00+") to listOf("PAYMENT_RECEIVED", "164000", "USD", "778"),
+            line("Internet Banking TT Payment from", "USD 640.25-") to listOf("SPEND", "64025", "USD", "778"),
+            line("Online Money Transfer from", "USD 1.00-") to listOf("SPEND", "100", "USD", "778"),
+            line("Reversal of Payment from", "USD 80.00+") to listOf("REFUND", "8000", "USD", "778"),
+            // The card in the line is what paid.
+            line("ATM Cash Withdrawal from", "USD 600.00-", " by Card Ending with 4321.") to listOf("SPEND", "60000", "USD", "4321"),
+            line("Purchase from", "USD 80.00-", " by Card Ending with 4321.") to listOf("SPEND", "8000", "USD", "4321"),
+        )) {
+            val x = answered(text)
+            assertEquals(told, x.told(), text)
+            assertEquals("2026-11-03", x.value("txn_date"))
+            assertNull(x.value("available_balance"), "dollars are no rupee balance")
+            assertNull(x.value("merchant"), "who writes is not who was paid")
+            assertEquals(FundingSource.BANK_ACCOUNT, x.fundingSource)
+        }
+        val rupees = answered("From NWBK: 03NOV26 Salary to 011-xxx***-778 INR 80.00+ Your available balance is INR 1,900.10")
+        assertEquals(listOf(null, "190010"), listOf(rupees.value("currency"), rupees.value("available_balance")))
+        assertEquals(Rail.ATM, answered(line("ATM Cash Withdrawal from", "USD 600.00-")).rail)
+        unread(
+            line("TT Payment to", "USD 5.00-"), line("TT Payment from", "USD 5.00+"), line("TT Payment from", "USD 5.00"), line("Reversal of Payment to", "USD 5.00+"),
+            line("TT Payment to", "USD 5.00+", " is on hold."), line("TT Payment from", "USD 5.00-", " failed."), line("TT Payment from", "USD 5.00-", " is pending approval."),
+            line("TT Payment from 011-xxx***-566 to", "USD 5.00-"), line("Request for payment from", "USD 5.00-", " received."),
+        )
+    }
+
+    @Test
+    fun `a card payment that was processed`() {
+        val x = answered("Your Payment of USD 500.00 for card 5123XXXXXXXX4321 has been processed on 05/11/2026.")
+        assertEquals(listOf("PAYMENT_RECEIVED", "50000", "USD", "4321"), x.told())
+        assertEquals(FundingSource.CREDIT_CARD to "2026-11-05", x.fundingSource to x.value("txn_date"))
+        assertEquals("PAYMENT_RECEIVED", answered("Your payment of Rs 500 towards your Northwind Credit Card ending with 4321 was successfully processed.").told()[0])
+        unread(
+            "Your payment of USD 500.00 for Card XX4321 will be processed on 05/11/2026.", "Your payment of USD 500.00 for Card XX4321 is being processed.",
+            "Your payment of USD 500.00 for Card XX4321 was not processed.", "Your payment of USD 500.00 for Card XX4321 could not be processed.",
+            "Your payment of USD 500.00 at ACME STORE for card XX4321 has been processed.", "Your payment of USD 500.00 for order XX4321 has been processed.",
+            // A purchase, a card that has no bill, and what the bank of the account that paid writes.
+            "Payment of Rs 500 to ACME CARDS on card XX4321 has been processed.", "Your payment of Rs 500 for debit card XX4321 has been processed.",
+            "Payment of Rs 500 for your Tidewater credit card XX4321 has been processed from A/c XX5566.",
+            "Your payment of USD 500.00 for gift card XX4321 has been processed.", "Your payment of USD 500.00 for A/c XX4321 has been processed.",
+            // It names no card or account the money left.
+            "Your payment instructions of USD 500.00 to ACME POWER for consumer number 12345 has been processed on 05/11/2026.",
+        )
+    }
+
+    @Test
+    fun `an amount a shop gave back to the card, with the dues after it`() {
+        val dues = " Current Total Amount Due is INR 0 and Min Amount Due INR 0 due on 28-11-26."
+        val x = answered("An amount of INR 500 received on your Northwind Credit Card ending 4321 from ACME STORE on 05-11-26.$dues")
+        assertEquals(listOf("REFUND", "50000", null, "4321"), x.told())
+        assertEquals("ACME STORE" to "2026-11-05", x.value("merchant") to x.value("txn_date"))
+        for (text in listOf(
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321.$dues",
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321 from NEFT on 05-11-26.$dues",
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321 from Tidewater Bank on 05-11-26.",
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321 from your A/c XX5566 on 05-11-26.",
+            "Payment of INR 500 received on your Northwind Credit Card ending 4321 from ACME PAY on 05-11-26.",
+            // A payment app hands on what the user paid; read as a refund it would take a whole bill from the spending.
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321 from ACME PAY on 05-11-26.$dues",
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321 from ACMEPAY on 05-11-26.",
+            "An amount of INR 500 received on your Northwind Credit Card ending 4321 from ACME BILLS on 05-11-26.",
+        )) assertEquals(listOf("PAYMENT_RECEIVED", "50000", null, "4321"), answered(text).told(), text)
+        unread(
+            "An amount of INR 500 will be received on your Northwind Credit Card ending 4321 from ACME STORE in 3 days.",
+            "INR 500 received from your Northwind Credit Card ending 4321 by ACME STORE.",
+        )
+    }
+
+    @Test
+    fun `statements that name the total in other ways`() {
+        fun LlmExtraction.bill() = listOf(eventType.name, value("card_last4"), value("total_due"), value("minimum_due"), value("due_date"))
+        assertEquals(
+            listOf("STATEMENT_GENERATED", "4321", "240050", "10000", "2026-11-28"),
+            answered("Statement for your Northwind Credit Card XX4321 of INR 2,400.50 has been generated with due date 28-11-26. View it at example.com & to view the fees & charges, visit example.com ; Minimum amount due is INR 100.").bill(),
+        )
+        assertEquals(
+            listOf("STATEMENT_GENERATED", "4321", "240050", "12000", "2026-11-28"),
+            answered("Northwind Credit Card XX4321 Statement: Total due amt: Rs.2,400.50 Min due amt: Rs.120.00 Due by:28-11-2026.").bill(),
+        )
+        unread(
+            "Statement for your Northwind Loan A/c XX5566 of INR 500.00 has been generated with due date 28-11-26.",
+            "Statement for your Northwind Credit Card XX4321 of INR 500.00 could not be generated with due date 28-11-26.",
+            "Northwind Credit Card XX4321 Statement: Total due: Rs.500.00 Min due: Rs.25.00 Due by:28-11-2026. Pay Rs.500.00.",
+        )
+        assertEquals(EventType.DUE_REMINDER, answered("Payment of Rs 500.00 for your Credit Card XX4321 is due by 28-11-2026.").eventType)
+    }
+
+    @Test
+    fun `a card the bank owes has nothing due, and the total is never read without its sign`() {
+        for (total in listOf("Rs.-2,345.60", "-Rs.2,345.60", "INR Cr. 2,345.60", "Rs.2,345.60 Cr", "Rs. -2,345.60")) {
+            val x = answered("Northwind Credit Card XX4321 Statement: Total due amt: $total Min due amt: Rs.0.00 Due by:Nil.")
+            assertEquals(listOf("STATEMENT_GENERATED", "0", "0", null), listOf(x.eventType.name, x.value("total_due"), x.value("minimum_due"), x.value("due_date")), total)
+            unread("Northwind Credit Card XX4321 Statement: Total due amt: $total Min due amt: Rs.10.00 Due by:Nil.", "Northwind Credit Card XX4321 Statement: Total due amt: $total.")
+        }
+    }
+
+    @Test
+    fun `a dash between total due and its figure is no sign, and a credit limit after it no credit`() {
+        for (total in listOf(" - Rs 500.00", ":-Rs 500.00", ":- Rs 500.00", " Rs 500.00 Cr Limit Rs 9,000,")) for (min in listOf("0.00" to "0", "25.00" to "2500")) {
+            val x = answered("Northwind Credit Card XX4321 Statement: Total Amount Due$total Min Amount Due Rs ${min.first} Due date 28-11-2026.")
+            assertEquals(listOf("STATEMENT_GENERATED", "50000", min.second), listOf(x.eventType.name, x.value("total_due"), x.value("minimum_due")), total)
+        }
+    }
+
+    @Test
+    fun `a statement in another currency is a statement`() {
+        val x = answered("Your statement of the card ending with 4321 dated 01Nov26 has been sent to you. The total amount due is USD 240.50. Minimum due is USD 100.00. Due date is 28Nov26")
+        assertEquals(listOf("STATEMENT_GENERATED", "4321", "24050", null, "2026-11-28"), listOf(x.eventType.name, x.value("card_last4"), x.value("total_due"), x.value("minimum_due"), x.value("due_date")))
+        val reminder = answered("Reminder: Credit Card XX4321 total amount due is USD 240.50. Due date is 28Nov26")
+        assertEquals(EventType.DUE_REMINDER to null, reminder.eventType to reminder.value("total_due"))
+    }
+
+    @Test
+    fun `four bare digits of the account the money left`() {
+        val x = answered("UPI Mandate: Sent Rs.199.00 from Northwind Bank A/c 5566 To ACME STREAM 05/11/26 Ref 612345678901 Not You? Call 18000000002")
+        assertEquals(listOf("SPEND", "19900", null, "5566"), x.told())
+        assertEquals(Rail.UPI to "612345678901", x.rail to x.value("upi_ref"))
+        unread(
+            "UPI Mandate: Rs.199.00 will be sent from Northwind Bank A/c 5566 To ACME STREAM 05/11/26", "Rs.199 to be sent from Northwind Bank A/c XX5566 to ACME STREAM.",
+            "Sent Rs.199.00 to TEST USER A/c 5566 on 05/11/26", "Sent Rs.199.00 from Northwind Bank A/c 5566 123 4567.", "Sent Rs.199.00 from Northwind Bank A/c 5566 to ACME STREAM failed.",
+            "Sent Rs.199.00 from Northwind Bank A/c 55667 to ACME STREAM.",
+        )
+    }
+
+    @Test
+    fun `acc before a masked ending is an account, elsewhere a name`() {
+        val x = answered("Your Northwind Acc XXXXXX5566 is credited for INR 500.00 on 05-11-26 from TEST USER. UPI Ref No 612345678901")
+        assertEquals(listOf("PAYMENT_RECEIVED", "50000", null, "5566"), x.told())
+        assertEquals("5566", answered("Rs.500 debited from Acc No. XX5566 on 05-11-26.").value("account_suffix"))
+        val shop = answered("Rs.500 spent at ACC LTD on Northwind Credit Card XX4321.")
+        assertEquals(FundingSource.CREDIT_CARD to "ACC LTD", shop.fundingSource to shop.value("merchant"))
+    }
+
+    @Test
+    fun `a refund that names the transaction it is for`() {
+        for (text in listOf(
+            "Refund for your transaction of Rs 500 at ACME STORE has been credited to your Card XX4321 on 05-11-26.",
+            "Refund for your failed transaction of Rs 500 at ACME STORE was credited to your Card XX4321.",
+        )) assertEquals(listOf("REFUND", "50000", null, "4321"), answered(text).told(), text)
+        unread(
+            "Refund for your transaction of Rs 500 at ACME STORE will be credited to your Card XX4321.", "Refund for your transaction of Rs 500 credited to your Card XX4321 within 7 days.",
+            "Refund for your transaction of Rs 500 at ACME STORE has been initiated to your Card XX4321.", "Refund request for your transaction of Rs 500 on Card XX4321 received.",
+            "Refund for your transaction of Rs 500 on Card XX4321 is not credited.", "Refund for your transaction of Rs 500 on Card XX4321 has been credited to your ACME wallet.",
+            "If eligible, refund for your transaction of Rs 500 is credited to your Card XX4321.",
+        )
     }
 
     @Test

@@ -70,7 +70,7 @@ object StatedMoney {
         val other = counterpart(t, figures, figure)
         val (rupees, foreign) = if (figure.isRupees) figure to other else other to figure
         if (foreign == null) return StatedAmount(Paise(value), null)
-        val paise = rupees?.let { FieldConversion.amount(t.substring(it.number)) }
+        val paise = rupees?.let { FieldConversion.claimedAmount(t.substring(it.number)) }
         return StatedAmount(
             Paise(paise ?: 0L),
             ForeignAmount(foreign.hundredths ?: return null, foreign.currency ?: return null, RupeeSource.STATED.takeIf { paise != null }),
@@ -83,7 +83,7 @@ object StatedMoney {
 
     /** A template reads "14,50" by the rupee rules; the figure it stood on is still the one with those digits. */
     private fun reads(t: String, figure: Money, value: Long) =
-        figure.hundredths == value || FieldConversion.amount(t.substring(figure.number)) == value
+        figure.hundredths == value || FieldConversion.claimedAmount(t.substring(figure.number)) == value
 
     /** The other figure of the sum [figure] states, when exactly one is. */
     private fun counterpart(t: String, figures: List<Money>, figure: Money): Money? =

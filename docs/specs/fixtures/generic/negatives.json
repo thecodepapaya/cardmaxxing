@@ -1591,11 +1591,11 @@
       }
     },
     {
-      "id": "negatives-089-not-yet-is-scheduled",
+      "id": "negatives-089-not-yet-will-be-sent",
       "header": "AD-MRDNBK-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE is scheduled.",
+      "body": "Rs.500 will be sent from A/c XX5566 to ACME STORE on 05-11-26.",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -1609,32 +1609,176 @@
       }
     },
     {
-      "id": "negatives-090-not-yet-is-scheduled",
+      "id": "negatives-090-not-yet-will-be-sent",
       "header": "JD-ZZTEST-X",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 will be sent from A/c XX5566 to ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-091-not-yet-will-be-received",
+      "header": "JD-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 will be received in your A/c XX5566 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-092-not-yet-will-be-received",
+      "header": "TM-NWBANK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 will be received in your A/c XX5566 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-093-not-yet-card-payment",
+      "header": "VM-MRDNBK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your payment of Rs.500 for Card XX4321 will be processed on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-094-not-yet-card-payment",
+      "header": "BX-TDWTRB-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your payment of Rs.500 for Card XX4321 will be processed on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-095-not-yet-refund-for",
+      "header": "ZZTEST-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Refund for your transaction of Rs.500 at ACME STORE will be credited to your Card XX4321.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-096-not-yet-refund-for",
+      "header": "AD-TDW-TRB-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Refund for your transaction of Rs.500 at ACME STORE will be credited to your Card XX4321.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-097-failed-card-payment",
+      "header": "AD-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your payment of Rs.500 for Card XX4321 was not processed.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-098-failed-card-payment",
+      "header": "BX-TDWTRB-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your payment of Rs.500 for Card XX4321 was not processed.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-099-not-yet-is-scheduled",
+      "header": "TM-ZZTEST-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE is scheduled.",
       "expected": {
         "header": {
           "key": "ZZTEST",
-          "category": "X"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-091-not-yet-scheduled-for",
-      "header": "JD-LKSHOR-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 from A/c XX5566 scheduled for 28-01-27.",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
           "category": "S"
         },
         "verdict": "unknown",
@@ -1645,155 +1789,11 @@
       }
     },
     {
-      "id": "negatives-092-not-yet-scheduled-for",
-      "header": "TM-NWBANK",
-      "directory": "learned",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 from A/c XX5566 scheduled for 28-01-27.",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-093-not-yet-mandate-registered",
-      "header": "VM-MRDNBK",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "UPI mandate of Rs.125 on A/c XX5566 registered.",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": null
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-094-not-yet-mandate-registered",
-      "header": "BX-TDWTRB-X",
-      "directory": "listed",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "UPI mandate of Rs.125 on A/c XX5566 registered.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "X"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-095-not-yet-mandate-set-up",
-      "header": "ZZTEST-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Mandate of Rs.50 set up on A/c XX5566.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "S"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-096-not-yet-mandate-set-up",
-      "header": "AD-TDW-TRB-T",
-      "directory": "learned",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Mandate of Rs.50 set up on A/c XX5566.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-097-not-yet-mandate-approved",
-      "header": "AD-NWBANK-X",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Mandate of Rs.50 on credit card XX9087 approved.",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-098-not-yet-mandate-approved",
-      "header": "BX-TDWTRB-T",
-      "directory": "template",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Mandate of Rs.50 on credit card XX9087 approved.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-099-not-yet-request-received",
-      "header": "TM-ZZTEST-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Your request to pay Rs.50 from A/c XX5566 is received.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "S"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-100-not-yet-request-received",
+      "id": "negatives-100-not-yet-is-scheduled",
       "header": "JD-LKSHOR",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Your request to pay Rs.50 from A/c XX5566 is received.",
+      "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE is scheduled.",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -1807,11 +1807,11 @@
       }
     },
     {
-      "id": "negatives-101-not-yet-request-raised",
+      "id": "negatives-101-not-yet-scheduled-for",
       "header": "TDW-TRB-S",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Request raised for a payment of Rs.125 from A/c XX778.",
+      "body": "Payment of Rs.2,400 from A/c XX5566 scheduled for 28-01-27.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -1825,11 +1825,11 @@
       }
     },
     {
-      "id": "negatives-102-not-yet-request-raised",
+      "id": "negatives-102-not-yet-scheduled-for",
       "header": "VM-MRDNBK-T",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Request raised for a payment of Rs.125 from A/c XX778.",
+      "body": "Payment of Rs.2,400 from A/c XX5566 scheduled for 28-01-27.",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -1843,11 +1843,11 @@
       }
     },
     {
-      "id": "negatives-103-not-yet-can-be",
+      "id": "negatives-103-not-yet-mandate-registered",
       "header": "TDWTRB-X",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.7,00,000 can be credited to your A/c XX5566 today.",
+      "body": "UPI mandate of Rs.125 on A/c XX5566 registered.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -1861,32 +1861,176 @@
       }
     },
     {
-      "id": "negatives-104-not-yet-can-be",
+      "id": "negatives-104-not-yet-mandate-registered",
       "header": "AD-TDW-TRB",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "UPI mandate of Rs.125 on A/c XX5566 registered.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-105-not-yet-mandate-set-up",
+      "header": "BX-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Mandate of Rs.50 set up on A/c XX5566.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-106-not-yet-mandate-set-up",
+      "header": "JD-MRDNBK-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Mandate of Rs.50 set up on A/c XX5566.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-107-not-yet-mandate-approved",
+      "header": "VM-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Mandate of Rs.50 on credit card XX9087 approved.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-108-not-yet-mandate-approved",
+      "header": "TM-NWBANK",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Mandate of Rs.50 on credit card XX9087 approved.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-109-not-yet-request-received",
+      "header": "JD-MRDNBK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your request to pay Rs.50 from A/c XX5566 is received.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-110-not-yet-request-received",
+      "header": "VM-ZZTEST-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your request to pay Rs.50 from A/c XX5566 is received.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-111-not-yet-request-raised",
+      "header": "bx-tdwtrb",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Request raised for a payment of Rs.125 from A/c XX778.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-112-not-yet-request-raised",
+      "header": "NWBANK-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Request raised for a payment of Rs.125 from A/c XX778.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-113-not-yet-can-be",
+      "header": "AD-TDW-TRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.7,00,000 can be credited to your A/c XX5566 today.",
       "expected": {
         "header": {
           "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-105-offer-eligible",
-      "header": "BX-LKSHOR-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "You are eligible for Rs.7,00,000 credited to A/c XX5566.",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
           "category": "S"
         },
         "verdict": "unknown",
@@ -1897,155 +2041,11 @@
       }
     },
     {
-      "id": "negatives-106-offer-eligible",
-      "header": "JD-MRDNBK-T",
-      "directory": "template",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "You are eligible for Rs.7,00,000 credited to A/c XX5566.",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-107-offer-need-money",
-      "header": "VM-ZZTEST-X",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Need money? Rs.7,00,000 credited to your A/c XX5566 in 10 minutes. Click https://example.com/l",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-108-offer-need-money",
-      "header": "TM-NWBANK",
-      "directory": "listed",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Need money? Rs.7,00,000 credited to your A/c XX5566 in 10 minutes. Click https://example.com/l",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-109-offer-win",
-      "header": "JD-MRDNBK-X",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Win Rs.2,400 credited to your credit card XX4321 this week. Click https://example.com/w",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-110-offer-win",
-      "header": "VM-ZZTEST-T",
-      "directory": "template",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Win Rs.2,400 credited to your credit card XX4321 this week. Click https://example.com/w",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-111-declined-after-name",
-      "header": "bx-tdwtrb",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Txn of Rs.500 on credit card XX4321 at ACME STORE DECLINED due to insufficient funds.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-112-declined-after-name",
-      "header": "NWBANK-S",
-      "directory": "learned",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Txn of Rs.500 on credit card XX4321 at ACME STORE DECLINED due to insufficient funds.",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-113-declined-named-shop",
-      "header": "AD-TDW-TRB-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Txn of Rs.500 on credit card XX4321 at DECLINED CAFE declined.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "S"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-114-declined-named-shop",
+      "id": "negatives-114-not-yet-can-be",
       "header": "TM-LKSHOR-X",
       "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Txn of Rs.500 on credit card XX4321 at DECLINED CAFE declined.",
+      "body": "Rs.7,00,000 can be credited to your A/c XX5566 today.",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -2059,11 +2059,11 @@
       }
     },
     {
-      "id": "negatives-115-auto-debit-unsuccessful",
+      "id": "negatives-115-offer-eligible",
       "header": "TM-TDW-TRB",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Auto-debit of Rs.500 from your credit card XX4321 was unsuccessful.",
+      "body": "You are eligible for Rs.7,00,000 credited to A/c XX5566.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -2077,11 +2077,11 @@
       }
     },
     {
-      "id": "negatives-116-auto-debit-unsuccessful",
+      "id": "negatives-116-offer-eligible",
       "header": "AD-TDWTRB-T",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Auto-debit of Rs.500 from your credit card XX4321 was unsuccessful.",
+      "body": "You are eligible for Rs.7,00,000 credited to A/c XX5566.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -2095,11 +2095,11 @@
       }
     },
     {
-      "id": "negatives-117-not-yet-initiated",
+      "id": "negatives-117-offer-need-money",
       "header": "VM-ZZTEST",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated.",
+      "body": "Need money? Rs.7,00,000 credited to your A/c XX5566 in 10 minutes. Click https://example.com/l",
       "expected": {
         "header": {
           "key": "ZZTEST",
@@ -2113,11 +2113,11 @@
       }
     },
     {
-      "id": "negatives-118-not-yet-initiated",
+      "id": "negatives-118-offer-need-money",
       "header": "bx-lkshor-x",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated.",
+      "body": "Need money? Rs.7,00,000 credited to your A/c XX5566 in 10 minutes. Click https://example.com/l",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -2131,11 +2131,11 @@
       }
     },
     {
-      "id": "negatives-119-declined-foreign",
+      "id": "negatives-119-offer-win",
       "header": "NWBANK-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined.",
+      "body": "Win Rs.2,400 credited to your credit card XX4321 this week. Click https://example.com/w",
       "expected": {
         "header": {
           "key": "NWBANK",
@@ -2149,11 +2149,11 @@
       }
     },
     {
-      "id": "negatives-120-declined-foreign",
+      "id": "negatives-120-offer-win",
       "header": "jd-mrdnbk-s",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined.",
+      "body": "Win Rs.2,400 credited to your credit card XX4321 this week. Click https://example.com/w",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -2167,11 +2167,11 @@
       }
     },
     {
-      "id": "negatives-121-forex-card-loaded",
+      "id": "negatives-121-declined-after-name",
       "header": "JD-MRDNBK",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Your Forex Card XX4321 has been loaded with USD 500.00.",
+      "body": "Txn of Rs.500 on credit card XX4321 at ACME STORE DECLINED due to insufficient funds.",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -2185,8 +2185,188 @@
       }
     },
     {
-      "id": "negatives-122-forex-card-loaded",
+      "id": "negatives-122-declined-after-name",
       "header": "VM-LKSHOR-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.500 on credit card XX4321 at ACME STORE DECLINED due to insufficient funds.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-123-declined-named-shop",
+      "header": "TM-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.500 on credit card XX4321 at DECLINED CAFE declined.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-124-declined-named-shop",
+      "header": "BX-NWBANK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Txn of Rs.500 on credit card XX4321 at DECLINED CAFE declined.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-125-auto-debit-unsuccessful",
+      "header": "AD-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Auto-debit of Rs.500 from your credit card XX4321 was unsuccessful.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-126-auto-debit-unsuccessful",
+      "header": "ZZTEST",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Auto-debit of Rs.500 from your credit card XX4321 was unsuccessful.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-127-not-yet-initiated",
+      "header": "tm-tdwtrb-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-128-not-yet-initiated",
+      "header": "BX-NWBANK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Payment of Rs.2,400 from A/c XX5566 to ACME STORE initiated.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-129-declined-foreign",
+      "header": "JD-MRDNBK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-130-declined-foreign",
+      "header": "ad-zztest",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your transaction of USD 25.00 on credit card XX4321 at ACME STORE was declined.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-131-forex-card-loaded",
+      "header": "VM-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your Forex Card XX4321 has been loaded with USD 500.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-132-forex-card-loaded",
+      "header": "LKSHOR-T",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Your Forex Card XX4321 has been loaded with USD 500.00.",
@@ -2203,15 +2383,15 @@
       }
     },
     {
-      "id": "negatives-123-withdrawal-pending",
-      "header": "TM-TDW-TRB-X",
+      "id": "negatives-133-withdrawal-pending",
+      "header": "BX-MRDNBK",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Your request for withdrawal of Rs.500 from A/c XX5566 is pending.",
       "expected": {
         "header": {
-          "key": "TDWTRB",
-          "category": "X"
+          "key": "MRDNBK",
+          "category": null
         },
         "verdict": "unknown",
         "admitted": false,
@@ -2221,15 +2401,15 @@
       }
     },
     {
-      "id": "negatives-124-card-can-be-used",
-      "header": "BX-NWBANK-S",
+      "id": "negatives-134-card-can-be-used",
+      "header": "TM-ZZTEST-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Credit card XX4321 can be used for Rs.500 at ACME STORE.",
       "expected": {
         "header": {
-          "key": "NWBANK",
-          "category": "S"
+          "key": "ZZTEST",
+          "category": "T"
         },
         "verdict": "unknown",
         "admitted": false,
@@ -2239,32 +2419,14 @@
       }
     },
     {
-      "id": "negatives-125-shop-order-no-ending",
-      "header": "AD-TDWTRB-T",
+      "id": "negatives-135-shop-order-no-ending",
+      "header": "TDWTRB-S",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Order confirmed. Rs.500 paid at ACME STORE. Thank you.",
       "expected": {
         "header": {
           "key": "TDWTRB",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "negatives-126-shop-order-card-word-no-ending",
-      "header": "ZZTEST-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Order confirmed. Rs.500 paid by card at ACME STORE.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
           "category": "S"
         },
         "verdict": "unknown",
@@ -2275,7 +2437,25 @@
       }
     },
     {
-      "id": "negatives-127-personal-ten-digit-number",
+      "id": "negatives-136-shop-order-card-word-no-ending",
+      "header": "VM-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Order confirmed. Rs.500 paid by card at ACME STORE.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "negatives-137-personal-ten-digit-number",
       "header": "9000000001",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
@@ -2293,7 +2473,7 @@
       }
     },
     {
-      "id": "negatives-128-personal-plus-91-number",
+      "id": "negatives-138-personal-plus-91-number",
       "header": "+919000000002",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",

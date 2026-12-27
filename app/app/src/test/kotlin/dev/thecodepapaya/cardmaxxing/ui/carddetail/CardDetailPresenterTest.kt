@@ -11,12 +11,14 @@ import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
@@ -58,13 +60,18 @@ class CardDetailPresenterTest {
         assertFalse(row.credit)
         assertTrue("an icon, no initials", row.payment)
         assertEquals("only the other payment is spent", "₹250", CardDetailSamples.account.monthSpend)
-        fun titleFor(to: Instrument) = CardDetailPresenter.txnRow(
-            OwnTransfer(row.key.let(::EventId), FakeData.SAVINGS, FakeData.events.first().occurredAt, FakeData.events.first().source, Paise(100), Rail.UPI, null, to.id),
+        fun rowFor(to: Instrument, foreign: ForeignAmount? = null) = CardDetailPresenter.txnRow(
+            OwnTransfer(row.key.let(::EventId), FakeData.SAVINGS, FakeData.events.first().occurredAt, FakeData.events.first().source, Paise(100), Rail.UPI, null, to.id, foreign),
             Names(FakeData.catalog, listOf(to)) { null }, FakeData.TODAY,
-        )!!.title
+        )!!
+        fun titleFor(to: Instrument) = rowFor(to).title
         val account = FakeData.instruments.single { it.id == FakeData.SAVINGS }
         assertEquals("To your Meridian account", titleFor(account))
         assertEquals("To your own account", titleFor(account.copy(issuerId = "sender:ZZTEST")))
+        val abroad = ForeignAmount(500, "USD", RupeeSource.ESTIMATED)
+        assertEquals("an estimate says so", Format.estimated(Paise(100)), rowFor(account, abroad).amount)
+        assertTrue(rowFor(account, abroad).subtitle.endsWith(Format.money(abroad)))
+        assertEquals(Format.money(Paise(100)), rowFor(account, abroad.copy(rupees = RupeeSource.USER)).amount)
     }
 
     @Test fun statedBillDueTodayWithMinimumPaid() {

@@ -5,8 +5,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
-import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
@@ -19,7 +19,7 @@ import java.time.Instant
  * [Spend] into an [OwnTransfer]. The last step of [CountedEvents].
  *
  * The debit is on a bank account, the credit is a [PaymentReceived] on another account or on a credit card, both shown and
- * both in rupees, of the same amount. They are one movement when
+ * both of the same amount: in rupees, or the same figure in the same other currency. They are one movement when
  *
  * - both messages print the same reference; or, for a card only,
  * - the card's message arrived from [EARLY] before to [WINDOW] after the debit's, no two references disagree, and the debit
@@ -47,19 +47,20 @@ object OwnTransfers {
             originOf(event.id)?.let { Side(event, reference?.trim()?.uppercase()?.ifEmpty { null }, it.receivedAt) }
 
         val spends = events.filterIsInstance<Spend>()
-        val paid = spends.filter { it.foreign == null }.mapNotNull { side(it, it.reference) }
+        // With no rupee value it is in no total yet, and the account's list says so.
+        val paid = spends.filter { it.foreign == null || it.foreign?.rupees != null }.mapNotNull { side(it, it.reference) }
         val fromAccounts = paid.filter { kind(it.event.instrumentId) == InstrumentKind.BANK_ACCOUNT }
-        val received = events.filterIsInstance<PaymentReceived>().filter { it.foreign == null }.mapNotNull { side(it, it.reference) }
+        val received = events.filterIsInstance<PaymentReceived>().mapNotNull { side(it, it.reference) }
         val credits = received.filter {
             val on = kind(it.event.instrumentId)
             on == InstrumentKind.BANK_ACCOUNT || on == InstrumentKind.CREDIT_CARD && it.event.step != null
-        }.groupBy { it.event.amount }
+        }.groupBy { sum(it.event) }
 
         val marked = HashMap<EventId, Event>()
         val joined = HashSet<EventId>()
-        fun join(debits: List<Side<Spend>>, credits: Map<Paise, List<Side<PaymentReceived>>>, fits: (Side<Spend>, Side<PaymentReceived>) -> Boolean) {
+        fun join(debits: List<Side<Spend>>, credits: Map<Any, List<Side<PaymentReceived>>>, fits: (Side<Spend>, Side<PaymentReceived>) -> Boolean) {
             val pairs = debits.filter { it.event.id !in marked }.flatMap { d ->
-                credits[d.event.amount].orEmpty()
+                credits[sum(d.event)].orEmpty()
                     .filter { it.event.id !in joined && it.event.instrumentId != d.event.instrumentId && fits(d, it) }
                     .map { d.event to it.event }
             }
@@ -67,7 +68,7 @@ object OwnTransfers {
             val ofCredit = pairs.groupingBy { it.second.id }.eachCount()
             for ((debit, credit) in pairs) if (ofDebit[debit.id] == 1 && ofCredit[credit.id] == 1) {
                 marked[debit.id] = if (kind(debit.instrumentId) != InstrumentKind.BANK_ACCOUNT) debit.copy(loadedTo = credit.instrumentId) else OwnTransfer(
-                    debit.id, debit.instrumentId, debit.occurredAt, debit.source, debit.amount, debit.rail, debit.balanceAfter, to = credit.instrumentId,
+                    debit.id, debit.instrumentId, debit.occurredAt, debit.source, debit.amount, debit.rail, debit.balanceAfter, to = credit.instrumentId, foreign = debit.foreign,
                 )
                 joined += credit.id
             }
@@ -77,8 +78,9 @@ object OwnTransfers {
         // Before the cards: here the debit itself says where the money went.
         val spending = spends.mapNotNullTo(HashSet()) { s -> s.instrumentId.takeIf { kind(it) == InstrumentKind.WALLET } }
         if (spending.isNotEmpty()) {
-            val fromOutside = paid.filter { s -> kind(s.event.instrumentId).let { it != null && it != InstrumentKind.WALLET } }
-            val loads = received.filter { it.event.instrumentId in spending && !it.event.promotional }.groupBy { it.event.amount }
+            // A wallet holds rupees, and the rule is for rupees only.
+            val fromOutside = paid.filter { s -> s.event.foreign == null && kind(s.event.instrumentId).let { it != null && it != InstrumentKind.WALLET } }
+            val loads = received.filter { it.event.instrumentId in spending && it.event.foreign == null && !it.event.promotional }.groupBy { sum(it.event) }
             join(fromOutside, loads) { debit, credit -> inTime(debit, credit) && debit.reference != null && debit.reference == credit.reference }
             // A payee that is one of the user's wallets is that wallet, whatever its category; the category speaks for a debit that names none.
             val wallets = shown.values.filter { it.isWallet }
@@ -119,6 +121,9 @@ object OwnTransfers {
 
     /** The spend category of money put in a wallet (`merchant_rules`, the catalog's spend categories). */
     const val WALLET_LOAD = "wallet_load"
+
+    /** What was moved, in the currency it was moved in: two estimates of one foreign sum can differ. */
+    private fun sum(e: MoneyEvent): Any = e.foreign?.figure ?: e.amount
 
     /** How long after the debit the card's bank or the wallet may say that it has the money; exactly this long still counts. */
     val WINDOW: Duration = Duration.ofDays(1)

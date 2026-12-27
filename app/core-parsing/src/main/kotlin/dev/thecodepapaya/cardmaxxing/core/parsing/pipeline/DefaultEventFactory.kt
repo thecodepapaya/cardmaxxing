@@ -69,7 +69,7 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
         fun rupees(p: Paise?): Paise? = p?.takeIf { StatedMoney.inRupees(text, figures, it.value) }
         val balance = balanceReading(f)?.takeIf { rupees(it.amount) != null }
         val id = EventId("sms:${sms.id.value}:0")
-        val source = EventSource.Sms(sms.id, parserVersion, sms.receivedAt)
+        val source = EventSource.Sms(sms.id, parserVersion, sms.receivedAt, sms.body.hashCode())
         val at = occurredAt(f, sms.receivedAt)
         val iid = instrument.id
         val rail = extraction.rail ?: Rail.OTHER

@@ -523,7 +523,7 @@ class DefaultParsePipeline(
             parserVersion = version,
             lastParsedAt = now,
         )
-        val events = eventFactory.build(parsed, extraction, instrument, version).map { PaymentSteps.marked(it, raw.body) }
+        val events = eventFactory.build(parsed, extraction, instrument, version).map { PaymentSteps.marked(it, templateEngine.canonicalText(raw.body)) }
         if (!store.saveParsed(parsed, events, at = now, readAs = raw)) {
             attempt { instrumentResolver.onRefused(instrument) }
             return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
@@ -586,9 +586,10 @@ class DefaultParsePipeline(
          * 7: senders of the bank-sender list are known under their bank, so a message that names no card can find the bank's only one (D104).
          * 8: amounts in other currencies (P62). 9: more wordings of payments, balances and bills (P91).
          * 10: payments keep the reference their message prints, a UPI address or mobile number is none (P94).
+         * 11: cents with no digit before the point, a bank's book lines in any currency, more bills, refunds and card payments, a transfer's confirmation is marked (P96).
          * A higher number makes the app read every stored message and the whole inbox again, once (phone-data-model.md 8.1, P93).
          */
-        const val PIPELINE_VERSION: Int = 10
+        const val PIPELINE_VERSION: Int = 11
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

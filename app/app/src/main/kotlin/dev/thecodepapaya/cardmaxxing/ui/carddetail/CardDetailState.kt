@@ -62,6 +62,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.GateMeasuredOver
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.PeriodType
 import dev.thecodepapaya.cardmaxxing.core.model.awaitsPosting
+import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.isEstimated
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
@@ -659,7 +660,12 @@ object CardDetailPresenter {
             is PaymentReceived -> if (names.isWallet(e.instrumentId)) TxnRow(
                 if (e.promotional) "Cashback" else "Added", paidBy(e.rail, whenText) + e.expiresOn?.let { " · " + expiry(it, today) }.orEmpty(), Format.money(e.amount), true, key, payment = true,
             ) else TxnRow("Payment received", paidBy(e.rail, whenText), Format.money(e.amount), true, key, payment = true)
-            is OwnTransfer -> TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true)
+            is OwnTransfer -> {
+                // Moved in another currency (8.8): the rupees may be an estimate, and then say so.
+                val abroad = e.foreign?.let { " · " + Format.money(it) }.orEmpty()
+                val amount = if (e.foreign?.rupees == RupeeSource.ESTIMATED) Format.estimated(e.amount) else Format.money(e.amount)
+                TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText) + abroad, amount, false, key, payment = true)
+            }
             is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
             else -> null

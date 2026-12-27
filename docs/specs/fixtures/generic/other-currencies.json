@@ -1239,6 +1239,398 @@
           }
         }
       }
+    },
+    {
+      "id": "other-currencies-045-cents-only",
+      "header": "VM-ZZTEST",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD .50 spent on credit card XX4321 at ACME STORE on 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50,
+            "currency": "USD",
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-046-cents-only",
+      "header": "TDWTRB-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "USD .50 spent on credit card XX4321 at ACME STORE on 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50,
+            "currency": "USD",
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-047-cents-reversed",
+      "header": "TM-NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Transaction of EUR .50 on credit card XX4321 has been reversed.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50,
+            "currency": "EUR",
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-048-cents-reversed",
+      "header": "AD-TDW-TRB-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Transaction of EUR .50 on credit card XX4321 has been reversed.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50,
+            "currency": "EUR",
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-049-book-line-in",
+      "header": "AD-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 TT Payment to 011-xxx***-778 USD 500.00+ Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "currency": "USD",
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-050-book-line-in",
+      "header": "BX-TDW-TRB-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 TT Payment to 011-xxx***-778 USD 500.00+ Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "currency": "USD",
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-051-book-line-out",
+      "header": "VM-ZZTEST",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 Online Money Transfer from 011-xxx***-778 USD 50.00- Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "currency": "USD",
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-052-book-line-out",
+      "header": "JD-MRDNBK-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 Online Money Transfer from 011-xxx***-778 USD 50.00- Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "currency": "USD",
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-053-book-line-back",
+      "header": "TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 Reversal of Payment from 011-xxx***-778 USD 50.00+ Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "currency": "USD",
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-054-book-line-back",
+      "header": "TM-LKSHOR-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 Reversal of Payment from 011-xxx***-778 USD 50.00+ Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "refund",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "currency": "USD",
+            "account_suffix": "778",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-055-book-line-by-card",
+      "header": "AD-MRDNBK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 ATM Cash Withdrawal from 011-xxx***-778 USD 500.00- by Card Ending with 9087. Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "currency": "USD",
+            "card_last4": "9087",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-056-book-line-by-card",
+      "header": "VM-TDWTRB",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "From NWBK: 05NOV26 ATM Cash Withdrawal from 011-xxx***-778 USD 500.00- by Card Ending with 9087. Your available balance is USD 2,400.00",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "atm",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "currency": "USD",
+            "card_last4": "9087",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-057-card-payment-processed",
+      "header": "bx-nwbank-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Dear Customer, Your Payment of USD 500.00 for card XXXXXXXXXXXX4321 has been processed on 05/11/2026",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "currency": "USD",
+            "card_last4": "4321",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-058-card-payment-processed",
+      "header": "TM-TDW-TRB-X",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Dear Customer, Your Payment of USD 500.00 for card XXXXXXXXXXXX4321 has been processed on 05/11/2026",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "currency": "USD",
+            "card_last4": "4321",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
     }
   ]
 }

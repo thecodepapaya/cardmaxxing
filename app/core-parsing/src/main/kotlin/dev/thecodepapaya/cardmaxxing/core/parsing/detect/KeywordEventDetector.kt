@@ -61,7 +61,7 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
     private companion object {
         val NOT_EVENT = Detection(likelyEvent = false, type = null, score = 0.0f)
 
-        val INSTRUMENT_WORD = Regex("""\b(?:card|cards|cc|a/c|ac|acct|account|vpa|upi)\b""")
+        val INSTRUMENT_WORD = Regex("""\b(?:card|cards|cc|a/c|ac|acc|acct|account|vpa|upi)\b""")
 
         val RULES = listOf(
             Rule(EventType.LOUNGE_VOUCHER_ISSUED, false, """\blounge""", """voucher|\bpass\b|access code|\bcode\b"""),

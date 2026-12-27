@@ -431,10 +431,13 @@ class GenericFixturesTest {
 
     // ------------------------------------------------------------------------------------------ the four properties
 
-    /** Every digit-isolated run of digits (with `,` and `.` inside a number) in [text]. */
-    private fun numbers(text: String): List<String> = Regex("[0-9][0-9,.]*[0-9]|[0-9]").findAll(text)
-        .filter { FieldConversion.isDigitIsolated(text, it.range.first, it.range.last + 1) }
-        .map { it.value }.toList()
+    /** Every digit-isolated run of digits (with `,` and `.` inside a number) in [text], a bare `.50` as `0.50`. */
+    private fun numbers(text: String): List<String> {
+        val shown = text.replace(Regex(" (?=[.][0-9]{2}(?![0-9]))"), " 0")
+        return Regex("[0-9][0-9,.]*[0-9]|[0-9]").findAll(shown)
+            .filter { FieldConversion.isDigitIsolated(shown, it.range.first, it.range.last + 1) }
+            .map { it.value }.toList()
+    }
 
     @Test
     fun `property 1 - every amount and tail the pipeline stored is a literal, digit-isolated part of the message`() {
@@ -488,7 +491,7 @@ class GenericFixturesTest {
     @Test
     fun `property 3 - a negative never yields an event, in any mode and wherever its key is known`() {
         val negatives = cases.filter { it.group == "negatives" }
-        assertEquals(128, negatives.size)
+        assertEquals(138, negatives.size)
         val wrong = negatives.flatMap { c ->
             // "Not you? Call 90000 00001" refuses a sender nobody knows; a bank already known may write it.
             val standings = if (c.callsToAction()) listOf("none") else listOf("listed", "template", "learned", "none")
