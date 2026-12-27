@@ -30,6 +30,7 @@ import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.core.benefits.CardBenefits
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
+import dev.thecodepapaya.cardmaxxing.core.domain.EVENT_ORDER
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
@@ -372,7 +373,7 @@ object CardDetailPresenter {
         return uses
             .filter { it.instrumentId == e.instrumentId && CardBenefits.usedOn(benefits, it.benefitType, it.ruleSeries)?.series == e.ruleSeries }
             .filter { use -> use.occurredAt.indiaDate().let { day -> !day.isAfter(today) && periods.any { day in it.start..it.end } } }
-            .sortedByDescending { it.occurredAt }
+            .sortedWith(EVENT_ORDER.reversed())
             .map { UsedMark(it.id.value, "Used " + Format.date(it.occurredAt.indiaDate(), today)) }
     }
 
@@ -797,7 +798,7 @@ object CardDetailPresenter {
 
         val recent = events.asSequence()
             .filter { it.instrumentId == id && !it.occurredAt.indiaDate().isAfter(today) }
-            .sortedWith(compareByDescending<Event> { it.occurredAt }.thenByDescending { it.id.value })
+            .sortedWith(EVENT_ORDER.reversed())
             .mapNotNull { txnRow(it, names, today) }
             .take(20).toList()
 

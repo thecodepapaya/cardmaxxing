@@ -170,7 +170,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 - UPI spend comes through the same pipeline and templates.
 - The payment rail (card swipe, UPI) is modelled separately from the funding source (credit card, bank account). UPI on a RuPay credit card is credit card spend, often with different reward rules.
 - UPI events are deduplicated by UPI reference number. A copy on a hidden card is kept only when no visible card or account has one.
-- A payment reported by the bank and again by a shop or payment app is counted once (`CrossSenderDeduplicator`, P34).
+- A payment reported by the bank and again by a shop or payment app is counted once (`CrossSenderDeduplicator`, P34). A card payment told as "received" and later as "credited" is too (`CreditedPayments`, P92).
 - A payment in another currency keeps its amount and currency. Its rupees are the bank's (in the message, or posted within 10 days: `ForeignSettlement`), else what the user typed, else the phone's estimate: the day's rate plus the card's foreign currency fee, 3.5% when that is not known, and 18% GST on the fee. The estimate is made once, stored, counts in totals and spend gates, and is marked in the UI (D113, P78; phone-data-model.md 8.8). Rates come from one public table, fetched once a night by the server and downloaded whole by every phone, so no request names a payment.
 - Debit cards have no billing cycle, but they do carry spend-gated benefits such as lounge access.
 
@@ -178,7 +178,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 - Tracked locally for cards (available limit, outstanding) and bank accounts (available balance), for as many accounts as SMS reveals.
 - Sources: balance SMS, and the balance figure many transaction SMS carry, both read by templates.
-- The last balance seen in an SMS is the anchor; ledger events since then adjust it.
+- The last balance seen in an SMS is the anchor; ledger events since then adjust it. Of two events at one time, the one whose message arrived last is the newer (P92).
 - The app shows when the balance was last observed and whether the figure is observed or estimated.
 - A new balance SMS that disagrees with the running total quietly becomes the new anchor. The user is not alerted.
 

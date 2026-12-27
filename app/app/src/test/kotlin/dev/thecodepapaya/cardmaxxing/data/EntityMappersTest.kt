@@ -20,6 +20,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentStep
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -127,6 +129,15 @@ class EntityMappersTest {
         assertEquals("sms:other:0", e.duplicateOf)
         assertEquals(spend, e.toModel())
         assertEquals(EventType.SPEND, spend.eventTypeOrNull())
+    }
+
+    @Test
+    fun theArrivalAndTheStepOfAPaymentAreStored() {
+        val source = EventSource.Sms(rawId, ParserVersion(1, 2), t0.plusSeconds(60))
+        val paid = PaymentReceived(EventId("sms:${rawId.value}:0"), InstrumentId("inst-1"), t0, source, Paise(12_345), Rail.OTHER, null, step = PaymentStep.CREDITED)
+        assertEquals(paid, paid.toEntity().toModel())
+        val bare = paid.copy(source = source.copy(receivedAt = null), step = null)
+        assertEquals(bare, bare.toEntity().toModel())
     }
 
     @Test

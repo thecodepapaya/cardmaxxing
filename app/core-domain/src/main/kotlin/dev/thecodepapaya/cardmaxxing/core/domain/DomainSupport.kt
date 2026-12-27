@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
@@ -14,8 +15,11 @@ import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import kotlin.math.min
 
-/** Ledger order everywhere in this module: (occurredAt, id). Deterministic for equal instants. */
-internal val EVENT_ORDER: Comparator<Event> = compareBy<Event>({ it.occurredAt }, { it.id.value })
+/**
+ * Ledger order everywhere: when it happened, then when its message arrived, then the id (phone-data-model 8.2). The id is a
+ * hash and says nothing about time; it only makes the order total.
+ */
+val EVENT_ORDER: Comparator<Event> = compareBy({ it.occurredAt }, { (it.source as? EventSource.Sms)?.receivedAt }, { it.id.value })
 
 /** India date of an event. */
 internal val Event.date: LocalDate get() = occurredAt.indiaDate()

@@ -318,7 +318,7 @@ Events are a sealed hierarchy. The rail (how money moved) is a property of the e
 | Card bill paid | `PaymentReceived` | as the SMS says, else `OTHER` | `CREDIT_CARD` |
 | Salary or transfer in | `PaymentReceived` | `BANK_TRANSFER` or `UPI` | `BANK_ACCOUNT` |
 
-Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup`, `cross currency`, `forex` or `foreign currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. What an amount in another currency becomes is section 8.8: the event keeps its own currency in `foreign`, and `amount` holds rupees or zero. `voucher_code` is never copied out of the raw SMS.
+Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup`, `cross currency`, `forex` or `foreign currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. `occurredAt` is `txn_date` at `txn_time`, or at the end of that day (23:59:59) when no time is given, in India time, and never later than the message's arrival; without a date it is the arrival (P92). So a message that gives only today's date stands where it arrived, one that arrives a day late stands at the end of the day it names, and a misread date in the future cannot make a reading the newest for years. What an amount in another currency becomes is section 8.8: the event keeps its own currency in `foreign`, and `amount` holds rupees or zero. `voucher_code` is never copied out of the raw SMS.
 
 `Event.kt`:
 
@@ -483,6 +483,7 @@ enum class EventType {
     @SerialName("terms_change") TERMS_CHANGE,
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 sealed interface EventSource {
     @Serializable
@@ -490,6 +491,8 @@ sealed interface EventSource {
     data class Sms(
         @SerialName("raw_sms_id") val rawSmsId: RawSmsId,
         @SerialName("parser_version") val parserVersion: ParserVersion,
+        /** When the message arrived: orders events of one [Event.occurredAt] (8.2). Null only in hand-written fixtures. */
+        @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("received_at") val receivedAt: Instant? = null,
     ) : EventSource
 
     /** Entered by the user. Stored in manual_entries, never derived, so it survives a rebuild. */
@@ -509,7 +512,7 @@ sealed interface Event {
     /** The funding source or account the event is about. */
     val instrumentId: InstrumentId
 
-    /** When it happened, or when the SMS arrived if the text gives no time. */
+    /** When it happened, as far as the SMS says, and never later than it arrived (section 4). */
     val occurredAt: Instant
     val source: EventSource
 }
@@ -601,6 +604,13 @@ data class Refund(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
 ) : MoneyEvent
 
+/** Which of the two messages some banks send about one card payment this is, by its wording (8.2). Null: neither, or unclear. */
+@Serializable
+enum class PaymentStep {
+    @SerialName("received") RECEIVED,
+    @SerialName("credited") CREDITED,
+}
+
 /** A card bill payment received, or money credited to a bank account. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -614,6 +624,7 @@ data class PaymentReceived(
     val rail: Rail,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val step: PaymentStep? = null,
 ) : MoneyEvent
 
 @Serializable
@@ -1800,8 +1811,8 @@ interface InstrumentResolver {
 
 /**
  * FieldExtraction plus instrument to Events. Deterministic, so a rebuild gives the same ids:
- * EventId = "sms:<rawSmsId>:0". occurredAt = txn_date + txn_time in India time when both are present, txn_date at
- * 12:00 India time when only the date is, else receivedAt. Merchant key and category come from MerchantNormaliser.
+ * EventId = "sms:<rawSmsId>:0". occurredAt = txn_date + txn_time in India time, the end of txn_date
+ * when there is no time, and never later than receivedAt, which it is when there is no date. Merchant key and category come from MerchantNormaliser.
  * A lounge voucher's benefit type: "international" in the text -> INTERNATIONAL_AIRPORT_LOUNGE, else "rail" ->
  * RAILWAY_LOUNGE, else DOMESTIC_AIRPORT_LOUNGE (case-insensitive); count = voucher_count or 1.
  */
@@ -1910,7 +1921,7 @@ interface SpendAggregator {
 
 /**
  * D46, D47. Pure. Anchor = the latest reading of that kind for the instrument (BalanceUpdate.reading or a
- * balanceAfter on Spend, Refund, PaymentReceived), ordered by (occurredAt, id). Running total = anchor plus the
+ * balanceAfter on Spend, Refund, PaymentReceived), ordered by (occurredAt, the message's arrival, id). Running total = anchor plus the
  * deltas of later events on the same instrument. A later reading simply becomes the new anchor: disagreement is
  * never surfaced to the user.
  */
@@ -1939,7 +1950,7 @@ data class DedupResult(
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
  * (upiRef, event type, amount and foreign amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
- * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id). Events on archived (hidden)
+ * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, arrival, id). Events on archived (hidden)
  * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
  * so keeping the hidden copy would lose a payment that a visible account also reported.
  * Each removed event that carried balanceAfter is re-emitted as a BalanceUpdate with id "<removed id>#balance".
@@ -2074,8 +2085,9 @@ The app's parser code version (`ParserVersion.pipeline`) goes up by one whenever
 For each (instrument, kind):
 
 - **Readings:** `BalanceUpdate.reading`, and `balanceAfter` on `Spend`, `Refund` and `PaymentReceived`, plus the re-emitted readings in `DedupResult.readingsFromRemoved`.
-- **Anchor:** the reading of that kind with the greatest (`occurredAt`, `id`).
-- **Running total:** anchor amount plus the deltas of events on the same instrument that sort after the anchor event by (`occurredAt`, `id`). An event that carries a reading is the anchor itself, so its own delta is never applied on top of its reading.
+- **Order of events** (`EVENT_ORDER`, P92), here and wherever events are ordered or the newest one wins: `occurredAt`, then the message's arrival (`EventSource.Sms.receivedAt`), then `id`. The arrival is a copy of what the raw message holds, so a rebuild gives the same order. `id` is a hash: it only makes the order total and never says which is newer.
+- **Anchor:** the latest reading of that kind.
+- **Running total:** anchor amount plus the deltas of events on the same instrument that sort after the anchor event. An event that carries a reading is the anchor itself, so its own delta is never applied on top of its reading.
 
 | Event | `AVAILABLE_BALANCE` | `AVAILABLE_CREDIT_LIMIT` | `OUTSTANDING` |
 |---|---|---|---|
@@ -2091,6 +2103,13 @@ For each (instrument, kind):
 - A new reading that disagrees with the running total just becomes the anchor. Nothing is surfaced to the user (D47).
 - No floor at zero: an estimate can go negative if SMS were missed; the next reading corrects it.
 - A debit card SMS that states the account balance gives an `AVAILABLE_BALANCE` reading on the debit card instrument. The app does not guess which account a debit card is linked to.
+
+**One card payment told twice** (`CreditedPayments`, a step of `CountedEvents` after `CrossSenderDeduplicator`; P92). Some banks write "payment of … received" and, a day or two later, "payment of … credited to your card". Counted twice, the card shows too much available limit.
+
+- `PaymentReceived.step` is `RECEIVED` or `CREDITED` when the message speaks of a payment and has exactly one of the two words, and no "refund", "cashback" or "reversal"; else it is null, and the payment is never joined.
+- A `CREDITED` payment is the same as a `RECEIVED` one on the same `CREDIT_CARD` instrument, of the same rupee amount, that arrived before it and at most 4 days earlier (a weekend and a bank holiday). Each joins at most one other, the earliest first, so two equal payments told in two messages each stay two.
+- Two payments with the same word, or with none, always stay two: equal instalments are common, and leaving one out hides money the user paid. Bank accounts are left alone: there both words are used for separate credits.
+- The `RECEIVED` one is kept, because the money moved then; a reading on the other is re-emitted as in `UpiDeduplicator`.
 
 ### 8.3 BillingCycleEstimator rules
 

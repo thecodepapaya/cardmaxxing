@@ -381,8 +381,8 @@ interface InstrumentResolver {
 
 /**
  * FieldExtraction plus instrument to Events. Deterministic, so a rebuild gives the same ids:
- * EventId = "sms:<rawSmsId>:0". occurredAt = txn_date + txn_time in India time when both are present, txn_date at
- * 12:00 India time when only the date is, else receivedAt. Merchant key and category come from MerchantNormaliser.
+ * EventId = "sms:<rawSmsId>:0". occurredAt = txn_date + txn_time in India time, the end of txn_date
+ * when there is no time, and never later than receivedAt, which it is when there is no date. Merchant key and category come from MerchantNormaliser.
  * A lounge voucher's benefit type: "international" in the text -> INTERNATIONAL_AIRPORT_LOUNGE, else "rail" ->
  * RAILWAY_LOUNGE, else DOMESTIC_AIRPORT_LOUNGE (case-insensitive); count = voucher_count or 1.
  */
@@ -487,7 +487,7 @@ interface SpendAggregator {
 
 /**
  * D46, D47. Pure. Anchor = the latest reading of that kind for the instrument (BalanceUpdate.reading or a
- * balanceAfter on Spend, Refund, PaymentReceived), ordered by (occurredAt, id). Running total = anchor plus the
+ * balanceAfter on Spend, Refund, PaymentReceived), ordered by (occurredAt, the message's arrival, id). Running total = anchor plus the
  * deltas of later events on the same instrument. A later reading simply becomes the new anchor: disagreement is
  * never surfaced to the user.
  */
@@ -516,7 +516,7 @@ data class DedupResult(
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
  * (upiRef, event type, amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
- * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, id). Events on archived (hidden)
+ * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, arrival, id). Events on archived (hidden)
  * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
  * so keeping the hidden copy would lose a payment that a visible account also reported.
  * Each removed event that carried balanceAfter is re-emitted as a BalanceUpdate with id "<removed id>#balance".

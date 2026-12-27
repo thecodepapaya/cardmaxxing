@@ -16,7 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
  * D35, phone-data-model 8 (UpiDeduplicator). One UPI payment can produce several SMS (the bank, the card issuer, the
  * UPI app). Spend, Refund and PaymentReceived events sharing (upiRef, event type, amount) are one payment. The kept
  * event is the one on a CREDIT_CARD instrument if any (UPI on a RuPay credit card is card spend), else the earliest
- * by (occurredAt, id); a copy on an archived instrument is kept only when no other instrument has one. Balance readings on removed events are re-emitted as BalanceUpdate events with id
+ * by [EVENT_ORDER]; a copy on an archived instrument is kept only when no other instrument has one. Balance readings on removed events are re-emitted as BalanceUpdate events with id
  * "<removed id>#balance" so the balance tracker still sees them.
  */
 class DefaultUpiDeduplicator : UpiDeduplicator {

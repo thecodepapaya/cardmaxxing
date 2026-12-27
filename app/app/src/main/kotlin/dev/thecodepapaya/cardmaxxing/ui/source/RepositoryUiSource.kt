@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.ui.source
 
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
+import dev.thecodepapaya.cardmaxxing.core.domain.EVENT_ORDER
 import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
 import dev.thecodepapaya.cardmaxxing.core.domain.SameCard
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
@@ -167,7 +168,7 @@ class RepositoryUiSource(
         if (asking.isEmpty()) return@combine emptyMap()
         val byCard = events.groupBy { it.instrumentId }
         asking.mapNotNull { card ->
-            val readBy = byCard[card.id].orEmpty().sortedByDescending { it.occurredAt }
+            val readBy = byCard[card.id].orEmpty().sortedWith(EVENT_ORDER.reversed())
                 .mapNotNull { it.source as? EventSource.Sms }.associateTo(LinkedHashMap()) { it.rawSmsId to it.parserVersion }
             val keys = (listOfNotNull(card.discoveredFrom) + readBy.keys).distinct().take(EVIDENCE_MESSAGES).map { Triple(it, card.last4, readBy[it]) }
             val unread = keys.filterNot(said::containsKey).associateBy { it.first }

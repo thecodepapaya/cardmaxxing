@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
+import dev.thecodepapaya.cardmaxxing.core.domain.EVENT_ORDER
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
@@ -350,7 +351,7 @@ object SpendPresenter {
 
         fun categoryLabel(id: String?): String = Format.spendCategory(id, categories[id.orEmpty()])
 
-        val sorted = selected.sortedWith(compareByDescending<Event> { it.occurredAt }.thenByDescending { it.id.value })
+        val sorted = selected.sortedWith(EVENT_ORDER.reversed())
         val txns = sorted.take(MAX_TRANSACTIONS).map { e ->
             val merchant = (e as? Spend)?.merchantRaw ?: (e as? Refund)?.merchantRaw
             val merchantKey = (e as? Spend)?.merchantKey ?: (e as? Refund)?.merchantKey

@@ -15,8 +15,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -116,7 +119,24 @@ class BalanceTrackerTest {
     }
 
     @Test
-    fun `same instant orders by id`() {
+    fun `of one instant the message that arrived last wins, whatever the ids and the order of the list`() {
+        fun arrived(time: String) = EventSource.Sms(RawSmsId("0".repeat(64)), ParserVersion(1, 1), at("2026-12-02", time))
+        fun limit(r: Long) = BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, rupees(r))
+        val events = listOf(
+            spend(CARD, "2026-12-01", rupees(300), id = "c", balanceAfter = limit(9_700)).copy(source = arrived("08:00")),
+            spend(CARD, "2026-12-01", rupees(200), id = "a", balanceAfter = limit(9_500)).copy(source = arrived("08:05")),
+            // No reading of its own, and the last of all: it is applied on top of the newest reading.
+            spend(CARD, "2026-12-01", rupees(50), id = "b").copy(source = arrived("08:10")),
+        )
+        for (order in listOf(events, events.reversed(), events.shuffled(java.util.Random(3)))) {
+            val e = tracker.estimate(CARD, BalanceKind.AVAILABLE_CREDIT_LIMIT, order)!!
+            assertEquals(EventId("a"), e.anchor.sourceEventId)
+            assertEquals(rupees(9_450), e.amount)
+        }
+    }
+
+    @Test
+    fun `same instant and no arrival orders by id`() {
         val events = listOf(
             balance(BANK, "2026-12-01", BalanceKind.AVAILABLE_BALANCE, rupees(100), id = "b"),
             balance(BANK, "2026-12-01", BalanceKind.AVAILABLE_BALANCE, rupees(200), id = "a"),

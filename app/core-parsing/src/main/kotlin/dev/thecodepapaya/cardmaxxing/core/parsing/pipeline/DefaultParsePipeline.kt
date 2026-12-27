@@ -523,7 +523,7 @@ class DefaultParsePipeline(
             parserVersion = version,
             lastParsedAt = now,
         )
-        val events = eventFactory.build(parsed, extraction, instrument, version)
+        val events = eventFactory.build(parsed, extraction, instrument, version).map { PaymentSteps.marked(it, raw.body) }
         if (!store.saveParsed(parsed, events, at = now, readAs = raw)) {
             attempt { instrumentResolver.onRefused(instrument) }
             return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)

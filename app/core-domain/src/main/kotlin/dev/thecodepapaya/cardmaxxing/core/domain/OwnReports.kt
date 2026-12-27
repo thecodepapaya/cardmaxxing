@@ -103,8 +103,9 @@ object OwnReports {
 /**
  * The events that count, from all of them, in one place for what is stored (DerivedViewsRefresher) and what is shown
  * (RepositoryUiSource): [OwnReports] first, so a message that is nobody's report can never stand in for the bank's own;
- * then one UPI payment reported twice (D35); then one payment reported by two senders (P34); then one payment told in
- * another currency first and posted in rupees later (P62, [ForeignSettlement]).
+ * then one UPI payment reported twice (D35); then one payment reported by two senders (P34); then one card payment told
+ * as received and again as credited (P92, [CreditedPayments]); then one payment told in another currency first and posted in
+ * rupees later (P62, [ForeignSettlement]).
  */
 class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: CrossSenderDeduplicator? = null) {
     private val foreign = ForeignSettlement()
@@ -123,7 +124,8 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
         val onMoved = if (moved.isEmpty()) emptySet() else once.kept.filter { it.instrumentId in moved }.mapTo(HashSet()) { it.id }
         val copies: (EventId) -> EventOrigin? = if (onMoved.isEmpty()) originOf else { id -> originOf(id)?.let { if (id in onMoved) it.copy(listed = false) else it } }
         val cross = crossSender?.dedupe(once.kept, copies)?.let { then(once, it) } ?: once
-        return then(cross, foreign.settle(cross.kept, originOf))
+        val credited = then(cross, CreditedPayments.join(cross.kept, instruments, originOf))
+        return then(credited, foreign.settle(credited.kept, originOf))
     }
 
     private fun then(before: DedupResult, after: DedupResult) = DedupResult(

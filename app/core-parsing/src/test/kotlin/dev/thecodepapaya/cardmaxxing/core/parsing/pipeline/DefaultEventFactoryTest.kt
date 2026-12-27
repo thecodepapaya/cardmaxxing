@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
@@ -64,12 +65,24 @@ class DefaultEventFactoryTest {
         assertEquals(BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, Paise(2500000)), e.balanceAfter)
     }
 
+    private fun spentOn(date: LocalDate?, time: LocalTime? = null) =
+        factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1), txnDate = date, txnTime = time)), card, version).single()
+
     @Test
-    fun `date without time is noon India time, no date is receivedAt`() {
-        val noon = factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1), txnDate = LocalDate.of(2026, 12, 14))), card, version)
-        assertEquals(Instant.parse("2026-12-14T06:30:00Z"), noon.single().occurredAt)
-        val none = factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1))), card, version)
-        assertEquals(received, none.single().occurredAt)
+    fun `a date without a time is the end of that day, and nothing is later than the message`() {
+        // The message arrived on 15 December at noon, India time.
+        assertEquals(Instant.parse("2026-12-14T18:29:59Z"), spentOn(LocalDate.of(2026, 12, 14)).occurredAt)
+        assertEquals(received, spentOn(LocalDate.of(2026, 12, 15)).occurredAt)
+        assertEquals(received, spentOn(null).occurredAt)
+        assertEquals(received, spentOn(LocalDate.of(2051, 3, 14)).occurredAt)
+        assertEquals(received, spentOn(LocalDate.of(2026, 12, 15), LocalTime.of(12, 1)).occurredAt)
+        assertEquals(Instant.parse("2026-12-15T06:29:00Z"), spentOn(LocalDate.of(2026, 12, 15), LocalTime.of(11, 59)).occurredAt)
+    }
+
+    @Test
+    fun `an event carries the arrival of its message, and a rebuild gives the same event`() {
+        assertEquals(spentOn(LocalDate.of(2026, 12, 14)), spentOn(LocalDate.of(2026, 12, 14)))
+        assertEquals(EventSource.Sms(RawSmsId("abc"), version, received), spentOn(LocalDate.of(2026, 12, 14)).source)
     }
 
     @Test

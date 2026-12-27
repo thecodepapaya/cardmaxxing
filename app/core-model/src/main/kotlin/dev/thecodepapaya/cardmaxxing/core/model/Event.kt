@@ -160,6 +160,7 @@ enum class EventType {
     @SerialName("terms_change") TERMS_CHANGE,
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 sealed interface EventSource {
     @Serializable
@@ -167,6 +168,8 @@ sealed interface EventSource {
     data class Sms(
         @SerialName("raw_sms_id") val rawSmsId: RawSmsId,
         @SerialName("parser_version") val parserVersion: ParserVersion,
+        /** When the message arrived: orders events of one [Event.occurredAt] (8.2). Null only in hand-written fixtures. */
+        @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("received_at") val receivedAt: Instant? = null,
     ) : EventSource
 
     /** Entered by the user. Stored in manual_entries, never derived, so it survives a rebuild. */
@@ -186,7 +189,7 @@ sealed interface Event {
     /** The funding source or account the event is about. */
     val instrumentId: InstrumentId
 
-    /** When it happened, or when the SMS arrived if the text gives no time. */
+    /** When it happened, as far as the SMS says, and never later than it arrived (section 4). */
     val occurredAt: Instant
     val source: EventSource
 }
@@ -278,6 +281,13 @@ data class Refund(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
 ) : MoneyEvent
 
+/** Which of the two messages some banks send about one card payment this is, by its wording (8.2). Null: neither, or unclear. */
+@Serializable
+enum class PaymentStep {
+    @SerialName("received") RECEIVED,
+    @SerialName("credited") CREDITED,
+}
+
 /** A card bill payment received, or money credited to a bank account. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -291,6 +301,7 @@ data class PaymentReceived(
     val rail: Rail,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val step: PaymentStep? = null,
 ) : MoneyEvent
 
 @Serializable

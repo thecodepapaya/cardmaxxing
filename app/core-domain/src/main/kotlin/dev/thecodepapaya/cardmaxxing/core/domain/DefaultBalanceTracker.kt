@@ -15,7 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 
 /**
- * D46, D47, phone-data-model 8.2. The anchor is the latest reading of a kind on the instrument, by (occurredAt, id);
+ * D46, D47, phone-data-model 8.2. The anchor is the latest reading of a kind on the instrument, by [EVENT_ORDER];
  * the estimate is the anchor plus the deltas of later events on that instrument. A reading that disagrees with the
  * running total simply becomes the new anchor: nothing is reported, by design. No floor at zero.
  *

@@ -13,11 +13,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
@@ -65,6 +68,16 @@ class ForeignSettlementTest {
         assertEquals(RupeeSource.POSTED, one.foreign?.rupees)
         assertEquals("acme" to a.occurredAt, one.merchantKey to one.occurredAt)
         assertEquals(mapOf(a.id to p.id), out.duplicateOf)
+    }
+
+    @Test
+    fun `a posting stands where its alert stood among events of one time`() {
+        fun told(time: String) = EventSource.Sms(RawSmsId("0".repeat(64)), ParserVersion(1, 1), at("2026-12-05", time))
+        val a = alert(on = "2026-12-05").copy(source = told("12:01"))
+        val reading = balance(CARD, "2026-12-05", limit, rupees(40_000), id = "limit").copy(source = told("12:02")).arrived("2026-12-05", "12:02")
+        val p = spend(CARD, "2026-12-07", Paise(210455), merchantKey = null, foreign = stated).copy(source = told("23:00")).arrived("2026-12-07")
+        val now = DefaultBalanceTracker().estimate(CARD, limit, counted(a, reading, p).kept)!!
+        assertEquals(rupees(40_000) to 0, now.amount to now.eventsApplied, "the bank's figure already has the payment in it")
     }
 
     @Test

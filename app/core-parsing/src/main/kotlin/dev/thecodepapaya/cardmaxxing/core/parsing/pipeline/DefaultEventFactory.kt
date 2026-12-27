@@ -41,8 +41,8 @@ import java.time.ZonedDateTime
  * The phone's [EventFactory] (phone-data-model.md sections 4 and 8). Deterministic: one SMS gives at most one event,
  * with id `sms:<rawSmsId>:0`, so a rebuild reproduces the same ids.
  *
- * - occurredAt: txn_date + txn_time in India time when both are present, txn_date at 12:00 India time when only the
- *   date is, else the SMS's receivedAt.
+ * - occurredAt: txn_date + txn_time in India time, the end of txn_date when there is no time, and never later than the SMS's
+ *   receivedAt, which it is when there is no date.
  * - Merchant key and spend category come from [merchants] (core-merchant's categoriser in the app), so spend
  *   aggregation and benefit exclusions all see the same category.
  * - The currency of an amount is read from the message at that amount, for every parser ([StatedMoney.amount], 8.8): an event's
@@ -66,7 +66,7 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
         fun rupees(p: Paise?): Paise? = p?.takeIf { StatedMoney.inRupees(text, figures, it.value) }
         val balance = balanceReading(f)?.takeIf { rupees(it.amount) != null }
         val id = EventId("sms:${sms.id.value}:0")
-        val source = EventSource.Sms(sms.id, parserVersion)
+        val source = EventSource.Sms(sms.id, parserVersion, sms.receivedAt)
         val at = occurredAt(f, sms.receivedAt)
         val iid = instrument.id
         val rail = extraction.rail ?: Rail.OTHER
@@ -109,11 +109,11 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
     }
 
     companion object {
-        private val NOON: LocalTime = LocalTime.NOON
+        private val END_OF_DAY: LocalTime = LocalTime.of(23, 59, 59)
 
         fun occurredAt(f: ParsedFields, receivedAt: Instant): Instant {
             val date = f.txnDate ?: return receivedAt
-            return ZonedDateTime.of(date, f.txnTime ?: NOON, INDIA).toInstant()
+            return minOf(ZonedDateTime.of(date, f.txnTime ?: END_OF_DAY, INDIA).toInstant(), receivedAt)
         }
 
         /** available_balance, available_limit, total_outstanding: the first present, in that order. */

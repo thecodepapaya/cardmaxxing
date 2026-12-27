@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
@@ -177,20 +178,22 @@ class ForeignSettlement {
     private fun posted(posting: MoneyEvent, alert: MoneyEvent): Event {
         val foreign = alert.foreign!!.copy(rupees = RupeeSource.POSTED, estimate = null)
         val reading: BalanceReading? = alert.reading
+        // It takes the alert's place in the order of events, among others of the same time too.
+        val source = (posting.source as? EventSource.Sms)?.copy(receivedAt = (alert.source as? EventSource.Sms)?.receivedAt) ?: posting.source
         return when (posting) {
             is Spend -> posting.copy(
-                occurredAt = alert.occurredAt, foreign = foreign, international = true, balanceAfter = reading,
+                occurredAt = alert.occurredAt, source = source, foreign = foreign, international = true, balanceAfter = reading,
                 merchantRaw = posting.merchantRaw ?: (alert as? Spend)?.merchantRaw,
                 merchantKey = posting.merchantKey ?: (alert as? Spend)?.merchantKey,
                 category = posting.category ?: (alert as? Spend)?.category,
             )
             is Refund -> posting.copy(
-                occurredAt = alert.occurredAt, foreign = foreign, international = true, balanceAfter = reading,
+                occurredAt = alert.occurredAt, source = source, foreign = foreign, international = true, balanceAfter = reading,
                 merchantRaw = posting.merchantRaw ?: (alert as? Refund)?.merchantRaw,
                 merchantKey = posting.merchantKey ?: (alert as? Refund)?.merchantKey,
                 category = posting.category ?: (alert as? Refund)?.category,
             )
-            is PaymentReceived -> posting.copy(occurredAt = alert.occurredAt, foreign = foreign, balanceAfter = reading)
+            is PaymentReceived -> posting.copy(occurredAt = alert.occurredAt, source = source, foreign = foreign, balanceAfter = reading)
             else -> posting
         }
     }
