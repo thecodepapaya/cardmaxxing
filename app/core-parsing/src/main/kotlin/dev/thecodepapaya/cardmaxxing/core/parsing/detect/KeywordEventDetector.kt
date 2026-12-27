@@ -43,15 +43,19 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
         val negative = NegativeRules.check(t)
         if (negative == NegativeRules.Verdict.FAILED) return NOT_EVENT
         val notYet = negative == NegativeRules.Verdict.NOT_YET
+        if (notYet && NegativeRules.isDebitToCome(t)) return NOT_EVENT
         for (rule in RULES) {
             if (rule.needsMoney && (!hasMoney || notYet)) continue
-            if (rule.all.all { it.containsMatchIn(t) }) return Detection(likelyEvent = true, type = rule.type, score = 1.0f)
+            if (rule.matches(t)) return Detection(likelyEvent = true, type = rule.type, score = 1.0f)
         }
         return NOT_EVENT
     }
 
-    private class Rule(val type: EventType, val needsMoney: Boolean, vararg patterns: String) {
-        val all: List<Regex> = patterns.map { Regex(it) }
+    /** [named]: a payment this way that only a noun tells matches too ([Lexicon.namesPayment]). */
+    private class Rule(val type: EventType, val needsMoney: Boolean, vararg patterns: String, private val named: Lexicon.Direction? = null) {
+        private val all: List<Regex> = patterns.map { Regex(it) }
+
+        fun matches(t: String): Boolean = all.all { it.containsMatchIn(t) } || (named != null && Lexicon.namesPayment(t, named))
     }
 
     private companion object {
@@ -76,14 +80,15 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
                 EventType.FEE_CHARGED, true, """\b(?:fee|fees|charges?|penalty|interest|gst|surcharge)\b""",
                 """charged|levied|debited|applied|billed|imposed""",
             ),
-            Rule(EventType.REFUND, true, """\brefund|\brevers(?:ed|al)\b"""),
+            Rule(EventType.REFUND, true, """\brefund|\brevers(?:ed|al)\b|\bcredited back\b"""),
             Rule(EventType.DUE_REMINDER, false, """due (?:on|by|before|date)|is due|payment due|\breminder\b|overdue|pay (?:by|before)|payable (?:on|by|before)|last date"""),
             Rule(
                 EventType.SPEND, true,
                 """\bspent\b|\bdebited\b|\bwithdrawn\b|\bwithdrawal\b|\bwdl\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btransaction of\b|""" +
                     """\b(?:used|swiped) (?:for|at)\b|\bthank(?:s| you) for using\b|\bcharged\b|\bdebit of\b|\bdr\b""",
+                named = Lexicon.Direction.OUT,
             ),
-            Rule(EventType.PAYMENT_RECEIVED, true, """\bcredited\b|\breceived\b|\bdeposited\b|\bcredit of\b|\bcr\b"""),
+            Rule(EventType.PAYMENT_RECEIVED, true, """\bcredited\b|\breceived\b|\bdeposited\b|\bcredit of\b|\bcr\b""", named = Lexicon.Direction.IN),
             Rule(
                 EventType.BALANCE_UPDATE, true,
                 """(?:avl|avbl|available|closing|current|ledger)\.? (?:bal|balance|limit|lmt|credit limit)\b|""" +

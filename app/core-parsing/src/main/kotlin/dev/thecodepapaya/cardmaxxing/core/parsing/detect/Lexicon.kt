@@ -47,13 +47,14 @@ object Lexicon {
     private const val NUM = """[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?(?![0-9])"""
     private const val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
 
-    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?($NUM)""")
+    // "INR Dr. 500" on a bill is 500 owed. "INR Cr. 500" is money the bank owes the user, so it is no figure here.
+    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?($NUM)""")
     private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:inr|rs)(?![a-z])|₹)(?! ?[0-9])""")
     private val CODES = ForeignCurrency.CODE_PATTERN
     private val FOREIGN_BEFORE = Regex("""(${ForeignCurrency.BEFORE_PATTERN}) ?(${ForeignCurrency.NUMBER_PATTERN})""")
     private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN(${ForeignCurrency.NUMBER_PATTERN}) ?\(?(${ForeignCurrency.AFTER_PATTERN})(?! ?[0-9])""")
     private val LOOSE_MONEY = Regex(
-        """(?:\brs[.:]?|\binr[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b|(?:$CODES)\b|[$€£¥])""",
+        """(?:\brs[.:]?|\binr[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?(?:[dc]r\.? ?)?[0-9]|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b|(?:$CODES)\b|[$€£¥])""",
     )
 
     /**
@@ -136,12 +137,13 @@ object Lexicon {
 
     private val VERBS = listOf(
         Triple(Regex("""\b(?:spent|debited|paid|sent|withdrawn|purchase|txn of|transaction of|charged)\b"""), Direction.OUT, true),
-        Triple(Regex("""\b(?:credited|received|deposited)\b"""), Direction.IN, true),
-        Triple(Regex("""\b(?:refunded|reversed)\b"""), Direction.REFUND, true),
+        Triple(Regex("""\b(?:credited(?! back\b)|received|deposited)\b"""), Direction.IN, true),
+        Triple(Regex("""\b(?:refunded|reversed|credited back)\b"""), Direction.REFUND, true),
         Triple(Regex("""\b(?:refund|reversal)\b"""), Direction.REFUND, false),
     )
 
     private val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]|(?:$CODES)[.:]? ?[0-9]|[a-z.]{0,4}[$€£¥]))"""
+    private val MARKED_FIGURE = """(?=(?:(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?[0-9]|(?:$CODES)[.:]? ?[0-9]|[$€£¥] ?[0-9])"""
     private val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹|\b(?:$CODES) ?[0-9]|[$€£¥]|[0-9] ?(?:$CODES)\b))"""
 
     /** The card or account was used: "has been used for Rs 500", "was used at … for Rs 500". Not "can be used". */
@@ -160,11 +162,32 @@ object Lexicon {
     private val DEBIT_OF = Regex("""\b(?:auto[- ]?)?debit of $FIGURE_NEXT""")
     private val SUCCEEDED = Regex("""\b(?:(?:was|is|has been|been) )(?:successful|completed|done|processed|successfully [a-z]+)\b""")
 
+    /**
+     * "Txn Rs 500 on Card XX4321": the noun, its figure, and the card or account it was made on. Not one that is asked for or
+     * talked about ("approve txn Rs 500 on …", "OTP for txn Rs 500 on …", "max txn Rs 500 on …").
+     */
+    private const val ASKED = """approve|authori[sz]e|confirm|complete|attempt|allow|decline|for|to|if|per|every|any|each|max\.?|maximum|min\.?|minimum|suspicious"""
+    private val TXN_FIGURE = """(?<!\b(?:$ASKED) )(?<!\b(?:$ASKED) (?:the|your|this|a) )\b(?:txn|transaction):? $MARKED_FIGURE"""
+    private val TXN_NAMED = Regex(TXN_FIGURE)
+    private val TXN = Regex(
+        TXN_FIGURE + """(?=[^!?]{0,40}?(?<![a-z0-9])(?:on|using|via|from|with|through) (?:[a-z&.'’\-]+ ){0,8}?(?:cards?|cc|a/c|ac|acct|account)(?![a-z0-9]))""",
+    )
+
+    /** "Your A/c XX1234 has a debit by NACH of Rs 500", "has credit for … of Rs 500": the entry named as a noun. */
+    private val ENTRY = Regex("""\bhas (?:an? )?(debit|credit)(?= (?:(?:by|for|from|to)\b[^!?]{0,80}? )?of $MARKED_FIGURE)""")
+
+    /** Beside a payment told by a noun alone: it is to come, was only tried, is held, or came back. */
+    private val NOT_MADE = Regex(
+        """\b(?:due|reminder|upcoming|pending|scheduled|awaiting|under process|in process|being processed|initiated|on hold|blocked|approval|under review|disputed|""" +
+            """attempted|did you|denied|timed out|could not|not (?:permitted|allowed|approved|authori[sz]ed)|returned|bounced|dishonou?red|unpaid|pre-?auth[a-z]*)\b""",
+    )
+
     /** Every transaction word, in text order. */
     fun verbs(folded: String): List<Verb> =
         (
             VERBS.flatMap { (re, direction, completed) -> re.findAll(folded).map { Verb(it.range, direction, completed) } } +
-                spentByForm(folded).map { Verb(it, Direction.OUT, true) }
+                spentByForm(folded).map { Verb(it, Direction.OUT, true) } +
+                entries(folded)
             ).sortedBy { it.range.first }
 
     /** Payments told without a verb of [VERBS]: the passive, the thanking and the noun forms. */
@@ -175,10 +198,30 @@ object Lexicon {
             if (CARD_WORD.containsMatchIn(before) || ACCOUNT_WORD.containsMatchIn(before)) out += m.range
         }
         THANKED.findAll(t).mapTo(out) { it.range }
+        for (m in TXN.findAll(t)) if (isMade(t, m)) out += m.range
         for (m in WITHDRAWAL.findAll(t)) if (!NOT_A_WITHDRAWAL.containsMatchIn(sentenceAround(t, m.range.first))) out += m.range
         for (m in DEBIT_OF.findAll(t)) if (SUCCEEDED.containsMatchIn(sentenceAround(t, m.range.first))) out += m.range
         return out
     }
+
+    private fun entries(t: String): List<Verb> =
+        ENTRY.findAll(t).filter { isMade(t, it) }
+            .map { Verb(it.range, if (it.groupValues[1] == "debit") Direction.OUT else Direction.IN, true) }.toList()
+
+    /** A footer that runs on from the payment ("…, if disputed call …") says nothing about it. */
+    private fun isMade(t: String, m: MatchResult): Boolean {
+        val sentence = sentenceAt(sentences(t), m.range.first) ?: t.indices
+        val footer = NegativeRules.FOOTER.find(t, m.range.last + 1)?.range?.first ?: t.length
+        return !NOT_MADE.containsMatchIn(t.substring(sentence.first, minOf(footer, sentence.last + 1)))
+    }
+
+    /**
+     * For the detector: a payment out, or in, that only a noun tells ("txn Rs 500", "has a debit by NACH of Rs 500"). Wider than
+     * [verbs] in one way: "txn Rs 500" with no card or account near it is kept for review.
+     */
+    fun namesPayment(folded: String, direction: Direction): Boolean =
+        entries(folded).any { it.direction == direction } ||
+            (direction == Direction.OUT && TXN_NAMED.findAll(folded).any { isMade(folded, it) })
 
     private fun sentenceAround(t: String, at: Int): String = sentenceAt(sentences(t), at)?.let { t.substring(it) } ?: t
 
@@ -186,7 +229,7 @@ object Lexicon {
 
     /** True when the text has a completed-transaction verb (8.5 item 2). */
     fun hasCompletedVerb(folded: String): Boolean =
-        VERBS.any { (re, _, completed) -> completed && re.containsMatchIn(folded) } || spentByForm(folded).isNotEmpty()
+        VERBS.any { (re, _, completed) -> completed && re.containsMatchIn(folded) } || spentByForm(folded).isNotEmpty() || entries(folded).isNotEmpty()
 
     // ------------------------------------------------------------------------------------------------ instruments
 
@@ -273,7 +316,7 @@ object Lexicon {
         AVAILABLE,
         OUTSTANDING,
 
-        /** "total due", "amount due", "total amount due". */
+        /** "total due", "amount due", "total amount due"; "total amt" with the minimum beside it. */
         TOTAL_DUE,
 
         /** "min", "minimum", "min due", "minimum amount due". */
@@ -286,8 +329,8 @@ object Lexicon {
     private const val AVL = """(?:avlbl|avl|avbl|available|avail)\.?"""
     private val AVAILABLE_WORD = Regex("""\b$AVL""")
     private val LABELS = listOf(
-        Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: (?:due|payable))?"""),
-        Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due|(?:amt\b\.?|amount) due)\b"""),
+        Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: ?(?:due|payable))?"""),
+        Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due|(?:amt\b\.?|amount) due)\b|\btotal (?:amt|amount)\b(?=[^!?]{0,40}\bmin(?:imum)?\b)"""),
         Label.OUTSTANDING to Regex("""\b(?:total )?outstanding\b"""),
         Label.LIMIT to Regex("""\b(?:$AVL ?)?(?:(?:credit|cr\.?) )?(?:limit|lmt)\b"""),
         Label.BALANCE to Regex("""\b(?:(?:$AVL|closing|current|ledger|clear|total) ?)?(?:bal|balance)\b"""),

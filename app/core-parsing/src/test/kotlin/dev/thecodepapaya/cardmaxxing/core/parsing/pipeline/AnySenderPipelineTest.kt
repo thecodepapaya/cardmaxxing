@@ -518,7 +518,7 @@ class AnySenderPipelineTest {
 
     @Test
     fun `the parser code version went up with the rules for greetings and dispute lines`() {
-        assertEquals(8, DefaultParsePipeline.PIPELINE_VERSION)
+        assertEquals(9, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test

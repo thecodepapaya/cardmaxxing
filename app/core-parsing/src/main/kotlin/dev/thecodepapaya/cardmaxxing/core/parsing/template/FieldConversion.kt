@@ -234,5 +234,5 @@ object FieldConversion {
         "dd-MMM-yyyy", "dd-MMM-yy", "dd MMM yyyy", "dd MMM yy", "ddMMMyyyy", "ddMMMyy", "dd MMM", "dd-MMM", "d MMM yyyy", "d MMM",
         "dd MMMM yyyy", "MMM dd, yyyy", "dd-MON-yy", "dd-MON-yyyy", "dd/MM", "dd-MM",
     )
-    val COMMON_TIME_FORMATS: List<String> = listOf("HH:mm:ss", "HH:mm", "hh:mm a", "hh:mm:ss a", "h:mm a", "hh:mma", "h:mma")
+    val COMMON_TIME_FORMATS: List<String> = listOf("HH:mm:ss", "HH:mm", "hh:mm a", "hh:mm:ss a", "HH.mm.ss", "h:mm a", "hh:mma", "h:mma")
 }

@@ -638,7 +638,6 @@ UNANSWERABLE = (
     ("sent-to-the-reader", "TEST USER sent you Rs.500 from A/c XX9087 to A/c XX5566. Avl Bal Rs.2,400", True),
     ("own-transfer-arrived", "Dear Customer, your NEFT transaction with reference number 600112345678 for INR 50.00 has been credited to the TDWT A/c XXXXXXXXXX9087 of TEST USER on 05-11-2026.", True),
     ("two-directions", "Rs.125 debited from A/c XX5566 and credited to TEST USER.", True),
-    ("credit-card-with-account-balance", "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.", True),
     ("foreign-figure-unclear", "EUR 1.234 spent on credit card XX4321 at ACME STORE.", True),  # 1.234 or 1234
     ("foreign-and-rupee-amounts", "USD 50 and Rs.125 spent on credit card XX4321 at ACME STORE.", True),
     ("no-tail-card", "Rs.500 spent on your credit card at ACME STORE.", False),
@@ -665,6 +664,9 @@ FOOTED = (
     ("bare-card-limit", "Rs.50 spent on card XX4321 at ACME STORE. Avl limit Rs.2,400.",
      (structural("spend", "card", "credit_card", {"amount": 5000, "card_last4": "4321", "merchant": "ACME STORE", "available_limit": 240000}),
       {"amount": "50", "card_last4": "4321", "available_limit": "2,400"})),
+    # "Credit card" names the card; what the bank calls a balance beside it is not read.
+    ("credit-card-with-balance", "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.", _spend("50")),
+    ("statement-due-on", "Rs.50 spent on credit card XX4321 at ACME STORE. Your November statement payment due date is 28/01/2027. 0% instalments up to 12 months.", _spend("50")),
     ("bare-card-atm", "Rs.500 withdrawn from ATM using card XX4321.", _spend("500", merchant=None, funding="bank_account", rail="atm")),
 )  # fmt: skip
 
@@ -763,6 +765,10 @@ OTHER_CURRENCIES = (
     ("rupees-first", f"INR 2,104.55 (USD 25.00) spent on credit card XX4321 at {SHOP}.", _card(amount="2,104.55", merchant=SHOP)),
     ("rupees-beside", f"USD 25.00 (INR 2,104.55) spent on credit card XX4321 at {SHOP}.", _card(amount="2,104.55", merchant=SHOP)),
     ("converted-to", f"Txn of GBP 9.99 on credit card XX4321 at {SHOP} converted to INR 1,065.20.", _card(amount="1,065.20", merchant=SHOP)),
+    ("cc-purchase-stacked", "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Avl Bal AED 2400.00 November statement due on 28/11/2026",
+     _abroad(amount="25.00", currency="USD", date=D, time="09:05:00")),
+    ("cc-purchase-offer", "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Available Balance AED 2400.00 0% instalments up to 12 months, NO fees on international purchases.",
+     _abroad(amount="25.00", currency="USD", date=D, time="09:05:00")),
     ("rupees-international", f"Rs.2,104.55 spent on credit card XX4321 at {SHOP}. Intl txn.", _card(amount="2,104.55", merchant=SHOP)),
 )  # fmt: skip
 
@@ -900,6 +906,22 @@ ALERTS = (
     ("cc-offer-link", f"Rs.500 spent on Credit Card XX4321 at {SHOP}. Get a loan of up to Rs.7,00,000 instantly. Click https://example.com/l", _card(amount="500", merchant=SHOP)),
     ("ac-credited-instantly", "Rs.500 credited to your A/c XX5566 instantly via IMPS from TEST USER on 05-Nov-26",
      _acc("payment_received", "bank_transfer", acct="5566", amount="500", date=D, merchant="TEST USER")),
+    # A payment told by a noun and its figure, an entry, "@" for "at", and what became of a payment (P91).
+    ("cc-txn-figure", f"Txn Rs.500.00 On Northwind Bank Card XX4321 At merchant01@ybl by UPI 600112345678 On 05-11 Not You? {TO_BLOCK}/SMS BLOCK CC 4321 to 9000000001",
+     _read("spend", "upi", "credit_card", card="4321", amount="500.00", vpa="merchant01@ybl", ref="600112345678")),
+    ("cc-spent-at-sign", f"INR500.00 spent @ {SHOP} on Tidewater Bank Credit Card XX4321 05-11-2026 09:05:07 AM. Avl Lmt: https://example.com/l Not u?{TO_BLOCK}",
+     _card(amount="500.00", date=D, time="09:05:07", merchant=SHOP)),
+    ("cc-credited-back", "Alert! INR 50.00 spent on Lakeshore Bank Credit Card XX4321 is credited back to your Card. Available credit limit is INR 2,400.00.",
+     _card("refund", amount="50.00", available_limit="2,400.00")),
+    ("cc-refund-adjusted", f"Alert! INR 50.00 credited to Lakeshore Bank Credit Card XX4321 from {SHOP} on 05-11-2026. Refund adjusted against total Outstanding.",
+     _card("refund", amount="50.00", date=D)),
+    ("cc-refund-revised-due", f"{SHOP} refund of Rs 500 credited to Meridian Bank Credit Card XX4321 on 05-NOV-26. Revised total due Rs 2,400, minimum due Rs 125",
+     _card("refund", amount="500", date=D)),
+    ("ac-has-a-debit", "Dear Customer, Your A/C XXXXX5566 has a debit by NACH of Rs 500.00 on 05/11/26. Avl Bal Rs 2,400.00.", _acc(acct="5566", amount="500.00", date=D, available_balance="2,400.00")),
+    ("ac-has-a-credit", "Dear Customer, Your A/C XXXXX5566 has a credit by NACH- ACME DIV 24 25 of Rs 50.00 on 05/11/26. Avl Bal Rs 2,400.00.",
+     _acc("payment_received", acct="5566", amount="50.00", date=D, available_balance="2,400.00")),
+    ("neft-dotted-time", "Northwind: A/c XX5566 is credited with INR 2,400.00+ on 05NOV26 at 09.05.07 with UTR 600112345678 as NEFT. Your Avl Bal is INR 7,00,000.00 .",
+     _acc("payment_received", "bank_transfer", acct="5566", amount="2,400.00", date=D, time="09:05:07", ref="600112345678", available_balance="7,00,000.00")),
 )  # fmt: skip
 
 
@@ -928,7 +950,7 @@ BILL_ALERTS = (
      _bill("due_reminder", total_due="2,400.00", minimum_due="125.00", due_date=DUE)),
     ("limit-on-card", "Dear Customer, your available credit limit on Credit Card XX4321 is Rs.2,400.", _bill("balance_update", available_limit="2,400")),
     ("limit-colon", "Available limit on Credit Card XX4321: Rs.2,400", _bill("balance_update", available_limit="2,400")),
-    ("balance-in", "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
+    ("balance-in", "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400", date=DUE)),
     ("balance-greeting", "Dear Customer, A/c XX5566 balance is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
     ("statement-stmt", "Stmt for Credit Card XX4321: Total due Rs.2,400. Min due Rs.125. Payment due date 05-Nov-26. Ignore if paid.",
      _bill("statement_generated", total_due="2,400", minimum_due="125", due_date=DUE)),
@@ -939,7 +961,11 @@ BILL_ALERTS = (
      _bill("due_reminder", total_due="2,400", minimum_due="125", due_date=DUE)),
     ("due-payable", "Total amount due of INR 2,400 on Credit Card XX4321 is payable by 05-Nov-26. Minimum amount due INR 125.00.",
      _bill("due_reminder", total_due="2,400", minimum_due="125.00", due_date=DUE)),
-    ("balance-as-on", "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400")),
+    ("balance-yesterday", "Available Bal in Northwind Bank A/c XX5566 as on yesterday:05-NOV-26 is INR 2,400.00. Cheques are subject to clearing.",
+     _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400.00", date=DUE)),
+    ("statement-dr", "Your statement for Northwind Bank Credit Card no. XX4321 is generated. Due on: 05-11-26 Total amt: INR Dr. 2,400.00 Min amt due: INR Dr. 125.00 Pay at example.com To view fees & charges: https://example.com/f",
+     _bill("statement_generated", total_due="2,400.00", minimum_due="125.00", due_date=DUE)),
+    ("balance-as-on", "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.", _read("balance_update", None, "bank_account", acct="5566", available_balance="2,400", date=DUE)),
 )  # fmt: skip
 
 # Not events for any sender (8.5): codes, payments that failed, payments that have not happened, offers.
@@ -953,6 +979,7 @@ NEGATIVES_EVERY_DIRECTORY = (
     ("mandate-created", "Mandate created for Rs.1,234.56 on credit card XX4321 towards ACME STORE."),
     ("pre-approved-offer", "You have a pre-approved loan of up to Rs.7,00,000.00 on credit card XX4321. Apply now."),
     ("offer-beside-money-event", "Pre-approved offer on credit card XX4321: Rs.125 cashback credited on your next purchase. Apply now."),
+    ("declined-txn-figure", "Txn Rs.500 on Northwind Bank Card XX4321 at ACME STORE declined."),
     ("offer-loan-link", "Get a loan of Rs.7,00,000 credited to your A/c XX5566 instantly. Click https://example.com/l"),
 )
 NEGATIVES_TWO_DIRECTORIES = (
@@ -976,6 +1003,10 @@ NEGATIVES_TWO_DIRECTORIES = (
     ("not-yet-will-be-processed", "Your payment of Rs.50 from A/c XX5566 will be processed on 05-11-26."),
     ("not-yet-will-be-auto-debited", "Rs.1,234.56 will be auto-debited from credit card XX4321 on 28-01-27."),
     ("not-yet-to-be-debited", "Rs.50 is to be debited from A/c XX5566 on 05-11-26."),
+    ("not-yet-instruction", "Payment of INR 500 towards Merchant ACME STORE to be debited from Northwind Bank Credit Card XX4321, as per Standing Instruction AB12, is due by 05/11/2026."),
+    ("not-yet-txn-figure", "Txn Rs.500 on Card XX4321 will be debited on 05-11-26."),
+    ("not-yet-credited-back", "Rs.500 spent on credit card XX4321 will be credited back to your card."),
+    ("failed-spent-at", "INR500 spent @ ACME STORE on Northwind Bank Credit Card XX4321 was declined."),
     ("not-yet-is-scheduled", "Payment of Rs.2,400 from A/c XX5566 to ACME STORE is scheduled."),
     ("not-yet-scheduled-for", "Payment of Rs.2,400 from A/c XX5566 scheduled for 28-01-27."),
     ("not-yet-mandate-registered", "UPI mandate of Rs.125 on A/c XX5566 registered."),

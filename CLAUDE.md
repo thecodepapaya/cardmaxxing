@@ -18,20 +18,20 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **Merchant category codes (D106, D107, D109):** extract keeps the codes a card's terms print and maps them to spend categories with `data/pack/mcc.json` (`scraper/extract/mcc.py`, no model), and a card can say what it earns nothing on (`not_earned`); the card's screen shows both. Without the table extract fails.
 
-**Last verified, 2026-12-25:**
+**Last verified, 2026-12-25 (app and SMS fixtures: 2026-12-27):**
 
-- App: 3,262 unit tests (0 failed, 1 skipped, it applies only to a `PRODUCTION` build), lint 0 errors and 13 warnings, 868 screenshots.
+- App: 3,310 unit tests (0 failed, 2 skipped: one applies only to a `PRODUCTION` build, `PrivateInboxTest` only with an SMS backup of your own), lint 0 errors and 13 warnings, 868 screenshots.
 - Server side: scraper 3,369 tests, end-to-end 65 of 65, contract checker 829 with a database (799 without), Compose smoke 126, deploy smoke 99.
-- Generic SMS fixture matrix: 1,061 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
+- Generic SMS fixture matrix: 1,101 cases (`python3 tools/sms-fixture-gen/gen.py --check`).
 
-**Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against a real inbox.
+**Not verified:** anything on a physical phone; the 12 instrumented emulator tests (not re-run since the UI rewrite); TalkBack and haptics; templates and the structural extractor against any real inbox but the owner's.
 
 **Waits on the owner:**
 
 - TLS from Cloudflare to the VM is plain HTTP ("Flexible"). It must be Full (strict) for this hostname (Q16); until then the review page's password crosses that leg unencrypted too.
 - The review page needs no hostname of its own (D103): with `REVIEW_PUBLIC_PATH=/review` in the VM's `deploy/.env` it is at https://cardmaxxing.thecodepapaya.dev/review/ (user `owner`, password in `deploy/secrets/review_password`). Confirm discovered banks and cards on `/discovered` and senders on `/senders` there; until then nothing new reaches "Add a card".
 - Back up the release key (`app/keystore/`, `app/key.properties`); GitHub secrets cannot be read back.
-- Confirm P34 to P48, P63, P66, P67, P77, P86 and P92 (built, not confirmed). P63's migration `0011` puts every discovered card confirmed so far back to waiting on `/discovered`: until they are confirmed again they are not in the snapshot.
+- Confirm P34 to P48, P63, P66, P67, P77, P86 and P88 to P93 (built, not confirmed). P63's migration `0011` puts every discovered card confirmed so far back to waiting on `/discovered`: until they are confirmed again they are not in the snapshot.
 - 18 of the 97 issuer-registry listing pages (9 banks) refuse the scraper. All 97 are active since seed `0314` (not deployed yet), but these give no card, and most go `blocked` and inactive after 6 failed nights (about 3 weeks), unless the ScrapingBee key is installed on the VM and `scraper fetch --retry-failed` run once (D110; deploy/README.md "ScrapingBee"; P46; list: [db/seeds/GAPS.md](db/seeds/GAPS.md#issuer-registry)).
 - Open questions and unconfirmed proposals: decisions.md.
 

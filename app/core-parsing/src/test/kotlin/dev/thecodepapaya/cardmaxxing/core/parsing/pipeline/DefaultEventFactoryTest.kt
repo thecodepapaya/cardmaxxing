@@ -86,6 +86,17 @@ class DefaultEventFactoryTest {
     }
 
     @Test
+    fun `no event is dated after its message, and a dated balance is the end of its day`() {
+        fun at(type: EventType, date: LocalDate) =
+            factory.build(sms(), ext(type, ParsedFields(amount = Paise(1), availableBalance = Paise(1), txnDate = date), rail = null), card, version).single().occurredAt
+        val today = received.atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate()
+        assertEquals(received, at(EventType.SPEND, LocalDate.of(2050, 1, 1)))
+        assertEquals(received, at(EventType.SPEND, today.plusDays(1)))
+        assertEquals(received, at(EventType.BALANCE_UPDATE, today))
+        assertEquals(today.minusDays(1).atTime(23, 59, 59).atOffset(java.time.ZoneOffset.ofHoursMinutes(5, 30)).toInstant(), at(EventType.BALANCE_UPDATE, today.minusDays(1)))
+    }
+
+    @Test
     fun `a claimed currency that the message does not have gives no event`() {
         assertTrue(factory.build(sms(), ext(EventType.SPEND, ParsedFields(amount = Paise(1000), currency = "USD")), card, version).isEmpty())
     }

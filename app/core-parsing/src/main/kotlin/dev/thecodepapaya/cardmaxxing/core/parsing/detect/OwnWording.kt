@@ -57,15 +57,15 @@ object OwnWording {
     }
 
     private fun cueOf(canonical: String, t: String, m: MatchResult): Cue {
-        val word = m.groupValues[1]
+        val word = m.groupValues[1].ifEmpty { m.groupValues[2] }
         val kind = when {
             word == "from" -> Kind.SOURCE
             word == "towards" || word == "for" -> Kind.REASON
-            word == "at" || word == "to" -> Kind.PLACE
+            word == "at" || word == "to" || word == "@" -> Kind.PLACE
             else -> Kind.TIME
         }
         // "AT" is of a message in capitals, "at" and "At" of one that writes names in its own way.
-        val written = if (kind == Kind.TIME) canonical != canonical.uppercase() else canonical[m.range.first + 1] == t[m.range.first + 1]
+        val written = if (kind == Kind.TIME || word == "@") canonical != canonical.uppercase() else canonical[m.range.first + 1] == t[m.range.first + 1]
         return Cue(kind, written)
     }
 
@@ -102,7 +102,7 @@ object OwnWording {
     }
 
     // "Due to insufficient funds" and "convert to EMI" lead to no party.
-    private val CUE = Regex("""(?<![a-z0-9])(?:(?<!\bdue )(?<!\bconvert )(?<!\bconverted )(at|to|from|towards|for)|[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?: ist)?) """)
+    private val CUE = Regex("""(?<![a-z0-9])(?:(?<!\bdue )(?<!\bconvert )(?<!\bconverted )(at|to|from|towards|for)|(?<= )(@)|[0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?: ist)?) """)
     private val TOKEN = Regex("""[^ ,;:()/]+""")
     private val INSTRUMENT = setOf("card", "cards", "cc", "a/c", "ac", "acct", "account", "accounts", "atm", "vpa")
     private val ENDS_NAME = Regex(

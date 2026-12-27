@@ -81,6 +81,7 @@ var (
 	genericLongRun  = regexp.MustCompile(`[0-9]{4,}`)
 	genericLetterRe = regexp.MustCompile(`[A-Z]`)
 	genericRunOn    = regexp.MustCompile(`[0-9]\.[A-Za-z]`)
+	genericLead     = regexp.MustCompile(`^[A-Za-z]+:`)
 )
 
 // The date and time formats the structural extractor tries (phone-data-model.md 8.6).
@@ -89,7 +90,7 @@ var (
 		"dd-MM-yy", "dd-MM-yyyy", "dd/MM/yy", "dd/MM/yyyy", "dd-MMM-yy", "dd-MMM-yyyy", "dd MMM yyyy", "dd MMM yy",
 		"ddMMMyy", "ddMMMyyyy", "yyyy-MM-dd", "dd.MM.yy", "dd.MM.yyyy", "dd MMM", "dd-MMM",
 	}
-	genericTimeFormats = []string{"HH:mm:ss", "HH:mm", "hh:mm a", "hh:mm:ss a"}
+	genericTimeFormats = []string{"HH:mm:ss", "HH:mm", "hh:mm a", "hh:mm:ss a", "HH.mm.ss"}
 )
 
 type genericTypeSpec struct {
@@ -551,7 +552,8 @@ func genericWindow(body, name string, want any, recv time.Time, formats []string
 			if at := genericRunOn.FindStringIndex(raw); at != nil {
 				raw = raw[:at[0]+1]
 			}
-			raw = strings.TrimRight(raw, ".,:;")
+			// "as on yesterday:04-NOV-26": the word's colon touches the date (8.6).
+			raw = strings.TrimRight(genericLead.ReplaceAllString(raw, ""), ".,:;")
 			for _, format := range formats {
 				if got, skip, err := Convert(name, TemplateField{Format: format}, raw, 0, len(raw), recv); err == nil && !skip && got == want {
 					return true

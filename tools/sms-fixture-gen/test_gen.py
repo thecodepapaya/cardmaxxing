@@ -25,13 +25,13 @@ FOREIGN = r"usd|eur|gbp|aed|sgd|jpy"
 MONEY = re.compile(rf"(?:\b(?:rs[.:]?|inr|{FOREIGN})|[₹$€£]) ?[0-9]|[0-9] ?(?:inr|rs|{FOREIGN})\b")
 VERB = re.compile(
     r"\b(?:spent|debited|credited|withdrawn|paid|sent|received|deposited|refunded|reversed|charged|purchase|"
-    r"txn of|transaction of|thank you for using|withdrawal of|(?<!can be )used (?:for|at)|(?:auto-)?debit of(?=.*\bwas successful))\b"
+    r"txn of|txn(?= rs)|transaction of|has a (?:debit|credit) by|thank you for using|withdrawal of|(?<!can be )used (?:for|at)|(?:auto-)?debit of(?=.*\bwas successful))\b"
 )
 # A mask is x, X, * or • (one or more) or two or more dots; "Rs.500" is not a masked tail.
 TAIL = re.compile(r"(?:[x*•]+|\.{2,}|\bending (?:with |in )?|[x*•]{2,} (?=[0-9]{4,6}\b))([0-9]+)(?![a-z0-9._-]*@)")
 # "a/c 011-223***-566": the mask in the middle, only right after the account word.
 MIDDLE_MASK = re.compile(r"\ba/c [0-9x*-]*[x*]-([0-9]{3,18})\b(?!-)")
-OUT = re.compile(r"\b(?:spent|debited|withdrawn|paid|sent|charged|purchase|txn of|transaction of|used (?:for|at)|thank you for using)\b")
+OUT = re.compile(r"\b(?:spent|debited|withdrawn|paid|sent|charged|purchase|txn of|txn(?= rs)|transaction of|used (?:for|at)|thank you for using)\b")
 INSTRUMENT_WORD = re.compile(r"\b(?:card|cc|a/c|ac|acct|account)\b")
 FAILED = re.compile(
     r"declined|failed|unsuccessful|not successful|not processed|could not be|couldn't be|unable to|was blocked|"
@@ -56,7 +56,7 @@ PROMO = re.compile(r"pre-?approved|apply now|click here|offer valid|exclusive of
 # The words the detector has always keyed on (KeywordEventDetector), reduced to "does some rule fire".
 EVENT_WORDS = re.compile(
     r"\bstatement\b|\bemis?\b|\bpoints?\b|\bfee\b|\brefund|\brevers(?:ed|al)\b|due (?:on|by|date)|is due|pay(?:able)? by|\bstmt\b|"
-    r"\breminder\b|\bspent\b|\bdebited\b|\bwithdrawn\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btransaction of\b|"
+    r"\breminder\b|\bspent\b|\bdebited\b|\bwithdrawn\b|\bsent\b|\bpaid\b|\bpurchase\b|\btxn of\b|\btxn rs|\bhas a (?:debit|credit) by\b|\btransaction of\b|"
     r"\bused (?:for|at)\b|\bthank you for using\b|\bwithdrawal\b|\bdebit of\b|"
     r"\bcharged\b|\bcredited\b|\breceived\b|(?:avl|available) (?:bal|balance|(?:credit )?limit)\b|\bbalance is\b|\boutstanding\b"
 )

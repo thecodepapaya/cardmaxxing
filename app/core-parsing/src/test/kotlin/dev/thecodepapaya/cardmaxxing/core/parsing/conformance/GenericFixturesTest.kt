@@ -487,7 +487,7 @@ class GenericFixturesTest {
     @Test
     fun `property 3 - a negative never yields an event, in any mode and wherever its key is known`() {
         val negatives = cases.filter { it.group == "negatives" }
-        assertEquals(116, negatives.size)
+        assertEquals(128, negatives.size)
         val wrong = negatives.flatMap { c ->
             // "Not you? Call 90000 00001" refuses a sender nobody knows; a bank already known may write it.
             val standings = if (c.callsToAction()) listOf("none") else listOf("listed", "template", "learned", "none")

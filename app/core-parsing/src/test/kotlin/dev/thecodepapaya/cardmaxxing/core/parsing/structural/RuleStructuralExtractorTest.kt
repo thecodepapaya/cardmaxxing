@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.structural
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldTypes
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
@@ -498,11 +499,261 @@ class RuleStructuralExtractorTest {
         assertNotNull(read("Credit card XX4321: Rs.50 spent on card XX4321."))
     }
 
+    // ------------------------------------------------------------------------------------- wordings of P91
+
+    /** The same messages again with the card's four digits unmasked, as listed banks write them (P90). */
+    private fun List<String>.orBare(): List<String> = (this + map { it.replace("Card XX4321", "Card 4321") }).distinct()
+
+    @Test
+    fun `the new wordings on a card with four bare digits, and never on the digits of an address`() {
+        val txn = answered("Txn Rs.500.00 On Northwind Bank Card 4321 At *9087@oksample by UPI 600112345678 On 05-11 Not You? Call 18000000002/SMS BLOCK CC 4321 to 9000000001")
+        assertEquals(EventType.SPEND to Rail.UPI, txn.eventType to txn.rail)
+        assertEquals(listOf("4321", "50000", "600112345678"), listOf(txn.value("card_last4"), txn.value("amount"), txn.value("upi_ref")))
+        assertNull(read("Txn Rs.500.00 At *9087@oksample by UPI 600112345678 from your Northwind Bank Card On 05-11"))
+        val shop = answered("INR500.00 spent @ ACME STORE on Tidewater Bank Credit Card 4321 05-11-2026 09:05:07 AM. Avl Lmt: https://example.com/l")
+        assertEquals(listOf("SPEND", "4321", "ACME STORE"), listOf(shop.eventType.name, shop.value("card_last4"), shop.value("merchant")))
+        val back = answered("Rs.500 for ACME STORE was credited back to your Card 4321.")
+        assertEquals(EventType.REFUND to "4321", back.eventType to back.value("card_last4"))
+        val line = answered("Credit Card Purchase Card 4321 USD 25.00 ACME STORE 05/11/26 09:05 Your November statement payment due date is 28/11/2026")
+        assertEquals(EventType.SPEND to "4321", line.eventType to line.value("card_last4"))
+    }
+
+    @Test
+    fun `an entry that names the other party's account is the user's own, or nothing`() {
+        for (text in listOf(
+            "Your A/c XX5566 has a debit by NACH of Rs 500.00 to beneficiary A/c XX9087. Avl Bal Rs 2,400.00.",
+            "A/c XX5566 has a debit by NACH of Rs 500.00 on 05/11/26 to A/c XX9087. Avl Bal Rs 2,400.00.",
+        )) answered(text).let { assertEquals(Triple(EventType.SPEND, "5566", "50000"), it.filed(), text) }
+        for (text in listOf(
+            "Your account has a debit by NACH of Rs 500.00 to beneficiary A/c XX9087. Avl Bal Rs 2,400.00.",
+            "Your account has a debit by NEFT of Rs 500.00 to A/c XX9087. Avl Bal Rs 2,400.00.",
+        )) assertNull(read(text), text)
+        // The noun in "your NEFT transaction INR 50" is no payment beside its "credited".
+        val sent = answered("Your NEFT transaction INR 50.00 from A/c XX5566 has been credited to the A/c XX9087 of TEST USER on 05-11-2026.")
+        assertEquals(Triple(EventType.SPEND, "5566", "5000"), sent.filed())
+        assertNull(read("Your NEFT transaction INR 50.00 has been credited to the A/c XX9087 of TEST USER on 05-11-2026."))
+    }
+
+    @Test
+    fun `an entry of an account without an ending is never filed on the ending it names`() {
+        for (text in listOf(
+            "Your account has a debit for Card 4321 of Rs 500. Avl Bal Rs 2,400.",
+            "Your account has a debit by NEFT for A/c XX9087 of Rs 500. Avl Bal Rs 2,400.",
+            "Your account has a debit by IMPS/XX9087 of Rs 500. Avl Bal Rs 2,400.",
+            "Your account has a credit for transfer to A/c XX9087 of Rs 500. Avl Bal Rs 2,400.",
+            "Txn Rs 500 on Northwind account to A/c XX9087. Avl Bal Rs 2,400.",
+            "Txn Rs 500 from your account towards Card 4321. Avl Bal Rs 2,400.",
+        )) assertNull(read(text), text)
+        assertEquals(Triple(EventType.SPEND, "5566", "50000"), answered("Your account has a debit of Rs 500 from A/c XX5566.").filed())
+        assertEquals("4321", answered("Txn Rs 500 on Card 4321 to A/c XX9087 by UPI.").value("card_last4"))
+    }
+
+    @Test
+    fun `a payment that came back is on the account it had left, or nowhere`() {
+        for (text in listOf(
+            "Rs 500 credited back to A/c XX5566 from A/c XX9087. Avl Bal Rs 2,400.",
+            "Rs 500 sent from A/c XX5566 to A/c XX9087 is credited back to your account. Avl Bal Rs 2,400.",
+            "Rs 500 debited from A/c XX5566 for NEFT to A/c XX9087 has been credited back. Avl Bal Rs 2,400.",
+            "Your NEFT of Rs 500 to A/c XX9087 has been credited back to your A/c XX5566. Avl Bal Rs 2,400.",
+            "Your A/c XX5566 has a credit for reversal of NEFT to A/c XX9087 of Rs 500. Avl Bal Rs 2,400.",
+        )) answered(text).let {
+            assertEquals(Triple(EventType.REFUND, "5566", "50000"), it.filed(), text)
+            assertEquals("240000", it.value("available_balance"), text)
+        }
+        for (text in listOf(
+            "Rs 500 credited back to your account from A/c XX9087. Avl Bal Rs 2,400.",
+            "Your NEFT txn Rs 500 to A/c XX9087 was reversed. Avl Bal Rs 2,400.",
+            "Your NEFT txn of Rs 500 to A/c XX9087 was credited back. Avl Bal Rs 2,400.",
+            "Rs 500 paid to A/c XX9087 has been refunded. Avl Bal Rs 2,400.",
+        )) assertNull(read(text), text)
+        assertEquals("4321", answered("Rs 500 reversed for your txn from Card XX4321.").value("card_last4"))
+        assertEquals("5566", answered("Rs 500 debited to A/c XX5566 has been reversed.").value("account_suffix"))
+        // "Your transaction" is what the refund is for, not a transfer that arrived.
+        assertEquals(EventType.REFUND, answered("Refund for your transaction Rs 500 at ACME STORE credited to Card 4321.").eventType)
+        for (text in listOf("Your transaction Rs 500 on Card 4321 is credited to merchant.", "Your transaction of Rs 500 is credited to merchant.")) assertNull(read(text), text)
+        assertEquals(EventType.REFUND, answered("Your txn Rs 500 on Card 4321 at ACME STORE has been credited back.").eventType)
+    }
+
+    @Test
+    fun `a footer that runs on from a transaction takes nothing from it, a reminder of one is none`() {
+        assertEquals(EventType.SPEND, answered("Txn Rs 500 on Card 4321 at ACME STORE on 05-11, if disputed call 18000000002.").eventType)
+        assertNull(read("Reminder: Txn Rs 500 for ACME PLUS via Card 4321 on 05-12-26 as per standing instruction."))
+    }
+
+    @Test
+    fun `a standing instruction that was carried out is left alone, its bank reports the spend as well`() {
+        val text = "We have successfully processed the payment of INR 500.00 for ACME PLUS, as per the Standing Instruction AB12, on 05/11/2026 for your Northwind Bank Credit Card 4321."
+        assertNull(read(text))
+        assertEquals(false, KeywordEventDetector().detect("NWBANK", text).likelyEvent)
+    }
+
+    @Test
+    fun `a transaction named with its figure is a payment only when it was made on a card or account`() {
+        for (text in listOf(
+            "Txn Rs.500 on Northwind Card XX4321 at ACME STORE.",
+            "Transaction: INR 500 using your credit card XX4321.",
+        )) assertEquals(EventType.SPEND to "50000", answered(text).let { it.eventType to it.value("amount") }, text)
+        assertEquals(EventType.REFUND, answered("Txn Rs.500 on Card XX4321 at ACME STORE reversed.").eventType)
+        for (text in listOf(
+            "Txn Rs.500 on Card XX4321 at ACME STORE declined.",
+            "Txn Rs.500 on Card XX4321 failed.",
+            "Txn Rs.500 on Card XX4321 will be debited on 06-11-26.",
+            "Txn Rs.500 on Card XX4321 is pending.",
+            "Approve txn Rs.500 on Card XX4321.",
+            "To authorise your txn Rs.500 on Card XX4321 open the app.",
+            "Txn limit Rs.500 on Card XX4321.",
+        ).orBare()) assertNull(read(text), text)
+    }
+
+    @Test
+    fun `an entry in the account is a payment, not one that is to come`() {
+        val debit = answered("Your A/C XXXXX5566 has a debit by NACH of Rs 500.00 on 05/11/26. Avl Bal Rs 2,400.00.")
+        assertEquals(listOf("SPEND", "50000", "240000"), listOf(debit.eventType.name, debit.value("amount"), debit.value("available_balance")))
+        assertEquals(EventType.PAYMENT_RECEIVED, answered("Your A/C XX5566 has credit for AB12 of Rs 50.00 on 05/11/26.").eventType)
+        assertEquals(EventType.REFUND, answered("Your A/C XX5566 has credit for UPI/REVERSAL/600112345678 of Rs 50.00 on 05/11/26.").eventType)
+        for (text in listOf(
+            "Your A/C XX5566 has a debit by NACH of Rs 500 due on 07/11/26.",
+            "Your A/C XX5566 has an upcoming debit by NACH of Rs 500 on 07/11/26.",
+            "Your A/C XX5566 has a debit by NACH of Rs 500 scheduled for 07/11/26.",
+            "Your A/C XX5566 has a debit by NACH of Rs 500 declined, insufficient funds.",
+            "Your A/C XX5566 has a credit limit of Rs 500.",
+        )) assertNull(read(text)?.takeIf { it.eventType != EventType.BALANCE_UPDATE }, text)
+    }
+
+    @Test
+    fun `a statement's due line under a payment takes nothing from it, a bill with figures is still two messages`() {
+        val x = answered("Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Avl Bal AED 2400.00 Your November statement payment due date is 28/11/2026 0% instalments up to 12 months, NO fees on purchases.")
+        assertEquals(listOf("SPEND", "CREDIT_CARD", "2500", "USD", "2026-11-05"), listOf(x.eventType.name, x.fundingSource.name, x.value("amount"), x.value("currency"), x.value("txn_date")))
+        assertNull(x.value("due_date"))
+        assertNull(read("Rs.500 spent on credit card XX4321 at ACME STORE. Your November statement due on 28/11/2026 total due Rs.2,400."))
+        assertEquals(EventType.SPEND, answered("Purchase Credit Card No XXXX4321 Rs.500 ACME STORE 05/11/26 09:05 Pay travel fees in 12 instalments at 0% interest with no fee.").eventType)
+        assertNull(read("Pay travel fees in 12 instalments at 0% interest with Credit Card XX4321."))
+        // Only a due date: a reminder, never a payment.
+        assertEquals(EventType.DUE_REMINDER, answered("Credit Card XX4321: your November statement payment due date is 28/11/2026.").eventType)
+        assertNull(read("Purchase of Rs.500 on credit card XX4321 declined. Your November statement due on 28/11/2026"))
+    }
+
+    @Test
+    fun `a balance as on yesterday has that day`() {
+        val x = answered("Available Bal in Northwind Bank A/c XX5566 as on yesterday:04-NOV-26 is INR 2,400.00. Cheques are subject to clearing.")
+        assertEquals(listOf("BALANCE_UPDATE", "240000", "2026-11-04"), listOf(x.eventType.name, x.value("available_balance"), x.value("txn_date")))
+        assertNull(answered("Avl bal in A/c XX5566 is Rs.2,400.").value("txn_date"))
+    }
+
+    @Test
+    fun `a dotted triple after at is a time`() {
+        val x = answered("A/c XX5566 is credited with INR 500.00+ on 05-11-26 at 12.10.27 by NEFT. Avl Bal is INR 2,400.00.")
+        assertEquals("2026-11-05" to "12:10:27", x.value("txn_date") to x.value("txn_time"))
+        val timeOnly = answered("A/c XX5566 is credited with INR 500.00+ on 05NOV at 12.10.27 by NEFT.")
+        assertNull(timeOnly.value("txn_date"))
+        assertEquals("2026-11-05", answered("Rs.500 spent on card XX4321 on 05.11.26.").value("txn_date"))
+    }
+
+    @Test
+    fun `a payment that is credited back is a refund`() {
+        val x = answered("Alert! USD 2.00 spent on Lakeshore Credit Card XX4321 is credited back to your Card. Available credit limit is INR 2,400.00.")
+        assertEquals(listOf("REFUND", "200", "USD", "240000"), listOf(x.eventType.name, x.value("amount"), x.value("currency"), x.value("available_limit")))
+        assertNull(read("Rs.500 spent on Credit Card XX4321 will be credited back to your card in 3 days."))
+        assertNull(read("Rs.500 spent on Credit Card XX4321, Rs.50 is credited back to your card."))
+        assertEquals(EventType.REFUND, answered("INR 50 credited to Credit Card XX4321 from ACME STORE on 05-11-26. Refund adjusted against total outstanding.").eventType)
+        assertEquals(EventType.PAYMENT_RECEIVED, answered("INR 50 credited to Credit Card XX4321 on 05-11-26. Refunds take 7 days.").eventType)
+        val revised = answered("ACME STORE refund of Rs 500 credited to Credit Card XX4321 on 05-NOV-26. Revised total due Rs 2,400, minimum due Rs 125")
+        assertEquals(EventType.REFUND to "50000", revised.eventType to revised.value("amount"))
+        assertNull(read("Payment of Rs 500 received on Credit Card XX4321. Total due Rs 2,400, minimum due Rs 125"))
+    }
+
+    @Test
+    fun `a bill whose figures say Dr is read, one that says Cr is not`() {
+        val x = answered("Your statement for Northwind Credit Card no. XX4321 is generated. Due on: 28-11-26 Total amt: INR Dr. 2,400.50 Min amt due: INR Dr. 125.00 Pay at example.com To view fees & charges: https://example.com/f")
+        assertEquals(
+            listOf("STATEMENT_GENERATED", "240050", "12500", "2026-11-28"),
+            listOf(x.eventType.name, x.value("total_due"), x.value("minimum_due"), x.value("due_date")),
+        )
+        assertNull(read("Your statement for Credit Card no. XX4321 is generated. Due on: 28-11-26 Total amt: INR Cr. 2,400.50 Min amt due: INR 0.00")?.value("total_due"))
+    }
+
+    @Test
+    fun `the shop after an at sign`() {
+        assertEquals("ACME STORE", answered("INR500 spent @ ACME STORE on Tidewater Credit Card XX4321 05-11-2026.").value("merchant"))
+        assertNull(read("INR500 spent @ ACME STORE on Tidewater Credit Card XX4321 was declined."))
+        assertEquals("FEE BAZAAR", answered("INR500 spent @ FEE BAZAAR on Tidewater Credit Card XX4321.").value("merchant"))
+    }
+
+    @Test
+    fun `a transaction or entry that was only tried, asked for, held or returned is no payment`() {
+        for (text in listOf(
+            "Txn Rs.500 on Card XX4321 not permitted.",
+            "Txn Rs.500 on Card XX4321 timed out.",
+            "Txn Rs.500 on Card XX4321 attempted. If not you call 18000000002.",
+            "Txn Rs.500 on Card XX4321 at ACME STORE is on hold.",
+            "Txn Rs.500 on Card XX4321 at ACME STORE requires your approval.",
+            "Txn Rs.500 on Card XX4321 initiated.",
+            "Suspicious txn Rs.500 on Card XX4321. Reply YES to approve.",
+            "Did you attempt a txn Rs.500 on Card XX4321? Reply YES or NO.",
+            "Enter PIN to complete txn Rs.500 on Card XX4321.",
+            "Max txn Rs.5000 on Card XX4321 per day.",
+            "Pre-auth txn Rs.500 on Credit Card XX4321 at ACME HOTEL.",
+            "Your A/c XX5566 has a debit by NACH of Rs 500 returned. Avl Bal Rs 100.",
+            "Your A/c XX5566 has a debit freeze of Rs 500.",
+        ).orBare()) {
+            assertNull(read(text), text)
+            assertTrue(KeywordEventDetector().detect("NWBANK", text).type != EventType.SPEND, text)
+        }
+        assertEquals("MAX STORE", answered("Txn Rs.500 at MAX STORE on Card XX4321.").value("merchant"))
+    }
+
+    @Test
+    fun `a line below a payment is set aside only when it is a line of its own and the payment was made`() {
+        for (text in listOf(
+            "Purchase of Rs.5000 on Credit Card XX4321 is eligible for 0% instalments.",
+            "Purchase of Rs.5000 on Credit Card XX4321 converted into 0% EMI for 12 months.",
+            "Rs.5000 purchase on Credit Card XX4321 at ACME STORE can be paid in 0% instalments.",
+            "Rs.2,400 to be paid on Credit Card XX4321 November statement due on 28/11/2026",
+            "Rs.2,400 not yet paid on Credit Card XX4321 your November statement due on 28/11/2026",
+            "Paid Rs.500? Credit Card XX4321 November statement due on 28/11/2026",
+        ).orBare()) assertNull(read(text), text)
+    }
+
+    @Test
+    fun `a promise of money back is no refund`() {
+        for (text in listOf(
+            "Rs.500 debited from A/c XX5566 for UPI txn. If failed, amount is credited back in 3 days.",
+            "Rs.500 shall get credited back to Credit Card XX4321 within 7 days.",
+        ).orBare()) assertNull(read(text), text)
+        assertEquals(EventType.PAYMENT_RECEIVED, answered("Rs.500 credited to A/c XX5566. Refund processed in 7 days if not delivered.").eventType)
+    }
+
+    @Test
+    fun `a balance beside a credit card that was paid is an account's, and unclear`() {
+        for (text in listOf(
+            "Rs.500 debited via NEFT towards credit card XX1234. Avl Bal Rs.2,400.",
+            "Rs.500 withdrawn using card XX5678 for credit card bill. Avl Bal Rs.2,400.",
+            "Rs.500 spent on card XX5678 at ACME STORE. Avl Bal Rs.2,400. Apply for a credit card with Rs.0 fee.",
+        )) assertNull(read(text), text)
+        assertEquals(FundingSource.CREDIT_CARD, answered("Payment of AED 500 credited to your Credit Card XX4321. Avl Bal AED 900.").fundingSource)
+    }
+
+    @Test
+    fun `an overdrawn balance and one from before the payment are not read`() {
+        assertNull(answered("Rs.500 debited from A/c XX5566. Avl Bal INR Dr. 2,400.").value("available_balance"))
+        assertEquals("240000", answered("Rs.500 spent on Credit Card XX4321. Total outstanding INR Dr. 2,400.").value("total_outstanding"))
+        assertNull(answered("Rs.500 debited from A/c XX5566 on 05-11-26. Avl Bal as on yesterday:04-NOV-26 is INR 2,400.00").value("available_balance"))
+        assertEquals("240000", answered("Rs.500 debited from A/c XX5566 on 05-11-26. Avl Bal as on 05-11-26 is INR 2,400").value("available_balance"))
+    }
+
+    @Test
+    fun `a dotted date after at stays a date when no date stands before it`() {
+        val x = answered("Rs.500 spent on card XX4321 at 05.11.26.")
+        assertEquals("2026-11-05" to null, x.value("txn_date") to x.value("txn_time"))
+    }
+
     // ------------------------------------------------------------------------------------- funding source
 
     @Test
     fun `funding source needs exactly one side's sign`() {
-        assertNull(read("Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43."))
+        // "Credit card" names the card; what the bank calls a balance beside it is not read.
+        val named = answered("Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.")
+        assertEquals(FundingSource.CREDIT_CARD to setOf("amount", "card_last4", "merchant"), named.fundingSource to named.names())
         assertNull(read("Rs.50 paid from A/c XX5566 towards your credit card."))
         assertEquals(FundingSource.CREDIT_CARD, answered("Rs.50 spent on card XX4321. Avl limit Rs.9,000.").fundingSource)
         assertEquals(FundingSource.CREDIT_CARD, answered("Rs.50 spent on card XX4321. Total outstanding Rs.9,000.").fundingSource)

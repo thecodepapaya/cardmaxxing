@@ -259,12 +259,30 @@ class AdmissionAndNegativeRulesTest {
     }
 
     @Test
+    fun `notice of one debit to come is no event, a bill that will be collected is one`() {
+        for (sms in listOf(
+            "Dear Customer, your payment of INR 500 for ACME PLUS to be debited from your Northwind Credit Card 4321, as per Standing Instructions AB12, is due by 05/11/2026.",
+            "Payment of INR 500 towards Merchant ACME PLUS to be debited from Northwind Credit Card XX4321 is due by 05/11/2026.",
+        )) assertEquals(false, detector.detect("NWBANK", sms).likelyEvent, sms)
+        val bill = "Total due of Rs 500 on Credit Card XX4321 will be auto-debited from A/c XX556, due date 05-11-26."
+        assertEquals(EventType.DUE_REMINDER, detector.detect("NWBANK", bill).type)
+        // An account may be what pays a card's bill: kept.
+        for (sms in listOf(
+            "Your Credit Card XX4321 payment of Rs.2,400 is due on 28-11-26 and will be auto-debited from your A/c.",
+            "Payment due date for Credit Card XX4321 is 28-11-26. Rs.2,400 will be debited from A/c XX556.",
+        )) assertEquals(EventType.DUE_REMINDER, detector.detect("NWBANK", sms).type, sms)
+        val done = "Rs.500 debited from Credit Card XX4321 for ACME PLUS. Next Rs.500 will be debited from your card on 05/12/2026."
+        assertEquals(EventType.SPEND, detector.detect("NWBANK", done).type)
+        assertEquals(EventType.SPEND, detector.detect("NWBANK", "Txn Rs.500 On Northwind Card 4321 At shop@oksample by UPI 600112345678 On 05-11 Not You? Call 18000000002").type)
+    }
+
+    @Test
     fun `a refund for a failed payment that was credited stays an event`() {
         mapOf(
             "Refund for your failed payment of Rs 500 has been credited to card XX4321." to EventType.REFUND,
             "Rs.300.00 reversed to your A/c XX556 for failed UPI txn." to EventType.REFUND,
             "Rs 500 refunded to card XX4321 for your cancelled order at ACME STORE." to EventType.REFUND,
-            "Your payment of Rs 500 was declined. Rs 500 credited back to A/c XX556." to EventType.PAYMENT_RECEIVED,
+            "Your payment of Rs 500 was declined. Rs 500 credited back to A/c XX556." to EventType.REFUND,
         ).forEach { (sms, type) ->
             assertEquals(Verdict.NONE, negative(sms), sms)
             assertTrue(gate.admits(sms), sms)

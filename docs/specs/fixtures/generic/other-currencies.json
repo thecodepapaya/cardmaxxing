@@ -1071,15 +1071,131 @@
       }
     },
     {
-      "id": "other-currencies-039-rupees-international",
+      "id": "other-currencies-039-cc-purchase-stacked",
       "header": "NWBANK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Avl Bal AED 2400.00 November statement due on 28/11/2026",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 2500,
+            "currency": "USD",
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-040-cc-purchase-stacked",
+      "header": "VM-TDW-TRB-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Avl Bal AED 2400.00 November statement due on 28/11/2026",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 2500,
+            "currency": "USD",
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-041-cc-purchase-offer",
+      "header": "JD-LKSHOR",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Available Balance AED 2400.00 0% instalments up to 12 months, NO fees on international purchases.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 2500,
+            "currency": "USD",
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-042-cc-purchase-offer",
+      "header": "TM-MRDNBK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit Card Purchase Card No XXXX4321 USD 25.00 ACME STORE 05/11/26 09:05 Available Balance AED 2400.00 0% instalments up to 12 months, NO fees on international purchases.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 2500,
+            "currency": "USD",
+            "card_last4": "4321",
+            "txn_date": "2026-11-05",
+            "txn_time": "09:05:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "other-currencies-043-rupees-international",
+      "header": "BX-MRDNBK-T",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.2,104.55 spent on credit card XX4321 at ACME STORE. Intl txn.",
       "expected": {
         "header": {
-          "key": "NWBANK",
-          "category": null
+          "key": "MRDNBK",
+          "category": "T"
         },
         "verdict": "unknown",
         "admitted": true,
@@ -1098,15 +1214,15 @@
       }
     },
     {
-      "id": "other-currencies-040-rupees-international",
-      "header": "VM-TDW-TRB-S",
+      "id": "other-currencies-044-rupees-international",
+      "header": "JD-LKSHOR-X",
       "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.2,104.55 spent on credit card XX4321 at ACME STORE. Intl txn.",
       "expected": {
         "header": {
-          "key": "TDWTRB",
-          "category": "S"
+          "key": "LKSHOR",
+          "category": "X"
         },
         "verdict": "known",
         "admitted": null,

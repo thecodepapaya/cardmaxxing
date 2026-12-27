@@ -333,14 +333,122 @@
       }
     },
     {
-      "id": "footers-013-bare-card-atm",
+      "id": "footers-013-credit-card-with-balance",
       "header": "JD-MRDNBK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-014-credit-card-with-balance",
+      "header": "BX-TDWTRB-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-015-statement-due-on",
+      "header": "TM-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Your November statement payment due date is 28/01/2027. 0% instalments up to 12 months.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-016-statement-due-on",
+      "header": "nwbank-t",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50 spent on credit card XX4321 at ACME STORE. Your November statement payment due date is 28/01/2027. 0% instalments up to 12 months.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "footers-017-bare-card-atm",
+      "header": "VM-TDW-TRB",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.500 withdrawn from ATM using card XX4321.",
       "expected": {
         "header": {
-          "key": "MRDNBK",
+          "key": "TDWTRB",
           "category": null
         },
         "verdict": "unknown",
@@ -359,14 +467,14 @@
       }
     },
     {
-      "id": "footers-014-bare-card-atm",
-      "header": "BX-TDWTRB-X",
-      "directory": "learned",
+      "id": "footers-018-bare-card-atm",
+      "header": "AD-ZZTEST-X",
+      "directory": "template",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.500 withdrawn from ATM using card XX4321.",
       "expected": {
         "header": {
-          "key": "TDWTRB",
+          "key": "ZZTEST",
           "category": "X"
         },
         "verdict": "known",

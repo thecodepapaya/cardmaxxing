@@ -30,7 +30,7 @@ object NegativeRules {
             """was blocked|is blocked|cancelled|canceled|rejected|not completed|insufficient)\b""",
     )
     private val WILL_BE = Regex(
-        """\b(?:will|to|shall|can|may|could|would|might|should) be (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|credited|charged|deducted|processed|refunded|reversed)\b""",
+        """\b(?:will|to|shall|can|may|could|would|might|should) (?:be|get) (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|credited|charged|deducted|processed|refunded|reversed)\b""",
     )
     private val SCHEDULED = Regex("""\bis scheduled\b|\bscheduled for\b""")
     private val MANDATE = Regex("""\bmandate\b""")
@@ -61,8 +61,24 @@ object NegativeRules {
         return if (notYet) Verdict.NOT_YET else Verdict.NONE
     }
 
+    private val WILL_BE_DEBITED = Regex(
+        """\b(?:will|to|shall) be (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|deducted|charged) (?:from|on|to|using|via) """ +
+            """(?:[a-z&.'’\-]+ ){0,8}?(?:(?:credit|debit)?cards?|cc)\b""",
+    )
+
+    /**
+     * "Rs 500 for ACME PLUS to be debited from your Credit Card 4321 is due by …": notice of one debit to a card. A
+     * message with a statement, a total or minimum due or an outstanding is a bill, and so may be one that an account will pay.
+     */
+    fun isDebitToCome(folded: String): Boolean =
+        WILL_BE_DEBITED.containsMatchIn(folded) && !BILL.containsMatchIn(folded) &&
+            Lexicon.labels(folded).none { it.label in BILL_LABELS }
+
+    private val BILL_LABELS = setOf(Lexicon.Label.TOTAL_DUE, Lexicon.Label.MINIMUM_DUE, Lexicon.Label.OUTSTANDING)
+    private val BILL = Regex("""\b(?:${Lexicon.STATEMENT_WORD}|bill|dues)\b""")
+
     /** "Rs 500 debited from A/c XX1234, if unable to recognise call us": what follows the payment is about something else. */
-    private val FOOTER = Regex("""\b(?:if|in case|not (?:you|u|done by|by you))\b""")
+    internal val FOOTER = Regex("""\b(?:if|in case|not (?:you|u|done by|by you))\b""")
 
     /** The part of the sentence [s] that states the payment, without a footer that runs on from it. */
     fun beforeFooter(s: String): String =

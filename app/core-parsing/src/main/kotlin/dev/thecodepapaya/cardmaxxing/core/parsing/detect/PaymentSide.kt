@@ -186,6 +186,8 @@ object PaymentSide {
      * - money went out, and to there, and the message names what it left ("A/c XX5566 is debited … to … A/c XX1234") or
      *   says that it was a transfer ("debited for NEFT to A/c XX1234"). "Charged to card XX4321" alone names the card
      *   that paid;
+     * - it stands in an entry of an account named before it ("your account has a debit by NEFT of Rs 500 for A/c XX1234");
+     * - the payment came back, and it had gone there ("Rs 500 sent to A/c XX1234 is credited back") or came back from there;
      * - it was sent to the reader, and from there ("TEST USER sent you Rs 500 from A/c XX1234").
      */
     fun isCounterparty(t: String, sentence: IntRange, tail: Lexicon.MaskedTail, yours: Boolean): Boolean {
@@ -201,6 +203,28 @@ object PaymentSide {
         val others = Lexicon.instrumentWords(t).filter { it != named && it.range.first in sentence && it.range.first > greeting }
         fun other(test: (InstrumentWord, Role) -> Boolean) = others.any { test(it, role(t, sentence, it)) }
         val verbs = Lexicon.verbs(t.substring(sentence)).filter { it.completed }
+        // "has a debit …": whose entry it is stands before it. Only a debit says after it which account it is from.
+        val entry = verbs.firstOrNull { t.startsWith("has ", sentence.first + it.range.first) }
+        if (entry != null) {
+            val at = sentence.first + entry.range.first
+            val source = entry.direction == Direction.OUT && role == Role.SOURCE && named.range.first > at
+            val holder = Lexicon.instrumentWords(t).any { it.range.first in sentence.first until at && it.range.first > greeting }
+            if (holder && tail.range.first > at && !source) return true
+        }
+        val back = verbs.lastOrNull { it.direction == Direction.REFUND }
+        if (back != null) {
+            val out = verbs.lastOrNull { it.direction == Direction.OUT && it.range.last < before.length }
+            return !yours && when (role) {
+                // "Credited back … from A/c XX1234", not "reversed for your txn from Card XX4321".
+                Role.SOURCE -> back.range.last < before.length && !UNDONE.containsMatchIn(before.substring(back.range.last + 1))
+                // "Debited to A/c XX5566 has been reversed" is the account that paid.
+                Role.DESTINATION -> before.length <= back.range.first && (
+                    MOVED.containsMatchIn(before) ||
+                        (out != null && !(CHARGED.matches(before.substring(out.range)) && before.startsWith(" to ", out.range.last + 1)))
+                    )
+                else -> false
+            }
+        }
         return when (verbs.map { it.direction }.distinct().singleOrNull()) {
             Direction.IN -> when (role) {
                 Role.SOURCE -> true
@@ -221,8 +245,8 @@ object PaymentSide {
                     role == Role.DESTINATION && transfer -> true
                     role == Role.DESTINATION && afterCharged?.startsWith(" to ") == true -> false
                     role == Role.DESTINATION || (role == Role.SUBJECT && TO_NAME.containsMatchIn(before)) ->
-                        other { w, r -> r == Role.SOURCE || (r == Role.SUBJECT && account && w.kind == InstrumentWordKind.ACCOUNT) }
-                    role == Role.BENEFIT -> account && other { w, r -> r == Role.SOURCE && w.kind == InstrumentWordKind.ACCOUNT }
+                        other { w, r -> r == Role.SOURCE || r == Role.PLACE || (r == Role.SUBJECT && account && w.kind == InstrumentWordKind.ACCOUNT) }
+                    role == Role.BENEFIT -> (account || TOWARDS.containsMatchIn(before)) && other { w, r -> r == Role.SOURCE && w.kind == InstrumentWordKind.ACCOUNT }
                     else -> false
                 }
             }
@@ -239,6 +263,7 @@ object PaymentSide {
     private val OWN_PAYMENT = Regex("""\byour (?:(?!(?:to|from|for|by|on|is|was|has|account|acct|ac|card|cc)\b)[a-z\-]+ ){0,3}?payment\b""")
     private val CHARGED = Regex("""debited|charged""")
     private val MOVED = Regex("""\b(?:transfer|transferred|neft|imps|rtgs)\b""")
+    private val UNDONE = Regex("""\b(?:txn|transaction|payment|purchase|order|transfer)\b""")
     private val TO_READER = Regex("""\b(?:sent|paid|transferred)(?: to)? you\b|\bto you\b""")
 
     /** "from TEST USER, A/c XX1234": the comma does not part the account from whose it is. */
@@ -246,12 +271,13 @@ object PaymentSide {
     private val FROM_NAME = Regex("""\b(?:from|by) $A_NAME""")
     private val TO_NAME = Regex("""\bto $A_NAME""")
 
-    /** "your transfer", "your NEFT transaction", with only a bank's name or the like between. "Your salary transfer" came in. */
+    /** "your transfer", "your NEFT transaction", with only a bank's name or the like between. "Your salary transfer" came in, and so did
+     * "refund for your transaction". */
     private val OWN_TRANSFER = Regex(
-        """\byour (?:(?!(?:and|or|to|from|for|by|via|in|on|is|was|has|account|acct|ac|card|cc|salary|pension|deposit|refund|inward|incoming)\b)[a-z&.'’\-]+ ){0,4}?""" +
+        """(?<!\b(?:refund|reversal) (?:for|of|against) )\byour (?:(?!(?:and|or|to|from|for|by|via|in|on|is|was|has|account|acct|ac|card|cc|salary|pension|deposit|refund|inward|incoming)\b)[a-z&.'’\-]+ ){0,4}?""" +
             """(?:transfer|transaction|txn|remittance|neft|imps|rtgs)\b""",
     )
-    private val TRANSFER_NOUN = Regex("""(?:txn|transaction) of""")
+    private val TRANSFER_NOUN = Regex("""(?:txn|transaction)(?: of|:? ?)""")
 
     /** "of TEST USER" right after an ending. "Of Northwind Bank" says whose books it is in, not whose it is. */
     private val OF_SOMEBODY = Regex(
