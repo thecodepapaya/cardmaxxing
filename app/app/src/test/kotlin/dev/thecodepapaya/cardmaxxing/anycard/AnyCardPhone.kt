@@ -38,6 +38,7 @@ import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
 import dev.thecodepapaya.cardmaxxing.sms.BackfillStats
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.Pack
 import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
@@ -185,10 +186,12 @@ class AnyCardPhone(
     app: Application,
     /** Banks the user can pick although the list of cards lacks them: the app knows their names, and none of their headers. */
     private val pickable: () -> List<GenBank> = { emptyList() },
+    /** The active pack; the private inbox report runs on the one in the app. */
+    pack: Pack = TestPacks.pack(1),
+    val clock: Clock = Clock.fixed(WORLD_NOW, ZoneOffset.UTC),
 ) : AutoCloseable {
     val database = TestDatabase.open(app)
     val data = DataModule(database)
-    val clock: Clock = Clock.fixed(WORLD_NOW, ZoneOffset.UTC)
     val uploads = mutableListOf<TemplateRequest>()
     private val live = ImportLive(intervalMs = 0, now = { 0L })
     private val backend = TemplateBackend { request ->
@@ -196,7 +199,7 @@ class AnyCardPhone(
         TemplateBackendResult.Unavailable(null)
     }
 
-    val current = CurrentPack(TestPacks.pack(1))
+    val current = CurrentPack(pack)
     private val merchants = CatalogMerchants { current.pack }
 
     val sms = SmsModule(
@@ -239,8 +242,12 @@ class AnyCardPhone(
     suspend fun arrive(m: GenMessage): ParseOutcome = sms.onArrival(listOf(dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms(m.header, m.body, m.at))).outcomes.single()
 
     /** The first import of an inbox holding [messages], oldest first, through the real backfill. */
-    suspend fun import(messages: List<GenMessage>, batchSize: Int = 40): BackfillStats {
-        val inbox = FakeInbox(messages.mapIndexed { i, m -> InboxMessage(i + 1L, dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms(m.header, m.body, m.at)) })
+    suspend fun import(messages: List<GenMessage>, batchSize: Int = 40): BackfillStats =
+        importRows(messages.mapIndexed { i, m -> InboxMessage(i + 1L, dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms(m.header, m.body, m.at)) }, batchSize)
+
+    /** Reads an inbox of [rows] from where the last read stopped, as the import and the daily catch-up do. */
+    suspend fun importRows(rows: List<InboxMessage>, batchSize: Int = 40): BackfillStats {
+        val inbox = FakeInbox(rows)
         val backfill = InboxBackfill(inbox, sms.senders.filter, sms.pipeline, cursor, sms.derived, sms.senders::knownKeys, { true }, batchSize = batchSize, clock = clock, live = live, isLearned = sms.senders::isLearned)
         sms.senders.refresh()
         val run = backfill.run()

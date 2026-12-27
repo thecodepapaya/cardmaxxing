@@ -44,6 +44,18 @@ Contract fixtures in `docs/specs/fixtures` are on the core modules' test classpa
 the database run the real Room schema on an in-memory SQLite (`sqlite-bundled-jvm`); the app itself always uses
 SQLCipher.
 
+### Your own inbox
+
+`PrivateInboxTest` runs an SMS backup (XML of "SMS Backup & Restore") through the app's own import, parser, database and screens' source, and writes what became of every message. It has no network and no phone model, and is skipped unless `CC_PRIVATE_INBOX` is set.
+
+```sh
+CC_PRIVATE_INBOX=/path/to/backup.xml CC_PRIVATE_INBOX_OUT=/a/directory/outside/any/repo \
+  ./gradlew :app:testDebugUnitTest --tests '*PrivateInboxTest*' --rerun
+```
+
+- It writes `report.txt`, `messages.jsonl` and `events.jsonl` to `CC_PRIVATE_INBOX_OUT`. They are personal data: the test refuses a directory inside a git checkout, and test output has counts only.
+- `CC_PRIVATE_INBOX_LIVE_FROM=YYYY-MM-DD` (optional) delivers the messages from that day on one by one, as the receiver does, instead of importing them.
+
 A release build (`./gradlew :app:assembleRelease` or `:app:bundleRelease`) needs the build properties and the signing key below.
 
 ## Release signing
