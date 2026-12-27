@@ -5,7 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
 
 /**
  * How much of an account's ending a stored message prints (phone-data-model.md 8.7, "One account, several endings"): the
- * message that was read as account 991301 may say only `XX1301`.
+ * message that was read as account 774082 may say only `XX4082`.
  */
 object PrintedEnding {
     private val DIGIT_RUN = Regex("(?<![0-9])[0-9]{3,18}(?![0-9])")

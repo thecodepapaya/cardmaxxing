@@ -2386,9 +2386,9 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false. For an account, messages whose ending the new account makes ambiguous are then moved (below).
 5. **No digits in the message:** the issuer's only card of that kind, as before, except that a `sender:` issuer with one card seen in fewer than two messages is not "the only card" yet: the message queues with `INSTRUMENT_UNKNOWN`.
 
-**One account, several endings** (`MaskedEndings` in `core-domain`, P42). A bank prints one account as `XXXX1301` in one message and `XX991301` in the next. Mask characters and separators are never part of an ending; only its digits are.
+**One account, several endings** (`MaskedEndings` in `core-domain`, P42). A bank prints one account as `XXXX4082` in one message and `XX774082` in the next. Mask characters and separators are never part of an ending; only its digits are.
 
-- **Rule.** Two endings under one issuer key and of one kind are the same instrument when one is a suffix of the other, unless the shorter is *ambiguous*: the longer endings known there that end in it are not all endings of one another (1301 beside 991301 and 881301).
+- **Rule.** Two endings under one issuer key and of one kind are the same instrument when one is a suffix of the other, unless the shorter is *ambiguous*: the longer endings known there that end in it are not all endings of one another (4082 beside 774082 and 664082).
 - **Which one.** An ending goes with the shortest longer ending that all the other longer ones end in; with none longer, it stands for itself. So the known endings alone decide who is who, never the order of the messages.
 - **At least 3 digits.** An ending under 3 digits identifies nothing (template-format.md 7.1 converts none). A run of 7 digits or more is still read as its last 4.
 - **Accounts only, in effect.** A card is always known by exactly 4 digits, printed longer or not, added by hand or found, so for cards the rule is equality, as before. A credit card, a debit card and an account never become one by it.

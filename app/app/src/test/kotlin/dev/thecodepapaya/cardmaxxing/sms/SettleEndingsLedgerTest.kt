@@ -85,14 +85,14 @@ class SettleEndingsLedgerTest {
     /** The messages of one account as a phone got them; [short] and [long] are the accounts each ending is on. */
     private suspend fun DataModule.messages(short: InstrumentId, long: InstrumentId) {
         syncState.setListedSenders(setOf("ZZTEST", "ZZALT"))
-        told("a", "XXXX1301", short, 0, 10_000, balance = 500_000)
-        told("b", "XX991301", long, 60, 20_000, balance = 480_000)
+        told("a", "XXXX4082", short, 0, 10_000, balance = 500_000)
+        told("b", "XX774082", long, 60, 20_000, balance = 480_000)
         // One UPI payment told twice with its reference, once per ending; and one that two listed senders report.
-        told("c", "XXXX1301", short, 120, 30_000, ref = "412345678901")
-        told("d", "XX991301", long, 121, 30_000, ref = "412345678901", sender = "ZZALT")
-        told("e", "XXXX1301", short, 600, 40_000)
-        told("f", "XX991301", long, 601, 40_000, sender = "ZZALT")
-        told("g", "XXXX1301", short, 900, 5_000)
+        told("c", "XXXX4082", short, 120, 30_000, ref = "412345678901")
+        told("d", "XX774082", long, 121, 30_000, ref = "412345678901", sender = "ZZALT")
+        told("e", "XXXX4082", short, 600, 40_000)
+        told("f", "XX774082", long, 601, 40_000, sender = "ZZALT")
+        told("g", "XXXX4082", short, 900, 5_000)
         val byHand: Event = Spend(EventId("m-1"), long, T0.plusSeconds(99), EventSource.Manual, Paise(700), Rail.OTHER, "TEA", "tea", null, null, null)
         events.saveManual(ManualEntry(EventId("m-1"), T0, byHand))
     }
@@ -100,14 +100,14 @@ class SettleEndingsLedgerTest {
     @Test
     fun `settled accounts hold the ledger one account would have had`() {
         val expected = onDatabase { db, data ->
-            data.instruments.insert(account("one", "991301"))
+            data.instruments.insert(account("one", "774082"))
             data.messages(InstrumentId("one"), InstrumentId("one"))
             data.derived().refresh()
             ledger(db, data)
         }
         for (shortFirst in listOf(true, false)) onDatabase { db, data ->
-            data.instruments.insert(account("short", "1301", if (shortFirst) T0 else T0.plusSeconds(1)).copy(nickname = "Salary"))
-            data.instruments.insert(account("long", "991301", if (shortFirst) T0.plusSeconds(1) else T0).copy(archived = true, dueDayOverride = 7, statementDayOverride = 3))
+            data.instruments.insert(account("short", "4082", if (shortFirst) T0 else T0.plusSeconds(1)).copy(nickname = "Salary"))
+            data.instruments.insert(account("long", "774082", if (shortFirst) T0.plusSeconds(1) else T0).copy(archived = true, dueDayOverride = 7, statementDayOverride = 3))
             data.messages(InstrumentId("short"), InstrumentId("long"))
             data.derived().refresh()
             val rows = db.eventDao().getAll().size
@@ -117,7 +117,7 @@ class SettleEndingsLedgerTest {
 
             val one = data.instruments.getAll().single()
             assertEquals("the older row, which others may refer to, keeps its id", if (shortFirst) "short" else "long", one.id.value)
-            assertEquals(listOf("991301", "Salary", 7, 3, false), listOf(one.last4, one.nickname, one.dueDayOverride, one.statementDayOverride, one.archived))
+            assertEquals(listOf("774082", "Salary", 7, 3, false), listOf(one.last4, one.nickname, one.dueDayOverride, one.statementDayOverride, one.archived))
             assertEquals(rows, db.eventDao().getAll().size)
             assertEquals(expected, ledger(db, data))
             db.eventDao().getAll().forEach { assertEquals(one.id.value, it.instrumentId) }
@@ -133,10 +133,10 @@ class SettleEndingsLedgerTest {
     @Test
     fun `settling that fails on a later bank leaves every bank as it was`() = onDatabase { db, data ->
         for (issuer in listOf("aaa", "zzz")) {
-            data.instruments.insert(account("$issuer-s", "1301", issuer = issuer))
-            data.instruments.insert(account("$issuer-l", "991301", T0.plusSeconds(1), issuer))
-            data.told("$issuer-1", "XX1301", InstrumentId("$issuer-s"), 0, 100)
-            data.told("$issuer-2", "XX991301", InstrumentId("$issuer-l"), 1, 200)
+            data.instruments.insert(account("$issuer-s", "4082", issuer = issuer))
+            data.instruments.insert(account("$issuer-l", "774082", T0.plusSeconds(1), issuer))
+            data.told("$issuer-1", "XX4082", InstrumentId("$issuer-s"), 0, 100)
+            data.told("$issuer-2", "XX774082", InstrumentId("$issuer-l"), 1, 200)
         }
         val good = db.eventDao().getAll().single { it.id == "sms:zzz-2:0" }
         db.eventDao().setInstrument(good.id, good.instrumentId, "{}")
@@ -161,7 +161,7 @@ class SettleEndingsLedgerTest {
         val random = Random(42)
         repeat(120) { round ->
             val printed = List(random.nextInt(2, 8)) {
-                val six = List(3) { random.nextInt(1, 3) }.joinToString("") + "301"
+                val six = List(3) { random.nextInt(1, 3) }.joinToString("") + "082"
                 six.takeLast(random.nextInt(3, 7))
             }
             val expected = printed.map { rule(it, printed.toSet()) }

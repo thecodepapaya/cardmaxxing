@@ -151,7 +151,7 @@ class InstrumentMerger(private val db: AppDatabase) {
 
     /**
      * Brings every stored account in line with 8.7, "One account, several endings": those an older version kept apart
-     * (1301 and 991301) become one, and what is ambiguous stands apart. True when anything changed; the caller then
+     * (4082 and 774082) become one, and what is ambiguous stands apart. True when anything changed; the caller then
      * recomputes the caches. Again, it changes nothing.
      */
     suspend fun settleEndings(): Boolean = db.withWriteTransaction {

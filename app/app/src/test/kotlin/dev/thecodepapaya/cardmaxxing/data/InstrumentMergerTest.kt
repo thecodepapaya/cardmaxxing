@@ -336,14 +336,14 @@ class InstrumentMergerTest {
 
     @Test
     fun accountsStoredOncePerEndingBecomeOneWithEverythingOnThem() = run {
-        val short = account("short", "1301", at = t0).copy(nickname = "Salary", countedSenders = listOf("ZZTEST"))
-        val long = account("long", "991301", at = t0.plusSeconds(60)).copy(archived = true, countedSenders = listOf("ZZALT"))
-        val card = card("card", northwind, last4 = "1301")
-        val debit = card("debit", northwind, last4 = "1301", kind = InstrumentKind.DEBIT_CARD)
-        val otherBank = account("other", "1301", issuer = "meridian")
+        val short = account("short", "4082", at = t0).copy(nickname = "Salary", countedSenders = listOf("ZZTEST"))
+        val long = account("long", "774082", at = t0.plusSeconds(60)).copy(archived = true, countedSenders = listOf("ZZALT"))
+        val card = card("card", northwind, last4 = "4082")
+        val debit = card("debit", northwind, last4 = "4082", kind = InstrumentKind.DEBIT_CARD)
+        val otherBank = account("other", "4082", issuer = "meridian")
         listOf(short, long, card, debit, otherBank).forEach { data.instruments.insert(it) }
-        told("raw-1", "XXXX1301", short)
-        told("raw-2", "XX991301", long, t0.plusSeconds(60))
+        told("raw-1", "XXXX4082", short)
+        told("raw-2", "XX774082", long, t0.plusSeconds(60))
         data.events.saveManual(manual("m-1", long))
         data.derivedCaches.replaceAnchors(listOf(BalanceAnchor(long.id, BalanceKind.AVAILABLE_BALANCE, Paise(70_000), t0.plusSeconds(60), EventId("sms:raw-2:0"))))
         data.reviewQueue.put(ReviewItem(RawSmsId("raw-2"), ReviewReason.INSTRUMENT_UNKNOWN, null, t0, 1, null, null))
@@ -352,7 +352,7 @@ class InstrumentMergerTest {
         assertTrue(merger.settleEndings())
 
         val one = data.instruments.get(short.id)!!
-        assertEquals(short.copy(last4 = "991301", countedSenders = listOf("ZZTEST", "ZZALT")), one)
+        assertEquals(short.copy(last4 = "774082", countedSenders = listOf("ZZTEST", "ZZALT")), one)
         assertFalse("one of them was shown", one.archived)
         assertNull(data.instruments.get(long.id))
         assertEquals(mapOf(long.id to short.id), merger.merged.value)
@@ -369,38 +369,38 @@ class InstrumentMergerTest {
 
     @Test
     fun accountsUnderOneSenderKeyMergeWithoutAnyoneHavingChosenASender() = run {
-        listOf(account("a", "301", senderKey), account("b", "1301", senderKey), account("c", "991301", senderKey)).forEach { data.instruments.insert(it) }
+        listOf(account("a", "082", senderKey), account("b", "4082", senderKey), account("c", "774082", senderKey)).forEach { data.instruments.insert(it) }
         assertTrue(merger.settleEndings())
         val one = data.instruments.getAll().single()
-        assertEquals("991301" to emptyList<String>(), one.last4 to one.countedSenders)
+        assertEquals("774082" to emptyList<String>(), one.last4 to one.countedSenders)
     }
 
     @Test
     fun anEndingThatCouldBeTwoAccountsStaysApart() = run {
-        val short = account("short", "1301")
-        val one = account("one", "991301")
-        val two = account("two", "881301")
+        val short = account("short", "4082")
+        val one = account("one", "774082")
+        val two = account("two", "664082")
         listOf(short, one, two).forEach { data.instruments.insert(it) }
-        told("raw-1", "XX1301", short)
+        told("raw-1", "XX4082", short)
         assertFalse(merger.settleEndings())
-        assertEquals(setOf("1301", "991301", "881301"), data.instruments.getAll().map { it.last4 }.toSet())
+        assertEquals(setOf("4082", "774082", "664082"), data.instruments.getAll().map { it.last4 }.toSet())
         assertEquals(short.id, accountOf("raw-1"))
     }
 
     @Test
     fun messagesASecondAccountMakesAmbiguousGetAnAccountOfTheirOwn() = run {
-        val one = account("one", "991301").copy(archived = true, nickname = "Salary")
-        val two = account("two", "881301", at = t0.plusSeconds(60))
+        val one = account("one", "774082").copy(archived = true, nickname = "Salary")
+        val two = account("two", "664082", at = t0.plusSeconds(60))
         listOf(one, two).forEach { data.instruments.insert(it) }
-        told("raw-short", "XX1301", one, t0.plusSeconds(5))
-        told("raw-long", "XX991301", one)
-        told("raw-two", "XX881301", two)
+        told("raw-short", "XX4082", one, t0.plusSeconds(5))
+        told("raw-long", "XX774082", one)
+        told("raw-two", "XX664082", two)
         data.events.saveManual(manual("m-1", one))
 
         assertTrue(merger.separateEndings(northwind))
 
-        val apart = data.instruments.getAll().single { it.last4 == "1301" }
-        assertEquals(InstrumentId("acct:northwind:1301"), apart.id)
+        val apart = data.instruments.getAll().single { it.last4 == "4082" }
+        assertEquals(InstrumentId("acct:northwind:4082"), apart.id)
         assertEquals(RawSmsId("raw-short"), apart.discoveredFrom)
         assertEquals("the user named and hid the other one; it stays hidden", null to true, apart.nickname to apart.archived)
         assertEquals(listOf(apart.id, one.id, two.id), listOf("raw-short", "raw-long", "raw-two").map { accountOf(it) })
@@ -411,11 +411,11 @@ class InstrumentMergerTest {
 
     @Test
     fun aListedBankTakesOverAnAccountKnownByAnotherLength() = run {
-        val found = account("found", "1301", senderKey)
-        val listed = account("listed", "991301", at = t0.plusSeconds(1))
+        val found = account("found", "4082", senderKey)
+        val listed = account("listed", "774082", at = t0.plusSeconds(1))
         listOf(found, listed).forEach { data.instruments.insert(it) }
         assertEquals(RekeyResult.Merged(found.id, removed = listed.id), merger.rekey(found.id, northwind))
-        assertEquals("991301", data.instruments.getAll().single().last4)
+        assertEquals("774082", data.instruments.getAll().single().last4)
 
         // An ending that could be two of the sender's accounts joins neither, whichever was found first.
         val key = IssuerKeys.forSender("ZZMANY")

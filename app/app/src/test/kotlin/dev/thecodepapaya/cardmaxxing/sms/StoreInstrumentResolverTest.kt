@@ -292,11 +292,11 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `an account printed with 4 and then 6 digits is one, and so is one printed with 6 and then 4`() = runTest {
-        val first = account("1301")
-        val longer = account("991301")
-        assertEquals("the id stays, the longest ending is kept", first.id to "991301", longer.id to longer.last4)
-        assertEquals(longer, account("1301"))
-        assertEquals(longer, account("301"))
+        val first = account("4082")
+        val longer = account("774082")
+        assertEquals("the id stays, the longest ending is kept", first.id to "774082", longer.id to longer.last4)
+        assertEquals(longer, account("4082"))
+        assertEquals(longer, account("082"))
         assertEquals(1, store.items.size)
 
         val other = account("456778")
@@ -310,13 +310,13 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `an ending that could be two accounts is neither`() = runTest {
-        val one = account("991301")
-        val two = account("881301")
-        val either = account("1301")
+        val one = account("774082")
+        val two = account("664082")
+        val either = account("4082")
         assertEquals(3, setOf(one.id, two.id, either.id).size)
-        assertEquals("1301", either.last4)
-        assertEquals("a shorter one still is that one", either, account("301"))
-        assertEquals(listOf(one, two), listOf(account("991301"), account("881301")))
+        assertEquals("4082", either.last4)
+        assertEquals("a shorter one still is that one", either, account("082"))
+        assertEquals(listOf(one, two), listOf(account("774082"), account("664082")))
         assertEquals(3, store.items.size)
     }
 
@@ -331,10 +331,10 @@ class StoreInstrumentResolverTest {
 
     @Test
     fun `an account joins its bank's other sender whatever length each prints`() = runTest {
-        val found = account("1301", local)
-        val joined = account("991301")
-        assertEquals(Triple(found.id, ISSUER, "991301"), Triple(joined.id, joined.issuerId, joined.last4))
-        assertEquals("the unlisted sender goes on printing 4", joined, account("1301", local))
+        val found = account("4082", local)
+        val joined = account("774082")
+        assertEquals(Triple(found.id, ISSUER, "774082"), Triple(joined.id, joined.issuerId, joined.last4))
+        assertEquals("the unlisted sender goes on printing 4", joined, account("4082", local))
         assertEquals(1, store.items.size)
 
         // Another account of this bank fits the sender's short ending as well: no guess.

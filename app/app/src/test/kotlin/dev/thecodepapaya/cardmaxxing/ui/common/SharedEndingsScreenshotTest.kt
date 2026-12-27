@@ -25,8 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
 class SharedEndingsScreenshotTest : ScreenshotTest() {
-    private val savings = FakeData.instruments.single { it.id == FakeData.SAVINGS }.copy(last4 = "991301")
-    private val instruments = FakeData.instruments.filterNot { it.id == savings.id } + savings + savings.copy(id = InstrumentId("acct-t"), last4 = "881301")
+    private val savings = FakeData.instruments.single { it.id == FakeData.SAVINGS }.copy(last4 = "774082")
+    private val instruments = FakeData.instruments.filterNot { it.id == savings.id } + savings + savings.copy(id = InstrumentId("acct-t"), last4 = "664082")
     private val now = FakeData.TODAY.atTime(12, 0).toInstant(ZoneOffset.ofHoursMinutes(5, 30))
 
     @Test fun cards() = captureVariants("shared_endings_cards") {

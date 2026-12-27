@@ -89,11 +89,11 @@ class AccountEndingsWiringTest {
 
     @Test
     fun `four digits then six, and six then four, make one account`() {
-        for (order in listOf(listOf("XXXX1301", "XX991301"), listOf("XX991301", "XXXX1301"))) onPhone { phone ->
+        for (order in listOf(listOf("XXXX4082", "XX774082"), listOf("XX774082", "XXXX4082"))) onPhone { phone ->
             order.forEachIndexed { n, printed -> phone.arrive(n, printed) }
             val account = phone.accounts().single()
-            assertEquals(InstrumentKind.BANK_ACCOUNT to "991301", account.kind to account.last4)
-            assertEquals(mapOf(0 to "991301", 1 to "991301"), phone.filed())
+            assertEquals(InstrumentKind.BANK_ACCOUNT to "774082", account.kind to account.last4)
+            assertEquals(mapOf(0 to "774082", 1 to "774082"), phone.filed())
         }
     }
 
@@ -113,8 +113,8 @@ class AccountEndingsWiringTest {
 
     @Test
     fun `which account a message is on does not depend on the order the messages came in`() {
-        val messages = listOf(0 to "XX301", 1 to "XX1301", 2 to "XX991301", 3 to "XX881301", 4 to "XX5566")
-        val expected = mapOf(0 to "1301", 1 to "1301", 2 to "991301", 3 to "881301", 4 to "5566")
+        val messages = listOf(0 to "XX082", 1 to "XX4082", 2 to "XX774082", 3 to "XX664082", 4 to "XX5566")
+        val expected = mapOf(0 to "4082", 1 to "4082", 2 to "774082", 3 to "664082", 4 to "5566")
         for (order in permutations(messages)) onPhone { phone ->
             order.forEach { (n, printed) -> phone.arrive(n, printed) }
             assertEquals("$order", expected, phone.filed())
@@ -132,23 +132,23 @@ class AccountEndingsWiringTest {
 
     @Test
     fun `an update makes the two accounts an older version stored one, before the next message is read`() = onPhone { phone ->
-        phone.arrive(0, "XX991301")
-        phone.arrive(1, "XX991301")
+        phone.arrive(0, "XX774082")
+        phone.arrive(1, "XX774082")
         // As version 5 left it: the second message's account under its own ending.
         val long = phone.accounts().single()
-        val short = long.copy(id = StoreInstrumentResolver.idFor("tidewater", InstrumentKind.BANK_ACCOUNT, "1301"), last4 = "1301", nickname = "Salary", discoveredFrom = RawSmsId("x"))
+        val short = long.copy(id = StoreInstrumentResolver.idFor("tidewater", InstrumentKind.BANK_ACCOUNT, "4082"), last4 = "4082", nickname = "Salary", discoveredFrom = RawSmsId("x"))
         phone.data.instruments.insert(short)
         val second = phone.data.events.getAll().map { it as Spend }.single { it.amount.value == 1_100L }
         phone.data.events.replaceForRawSms((second.source as dev.thecodepapaya.cardmaxxing.core.model.EventSource.Sms).rawSmsId, listOf(second.copy(instrumentId = short.id)))
-        assertEquals(mapOf(0 to "991301", 1 to "1301"), phone.filed())
+        assertEquals(mapOf(0 to "774082", 1 to "4082"), phone.filed())
 
         val updated = Phone(phone.data, module(phone.data))
         updated.sms.settleAccounts()
 
         val one = updated.accounts().single()
-        assertEquals("991301" to "Salary", one.last4 to one.nickname)
-        assertEquals(mapOf(0 to "991301", 1 to "991301"), updated.filed())
-        updated.arrive(2, "XXXX1301")
+        assertEquals("774082" to "Salary", one.last4 to one.nickname)
+        assertEquals(mapOf(0 to "774082", 1 to "774082"), updated.filed())
+        updated.arrive(2, "XXXX4082")
         assertEquals(one.id, updated.accounts().single().id)
     }
 }

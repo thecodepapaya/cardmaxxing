@@ -5,7 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 
 /**
  * Which instrument a masked ending names (phone-data-model.md 8.7, "One account, several endings", P42): a bank prints one
- * account as `XXXX1301` in one message and `XX991301` in the next. Every function takes the instruments of one issuer
+ * account as `XXXX4082` in one message and `XX774082` in the next. Every function takes the instruments of one issuer
  * key and one kind. For cards, always known by 4 digits, the rule comes down to equality.
  */
 object MaskedEndings {

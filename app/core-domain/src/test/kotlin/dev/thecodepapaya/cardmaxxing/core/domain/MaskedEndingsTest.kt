@@ -25,35 +25,35 @@ class MaskedEndingsTest {
 
     @Test
     fun `endings agree when one is the end of the other, from three digits on`() {
-        assertTrue(MaskedEndings.agree("1301", "991301"))
-        assertTrue(MaskedEndings.agree("991301", "301"))
-        assertTrue(MaskedEndings.agree("1301", "1301"))
-        assertFalse(MaskedEndings.agree("1301", "1302"))
-        assertFalse(MaskedEndings.agree("1301", "130199"))
-        assertFalse(MaskedEndings.agree("01", "991301"))
+        assertTrue(MaskedEndings.agree("4082", "774082"))
+        assertTrue(MaskedEndings.agree("774082", "082"))
+        assertTrue(MaskedEndings.agree("4082", "4082"))
+        assertFalse(MaskedEndings.agree("4082", "4083"))
+        assertFalse(MaskedEndings.agree("4082", "408299"))
+        assertFalse(MaskedEndings.agree("82", "774082"))
     }
 
     @Test
     fun `a shorter or longer ending is the same account`() {
-        assertEquals("none", match("1301"))
-        assertEquals("same 1301", match("1301", "1301"))
-        assertEquals("same 991301", match("1301", "991301", "5566"))
-        assertEquals("longer 1301", match("991301", "1301", "5566"))
-        assertEquals("longer 91301", match("991301", "91301"))
-        assertEquals("none", match("01", "991301"))
+        assertEquals("none", match("4082"))
+        assertEquals("same 4082", match("4082", "4082"))
+        assertEquals("same 774082", match("4082", "774082", "5566"))
+        assertEquals("longer 4082", match("774082", "4082", "5566"))
+        assertEquals("longer 74082", match("774082", "74082"))
+        assertEquals("none", match("82", "774082"))
     }
 
     @Test
     fun `an ending that several accounts end in is none of them`() {
-        assertEquals("none", match("1301", "991301", "881301"))
-        assertEquals("same 1301", match("1301", "1301", "991301", "881301"))
-        assertEquals("the one that already stands for either", "same 1301", match("301", "1301", "991301", "881301"))
-        assertEquals("none", match("301", "1301", "2301"))
-        // 1301 stands for either of two, so a third long ending is not it.
-        assertEquals("none", match("771301", "1301", "991301", "881301"))
-        // Every longer ending known ends in 1301, so what was known as 301 is that.
-        assertEquals("longer 301", match("1301", "301", "991301", "881301"))
-        assertEquals("none", match("1301", "301", "991301", "772301", "881301"))
+        assertEquals("none", match("4082", "774082", "664082"))
+        assertEquals("same 4082", match("4082", "4082", "774082", "664082"))
+        assertEquals("the one that already stands for either", "same 4082", match("082", "4082", "774082", "664082"))
+        assertEquals("none", match("082", "4082", "5082"))
+        // 4082 stands for either of two, so a third long ending is not it.
+        assertEquals("none", match("554082", "4082", "774082", "664082"))
+        // Every longer ending known ends in 4082, so what was known as 082 is that.
+        assertEquals("longer 082", match("4082", "082", "774082", "664082"))
+        assertEquals("none", match("4082", "082", "774082", "555082", "664082"))
     }
 
     private fun assertEquals(message: String, expected: String, actual: String) = org.junit.jupiter.api.Assertions.assertEquals(expected, actual, message)
@@ -61,17 +61,17 @@ class MaskedEndingsTest {
     @Test
     fun `pairs that are one account`() {
         fun pair(vararg known: String) = MaskedEndings.samePair(known.map(::account))?.let { it.first.last4 to it.second.last4 }
-        assertEquals("1301" to "991301", pair("991301", "5566", "1301"))
-        assertNull(pair("1301", "991301", "881301"))
-        assertEquals("301" to "1301", pair("301", "1301", "991301", "881301"))
-        assertNull(pair("1301", "2301", "301"))
+        assertEquals("4082" to "774082", pair("774082", "5566", "4082"))
+        assertNull(pair("4082", "774082", "664082"))
+        assertEquals("082" to "4082", pair("082", "4082", "774082", "664082"))
+        assertNull(pair("4082", "5082", "082"))
     }
 
     @Test
     fun `accounts that could share a shorter ending`() {
-        assertTrue(MaskedEndings.shareAnEnding("991301", "881301"))
-        assertTrue(MaskedEndings.shareAnEnding("991301", "2301"))
-        assertFalse(MaskedEndings.shareAnEnding("1301", "991301"))
-        assertFalse(MaskedEndings.shareAnEnding("991301", "991302"))
+        assertTrue(MaskedEndings.shareAnEnding("774082", "664082"))
+        assertTrue(MaskedEndings.shareAnEnding("774082", "5082"))
+        assertFalse(MaskedEndings.shareAnEnding("4082", "774082"))
+        assertFalse(MaskedEndings.shareAnEnding("774082", "774083"))
     }
 }
