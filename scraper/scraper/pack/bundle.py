@@ -30,8 +30,16 @@ from scraper.pack.parts import check_pack, check_part
 MANIFEST = "manifest.json"
 PRODUCTION = "production-pack.json"
 NO_PRODUCTION = (1, "2026-01-01T00:00:00Z")
-# The parts only production can give: the rest are committed by hand or by a generator.
-FROM_PRODUCTION = ("catalog", "fx_rates", "lounges", "templates")
+# What `pack-refresh` takes from the live pack: the parts the server makes itself (it reads
+# the operators' header list every night, D111). The rest are edited by hand.
+FROM_PRODUCTION = (
+    "bank_senders",
+    "catalog",
+    "fx_rates",
+    "lounges",
+    "sender_headers",
+    "templates",
+)
 
 
 def production_path(pack_dir: Path) -> Path:

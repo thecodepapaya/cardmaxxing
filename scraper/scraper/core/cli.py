@@ -407,7 +407,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pb.add_argument("--check", action="store_true", help="fail if it is stale or a part is bad")
     pr = sub.add_parser(
-        "pack-refresh", help="take catalog, fx_rates and templates from the live pack"
+        "pack-refresh",
+        help="take the parts the server makes (catalog, templates, senders...) from the live pack",
     )
     pr.add_argument("--api", required=True, metavar="URL", help="the API's base URL")
     pr.add_argument("--keys", required=True, metavar="SPEC", help="keyId=base64, as ccCatalogKeys")

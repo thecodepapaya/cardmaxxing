@@ -8,7 +8,7 @@ Last updated: 2026-12-27
 cd scraper
 uv run scraper pack-bundle            # rewrite pack/manifest.json after any change below
 uv run scraper pack-bundle --check    # fail on a stale manifest or a part that breaks its rules
-uv run scraper pack-refresh --api URL --keys 'keyId=base64'   # catalog, rates, lounges and templates from the live pack
+uv run scraper pack-refresh --api URL --keys 'keyId=base64'   # every part the server makes, from the live pack
 uv run scraper fx-rates               # newer exchange rates from the ECB; then pack-bundle
 ```
 
@@ -19,8 +19,8 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 | File | Comes from | To change it |
 |---|---|---|
 | `pack/manifest.json` | `pack-bundle`: unsigned, canonical | Never by hand |
-| `pack/bank_senders.json` | `tools/sender-headers/gen.py`; on the server a newer list read at night replaces it (D111) | [its README](../tools/sender-headers/README.md) |
-| `pack/sender_headers.bin` | the same | the same |
+| `pack/bank_senders.json` | production, canonical: the server makes it from the operators' header list it reads at night (D111) | `pack-refresh` ([how it is made](../tools/sender-headers/README.md)) |
+| `pack/sender_headers.bin` | production, the same | the same |
 | `pack/catalog.json` | production, canonical | `pack-refresh` |
 | `pack/lounges.json` | production, canonical | `pack-refresh` |
 | `pack/templates.json` | production, canonical | `pack-refresh` |
@@ -33,15 +33,18 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 
 The app takes the pack from here at build time (`core-model` packages `data/pack/` as resources); no copy lives under `app/`.
 
-## Where the bundled catalog, lounges and templates come from
+## Where the bundled parts the server makes come from
 
-`make pack-refresh` on 2026-12-25 took them from production's pack 1798205715 (made 2026-12-25T13:35:15Z, key `prod-2027-01`), and `production-pack.json` proves it:
+`make pack-refresh` on 2026-12-27 took them from production's pack 1798359605 (made 2026-12-27T08:20:05Z, key `prod-2027-01`), and `production-pack.json` proves it:
 
-- `catalog.json`: snapshot 5, 27 cards of 4 banks.
-- `lounges.json`: 25 lounges at 15 places and 2 lists.
+- `catalog.json`: snapshot 6, 7 cards of 4 banks.
+- `lounges.json`: 86 lounges at 46 places and 9 lists.
 - `templates.json`: 115 active templates, none withdrawn, every one hand-written in `db/seeds/`.
+- `sender_headers.bin`: 168,425 headers of the list as on 2026-12-27.
+- `bank_senders.json`: dated 2026-12-25, the day its content last changed.
+- `fx_rates.json`: as served.
 
-Before the next release: deploy, `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit.
+Before the next release: deploy, `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit. The two sender parts follow the server's nightly list, so take them this way and not from a run of `gen.py`, whose list may differ from the server's.
 
 ## Exchange rates (`pack/fx_rates.json`)
 

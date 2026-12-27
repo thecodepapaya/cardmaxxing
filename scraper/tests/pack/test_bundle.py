@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 
 from scraper.core.cli import main
 from scraper.pack import PARTS, PackError, bundle
+from scraper.pack.parts import check_part
 
 REPO = Path(__file__).resolve().parents[3]
 FIXTURE = REPO / "docs" / "specs" / "fixtures" / "pack"
@@ -100,13 +102,19 @@ def test_keys_spec():
             bundle.parse_keys(bad)
 
 
-def serve(signed: bytes, changed: str | None = None) -> httpx.Client:
+def serve(
+    signed: bytes, changed: str | None = None, instead: dict[str, bytes] | None = None
+) -> httpx.Client:
+    """The API with that pack: without the part `changed`, with other bytes for those of `instead`."""
     manifest = json.loads(json.loads(signed)["manifest"])
     parts = {
         e["sha256"]: (FIXTURE / "parts" / PARTS[e["name"]][0]).read_bytes()
         for e in manifest["parts"]
         if e["name"] != changed
     }
+    for e in manifest["parts"]:
+        if instead and e["name"] in instead:
+            parts[e["sha256"]] = instead[e["name"]]
 
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/pack/manifest":
@@ -121,17 +129,52 @@ def files(root: Path) -> dict[str, bytes]:
     return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-def test_refresh_takes_catalog_lounges_and_templates_and_names_what_differs(pack_dir):
+def test_refresh_takes_the_servers_parts_and_names_what_differs(pack_dir):
     (pack_dir / "templates.json").write_bytes(b'{"active":[],"format":1,"withdrawn":[]}')
     empty = b'{"documents":[],"format":1,"lounges":[],"places":[],"programmes":[]}'
     (pack_dir / "lounges.json").write_bytes(empty)
+    # The bundle's header parts are of another list than the server's.
+    (pack_dir / "sender_headers.bin").write_bytes(b"CMSH\x01" + (20260101).to_bytes(4) + bytes(4))
+    (pack_dir / "bank_senders.json").write_bytes(b'{"as_on":"2026-01-01","format":1,"issuers":[]}')
     signed = (FIXTURE / "pack.json").read_bytes()
     done = bundle.refresh(pack_dir, "https://api.invalid/", KEYS, serve(signed))
     assert (done.version, done.differing) == (1798234805, ("mcc",))
-    for name in ("catalog.json", "lounges.json", "templates.json"):
+    for name in (PARTS[part][0] for part in bundle.FROM_PRODUCTION):
         assert (pack_dir / name).read_bytes() == (FIXTURE / "parts" / name).read_bytes()
     assert (pack_dir.parent / "production-pack.json").read_bytes() == signed
     bundle.check_bundle(pack_dir)
+
+
+@pytest.mark.parametrize("part", ["bank_senders", "sender_headers"])
+@pytest.mark.parametrize("fault", ["size", "sha256"])
+def test_refresh_refuses_a_header_part_that_is_not_the_signed_one(pack_dir, part, fault):
+    good = (FIXTURE / "parts" / PARTS[part][0]).read_bytes()
+    if fault == "size":
+        bad = good[:-1]
+    elif part == "bank_senders":
+        bad = re.sub(rb'"as_on":"\d{4}', b'"as_on":"2025', good)
+    else:
+        bad = good[:5] + (20250101).to_bytes(4) + good[9:]
+    if fault == "sha256":
+        # A good part of the right size, so nothing but the hash gives it away.
+        assert len(bad) == len(good) and bad != good
+        check_part(part, bad)
+    signed = (FIXTURE / "pack.json").read_bytes()
+    before = files(pack_dir.parent)
+    with pytest.raises(PackError) as refused:
+        bundle.refresh(pack_dir, "https://api.invalid", KEYS, serve(signed, instead={part: bad}))
+    assert refused.value.reason == fault
+    assert files(pack_dir.parent) == before
+
+
+def test_refresh_leaves_a_part_edited_by_hand(pack_dir):
+    path = pack_dir / "merchant_rules.json"
+    edited = path.read_bytes() + b"\n"
+    path.write_bytes(edited)
+    signed = (FIXTURE / "pack.json").read_bytes()
+    done = bundle.refresh(pack_dir, "https://api.invalid", KEYS, serve(signed))
+    assert "merchant_rules" in done.differing
+    assert path.read_bytes() == edited
 
 
 @pytest.mark.parametrize("fault", ["tampered", "unknown key", "part gone"])

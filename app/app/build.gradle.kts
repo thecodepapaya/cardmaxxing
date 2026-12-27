@@ -174,8 +174,8 @@ android {
         applicationId = "dev.thecodepapaya.cardmaxxing"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.target.sdk.get().toInt()
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
 
         // Instrumented tests (src/androidTest, see its README): each test in its own process through the orchestrator.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

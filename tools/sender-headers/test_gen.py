@@ -7,6 +7,7 @@ and only when it is there (it is not in the repository).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -308,12 +309,14 @@ class EndToEndTest(unittest.TestCase):
         (d / "i.json").write_text(out[gen.ISSUER_HEADERS])
         (d / "a.bin").write_bytes(out[gen.PACK_HEADERS])
         (d / "b.json").write_bytes(out[gen.PACK_BANKS])
+        (d / "c.json").write_text('{"senders":[]}')
         self.assertEqual(out[gen.PACK_BANKS],
                          b'{"as_on":"2026-12-25","format":1,"issuers":[{"headers":["NWBANK","NWCARD"],'
                          b'"id":"northwind","name":"Northwind"}]}')
 
         def check(seeded=(), names=NAMES):
-            gen.check_derived(d / "i.json", d / "a.bin", seeded=seeded, banks_at=d / "b.json", names=names)
+            gen.check_derived(d / "i.json", d / "a.bin", seeded=seeded, banks_at=d / "b.json", names=names,
+                              catalog_at=d / "c.json")
 
         check()
         # The bank-sender part is compared with its inputs without the list too.
@@ -326,10 +329,53 @@ class EndToEndTest(unittest.TestCase):
         (d / "b.json").write_bytes(out[gen.PACK_BANKS])
         with self.assertRaises(gen.GenError) as cm:
             check(seeded={"ACMEST"})
-        self.assertIn("seeded for an issuer", str(cm.exception))
-        (d / "a.bin").write_bytes(gen.render_phone_asset(["ACMEST"], "2027-01-01"))
+        self.assertIn("(the seeds)", str(cm.exception))
         with self.assertRaises(gen.GenError):
+            (d / "a.bin").write_bytes(b"not a header file")
             check()
+
+    def test_parts_of_another_list_are_still_checked_for_issuers_headers(self):
+        d = Path(self.dir.name)
+        out = gen.derive(self.source, self.rules, self.aliases, seeded=(), as_on="2026-12-25", names=NAMES)
+        issuers, asset, banks, catalog = (d / n for n in ("i.json", "a.bin", "b.json", "c.json"))
+        issuers.write_text(out[gen.ISSUER_HEADERS])
+        catalog.write_text('{"senders":[{"key":"CATBNK"}]}')
+
+        def newer(others=("ACMEST",), bank="NEWBNK"):
+            asset.write_bytes(gen.render_phone_asset(list(others), "2027-01-01"))
+            banks.write_bytes(gen.render_bank_part([("northwind", "Northwind", [bank])], "2027-01-01"))
+
+        def check(seeded=()):
+            gen.check_derived(issuers, asset, seeded=seeded, banks_at=banks, names=NAMES, catalog_at=catalog)
+
+        newer()
+        self.assertEqual(gen.of_another_list(issuers, asset, banks), {asset, banks})
+        check()  # neither equals what issuer_headers.json gives, and neither has to
+        for header, where in (("NWCARD", "i.json"), ("NEWBNK", "b.json"), ("CATBNK", "c.json")):
+            newer(others=sorted(("ACMEST", header), key=gen.pack))
+            with self.assertRaises(gen.GenError) as cm:
+                check()
+            self.assertIn(f"({where}): ['{header}']", str(cm.exception))
+        newer()
+        with self.assertRaises(gen.GenError) as cm:
+            check(seeded={"ACMEST"})
+        self.assertIn("(the seeds)", str(cm.exception))
+        # Each part goes by its own date: a bank part of the same list is still compared.
+        banks.write_bytes(out[gen.PACK_BANKS])
+        self.assertEqual(gen.of_another_list(issuers, asset, banks), {asset})
+        check()
+        banks.write_bytes(out[gen.PACK_BANKS] + b"\n")
+        with self.assertRaises(gen.GenError) as cm:
+            check()
+        self.assertIn("--banks", str(cm.exception))
+
+    def test_the_recorded_list_is_known_by_its_bytes(self):
+        d = Path(self.dir.name)
+        sha = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        (d / "i.json").write_text(json.dumps({"source": {"sha256": sha}}))
+        self.assertTrue(gen.is_recorded(self.source, d / "i.json"))
+        (d / "i.json").write_text(json.dumps({"source": {"sha256": "ab"}}))
+        self.assertFalse(gen.is_recorded(self.source, d / "i.json"))
 
     def test_a_business_header_registered_only_as_promotional_stops_the_build(self):
         pdf(self.source, ROWS + [("ACMEPR", "Acme Stores", P)])
@@ -375,6 +421,8 @@ class CheckedInFilesTest(unittest.TestCase):
     def test_the_bank_file_is_small_and_holds_the_issuer_file(self):
         data = gen.PACK_BANKS.read_bytes()
         self.assertLess(len(data), 64_000)
+        if gen.PACK_BANKS in gen.of_another_list():
+            self.skipTest("the bank-sender part is the server's, of another list")
         held = {i["id"]: set(i["headers"]) for i in json.loads(data)["issuers"]}
         doc = json.loads(gen.ISSUER_HEADERS.read_text(encoding="utf-8"))
         promotional = {s["id"] for s in gen.seeded_senders() if s["kind"] == "promotional"}
@@ -396,7 +444,12 @@ class RealListTest(unittest.TestCase):
         cls.rows = list(gen.iter_rows(gen.SOURCE))
 
     def test_derived_files_are_current(self):
-        for path, content in gen.derive().items():
+        if not gen.is_recorded(gen.SOURCE):
+            self.skipTest("the list here is not the one the derived files were made from")
+        outputs = gen.derive()
+        for path in gen.of_another_list():
+            del outputs[path]
+        for path, content in outputs.items():
             self.assertEqual(gen._read(path), content, path.name)
 
     def test_promotional_headers_are_numeric(self):

@@ -34,7 +34,7 @@ scraper-test:
 scraper-run:                              ## one nightly pipeline run against $$DATABASE_URL
 	cd scraper && uv run scraper run
 PACK_API       ?= https://cardmaxxing.thecodepapaya.dev
-pack-refresh:                             ## take catalog and templates from the live pack into data/pack; needs KEYS='<keyId>=<base64 public key>'
+pack-refresh:                             ## take the parts the server makes from the live pack into data/pack; needs KEYS='<keyId>=<base64 public key>'
 	cd scraper && uv run scraper pack-refresh --api '$(PACK_API)' --keys '$(KEYS)'
 
 # ---- Android app (the JDK and SDK installed on this machine: dev/android-env.sh) ----

@@ -17,14 +17,14 @@ python3 -m unittest discover -s tools/sender-headers     # the script's tests
 
 **The list is never committed.** It is 76 MB and names every registered business, sole traders under their own names among them. Its place is `source/header-list.pdf`, which git ignores. Only the derived files are checked in, and none holds a name that is not an issuer's.
 
-Reading the list and deriving from it is `scraper/scraper/headers/lists.py`, with the class rules beside it. `gen.py` imports it, and so does the scraper's `headers` stage, which does the same with the newest list every night (D111; server-interfaces.md 4.4). **Production needs no run of this script;** it makes the committed files: the seed and the bundled pack parts. Both are Python standard library only. `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (one list date, no issuer's header in the header-class file, `bank_senders.json` byte for byte what `issuer_headers.json` gives), says so and passes.
+Reading the list and deriving from it is `scraper/scraper/headers/lists.py`, with the class rules beside it. `gen.py` imports it, and so does the scraper's `headers` stage, which does the same with the newest list every night (D111; server-interfaces.md 4.4). **Production needs no run of this script;** it makes the seed's `issuer_headers.json`. It also writes the two pack parts, but the bundle takes those from the server's signed pack (`scraper pack-refresh`), which is made from a newer list. Both use the Python standard library only. `tools/spec-check` runs `--check`, and so does the Seeds job in CI. Without the list `--check` checks the derived files against each other (all readable; no header of an issuer, from `issuer_headers.json`, the seeds, `bank_senders.json` or the bundled catalog, in the header-class file, whatever lists they are of; and `bank_senders.json` byte for byte what `issuer_headers.json` gives), says so and passes. Only the byte comparisons are left out, and only for a pack part whose list date is not that of `issuer_headers.json`. It does the same with a list that is not the one `issuer_headers.json` records.
 
 ## What it writes
 
 | File | For | Content |
 |---|---|---|
 | `db/seeds/senders/issuer_headers.json` | the server's sender registry (`db/seeds/build.py` turns it into `0313_header_list_senders.sql`) | The headers of the entities that [db/seeds/senders/aliases.json](../../db/seeds/senders/aliases.json) names as issuers: 1,415 headers of 56 issuers, without the 9 its `not_the_issuers` table names. |
-| `data/pack/sender_headers.bin` | the data pack, part `sender_headers`: the phone's sender admission | The headers of businesses whose name says that they are no bank, card issuer or payment-account provider. Keys only: 168,409 of them, 287,528 bytes (260,329 deflated). Self-describing: `CMSH`, format version, list date, count, then the packed keys as differences. |
+| `data/pack/sender_headers.bin` | the data pack, part `sender_headers`: the phone's sender admission | The headers of businesses whose name says that they are no bank, card issuer or payment-account provider. Keys only: 168,425 of them in the bundle, 287,553 bytes (260,360 deflated). Self-describing: `CMSH`, format version, list date, count, then the packed keys as differences. |
 | `data/pack/bank_senders.json` | the data pack, part `bank_senders`: the phone's sender directory (D104) | The headers of `issuer_headers.json` under their issuer ids, with each issuer's short name from `db/seeds/issuers/registry.json`, as canonical JSON (`as_on`, `format` 1, `issuers`): 1,413 headers of 56 issuers, 15,517 bytes. Left out: the two the seed libraries call promotional. The script fails when a header is in both parts, when the seeds give one to another issuer, or when an issuer is not in the registry. |
 
 After a change to either, `cd scraper && uv run scraper pack-bundle` rewrites `data/pack/manifest.json` ([data/README.md](../../data/README.md)).
@@ -47,13 +47,13 @@ By its name alone, through [entity_rules.json](../../scraper/scraper/headers/ent
 
 ## A new list
 
-Served packs follow the list by themselves. This refreshes the committed files, for example before an app release.
+Served packs follow the list by themselves, and the bundle follows them by `pack-refresh`. This refreshes the seed's headers.
 
 1. `gen.py --download` (the date comes from the download's file name), or put the file in place and pass `--as-on`.
 2. If it fails on `aliases.json`, an issuer's registered name changed: correct it there ([its README](../../db/seeds/senders/README.md)).
 3. `gen.py --stats`, and look at a sample of what moved before trusting it.
 4. Run `uv run scraper pack-bundle` in `scraper/`, the tests here, `python3 db/seeds/build.py`, the seed tests and the Kotlin tests (`HeaderClassesTest`, `BankSendersTest`).
-5. Commit the inputs and the derived files together. Never the list.
+5. Commit the inputs and the derived files together. Never the list. Before an app release, `pack-refresh` puts the server's two sender parts back.
 
 A wrong class: prefer a word in `entity_rules.json`; use an override only for one entity. Add a case to `test_gen.py`.
 

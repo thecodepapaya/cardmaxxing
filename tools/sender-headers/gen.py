@@ -41,8 +41,10 @@ committed files: where they are, their date and their check.
 
 Standard library only. When the list is absent, --check says so,
 checks the derived files against each other (check_derived) and passes: the derived files
-are the inputs every build uses. The bank-sender part is made from issuer_headers.json alone,
-so it is compared byte for byte even then.
+are the inputs every build uses. No issuer's header may be in the header-class file, whatever
+lists the files are of. The bank-sender part is made from issuer_headers.json alone, so it is
+compared byte for byte even without the list. `scraper pack-refresh` replaces the two pack parts
+with the server's: one of another list date than issuer_headers.json is not compared byte for byte.
 """
 from __future__ import annotations
 
@@ -74,6 +76,7 @@ ISSUER_HEADERS = REPO / "db" / "seeds" / "senders" / "issuer_headers.json"
 PACK_DIR = REPO / "data" / "pack"
 PACK_HEADERS = PACK_DIR / "sender_headers.bin"
 PACK_BANKS = PACK_DIR / "bank_senders.json"
+PACK_CATALOG = PACK_DIR / "catalog.json"
 ISSUER_REGISTRY = REPO / "db" / "seeds" / "issuers" / "registry.json"
 # The sender registries the seeds are built from (db/seeds/build.py, LIBRARIES).
 SEEDED_SENDERS = tuple(REPO / "db" / "seeds" / d / "senders.json"
@@ -171,26 +174,47 @@ def derive(source: Path = SOURCE, rules_path: Path = RULES, aliases_path: Path =
     }
 
 
+def is_recorded(source: Path, recorded: Path = ISSUER_HEADERS) -> bool:
+    """Whether `source` is the list issuer_headers.json was made from."""
+    src = json.loads(recorded.read_text(encoding="utf-8")).get("source", {})
+    return src.get("sha256") == hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def of_another_list(issuers_at: Path = ISSUER_HEADERS, asset_at: Path = PACK_HEADERS,
+                    banks_at: Path = PACK_BANKS) -> set[Path]:
+    """The pack's sender parts that are not of the list issuer_headers.json is of. `scraper
+    pack-refresh` brings such parts: the server makes them from a newer list (D111). They cannot
+    equal what this script writes; every other check still holds for them."""
+    as_on = json.loads(issuers_at.read_text(encoding="utf-8"))["source"]["as_on"]
+    dates = {asset_at: read_phone_asset(asset_at.read_bytes())[0],
+             banks_at: json.loads(banks_at.read_bytes())["as_on"]}
+    return {path for path, date in dates.items() if date != as_on}
+
+
 def check_derived(issuers_at: Path = ISSUER_HEADERS, asset_at: Path = PACK_HEADERS,
                   seeded: Iterable[str] | None = None, banks_at: Path = PACK_BANKS,
-                  names: dict[str, str] | None = None) -> None:
-    """What can be checked without the list: the derived files are readable, were made from the
-    same list (one date), no header seeded for an issuer is in the header-class file, no header is
-    in both parts, and the bank-sender part is what issuer_headers.json gives."""
-    phone_asset = asset_at.read_bytes()
-    date, values = read_phone_asset(phone_asset)
-    doc = json.loads(issuers_at.read_text(encoding="utf-8"))
-    as_on = str(doc.get("source", {}).get("as_on", ""))
-    if as_on != date:
-        raise GenError(f"{asset_at.name} is of the list as on {date}, {issuers_at.name} of {as_on}")
+                  names: dict[str, str] | None = None, catalog_at: Path = PACK_CATALOG) -> None:
+    """What can be checked without the list. Whatever lists the files are of: they are readable,
+    and no header of an issuer (issuer_headers.json, the seeds, the bank-sender part, the bundled
+    catalog) is in the header-class file, which the phone refuses senders by. The bank-sender part
+    is what issuer_headers.json gives, unless it is of another list (of_another_list)."""
+    _, values = read_phone_asset(asset_at.read_bytes())
     packed = set(values)
-    held = {h for e in doc["issuers"].values() for h in e["headers"]} | set(seeded_keys() if seeded is None else seeded)
-    wrong = sorted(k for k in held if len(k) <= PHONE_KEY_MAX and pack(k) in packed)
-    if wrong:
-        raise GenError(f"{asset_at.name} holds headers seeded for an issuer: {wrong[:5]}")
+    doc = json.loads(issuers_at.read_text(encoding="utf-8"))
+    held_by = {
+        issuers_at.name: {h for e in doc["issuers"].values() for h in e["headers"]},
+        "the seeds": set(seeded_keys() if seeded is None else seeded),
+        banks_at.name: {h for i in json.loads(banks_at.read_bytes())["issuers"] for h in i["headers"]},
+        catalog_at.name: {s["key"] for s in json.loads(catalog_at.read_bytes())["senders"]},
+    }
+    for where, held in held_by.items():
+        wrong = sorted(k for k in held if len(k) <= PHONE_KEY_MAX and pack(k) in packed)
+        if wrong:
+            raise GenError(f"{asset_at.name} holds {len(wrong)} headers of issuers ({where}): {wrong[:5]}")
+    if banks_at in of_another_list(issuers_at, asset_at, banks_at):
+        return
     banks = bank_senders(doc["issuers"], issuer_names() if names is None else names, seeded_senders())
-    check_disjoint(banks, phone_asset)
-    if banks_at.read_bytes() != render_bank_part(banks, as_on):
+    if banks_at.read_bytes() != render_bank_part(banks, doc["source"]["as_on"]):
         raise GenError(f"{banks_at.name} is not what {issuers_at.name}, the issuer registry and the seeded "
                        "senders give; run python3 tools/sender-headers/gen.py --banks")
 
@@ -260,10 +284,11 @@ def main(argv: list[str] | None = None) -> int:
         as_on = args.as_on
         if args.download:
             as_on = download(to=args.source) or as_on
+        missing = [str(p.relative_to(REPO)) for p in outputs_at if not p.exists()]
+        if args.check and not missing:
+            check_derived()
         if not args.source.exists():
-            missing = [str(p.relative_to(REPO)) for p in outputs_at if not p.exists()]
             if args.check and not missing:
-                check_derived()
                 print(f"gen.py: {args.source.name} is absent (it is not in the repository); the derived "
                       "files agree with each other and were not compared with the list")
                 return 0
@@ -273,17 +298,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.stats:
             print(stats(args.source))
             return 0
+        if args.check and not missing and as_on is None and not is_recorded(args.source):
+            print(f"gen.py: {args.source.name} is not the list the derived files were made from; they "
+                  "agree with each other and were not compared with it")
+            return 0
         outputs = derive(args.source, as_on=as_on)
     except GenError as e:
         print(f"gen.py: {e}", file=sys.stderr)
         return 1
+    skipped = of_another_list() if args.check and not missing else set()
+    for path in skipped:
+        del outputs[path]
     stale = [p for p, content in outputs.items() if not p.exists() or _read(p) != content]
     if args.check:
         if stale:
             print("gen.py: stale: " + ", ".join(str(p.relative_to(REPO)) for p in stale)
                   + "; run python3 tools/sender-headers/gen.py", file=sys.stderr)
             return 1
-        print("gen.py: derived files up to date")
+        print("gen.py: derived files up to date" + "".join(
+            f"; {p.name} is of another list and was not compared with this one" for p in sorted(skipped)))
         return 0
     for p, content in outputs.items():
         p.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,4 @@
+- A bank account no longer shows up twice when you move money between banks
+- Many more bank and card messages are read, and opening the app picks up any it missed
+- Card bill payments and transfers between your own accounts no longer count as spend
+- Amazon Pay and Zomato Money balances appear under Wallets

@@ -41,7 +41,7 @@ func CheckSenderHeaders(rep *Report, root string) {
 		rep.Fail("sender-headers-current", senderHeadersAsset, "python3 %s --check: %v: %s", senderHeadersGenerator, err, strings.TrimSpace(string(out)))
 		return
 	}
-	if strings.Contains(string(out), "is absent") {
+	if strings.Contains(string(out), "not compared") {
 		rep.Note("%s", strings.TrimSpace(strings.TrimPrefix(string(out), "gen.py: ")))
 	}
 	rep.Pass()

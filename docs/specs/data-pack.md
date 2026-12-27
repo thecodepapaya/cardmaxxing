@@ -193,9 +193,9 @@ One generator, `scraper/scraper/pack/`, the same code that assembles on the serv
 | Command | Does |
 |---|---|
 | `scraper pack-bundle [--check]` | Writes `data/pack/manifest.json` from the files beside it. `version` and `created_at` come from `data/production-pack.json`; without that file, 1 and `2026-01-01T00:00:00Z`. `--check` fails if the manifest is stale or a part breaks its rules. It takes no more than version and time from `production-pack.json`: between an edit and its deploy a part rightly differs from production's, and `checkReleasePack` below is what refuses that in a release. Needs no database and no key. CI runs it |
-| `scraper pack-refresh --api URL --keys SPEC` | Downloads the live pack, verifies it with `SPEC` (`ccCatalogKeys` syntax), writes `catalog.json`, `fx_rates.json`, `lounges.json`, `templates.json` and `data/production-pack.json` (the signed file as served), then runs `pack-bundle`. `make pack-refresh` |
+| `scraper pack-refresh --api URL --keys SPEC` | Downloads the live pack, verifies it with `SPEC` (`ccCatalogKeys` syntax), writes the parts the server makes (`bank_senders.json`, `catalog.json`, `fx_rates.json`, `lounges.json`, `sender_headers.bin`, `templates.json`) and `data/production-pack.json` (the signed file as served), then runs `pack-bundle`. `make pack-refresh` |
 
-`production-pack.json` is not packaged. It proves where the committed catalog, rates, lounges and templates come from.
+`production-pack.json` is not packaged. It proves where the committed catalog, rates, lounges, templates and sender parts come from.
 
 **Before a release:** deploy, `make pack-refresh`, commit, tag. A release is then built from the tag alone, offline, and always gives the same pack.
 
