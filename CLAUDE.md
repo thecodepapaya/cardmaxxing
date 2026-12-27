@@ -10,7 +10,7 @@ As of 2026-12-25. History is in [handoff.md](handoff.md); decisions in [docs/not
 
 **In production:** the VM (`/opt/cardmaxxing`) runs `main` through the auto-deploy timer, healthy, and the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations 0006 and 0007 and seeds 0310 to 0313 are applied; seed 0314 (P46) deploys with its commit. The nightly and deploy timers are on, the real OpenRouter key is installed, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
 
-**App releases:** `v0.1.0` to `v0.1.2` are published as beta pre-releases by `app-release.yml`. `v0.1.3` was never tagged; `v0.1.4` (`versionCode` 5) is prepared and not tagged.
+**App releases:** `v0.1.0` to `v0.1.4` (`versionCode` 5) are published as beta pre-releases by `app-release.yml`.
 
 **Data pack (D105 to D107):** one signed set of everything the phone downloads, built on the server and in the app: [docs/specs/data-pack.md](docs/specs/data-pack.md), [data/README.md](data/README.md). The app ships `data/pack/` and replaces it daily with a newer pack from `GET /v1/pack/*`. No app release is protected yet (D117): a format may change in place, and `scraper/scraper/pack/released/`, the snapshot of what the app reads, is taken again in the same commit; the writer refuses to sign a pack that fails it (P87). The bundle is production's pack of 2026-12-27; a release build fails when a bundled part is not in `data/production-pack.json`, so `make pack-refresh` comes before each release.
 

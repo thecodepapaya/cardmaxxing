@@ -186,7 +186,7 @@ Not verified:
 
 - Branch `main`, pushed to github.com/thecodepapaya/cardmaxxing, linear.
 - Production: `/opt/cardmaxxing` on the VM runs `main` through the auto-deploy timer, healthy; the API is public at https://cardmaxxing.thecodepapaya.dev through its Nginx Proxy Manager proxy host. Migrations `0006` and `0007` and seeds `0310` to `0312` are applied, the real OpenRouter key is installed, the nightly and deploy timers are on, and `NIGHTLY_TIMEOUT=5h` sits inside the nightly unit's 6h30min.
-- App: `v0.1.0` to `v0.1.2` are beta pre-releases on GitHub; 0.1.3 was never tagged; 0.1.4 (`versionCode` 5) is prepared and not tagged.
+- App: `v0.1.0` to `v0.1.4` (`versionCode` 5) are beta pre-releases on GitHub.
 - Next free numbers: migration `0008`, seed `0315`.
 - A local dev database made on Postgres 18 needs `dev/dev.sh down` once, then `app-reset`.
 - The Android build uses the tools installed on the machine: Android Studio's JDK 25, SDK platform 37.2, build-tools 36.1.0 (D89). The old project-local `.tools/` was deleted on 2026-12-24 at the owner's request. Gradle's cache is `~/.gradle`.
