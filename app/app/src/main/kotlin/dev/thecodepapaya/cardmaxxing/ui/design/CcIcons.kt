@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.design
 
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -167,6 +168,19 @@ object CcIcons {
             moveTo(3.5f, 9.5f); lineTo(12f, 4.5f); lineTo(20.5f, 9.5f); close()
             line(6f, 12f, 6f, 17f); line(10f, 12f, 10f, 17f); line(14f, 12f, 14f, 17f); line(18f, 12f, 18f, 17f)
             line(3.5f, 20f, 20.5f, 20f)
+        }
+    }
+    /** What stands for an account or a wallet where a card shows its face; null for a card. */
+    fun ofKind(kind: InstrumentKind?): ImageVector? = when (kind) {
+        InstrumentKind.BANK_ACCOUNT -> Bank
+        InstrumentKind.WALLET -> Wallet
+        InstrumentKind.CREDIT_CARD, InstrumentKind.DEBIT_CARD, null -> null
+    }
+    val Wallet: ImageVector by lazy {
+        icon("Wallet", REGULAR) {
+            moveTo(17f, 7.5f); lineTo(17f, 4.5f); lineTo(6f, 4.5f); arcTo(2f, 2f, 0f, false, false, 6f, 8.5f)
+            roundRect(4f, 7.5f, 20f, 20f, 2.5f)
+            line(15.5f, 13.75f, 20f, 13.75f)
         }
     }
     val Shield: ImageVector by lazy {

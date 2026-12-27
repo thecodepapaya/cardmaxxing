@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
 import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
 import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
+import dev.thecodepapaya.cardmaxxing.ui.preview.WalletSamples
 import org.junit.Test
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -45,6 +46,7 @@ class CardDetailScreenshotTest : ScreenshotTest() {
     @Test fun notEarnedNoBenefits() = shot("not_earned_no_benefits", 1600, CardDetailSamples.notEarnedNoBenefits)
 
     @Test fun debit() = shot("debit", 1400, CardDetailSamples.debit)
+    @Test fun wallet() = shot("wallet", 1100, WalletSamples.detail(WalletSamples.HARBOUR))
     @Test fun account() = shot("account", 900, CardDetailSamples.account)
 
     /** Money moved to an own card whose bank has a long name, in the narrow window with large text. */

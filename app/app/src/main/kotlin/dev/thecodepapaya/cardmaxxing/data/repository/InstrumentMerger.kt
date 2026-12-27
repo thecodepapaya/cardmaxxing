@@ -76,6 +76,7 @@ class InstrumentMerger(private val db: AppDatabase) {
      */
     suspend fun rekey(id: InstrumentId, issuerId: String, remember: Boolean = false, cardKind: InstrumentKind? = null): RekeyResult = db.withWriteTransaction {
         val stored = instruments.get(id.value)?.toModel() ?: return@withWriteTransaction RekeyResult.NotFound
+        require(!stored.isWallet) { "a wallet is its provider's" }
         val moving = if (cardKind == null) stored else stored.ofKind(cardKind)
         if (moving.issuerId == issuerId && moving.kind == stored.kind) return@withWriteTransaction RekeyResult.Unchanged(moving.id)
         require(moving.issuerId == null || IssuerKeys.isLocal(moving.issuerId) || !IssuerKeys.isLocal(issuerId)) {
@@ -91,12 +92,12 @@ class InstrumentMerger(private val db: AppDatabase) {
                 RekeyResult.Rekeyed(moving.id)
             }
         }
-        if (!moving.isCard) separateEndings(issuerId)
+        if (moving.isAccount) separateEndings(issuerId)
         result
     }
 
     private fun Instrument.ofKind(cardKind: InstrumentKind): Instrument {
-        require(isCard && cardKind != InstrumentKind.BANK_ACCOUNT) { "only a card has the other card kind" }
+        require(isCard && (cardKind == InstrumentKind.CREDIT_CARD || cardKind == InstrumentKind.DEBIT_CARD)) { "only a card has the other card kind" }
         return if (cardKind == InstrumentKind.CREDIT_CARD) copy(kind = cardKind) else copy(kind = cardKind, creditLimit = null, statementDayOverride = null, dueDayOverride = null)
     }
 
@@ -112,7 +113,7 @@ class InstrumentMerger(private val db: AppDatabase) {
     /** A message printed more digits of account [id]: [ending] replaces the shorter one it was known by. False when it is unknown. */
     suspend fun lengthen(id: InstrumentId, ending: String): Boolean = db.withWriteTransaction {
         val account = instruments.get(id.value)?.toModel() ?: return@withWriteTransaction false
-        require(!account.isCard && ending.endsWith(account.last4)) { "only a longer ending of the same account replaces one" }
+        require(account.isAccount && ending.endsWith(account.last4)) { "only a longer ending of the same account replaces one" }
         instruments.update(account.copy(last4 = ending).toEntity()) == 1
     }
 
@@ -156,7 +157,7 @@ class InstrumentMerger(private val db: AppDatabase) {
      */
     suspend fun settleEndings(): Boolean = db.withWriteTransaction {
         var changed = false
-        for (issuerId in instruments.getAll().map { it.toModel() }.filter { !it.isCard }.mapNotNull { it.issuerId }.distinct()) {
+        for (issuerId in instruments.getAll().map { it.toModel() }.filter { it.isAccount }.mapNotNull { it.issuerId }.distinct()) {
             if (separateEndings(issuerId)) changed = true
             while (true) {
                 val (short, long) = MaskedEndings.samePair(accountsOf(issuerId)) ?: break

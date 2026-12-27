@@ -17,6 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import dev.thecodepapaya.cardmaxxing.ui.preview.WalletSamples
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,6 +44,10 @@ class CardsScreenshotTest : ScreenshotTest() {
     }
 
     @Test fun hiddenClosed() = captureVariants("cards_hidden_closed") { CardsScreen(CardsPreviewStates.busyBottom) }
+
+    /** Two wallets under the bank account (P95); tall enough to show the whole list. */
+    @Config(qualifiers = "w360dp-h1700dp-xhdpi")
+    @Test fun wallets() = captureVariants("cards_wallets", heightDp = 1700) { CardsScreen(WalletSamples.cards) }
 
     @Test fun loading() = captureVariants("cards_loading") { CardsScreen(CardsPreviewStates.loading) }
 

@@ -20,7 +20,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.GateProgress
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.LoungeVoucherIssued
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.QuotaLimitProgress
@@ -65,7 +64,7 @@ class DefaultBenefitsEngine : BenefitsEngine {
             .groupBy { it.event.instrumentId }
 
         val evaluated = instruments
-            .filter { it.kind != InstrumentKind.BANK_ACCOUNT && !it.archived && it.productId != null }
+            .filter { it.isCard && !it.archived && it.productId != null }
             .mapNotNull { inst -> products[inst.productId]?.let { inst to it } }
             .sortedBy { it.first.id.value }
             .flatMap { (inst, product) ->

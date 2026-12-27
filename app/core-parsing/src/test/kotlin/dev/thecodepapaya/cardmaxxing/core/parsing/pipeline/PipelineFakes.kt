@@ -198,6 +198,10 @@ class FakeBackend(var answer: (TemplateRequest) -> TemplateBackendResult = { Tem
 }
 
 class FakeResolver(var known: Boolean = true) : InstrumentResolver {
+    override suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument = Instrument(
+        InstrumentId("wallet:$providerId"), InstrumentKind.WALLET, providerId, "", null, null, seenAt, from, null, null, false, providerName = providerName,
+    )
+
     var calls = 0
 
     /** Senders whose reports count on no card. */

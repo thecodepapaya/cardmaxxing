@@ -24,6 +24,8 @@ data class CardReporter(val senderKey: String, val listed: Boolean, val counts: 
  *    the sender the card was found from (its `sender:<KEY>` issuer key);
  * 3. else, on a card added by hand, the sender of the earliest message about it.
  *
+ * On a wallet every sender counts: only headers the wallet list gives its provider ever report on one (P95).
+ *
  * How many messages a sender sent, what they state and what arrives later change nothing, except that a listed sender's
  * first message decides for good. Every kind of event follows this, bills included. Events entered by hand and events
  * whose message is unknown always count. Nothing is deleted. Pure; the result does not depend on the order of the events.
@@ -57,6 +59,8 @@ object OwnReports {
     }
 
     private fun counted(card: Instrument?, inOrder: List<Sender>): Set<String> {
+        // Only its provider's headers, which the wallet list names, ever reach a wallet: each is its own report (P95).
+        if (card?.isWallet == true) return inOrder.mapTo(HashSet()) { it.key }
         val listed = inOrder.filter { it.listed }.mapTo(HashSet()) { it.key }
         if (listed.isNotEmpty()) return listed
         val own = card?.countedSenders.orEmpty().ifEmpty { listOfNotNull(card?.issuerId?.let(IssuerKeys::senderOf)) }
@@ -82,10 +86,10 @@ object OwnReports {
     /**
      * The senders the user refused by hiding a card (8.5, "Refused senders"): those that count on no visible card, and
      * whose events are all on hidden cards or one of whose hidden cards was found from it. Derived from what is hidden now,
-     * so showing the card again takes the sender back.
+     * so showing the card again takes the sender back. Hiding a wallet refuses nobody: the wallet list names its senders (P95).
      */
     fun refused(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Set<String> {
-        val hidden = instruments.filter { it.archived }
+        val hidden = instruments.filter { it.archived && !it.isWallet }
         if (hidden.isEmpty()) return emptySet()
         val hiddenIds = hidden.mapTo(HashSet()) { it.id }
         val foundFrom = hidden.mapNotNullTo(HashSet()) { card -> card.issuerId?.let(IssuerKeys::senderOf) }
@@ -107,6 +111,7 @@ object OwnReports {
  * as received and again as credited (P92, [CreditedPayments]); then one payment told in another currency first and posted in
  * rupees later (P62, [ForeignSettlement]). What is left is each payment once, so the user's money between their own cards and
  * accounts can be told by one debit and one credit (P94, [OwnTransfers]): the debit stays, as an OwnTransfer, which is no spend.
+ * Money put in the user's own wallet is told the same way; from a card it stays that card's spend, marked with the wallet (P95).
  */
 class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: CrossSenderDeduplicator? = null) {
     private val foreign = ForeignSettlement()

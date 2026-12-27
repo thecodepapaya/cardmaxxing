@@ -29,6 +29,7 @@ import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
  *   `x4401`; no screen shows them.
  * - [tight]: "Aurora ··4401", only where a longer name would push the amount or the digits out of place: bill rows,
  *   the payments list and Spend's filter chip. TalkBack hears the "ending 4401" form there too.
+ * - A wallet is called by its provider's name everywhere, and has no digits and no bank (P95).
  * - No name is ever "Unknown": a card that is no longer on the phone is "Card" ([MISSING]).
  */
 class Names(
@@ -55,6 +56,7 @@ class Names(
     fun product(id: String?): Product? = id?.let { products[it] }
     fun issuer(id: String?): Issuer? = id?.let { issuers[it] }
     fun instrument(id: InstrumentId): Instrument? = byId[id]
+    fun isWallet(id: InstrumentId): Boolean = byId[id]?.isWallet == true
 
     /** The card's product on the installed list, if it has one there. */
     fun product(i: Instrument): Product? = product(i.productId)
@@ -72,7 +74,7 @@ class Names(
      * bank the list does not have), else null.
      */
     fun bankName(i: Instrument): String? =
-        issuer(i.issuerId)?.shortName ?: i.issuerId?.let(bundledBankName)
+        if (i.isWallet) null else issuer(i.issuerId)?.shortName ?: i.issuerId?.let(bundledBankName)
 
     /** [bankName], under the name the screens have always asked for it by. */
     fun issuerName(i: Instrument): String? = bankName(i)
@@ -128,6 +130,7 @@ class Names(
     /** The shortest name that still tells cards apart beside their digits: `Aurora`, `Summit`, `Meridian` for a card with no name of its own. */
     fun tightName(i: Instrument): String {
         i.nickname?.takeIf { it.isNotBlank() }?.let { return it }
+        if (i.isWallet) return full(i)
         if (!named(i)) return bankName(i) ?: if (i.isCard) "Card" else "Account"
         val short = short(i)
         return short.replace(KIND_WORDS, "").ifBlank { short }

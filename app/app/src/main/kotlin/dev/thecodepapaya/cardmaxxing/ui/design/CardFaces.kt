@@ -235,7 +235,7 @@ fun CardBalanceRow(
                     if (provenance != null || estimated) {
                         // The chip stands clear of the line above it.
                         EndOrBelow(endAlign = Alignment.Start, Modifier.padding(top = if (estimated) Spacing.xs else 0.dp)) {
-                            Text(provenance.orEmpty(), style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                            if (provenance != null) Text(provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint) else Spacer(Modifier)
                             if (estimated) StatusChip("Estimated") else Spacer(Modifier)
                         }
                     }

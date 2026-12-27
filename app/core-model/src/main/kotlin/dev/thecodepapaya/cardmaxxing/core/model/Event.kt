@@ -12,6 +12,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.UseSerializers
 
 /**
@@ -258,6 +259,11 @@ data class Spend(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
     /** The reference the message prints, of any kind (UPI, NEFT, a bank's own); tells an own transfer (8.2). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
+    /**
+     * The user's own wallet this card payment put money in (8.2, P95): it stays a spend of the card, and is in no total over
+     * all cards, because what the wallet pays is counted there. OwnTransfers works it out whenever the ledger is read; never in JSON.
+     */
+    @Transient val loadedTo: InstrumentId? = null,
 ) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
@@ -290,7 +296,7 @@ enum class PaymentStep {
     @SerialName("credited") CREDITED,
 }
 
-/** A card bill payment received, or money credited to a bank account. */
+/** A card bill payment received, or money credited to a bank account or a wallet. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("payment_received")
@@ -305,10 +311,14 @@ data class PaymentReceived(
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val step: PaymentStep? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
+    /** Wallets: the last day this money can be spent, when the message prints one (8.2, "Money that runs out"). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("expires_on") val expiresOn: LocalDate? = null,
+    /** Wallets: the provider gave it (cashback, a promotional credit); the user did not add it, so it is never one side of a transfer. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val promotional: Boolean = false,
 ) : MoneyEvent
 
 /**
- * Money the user moved from a bank account to a card or another account of their own (8.2, P94): out of the account like a
+ * Money the user moved from a bank account to a card, a wallet or another account of their own (8.2, P94, P95): out of the account like a
  * [Spend], but in no spend total. OwnTransfers makes it from a [Spend], with its id, whenever the ledger is read; it is never stored.
  */
 @Serializable
@@ -321,7 +331,7 @@ data class OwnTransfer(
     val amount: Paise,
     val rail: Rail,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-    /** The card or account the money went to. */
+    /** The card, account or wallet the money went to. */
     @SerialName("to_instrument_id") val to: InstrumentId,
 ) : Event
 

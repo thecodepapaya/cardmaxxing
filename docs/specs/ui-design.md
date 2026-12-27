@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-27 (money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-27 (wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -32,6 +32,8 @@ or can get, it does not belong on a main screen.
 | outstanding balance | "You owe" |
 | minimum due met | "Minimum paid" |
 | observed or estimated balance | "Updated 2 hours ago"; "Last bank update yesterday" with `≈` and "Estimated" |
+| a wallet's balance, always with its day | "Balance as of 12 Dec", never without the day, and with no "Updated" line; `≈` and "Estimated" when payments since were worked in |
+| money that came into a wallet | "Added"; "Cashback" for what the provider gave; "expires 3 Jan", after that day "expired 3 Jan". Never "load", "top-up", "credit" or "promotional" |
 | unmapped card; map or match to a product | "Which card is this?", "Which Northwind card is this?" |
 | a card the list of cards does not have (`unlisted`) | "It's a different Northwind credit card" to say so (`Format.otherCard`); then "We don't have benefits for this card yet." and "Its spending and bills are tracked." Never "unsupported", "unknown", "unmapped", "not listed" or "other" |
 | a card whose bank is not known | "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown as a bank's or card's name: it is a code. The one place it is shown is Card detail's "Who tells us about this card", where it is what the user has to recognise |
@@ -54,7 +56,7 @@ or can get, it does not belong on a main screen.
 | a foreign payment with no rate either | "Not in rupees yet"; beside a total "+ USD 25.00 not in rupees yet". Never "unconverted", "forex" or "pending" (the bank has not said that) |
 | rupee value the user typed | "Amount in rupees", "Set by you" |
 | rail | "How you paid", "Any payment" |
-| a card bill paid from an account, money sent to one's other account | "To your Northwind card", "To your Meridian account"; "To your own card" or "account" when its bank is not known. Never "self transfer" or "internal" |
+| a card bill paid from an account, money sent to one's other account | "To your Northwind card", "To your Meridian account"; into a wallet, from an account or a card, "To your Harbour Pay wallet"; "To your own card" or "account" when its bank is not known. Never "self transfer" or "internal" |
 | no category | "Other" |
 | catalog | never named ("the list" means nothing to someone who has not seen one); in Settings "Update card info" |
 | sync | "Update card info", "Checked 2 hours ago"; a failure is "Couldn't check. Tap to try again."; offline, "You're offline. We'll check when you're connected." |
@@ -274,7 +276,7 @@ their corners at 6% of their width (ID-1 cards are nearly square-cornered). Neve
 - No logos, photos or illustrations. Merchants and cards are identified by `Monogram` and `CardGlyph`.
 - `CardPlate(last4, instrumentId, icon = null)`: the large face (132x84dp, card proportions) for a detail screen's
   identity, the same face, slant bands and edge catch as `CardGlyph` (gradient rule 2), a quiet contact pad top-left
-  (or `icon`, the bank glyph for an account), the mark printed top-right and the pressed-in digits bottom-right. Fixed size at any font scale; TalkBack "ending 4 4 0 1".
+  (or `icon`, the bank glyph for an account, the wallet glyph for a wallet, which has no digits), the mark printed top-right and the pressed-in digits bottom-right. Fixed size at any font scale; TalkBack "ending 4 4 0 1".
   Enters with `Modifier.dealIn()`.
 - **Slant** (`ui/design/Slant.kt`, D80, D84). The app's mark is four italic bars stepping up like a level meter at
   max, the last one lit in iris. Its lean (13°, `SLANT`) and its colour steps (grey → ink → iris on the top lit bar)
@@ -539,7 +541,7 @@ mark from 56dp, the printed mark top-right from 88dp, `••••` before the 
 cards only). `CardBalanceRow` is the Cards list row that makes a card read as an object: a 56dp face (`CardFaceRow`;
 divider inset `CardFaceRowInset`) or bank tile, the name as the headline (titleMedium), then the balance as secondary
 lines: kind left, amount right (`AnimatedMoneyText`, counts on change; drops under the kind when both do not fit), the
-provenance across the full width with the "Estimated" chip at its end (or under it when they do not fit). Same honesty
+provenance across the full width with the "Estimated" chip at its end (or under it when they do not fit; a wallet has no provenance line, so the chip stands at the end, under the amount). Same honesty
 rules as `BalanceLine`. Without a balance the second line is issuer and network. A tappable row with nothing else
 trailing ends in a chevron. A `footer` slot under those lines holds what matters about the card now (`CardGlance`), at
 most three lines, each only when true. They are drawn in this order: its bill ("₹8,450 due today", amber within 3 days,
@@ -728,7 +730,8 @@ start date keeps its wording for that. After "Doesn't earn on", one quiet line o
 | forex markup | "extra for paying in another currency", never "forex markup" |
 
 **Cards layout** (`ui/cards/CardsScreen.kt`). Sections in this order, each only when it has rows: "New card found",
-"Credit cards", "Debit cards", "Bank accounts", "Hidden · 2" (folded). One rule decides "new" on every screen (P36): a
+"Credit cards", "Debit cards", "Bank accounts", "Wallets", "Hidden · 2" (folded). A wallet's row (P95) is an account's: a tile with the
+wallet glyph, the provider's name with no digits, "Balance as of 12 Dec" and the amount. No total adds balances up, and a wallet's is never part of a bank's. One rule decides "new" on every screen (P36): a
 card *needs an answer* while it has no card from the list, the user has not said it is a different card of its bank, and it is not
 hidden (`Instrument.needsAnswer`; a product the installed list no longer holds counts as none). Only those cards sit
 under "New card found" and draw the "Which card is this?" hero; Home's "Finish setting up", Home's and Benefits' "Choose
@@ -842,7 +845,9 @@ missing and never asks for anything.
 
 **Card detail** (`ui/carddetail`). Besides the bill card: what was spent since the last bill, the billing cycle, limit or
 balances, benefits, and recent activity (dates without times). Money moved to a card or account of the user's own (phone-data-model.md 8.2)
-is a row there that says where it went, "To your Northwind card", with the `Send` icon in a neutral tile instead of initials and the amount in ink; it is in no spend figure. While a credit card's bill date is unknown, "Set bill date"
+is a row there that says where it went, "To your Northwind card", with the `Send` icon in a neutral tile instead of initials and the amount in ink; it is in no spend figure. A card payment into the user's own wallet reads the same way ("To your Harbour Pay wallet"), but stays in that card's own figures, as it is on its bill.
+A wallet (P95) opens on its balance like an account: "Balance as of 12 Dec" as the hero, what was spent from it this month, and its payments, refunds,
+"Added" and "Cashback" ("15 Dec · expires 3 Jan"). It has no bill, benefits, "Which card is this?" or list of senders. While a credit card's bill date is unknown, "Set bill date"
 opens the same sheet as Settings (`StatementDaySheet`). A benefit that follows the card year has no action, because
 nothing can set a card year yet (decisions.md Q9). The benefits section is always there for a card: for one with no
 benefits on the list it is one line, "We don't have benefits for this card yet.", and, when the card is not
@@ -912,7 +917,7 @@ cards found. Filmstrips: `motion_home_breakdown_expand`, `motion_home_loading_to
 **Spend layout** (`ui/spend/SpendScreen.kt`). The total for the period and its dates; filter chips in the order clear,
 period, category, payment, card (category and payment only once picked); "Where it went", one breakdown with a Category /
 Card / Payment switch, five rows then "See all"; "All payments" by day; a footnote on what is left out (card bill
-payments, transfers to the user's own accounts, bank fees). A payment in another currency is an estimate until the bank says its rupees, or "Not in rupees yet" ("Other currencies").
+payments, transfers to the user's own accounts and wallets, also when a card put the money in the wallet, bank fees). A payment in another currency is an estimate until the bank says its rupees, or "Not in rupees yet" ("Other currencies").
 Tapping either opens the same sheet as any payment, which then starts with
 "Amount in rupees": one number field with `₹`, "Save", and "Type it from your card bill. It then counts instead of our estimate." ("It then counts in your totals." when
 there is none). Above it stands how the estimate was made. Removing a typed value says "Removed. Streambox.com counts as our estimate again". A value typed

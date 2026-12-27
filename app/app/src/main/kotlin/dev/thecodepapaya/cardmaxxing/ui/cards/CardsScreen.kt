@@ -138,8 +138,8 @@ fun CardsRoute(
 
 /**
  * Cards and accounts (ui-design.md patterns). A newly found card is the hero: a large card face that asks which card it
- * is. Then credit and debit cards, each with its bill, what was spent and what it gives now, bank accounts with their
- * balance (D46), and "Add a card", which is always there; hidden ones fold away at the bottom. A card the list does not
+ * is. Then credit and debit cards, each with its bill, what was spent and what it gives now, bank accounts and wallets
+ * with their balance (D46, P95), and "Add a card", which is always there; hidden ones fold away at the bottom. A card the list does not
  * have is a card like any other, under its kind with its bill and spending. Above everything, at most one quiet row
  * when the list has gained a card that could be one of those. Sheets: [MappingSheet], [AddCardSheet].
  *
@@ -248,6 +248,7 @@ fun CardsScreen(
                 instrumentSection("credit", "Credit cards", state.creditCards, actions)
                 instrumentSection("debit", "Debit cards", state.debitCards, actions)
                 instrumentSection("accounts", "Bank accounts", state.bankAccounts, actions)
+                instrumentSection("wallets", "Wallets", state.wallets, actions)
                 item(key = "add-card", contentType = "action") {
                     SecondaryButton("Add a card", { adding = true }, Modifier.animateItem().gutter().padding(top = Spacing.xl).fillMaxWidth(), icon = CcIcons.Plus)
                 }
@@ -449,7 +450,7 @@ private fun NewCardHero(row: InstrumentRow, onClick: () -> Unit) {
 private val HeroFace = 96.dp
 private val HeroFaceLargeText = 64.dp
 
-/** A held card with its few lines ([CardGlance]), or an account with its balance and how fresh that is. */
+/** A held card with its few lines ([CardGlance]), or an account or wallet with its balance and how fresh that is. */
 @Composable
 private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
     val b = row.balance
@@ -487,20 +488,21 @@ private fun GlanceLines(g: CardGlance) {
 }
 
 /**
- * Leading slot: a card face for cards, a bank tile of the same size and shape for accounts. Reads as
- * "ending 4 4 0 1" to TalkBack.
+ * Leading slot: a card face for cards, a tile of the same size and shape for accounts and wallets. Reads as
+ * "ending 4 4 0 1" to TalkBack; a wallet has no digits to read.
  */
 @Composable
 private fun Leading(row: InstrumentRow, blank: Boolean = false) {
-    if (row.kind == InstrumentKind.BANK_ACCOUNT) {
+    val tile = CcIcons.ofKind(row.kind)
+    if (tile != null) {
         Box(
             Modifier
-                .clearAndSetSemantics { contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }
+                .clearAndSetSemantics { if (row.last4.isNotEmpty()) contentDescription = "ending ${row.last4.toCharArray().joinToString(" ")}" }
                 .size(width = CardFaceRow, height = CardFaceRow / 1.586f)
                 .background(Tone.Neutral.colors().container, RoundedCornerShape(CardFaceRow * 0.06f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(CcIcons.Bank, contentDescription = null, Modifier.size(Sizes.icon - 2.dp), tint = MaterialTheme.colorScheme.onSurface)
+            Icon(tile, contentDescription = null, Modifier.size(Sizes.icon - 2.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
     } else {
         CardFace(row.last4, row.id, blank = blank)

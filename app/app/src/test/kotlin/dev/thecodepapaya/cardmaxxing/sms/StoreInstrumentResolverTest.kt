@@ -94,6 +94,31 @@ class StoreInstrumentResolverTest {
     }
 
     @Test
+    fun `a provider has one wallet, found by the provider alone, hidden or not`() = runTest {
+        store.items["acct"] = card("4821").copy(id = InstrumentId("acct"), kind = InstrumentKind.BANK_ACCOUNT, issuerId = "harbour-pay")
+        val first = resolver.wallet("harbour-pay", "Harbour Pay", T0, RawSmsId("a"))
+        assertEquals(InstrumentKind.WALLET, first.kind)
+        assertEquals(InstrumentId("wallet:harbour-pay"), first.id)
+        assertEquals("", first.last4)
+        resolver.onSaved(first)
+        store.items[first.id.value] = first.copy(archived = true)
+        val older = resolver.wallet("harbour-pay", "Harbour Pay+", T0.minusSeconds(60), RawSmsId("b"))
+        assertEquals("the name follows the list, the first sighting the messages", first.copy(archived = true, providerName = "Harbour Pay+", discoveredAt = T0.minusSeconds(60), discoveredFrom = RawSmsId("b")), older)
+        assertEquals(InstrumentId("wallet:brindle"), resolver.wallet("brindle", "Brindle Money", T0, RawSmsId("c")).id)
+        assertEquals(3, store.items.size)
+    }
+
+    @Test
+    fun `a wallet whose only parse is refused is removed, and one another writer made first is used`() = runTest {
+        resolver.onRefused(resolver.wallet("harbour-pay", "Harbour Pay", T0, RawSmsId("a")))
+        assertTrue(store.items.isEmpty())
+        val theirs = resolver.wallet("harbour-pay", "Harbour Pay", T0, RawSmsId("a"))
+        store.items.clear()
+        store.failNextInsertWith = theirs
+        assertEquals(theirs, resolver.wallet("harbour-pay", "Harbour Pay", T0, RawSmsId("b")))
+    }
+
+    @Test
     fun `malformed digits never create an instrument`() = runTest {
         val bad = extraction(fields = ParsedFields(amount = Paise(1), cardLast4 = "48A1"))
         assertNull(resolver.resolve(ISSUER, bad, T0, RawSmsId("x")))

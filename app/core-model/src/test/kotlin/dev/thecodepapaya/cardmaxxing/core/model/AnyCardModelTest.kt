@@ -29,11 +29,18 @@ class AnyCardModelTest {
 
     private fun card(
         kind: InstrumentKind = InstrumentKind.CREDIT_CARD,
-        last4: String = if (kind == InstrumentKind.BANK_ACCOUNT) "556" else "4321",
+        last4: String = when (kind) {
+            InstrumentKind.BANK_ACCOUNT -> "556"
+            InstrumentKind.WALLET -> ""
+            else -> "4321"
+        },
         issuerId: String? = "northwind",
         productId: String? = null,
         archived: Boolean = false,
-    ) = Instrument(InstrumentId("i"), kind, issuerId, last4, productId, null, now, null, null, null, archived)
+    ) = Instrument(
+        InstrumentId("i"), kind, issuerId, last4, productId, null, now, null, null, null, archived,
+        providerName = if (kind == InstrumentKind.WALLET) "Harbour Pay" else null,
+    )
 
     // ------------------------------------------------------------ JSON
 
@@ -200,7 +207,7 @@ class AnyCardModelTest {
     @Test
     fun needsAnswerTruthTable() {
         for (kind in InstrumentKind.entries) for (mapped in listOf(false, true)) for (unlisted in listOf(false, true)) for (archived in listOf(false, true)) {
-            val isCard = kind != InstrumentKind.BANK_ACCOUNT
+            val isCard = kind == InstrumentKind.CREDIT_CARD || kind == InstrumentKind.DEBIT_CARD
             // Combinations the init rules forbid do not exist, so they have no row.
             if (mapped && !isCard) continue
             if (unlisted && (mapped || !isCard)) continue

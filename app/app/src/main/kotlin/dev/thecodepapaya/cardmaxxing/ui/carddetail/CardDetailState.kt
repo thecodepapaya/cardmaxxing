@@ -304,8 +304,9 @@ data class CardDetailUiState(
     val senders: SendersSection? = null,
 ) {
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
-    /** Bank accounts have no benefits section. */
-    val showsBenefits: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+    /** Opened for its balance: a bank account or a wallet, which have no bill and no benefits. */
+    val holdsMoney: Boolean get() = kind == InstrumentKind.BANK_ACCOUNT || kind == InstrumentKind.WALLET
+    val showsBenefits: Boolean get() = !holdsMoney
 
     /** "Is it listed now? Choose your card": for a card that is not listed. */
     val canLookAgain: Boolean get() = unlisted && picker != null
@@ -652,19 +653,27 @@ object CardDetailPresenter {
             }
         }
         return when (e) {
-            is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
+            is Spend -> if (e.loadedTo != null) TxnRow(toOwn(e.loadedTo!!, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true)
+            else TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
             is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Cancelled payment" else "Refund", paidBy(e.rail, whenText), Format.money(e.amount), true, key)
-            is PaymentReceived -> TxnRow("Payment received", paidBy(e.rail, whenText), Format.money(e.amount), true, key, payment = true)
-            is OwnTransfer -> TxnRow(ownTransfer(e, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true)
+            is PaymentReceived -> if (names.isWallet(e.instrumentId)) TxnRow(
+                if (e.promotional) "Cashback" else "Added", paidBy(e.rail, whenText) + e.expiresOn?.let { " · " + expiry(it, today) }.orEmpty(), Format.money(e.amount), true, key, payment = true,
+            ) else TxnRow("Payment received", paidBy(e.rail, whenText), Format.money(e.amount), true, key, payment = true)
+            is OwnTransfer -> TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true)
             is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
             else -> null
         }
     }
 
-    /** "To your Northwind card"; "To your own account" when the bank is not known. */
-    private fun ownTransfer(e: OwnTransfer, names: Names): String {
-        val to = names.instrument(e.to)
+    /** "expires 3 Jan"; "expired 3 Jan" once that day is over. */
+    private fun expiry(on: LocalDate, today: LocalDate): String =
+        (if (on < today) "expired " else "expires ") + Format.date(on, today).replace(' ', '\u00A0')
+
+    /** "To your Northwind card", "To your Harbour Pay wallet"; "To your own account" when the bank is not known. */
+    private fun toOwn(id: InstrumentId, names: Names): String {
+        val to = names.instrument(id)
+        if (to?.isWallet == true) return "To your ${names.full(to).removeSuffix(" wallet").removeSuffix(" Wallet")} wallet"
         return "To your ${to?.let(names::bankName) ?: "own"} ${if (to?.isCard == true) "card" else "account"}"
     }
 
@@ -864,7 +873,8 @@ object CardDetailPresenter {
             unlisted = i.isCard && i.unlisted && !listed,
             details = detailsForm(i, names, name).takeIf { i.isCard && i.unlisted && !listed },
             creditLimit = typedLimit?.let(Format::money),
-            senders = senders(reporters),
+            // Every sender of a wallet is its provider's.
+            senders = if (i.isWallet) null else senders(reporters),
             perks = CardPerks(catalog, today),
             billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),
         )

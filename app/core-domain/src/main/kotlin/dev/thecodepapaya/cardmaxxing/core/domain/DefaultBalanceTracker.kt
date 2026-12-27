@@ -14,11 +14,16 @@ import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
+import java.time.LocalDate
 
 /**
  * D46, D47, phone-data-model 8.2. The anchor is the latest reading of a kind on the instrument, by [EVENT_ORDER];
  * the estimate is the anchor plus the deltas of later events on that instrument. A reading that disagrees with the
  * running total simply becomes the new anchor: nothing is reported, by design. No floor at zero.
+ *
+ * Money that runs out (a wallet's promotional credit with [PaymentReceived.expiresOn], P95) is spent before other money, the
+ * credit that ends soonest first, and what is left of a credit goes when its last day is over. A reading says how much there
+ * is, not of which credit: when it is less than what is left of them, the soonest are taken as spent.
  *
  * Credit cards normally carry AVAILABLE_CREDIT_LIMIT and OUTSTANDING readings, bank accounts and debit cards
  * AVAILABLE_BALANCE; the tracker follows whatever readings the SMS gave.
@@ -27,7 +32,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
  */
 class DefaultBalanceTracker : BalanceTracker {
 
-    override fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>): BalanceEstimate? {
+    /** What is left of one credit that ends on [lastDay]. */
+    private class Ending(val lastDay: LocalDate, var left: Long)
+
+    override fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>, today: LocalDate?): BalanceEstimate? {
         val onInstrument = events.filter { it.instrumentId == instrumentId }.sortedWith(EVENT_ORDER)
         val anchorIndex = onInstrument.indexOfLast { it.reading?.kind == kind }
         if (anchorIndex < 0) return null
@@ -42,11 +50,43 @@ class DefaultBalanceTracker : BalanceTracker {
         )
         var amount = reading.amount.value
         var applied = 0
-        for (i in anchorIndex + 1 until onInstrument.size) {
-            val d = delta(onInstrument[i], kind) ?: continue
-            amount += d
-            applied++
+        val ending = ArrayList<Ending>()
+        fun spend(sum: Long) {
+            var open = maxOf(sum, 0L)
+            for (credit in ending.sortedBy { it.lastDay }) {
+                val taken = minOf(open, credit.left)
+                credit.left -= taken
+                open -= taken
+            }
+            ending.removeAll { it.left == 0L }
         }
+        /** Credits whose last day is before [day] are gone; before the anchor its reading has told already. */
+        fun runOut(day: LocalDate, afterAnchor: Boolean) {
+            val (over, open) = ending.partition { it.lastDay < day }
+            if (over.isEmpty()) return
+            ending.retainAll(open)
+            if (afterAnchor) {
+                amount -= over.sumOf { it.left }
+                applied += over.size
+            }
+        }
+        for ((i, e) in onInstrument.withIndex()) {
+            if (i <= anchorIndex && kind != BalanceKind.AVAILABLE_BALANCE) continue
+            runOut(e.date, afterAnchor = i > anchorIndex)
+            val d = delta(e, kind)
+            if (kind == BalanceKind.AVAILABLE_BALANCE) {
+                val lastDay = (e as? PaymentReceived)?.expiresOn
+                // A last day before the credit itself was misread.
+                if (d != null && d > 0 && lastDay != null && lastDay >= e.date) ending += Ending(lastDay, d)
+                if (d != null && d < 0) spend(-d)
+                e.reading?.takeIf { it.kind == kind }?.let { told -> spend(ending.sumOf { it.left } - told.amount.value) }
+            }
+            if (i > anchorIndex && d != null) {
+                amount += d
+                applied++
+            }
+        }
+        if (today != null) runOut(today, afterAnchor = true)
         return BalanceEstimate(
             anchor = anchor,
             amount = Paise(amount),
@@ -55,12 +95,12 @@ class DefaultBalanceTracker : BalanceTracker {
         )
     }
 
-    override fun estimateAll(instruments: List<Instrument>, events: List<Event>): List<BalanceEstimate> {
+    override fun estimateAll(instruments: List<Instrument>, events: List<Event>, today: LocalDate?): List<BalanceEstimate> {
         val byInstrument = events.groupBy { it.instrumentId }
         val out = ArrayList<BalanceEstimate>()
         for (instrument in instruments) {
             val own = byInstrument[instrument.id] ?: continue
-            for (kind in BalanceKind.entries) estimate(instrument.id, kind, own)?.let(out::add)
+            for (kind in BalanceKind.entries) estimate(instrument.id, kind, own, today)?.let(out::add)
         }
         return out
     }

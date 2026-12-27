@@ -88,6 +88,7 @@ fun Instrument.toEntity(): InstrumentEntity = InstrumentEntity(
     declinedProductIds = CoreJson.encodeToString(StringList, declinedProductIds),
     countedSenders = CoreJson.encodeToString(StringList, countedSenders),
     movedFrom = CoreJson.encodeToString(StringList, movedFrom),
+    providerName = providerName,
 )
 
 fun InstrumentEntity.toModel(): Instrument = Instrument(
@@ -110,6 +111,7 @@ fun InstrumentEntity.toModel(): Instrument = Instrument(
     declinedProductIds = CoreJson.decodeFromString(StringList, declinedProductIds),
     countedSenders = CoreJson.decodeFromString(StringList, countedSenders),
     movedFrom = CoreJson.decodeFromString(StringList, movedFrom),
+    providerName = providerName,
 )
 
 /** The declined_product_ids, counted_senders and moved_from columns: a JSON array of strings. */

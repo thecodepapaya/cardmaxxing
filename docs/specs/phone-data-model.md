@@ -225,14 +225,18 @@ enum class InstrumentKind {
     @SerialName("credit_card") CREDIT_CARD,
     @SerialName("debit_card") DEBIT_CARD,
     @SerialName("bank_account") BANK_ACCOUNT,
+
+    /** A prepaid wallet of a provider on the wallet list (P95). No template or [FundingSource] names one: `InstrumentResolver.wallet` makes it. */
+    @SerialName("wallet") WALLET,
 }
 
 /**
- * A card or bank account the phone discovered from SMS (D37) or the user added.
+ * A card, bank account or wallet the phone discovered from SMS (D37), or a card the user added.
  * User data: it survives a rebuild of the derived tables.
  * Identity is (issuerId, kind, last4). From a template match (template-format.md section 4):
  * funding credit_card + card_last4 -> CREDIT_CARD; funding bank_account + card_last4 -> DEBIT_CARD;
  * funding bank_account + account_suffix only -> BANK_ACCOUNT.
+ * A wallet has no ending: it is (provider id, WALLET, ""), so there is one per provider (P95).
  * The properties after [archived] (P36) have defaults and are left out of the JSON when default, so JSON written
  * before them, and every fixture, decodes and re-encodes unchanged.
  */
@@ -241,11 +245,11 @@ enum class InstrumentKind {
 data class Instrument(
     val id: InstrumentId,
     val kind: InstrumentKind,
-    /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]). Null only in rows written before local keys existed. */
+    /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]); a wallet's is its provider's id. Null only in rows written before local keys existed. */
     @SerialName("issuer_id") val issuerId: String?,
-    /** Cards: the 4 digits of card_last4. Bank accounts: the longest ending seen, 3 to 6 digits of account_suffix (8.7, "One account, several endings"). */
+    /** Cards: the 4 digits of card_last4. Bank accounts: the longest ending seen, 3 to 6 digits of account_suffix (8.7, "One account, several endings"). Wallets: empty. */
     val last4: String,
-    /** Catalog product the user mapped this card to. Always null for bank accounts. */
+    /** Catalog product the user mapped this card to. Always null for bank accounts and wallets. */
     @SerialName("product_id") val productId: String?,
     val nickname: String?,
     @SerialName("discovered_at") val discoveredAt: Instant,
@@ -278,22 +282,38 @@ data class Instrument(
      * Messages filed under them that print this card's digits still belong to it.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("moved_from") val movedFrom: List<String> = emptyList(),
+    /** The wallet provider's name, as the wallet list wrote it when the last message was read. Set for wallets, and only for them. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("provider_name") val providerName: String? = null,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
-        require(if (kind == InstrumentKind.BANK_ACCOUNT) last4.length in 3..6 else last4.length == 4) { "bad last4 length" }
+        require(
+            when (kind) {
+                InstrumentKind.CREDIT_CARD, InstrumentKind.DEBIT_CARD -> last4.length == 4
+                InstrumentKind.BANK_ACCOUNT -> last4.length in 3..6
+                InstrumentKind.WALLET -> last4.isEmpty()
+            },
+        ) { "bad last4 length" }
         require(statementDayOverride == null || statementDayOverride in 1..31)
-        require(kind != InstrumentKind.BANK_ACCOUNT || productId == null) { "bank accounts map to no product" }
+        require(isCard || productId == null) { "only a card maps to a product" }
         require(dueDayOverride == null || dueDayOverride in 1..31)
         require(creditLimit == null || (kind == InstrumentKind.CREDIT_CARD && creditLimit.value > 0)) { "credit limit is for credit cards" }
-        require(!unlisted || (productId == null && kind != InstrumentKind.BANK_ACCOUNT)) { "unlisted is for cards with no product" }
-        require(kind != InstrumentKind.BANK_ACCOUNT || (cardName == null && network == null)) { "card details are for cards" }
+        require(!unlisted || (productId == null && isCard)) { "unlisted is for cards with no product" }
+        require(isCard || (cardName == null && network == null)) { "card details are for cards" }
+        require(isWallet == !providerName.isNullOrBlank()) { "a wallet, and nothing else, has a provider's name" }
+        require(!isWallet || !issuerId.isNullOrBlank()) { "a wallet is known by its provider" }
     }
 
     /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */
     val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
 
-    val isCard: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+    /** A credit or debit card. Not the opposite of [isAccount]: a wallet is neither. */
+    val isCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD || kind == InstrumentKind.DEBIT_CARD
+
+    val isAccount: Boolean get() = kind == InstrumentKind.BANK_ACCOUNT
+
+    /** Money held by a wallet provider (P95): no bill, limit, benefit or catalog product, and never one with a card or account. */
+    val isWallet: Boolean get() = kind == InstrumentKind.WALLET
 
     /**
      * Messages filed under [issuerId] can be about this one: it is its issuer, or was until the user named another bank,
@@ -317,8 +337,14 @@ Events are a sealed hierarchy. The rail (how money moved) is a property of the e
 | ATM withdrawal | `Spend` | `ATM` | `BANK_ACCOUNT` or `DEBIT_CARD` |
 | Card bill paid | `PaymentReceived` | as the SMS says, else `OTHER` | `CREDIT_CARD` |
 | Salary or transfer in | `PaymentReceived` | `BANK_TRANSFER` or `UPI` | `BANK_ACCOUNT` |
+| Paid from a wallet, whatever the money in it came from | `Spend` | as the SMS says, else `OTHER` | `WALLET` |
+| Money the user added to a wallet | `PaymentReceived` | as the SMS says, else `OTHER` | `WALLET` |
+| Cashback or a promotional credit in a wallet | `PaymentReceived` with `promotional`, and `expiresOn` when printed | `OTHER` | `WALLET` |
+| Refund to a wallet | `Refund` | `OTHER` | `WALLET` |
 
-Money moved to a card or account of the user's own is told by two messages, a `Spend` on the account and a `PaymentReceived` on the other side. Which debits those are is worked out from the ledger, never stored: `CountedEvents` gives such a debit as an `OwnTransfer` (8.2).
+Money moved to a card or account of the user's own is told by two messages, a `Spend` on the account and a `PaymentReceived` on the other side. Which debits those are is worked out from the ledger, never stored: `CountedEvents` gives such a debit as an `OwnTransfer` (8.2). A card payment that puts money in the user's own wallet stays a `Spend` and gets `loadedTo`, also worked out and never stored (P95).
+
+On a wallet only (P95), a `PaymentReceived` takes `valid_until` as `expiresOn`, and is `promotional` when its text has the word "cashback", "promotional", "promo" or "reward". "Gift" is not such a word: a gift card is money somebody paid.
 
 Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; the same `upi_ref`, else `txn_ref`, else the 12 digits printed right after "UPI" when they are one number, and no mobile number (91 and 6 to 9) or UPI address → `reference` on `Spend` and `PaymentReceived`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup`, `cross currency`, `forex` or `foreign currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. `occurredAt` is `txn_date` at `txn_time`, or at the end of that day (23:59:59) when no time is given, in India time, and never later than the message's arrival; without a date it is the arrival (P92). So a message that gives only today's date stands where it arrived, one that arrives a day late stands at the end of the day it names, and a misread date in the future cannot make a reading the newest for years. What an amount in another currency becomes is section 8.8: the event keeps its own currency in `foreign`, and `amount` holds rupees or zero. `voucher_code` is never copied out of the raw SMS.
 
@@ -337,6 +363,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.UseSerializers
 
 /**
@@ -583,6 +610,11 @@ data class Spend(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
     /** The reference the message prints, of any kind (UPI, NEFT, a bank's own); tells an own transfer (8.2). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
+    /**
+     * The user's own wallet this card payment put money in (8.2, P95): it stays a spend of the card, and is in no total over
+     * all cards, because what the wallet pays is counted there. OwnTransfers works it out whenever the ledger is read; never in JSON.
+     */
+    @Transient val loadedTo: InstrumentId? = null,
 ) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
@@ -615,7 +647,7 @@ enum class PaymentStep {
     @SerialName("credited") CREDITED,
 }
 
-/** A card bill payment received, or money credited to a bank account. */
+/** A card bill payment received, or money credited to a bank account or a wallet. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @SerialName("payment_received")
@@ -630,10 +662,14 @@ data class PaymentReceived(
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val step: PaymentStep? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
+    /** Wallets: the last day this money can be spent, when the message prints one (8.2, "Money that runs out"). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("expires_on") val expiresOn: LocalDate? = null,
+    /** Wallets: the provider gave it (cashback, a promotional credit); the user did not add it, so it is never one side of a transfer. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val promotional: Boolean = false,
 ) : MoneyEvent
 
 /**
- * Money the user moved from a bank account to a card or another account of their own (8.2, P94): out of the account like a
+ * Money the user moved from a bank account to a card, a wallet or another account of their own (8.2, P94, P95): out of the account like a
  * [Spend], but in no spend total. OwnTransfers makes it from a [Spend], with its id, whenever the ledger is read; it is never stored.
  */
 @Serializable
@@ -646,7 +682,7 @@ data class OwnTransfer(
     val amount: Paise,
     val rail: Rail,
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
-    /** The card or account the money went to. */
+    /** The card, account or wallet the money went to. */
     @SerialName("to_instrument_id") val to: InstrumentId,
 ) : Event
 
@@ -1819,6 +1855,12 @@ fun interface UploadConsent {
 interface InstrumentResolver {
     suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
 
+    /**
+     * Finds or creates the one wallet of a provider on the wallet list (P95), hidden or not, for a message that is about it.
+     * It takes [providerName] when the list has renamed the provider. [onSaved] and [onRefused] follow it as they follow [resolve].
+     */
+    suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument
+
     /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
     fun onSaved(instrument: Instrument) = Unit
 
@@ -1949,11 +1991,14 @@ interface SpendAggregator {
  * never surfaced to the user.
  */
 interface BalanceTracker {
-    /** Null when no reading of that kind was ever seen. */
-    fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>): BalanceEstimate?
+    /**
+     * Null when no reading of that kind was ever seen. Credits that ran out before [today] are taken off (8.2, "Money that
+     * runs out"); with none given nothing has run out, which is enough for a caller that wants the anchor or a limit.
+     */
+    fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>, today: LocalDate? = null): BalanceEstimate?
 
     /** One estimate per (instrument, kind) that has an anchor. */
-    fun estimateAll(instruments: List<Instrument>, events: List<Event>): List<BalanceEstimate>
+    fun estimateAll(instruments: List<Instrument>, events: List<Event>, today: LocalDate? = null): List<BalanceEstimate>
 }
 
 /** Statement day as the most common day of month, tolerating drift and month-end clamping; fallback due date minus grace. Pure. */
@@ -1962,7 +2007,7 @@ interface BillingCycleEstimator {
 }
 
 data class DedupResult(
-    /** Input order preserved, duplicates removed. From CountedEvents, a debit that is an own transfer is an OwnTransfer (8.2). */
+    /** Input order preserved, duplicates removed. From CountedEvents, a debit that is an own transfer is an OwnTransfer, and a card payment into the user's own wallet has Spend.loadedTo (8.2). */
     val kept: List<Event>,
     /** Removed event id to the kept event id it duplicates. */
     val duplicateOf: Map<EventId, EventId>,
@@ -2135,6 +2180,7 @@ For each (instrument, kind):
 | `OwnTransfer` (only on a bank account) | − amount | − amount | + amount |
 | `Refund` | + amount | + amount | − amount |
 | `PaymentReceived` | + amount | + amount | − amount |
+| what is left of a credit whose last day is over ("Money that runs out") | − what is left | 0 | 0 |
 | `FeeCharged` | − amount | − amount | + amount |
 | any of them, its rupees estimated (8.8) | as above, with the estimate | the same | the same |
 | any of them, not in rupees yet (8.8) | unknown: 0, and the total is an estimate | the same | the same |
@@ -2144,6 +2190,14 @@ For each (instrument, kind):
 - A new reading that disagrees with the running total just becomes the anchor. Nothing is surfaced to the user (D47).
 - No floor at zero: an estimate can go negative if SMS were missed; the next reading corrects it.
 - A debit card SMS that states the account balance gives an `AVAILABLE_BALANCE` reading on the debit card instrument. The app does not guess which account a debit card is linked to.
+
+**Money that runs out** (P95). A wallet's credit can have a last day (`PaymentReceived.expiresOn`). Only `AVAILABLE_BALANCE` knows it. Deterministic, over the events in `EVENT_ORDER` and the India date `today`:
+
+- Money is spent from the credit that ends soonest first, and from money with no last day only when no such credit is left.
+- A credit can be spent through its last day. Once that day is over, what is left of it leaves the balance. That counts as one applied event, so the basis is `ESTIMATED`; when nothing was left, nothing changes.
+- A printed balance corrects everything. It does not say which credit it is made of, so credits from before it go on, but never more of them than the balance: the ones that end soonest are taken as spent.
+- A last day before the credit's own date was misread and is not used. A refund comes back without a last day.
+- `today` null (the stored anchors): only what ran out before a later event is taken off.
 
 **One card payment told twice** (`CreditedPayments`, a step of `CountedEvents` after `CrossSenderDeduplicator`; P92). Some banks write "payment of … received" and, a day or two later, "payment of … credited to your card". Counted twice, the card shows too much available limit.
 
@@ -2163,6 +2217,17 @@ For each (instrument, kind):
 - *Each is the other's only match*, else none is joined: a friend paid the same amount on the day of the bill leaves both debits as spends.
 - *What it cannot tell:* a friend is paid from the account, and within a day the card gets the same amount from somewhere the phone does not see. No payee's name settles this, because bills are paid through apps under many names. A real spend is then left out.
 - *Effect.* The debit stays in the account's balance and list. It is in no spend total, category, spend gate, cap or milestone, because those read `Spend` only. The credit is unchanged. Nothing is stored, so after the messages are read again (8.1, P93) the same debits are transfers.
+- *Money put in the user's own wallet* (P95) is looked at after the references above and before the bills, because here the debit itself says where the money went. The debit is a `Spend` in rupees on a visible account or card; the credit a `PaymentReceived` in rupees on a visible `WALLET` that is not `promotional`. They are joined when all of this holds:
+  1. the same rupees, the wallet's message from 10 minutes before the debit's to 1 day after it, and each the other's only match among accounts and cards together, looked for first by reference, then by what is left;
+  2. the debit's payee names the provider (its name in whole words, run together or not, with or without "wallet": "HARBOURPAY", "Harbour Pay Wallet"; "Harbour Paylater" and "Harbour Pay Later" do not), or it names none of the user's wallets and its category is `wallet_load`, or both messages print the same reference. Two references that differ rule nothing out: a wallet prints its own order number;
+  3. the wallet has told of at least one payment (`Spend`). Without that nothing it pays would ever be counted, and the money would vanish from every total.
+- *From an account* the debit becomes an `OwnTransfer` to the wallet. *From a credit or debit card* it stays the card's `Spend`, because the bill, the limit, milestones and the card's own `wallet_load` exclusions count it, and gets `loadedTo`. Totals over all cards leave such a spend out (`Ledger.counted`: Home, Spend, first launch); one card's own figures keep it.
+- *What the wallet rule gets wrong,* known and left so:
+  - a load the wallet never tells stays a spend, and what the wallet pays with it is a spend again: counted twice;
+  - so does a load whose credit is another amount (a bonus in the same credit, a discount, a fee), and two loads of the same rupees within a day when no reference tells them apart;
+  - the first payment a wallet tells turns its earlier loads into transfers, so a past month's total can go down;
+  - money sent from a wallet to the user's own account, or a card bill paid from it, is still a spend of the wallet;
+  - when a card takes a marked load back, the refund still lowers the totals the load was never in.
 - *Place.* After `OwnReports`, so each side is its own bank's word; after the three steps that leave each payment once, because a payment told twice would look like two candidates; after `ForeignSettlement`, so the rupee posting of a purchase abroad is known as one.
 
 ### 8.3 BillingCycleEstimator rules
@@ -2413,6 +2478,14 @@ A sender with no event counts nowhere, unless a card is known by it (rule 2). Ho
 
 Everything else stays stored and on the card, is in no total, balance, bill or list, and has no duplicate mark: leaving a payment out, and saying so on the card's page, is preferred to counting one twice. Manual entries and events of unknown origin always count. It is recomputed from the events every time. Then `UpiDeduplicator` and `CrossSenderDeduplicator` run on what is left. One implementation (`CountedEvents`) serves the stored marks and the screens.
 
+**Wallets** (P95). A wallet is (provider id, `WALLET`, ""), with no ending, so there is one per provider; its id is `wallet:<provider id>`. Providers come from a list of theirs; no unknown sender ever makes a wallet.
+
+- `InstrumentResolver.wallet(providerId, providerName, …)` finds or creates it. None of the steps above applies: nothing is joined, and the list's newest name is kept in `providerName`. A hidden wallet is found and stays hidden.
+- It is never one with a card, an account or another wallet, whatever their endings: an empty ending matches nothing (`MaskedEndings`), `SameCard` and `InstrumentMerger` leave it out, and a rekey of one is refused.
+- It is no card: no product, bill, limit, benefit, "Which card is this?", "Add a card" or notification.
+- **Own reports:** every sender whose message reached a wallet counts. Only headers the list names for the provider may be read as its messages, so whoever calls `wallet` must have checked that. For the same reason hiding a wallet refuses no sender (8.5).
+- Its balance is shown apart, with its day, and is never added to a bank balance.
+
 **Suggesting the bank and the card** (`CardBankSuggester` in `core-parsing`, P76; ui-design.md, "Which card is this?"). For a card whose issuer key is a catalog issuer id, or a `sender:` key the catalog or the bank-sender list now names a bank for: the bank (the catalog's short name, else the list's) and the catalog's products of that issuer and the card's kind. When the messages about the card state one network (`PrintedNetwork`: a network's name that runs straight into the card's own digits, "RuPay Credit Card XX4321"; two different ones, or a shop ("at VISA, card XX4321"), state none), its products on that network fit and come first. Exactly one that fits is the one to pick beforehand, unless the user declined it. No model, and nothing is stored: the network is read again from the messages of cards with no product (`UiSource.cardEvidence`), which also says whether any template read one of them. If none did, credit or debit is only the rules' or the model's reading, and the sheet offers the other kind too.
 
 **The user names another bank** (P76). The bank of a card found in messages is the phone's reading of the sender, from the catalog or the bank-sender list; the user may know better. When they pick another bank for it, or a card of another bank, the user's word stands from then on:
@@ -2570,7 +2643,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `rupee_estimates` | What the phone estimated a payment in another currency with (8.8): currency, rate, its day and the fee, by event id | Kept when events are rebuilt, so a message read again gives the same estimate. Never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 5, made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 6 (`provider_name`, P95), made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -2616,6 +2689,8 @@ data class InstrumentEntity(
     /** JSON array of sender keys (CoreJson). */
     @ColumnInfo(name = "counted_senders", defaultValue = "[]") val countedSenders: String = "[]",
     @ColumnInfo(name = "moved_from", defaultValue = "[]") val movedFrom: String = "[]",
+    /** Set exactly on a wallet (P95). */
+    @ColumnInfo(name = "provider_name") val providerName: String? = null,
 )
 
 /** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */

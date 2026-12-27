@@ -366,6 +366,12 @@ fun interface UploadConsent {
 interface InstrumentResolver {
     suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
 
+    /**
+     * Finds or creates the one wallet of a provider on the wallet list (P95), hidden or not, for a message that is about it.
+     * It takes [providerName] when the list has renamed the provider. [onSaved] and [onRefused] follow it as they follow [resolve].
+     */
+    suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument
+
     /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
     fun onSaved(instrument: Instrument) = Unit
 
@@ -492,11 +498,14 @@ interface SpendAggregator {
  * never surfaced to the user.
  */
 interface BalanceTracker {
-    /** Null when no reading of that kind was ever seen. */
-    fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>): BalanceEstimate?
+    /**
+     * Null when no reading of that kind was ever seen. Credits that ran out before [today] are taken off (8.2, "Money that
+     * runs out"); with none given nothing has run out, which is enough for a caller that wants the anchor or a limit.
+     */
+    fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>, today: LocalDate? = null): BalanceEstimate?
 
     /** One estimate per (instrument, kind) that has an anchor. */
-    fun estimateAll(instruments: List<Instrument>, events: List<Event>): List<BalanceEstimate>
+    fun estimateAll(instruments: List<Instrument>, events: List<Event>, today: LocalDate? = null): List<BalanceEstimate>
 }
 
 /** Statement day as the most common day of month, tolerating drift and month-end clamping; fallback due date minus grace. Pure. */
@@ -505,7 +514,7 @@ interface BillingCycleEstimator {
 }
 
 data class DedupResult(
-    /** Input order preserved, duplicates removed. From CountedEvents, a debit that is an own transfer is an OwnTransfer (8.2). */
+    /** Input order preserved, duplicates removed. From CountedEvents, a debit that is an own transfer is an OwnTransfer, and a card payment into the user's own wallet has Spend.loadedTo (8.2). */
     val kept: List<Event>,
     /** Removed event id to the kept event id it duplicates. */
     val duplicateOf: Map<EventId, EventId>,

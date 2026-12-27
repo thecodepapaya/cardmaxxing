@@ -310,6 +310,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
                 2 -> "$m debited from ${accountMask(c)} via NEFT on $d. Avl bal ${money(amount(900_000))}."
                 else -> "${accountMask(c)}: $m spent at $shop on $d. Bal ${money(amount(900_000))}."
             }
+            InstrumentKind.WALLET -> error("no generated bank has a wallet")
         }
         return Draft(greeting() + body + footer() + signOff(c), Effect.Spend(a), true, "spend")
     }
@@ -322,6 +323,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
             InstrumentKind.CREDIT_CARD -> if (chance(50)) "$m refunded on credit card ${cardMask(c)} at $shop on ${date(on)}." else "Credit card ${cardMask(c)}: $m refunded at $shop."
             InstrumentKind.DEBIT_CARD -> "$m refunded on debit card ${cardMask(c)} at $shop on ${date(on)}. Avl bal ${money(amount(900_000))}."
             InstrumentKind.BANK_ACCOUNT -> "Refunded at $shop on ${date(on)} in ${accountMask(c)}: $m."
+            InstrumentKind.WALLET -> error("no generated bank has a wallet")
         }
         return Draft(greeting() + body + footer(), Effect.Refund(a), true, "refund")
     }
@@ -337,6 +339,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
             } else {
                 "${accountMask(c)}: $m credited on ${date(on)}. Bal ${money(amount(900_000))}."
             }
+            InstrumentKind.WALLET -> error("no generated bank has a wallet")
         }
         return Draft(greeting() + body + footer(), Effect.Payment(a), true, "payment received")
     }
@@ -375,6 +378,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
             InstrumentKind.CREDIT_CARD -> "Credit card ${cardMask(c)}: Available limit ${money(amount(900_000))}."
             InstrumentKind.DEBIT_CARD -> "Debit card ${cardMask(c)}: Avl bal ${money(amount(900_000))}."
             InstrumentKind.BANK_ACCOUNT -> "${accountMask(c)}: Available balance ${money(amount(900_000))}."
+            InstrumentKind.WALLET -> error("no generated bank has a wallet")
         },
         Effect.Balance, false, "balance",
     )
@@ -518,6 +522,7 @@ class WorldGenerator(private val seed: Int, private val reservedKeys: Set<String
                 InstrumentKind.CREDIT_CARD -> "${bank}Credit Card $mask"
                 InstrumentKind.DEBIT_CARD -> "${bank}Debit Card $mask"
                 InstrumentKind.BANK_ACCOUNT -> "${bank}A/c $mask"
+                InstrumentKind.WALLET -> error("no generated bank has a wallet")
             }
         }
         fun amountFor(c: GenCard): Paise =

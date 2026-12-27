@@ -108,7 +108,6 @@ import dev.thecodepapaya.cardmaxxing.ui.source.CardDetails
 import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
 import dev.thecodepapaya.cardmaxxing.ui.source.envFactory
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 
 /**
  * [onMoved] is told when the card this screen was opened for has become one with another, and which card it shows now
@@ -334,14 +333,14 @@ private fun LazyListScope.content(
             // The expected bill is one figure on this screen: in the bill card when that is what it shows, else here.
             CycleCard(cycle, showNextBill = !billShown || cycle.standing != PaymentStanding.PREDICTED, Modifier.animateItem().gutter())
         }
-    } else if (state.kind == InstrumentKind.BANK_ACCOUNT && state.balances.isNotEmpty()) {
-        // A bank account is opened for its balance: that is the hero, the month's spend is the detail.
+    } else if (state.holdsMoney && state.balances.isNotEmpty()) {
+        // A bank account or a wallet is opened for its balance: that is the hero, the month's spend is the detail.
         val balance = state.balances.first()
         item(key = "hero", contentType = "hero") {
             MoneyHeadline(
                 label = balance.label,
                 amount = balance.amount,
-                caption = balance.provenance,
+                caption = balance.provenance.ifEmpty { null },
                 estimated = balance.estimated,
                 tag = if (balance.estimated) ({ StatusChip("Estimated") }) else null,
                 modifier = Modifier.animateItem().gutter().padding(top = Spacing.sm),
@@ -369,13 +368,13 @@ private fun LazyListScope.content(
         }
     }
 
-    val otherBalances = if (state.kind == InstrumentKind.BANK_ACCOUNT) state.balances.drop(1) else state.balances
+    val otherBalances = if (state.holdsMoney) state.balances.drop(1) else state.balances
     if (otherBalances.isNotEmpty() || state.creditLimit != null) {
         sectionHeader(
             "balance",
             when {
                 state.isCreditCard -> "Credit limit"
-                state.kind == InstrumentKind.BANK_ACCOUNT -> "Other balances"
+                state.holdsMoney -> "Other balances"
                 else -> "Balance"
             },
         )
@@ -657,8 +656,8 @@ private fun MonthSpendCard(spend: String, window: String?, foreignNote: String?,
 }
 
 /**
- * The card itself, under the title: its plate in the colour the lists give this card (an account's plate carries the
- * bank glyph), dealt onto the screen as it opens, with the kind and issuer stacked beside it. The plate carries the
+ * The card itself, under the title: its plate in the colour the lists give this card (an account's or a wallet's plate
+ * carries its glyph), dealt onto the screen as it opens, with the kind and issuer stacked beside it. The plate carries the
  * last four digits, so the text does not repeat them.
  */
 @Composable
@@ -672,7 +671,7 @@ private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
             state.last4,
             id,
             Modifier.dealIn(),
-            icon = if (state.kind == InstrumentKind.BANK_ACCOUNT) CcIcons.Bank else null,
+            icon = CcIcons.ofKind(state.kind),
         )
         Spacer(Modifier.width(Spacing.lg))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

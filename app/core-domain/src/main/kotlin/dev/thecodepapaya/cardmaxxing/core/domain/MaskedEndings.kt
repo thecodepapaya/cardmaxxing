@@ -6,7 +6,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 /**
  * Which instrument a masked ending names (phone-data-model.md 8.7, "One account, several endings", P42): a bank prints one
  * account as `XXXX4082` in one message and `XX774082` in the next. Every function takes the instruments of one issuer
- * key and one kind. For cards, always known by 4 digits, the rule comes down to equality.
+ * key and one kind. For cards, always known by 4 digits, the rule comes down to equality. A wallet has no ending, so
+ * nothing here ever names or joins one.
  */
 object MaskedEndings {
     /** Fewer digits identify nothing. */
@@ -31,7 +32,7 @@ object MaskedEndings {
         known.firstOrNull { it.last4 == digits }?.let { return Match.Same(it) }
         nextLonger(known, digits)?.let { return Match.Same(it) }
         // The longest one the new ending ends in; it takes the new ending only if every longer one known would too.
-        val shorter = known.filter { digits.endsWith(it.last4) }.maxByOrNull { it.last4.length } ?: return Match.None
+        val shorter = known.filter { it.last4.length >= MIN_DIGITS && digits.endsWith(it.last4) }.maxByOrNull { it.last4.length } ?: return Match.None
         val extensions = known.filter { it.last4.length > shorter.last4.length && it.last4.endsWith(shorter.last4) }
         return if (extensions.all { it.last4.endsWith(digits) }) Match.Longer(shorter) else Match.None
     }
@@ -45,18 +46,20 @@ object MaskedEndings {
 
     /** The shortest ending longer than [digits] that ends in it, when all the other longer ones end in that one too. */
     private fun nextLonger(known: List<Instrument>, digits: String): Instrument? {
+        if (digits.length < MIN_DIGITS) return null
         val longer = known.filter { it.last4.length > digits.length && it.last4.endsWith(digits) }
         val next = longer.minByOrNull { it.last4.length } ?: return null
         return next.takeIf { longer.all { it.last4.endsWith(next.last4) } }
     }
 }
 
-/** What an instrument's id begins with and its first ending: the id a new instrument with this identity gets. */
+/** What an instrument's id begins with and its first ending: the id a new instrument with this identity gets. A wallet's is `wallet:<provider id>`. */
 fun newInstrumentId(issuerId: String, kind: InstrumentKind, digits: String): String {
     val k = when (kind) {
         InstrumentKind.CREDIT_CARD -> "cc"
         InstrumentKind.DEBIT_CARD -> "dc"
         InstrumentKind.BANK_ACCOUNT -> "acct"
+        InstrumentKind.WALLET -> return "wallet:$issuerId"
     }
     return "$k:$issuerId:$digits"
 }

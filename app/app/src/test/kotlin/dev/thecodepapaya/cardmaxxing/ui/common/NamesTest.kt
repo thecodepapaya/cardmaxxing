@@ -215,7 +215,7 @@ class NamesTest {
         val nicknames = listOf(null, "", "  ", "Travel card")
         val cardNames = listOf(null, "", "Summit", "Tidewater Summit")
         var seen = 0
-        for (kind in InstrumentKind.entries) for (issuer in issuers) for (product in products) for (nick in nicknames) for (name in cardNames) {
+        for (kind in InstrumentKind.entries - InstrumentKind.WALLET) for (issuer in issuers) for (product in products) for (nick in nicknames) for (name in cardNames) {
             val account = kind == InstrumentKind.BANK_ACCOUNT
             if (account && (product != null || name != null)) continue
             val i = base.copy(

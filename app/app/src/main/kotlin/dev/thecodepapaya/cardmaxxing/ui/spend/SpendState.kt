@@ -11,7 +11,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
-import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
@@ -451,7 +450,7 @@ object SpendPresenter {
                 PeriodChoice(p, p.label, windowLabel(pw.start, minOf(pw.end, today), today))
             },
             cardChoices = active.sortedBy { names.of(it) }.map {
-                CardChoice(it.id, Names.keepEnding(names.of(it)), names.ending(it), it.kind == InstrumentKind.BANK_ACCOUNT)
+                CardChoice(it.id, Names.keepEnding(names.of(it)), names.ending(it), account = !it.isCard)
             },
             categoryChoices = categoryChoices(catalogCategories, spendLike),
             cardLabel = selectedCard ?: "All cards",

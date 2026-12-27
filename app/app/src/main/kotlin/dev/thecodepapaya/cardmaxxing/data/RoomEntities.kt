@@ -37,6 +37,8 @@ data class InstrumentEntity(
     /** JSON array of sender keys (CoreJson). */
     @ColumnInfo(name = "counted_senders", defaultValue = "[]") val countedSenders: String = "[]",
     @ColumnInfo(name = "moved_from", defaultValue = "[]") val movedFrom: String = "[]",
+    /** Set exactly on a wallet (P95). */
+    @ColumnInfo(name = "provider_name") val providerName: String? = null,
 )
 
 /** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */

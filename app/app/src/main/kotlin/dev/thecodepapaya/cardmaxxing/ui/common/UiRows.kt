@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.serialization.indiaDate
 import java.time.Instant
 import java.time.LocalDate
 
@@ -18,6 +19,7 @@ data class BalanceRow(
     val instrumentName: String,
     val label: String,
     val amount: String,
+    /** Empty for a wallet: its [label] says the day. */
     val provenance: String,
     val estimated: Boolean,
 )
@@ -25,9 +27,9 @@ data class BalanceRow(
 fun balanceRow(b: BalanceEstimate, names: Names, now: Instant): BalanceRow = BalanceRow(
     instrumentId = b.anchor.instrumentId,
     instrumentName = names.of(b.anchor.instrumentId),
-    label = Format.balanceKind(b.anchor.kind),
+    label = if (names.isWallet(b.anchor.instrumentId)) Format.walletBalance(b.anchor.observedAt, now.indiaDate()) else Format.balanceKind(b.anchor.kind),
     amount = Format.money(b.amount),
-    provenance = Format.balanceProvenance(b.basis, b.eventsApplied, b.anchor.observedAt, now),
+    provenance = if (names.isWallet(b.anchor.instrumentId)) "" else Format.balanceProvenance(b.basis, b.eventsApplied, b.anchor.observedAt, now),
     estimated = b.basis == dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis.ESTIMATED,
 )
 

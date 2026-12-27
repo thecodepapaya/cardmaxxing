@@ -72,7 +72,7 @@ class InstrumentRepository(private val db: AppDatabase) {
     /** Maps a card to a catalog product (null to unmap). Returns false when no such instrument exists. */
     suspend fun setProduct(id: InstrumentId, productId: String?): Boolean {
         val current = get(id) ?: return false
-        require(current.kind != InstrumentKind.BANK_ACCOUNT || productId == null) { "bank accounts map to no product" }
+        require(current.isCard || productId == null) { "only a card maps to a product" }
         return dao.setProduct(id.value, productId) == 1
     }
 

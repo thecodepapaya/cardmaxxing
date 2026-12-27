@@ -195,6 +195,7 @@ class GenericFixturesTest {
     /** Gives every message a card of its own digits and kind, and records what it was asked. */
     private class RecordingResolver : InstrumentResolver {
         val asked = mutableListOf<Pair<String, FieldExtraction>>()
+        override suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument = error("no fixture is a wallet's")
         override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument {
             asked += issuerId to extraction
             val kind = instrumentKindOf(extraction.fundingSource, extraction.fields) ?: InstrumentKind.CREDIT_CARD

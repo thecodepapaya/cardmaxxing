@@ -100,7 +100,7 @@ class StoreInstrumentResolver(
         val otherCardKind = when (kind) {
             InstrumentKind.CREDIT_CARD -> InstrumentKind.DEBIT_CARD
             InstrumentKind.DEBIT_CARD -> InstrumentKind.CREDIT_CARD
-            InstrumentKind.BANK_ACCOUNT -> null
+            InstrumentKind.BANK_ACCOUNT, InstrumentKind.WALLET -> null
         }?.takeIf { noTemplate }
 
         // 1. The same, and 2. the same issuer's card of the other kind.
@@ -143,8 +143,46 @@ class StoreInstrumentResolver(
             return store.find(issuerId, kind, digits) ?: throw e
         }
         unannounced[created.id] = 0
-        if (!created.isCard) store.separateEndings(issuerId)
+        if (created.isAccount) store.separateEndings(issuerId)
         return created
+    }
+
+    /**
+     * The one wallet of a provider (8.7, "Wallets"), hidden or not. No ending is asked for and nothing is joined: a wallet is
+     * found by its provider alone, and [providerName] follows the list.
+     */
+    override suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument = mutex.withLock {
+        store.transaction {
+            val known = store.find(providerId, InstrumentKind.WALLET, "")
+            if (known != null) {
+                val named = if (known.providerName == providerName) known else store.update(known.id) { it.copy(providerName = providerName) } ?: known
+                return@transaction sighted(named, seenAt, from)
+            }
+            val created = Instrument(
+                id = freeId(providerId, InstrumentKind.WALLET, ""),
+                kind = InstrumentKind.WALLET,
+                issuerId = providerId,
+                last4 = "",
+                productId = null,
+                nickname = null,
+                discoveredAt = seenAt,
+                discoveredFrom = from,
+                cardSince = null,
+                statementDayOverride = null,
+                archived = false,
+                providerName = providerName,
+            )
+            try {
+                store.insert(created)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // As in [find]: another writer inserted it first.
+                return@transaction store.find(providerId, InstrumentKind.WALLET, "") ?: throw e
+            }
+            unannounced[created.id] = 0
+            created
+        }.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
     }
 
     /** The one of [known], all of one issuer and kind, that [digits] names (8.7). */

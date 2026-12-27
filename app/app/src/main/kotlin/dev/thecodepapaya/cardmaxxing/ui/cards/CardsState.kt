@@ -70,12 +70,12 @@ data class ProductOption(
  */
 @Immutable
 data class BalanceUi(
-    /** "Available limit", "Available balance", "Outstanding". */
+    /** "Available limit", "Available balance", "Outstanding"; a wallet's "Balance as of 12 Dec". */
     val label: String,
     /** `Format.money` string, without the `≈`. */
     val amount: String,
-    /** "Updated 3 days ago" or "Last bank update yesterday". */
-    val provenance: String,
+    /** "Updated 3 days ago" or "Last bank update yesterday"; null for a wallet, whose [label] says the day. */
+    val provenance: String?,
     val estimated: Boolean,
 )
 
@@ -196,7 +196,7 @@ data class InstrumentRow(
     val foundOn: String? = null,
     /** Newly detected cards: the caption under the name (`First seen in an SMS on 21 Dec`). */
     val foundCaption: String? = null,
-    /** Null where the figures were not asked for (bank accounts, sheets). */
+    /** Null where the figures were not asked for (bank accounts, wallets, sheets). */
     val glance: CardGlance? = null,
     /** The product already chosen for this card, preselected when the user changes it. */
     val productId: String? = null,
@@ -242,6 +242,7 @@ data class CardsUiState(
     val creditCards: List<InstrumentRow> = emptyList(),
     val debitCards: List<InstrumentRow> = emptyList(),
     val bankAccounts: List<InstrumentRow> = emptyList(),
+    val wallets: List<InstrumentRow> = emptyList(),
     val archived: List<InstrumentRow> = emptyList(),
     /** Loading the data failed; the screen offers a retry. Nothing on the phone is lost. */
     val error: Boolean = false,
@@ -268,7 +269,7 @@ data class CardsUiState(
 ) {
     /** No instruments at all, hidden ones included. */
     val isEmpty: Boolean
-        get() = newlyDetected.isEmpty() && creditCards.isEmpty() && debitCards.isEmpty() && bankAccounts.isEmpty() && archived.isEmpty()
+        get() = newlyDetected.isEmpty() && creditCards.isEmpty() && debitCards.isEmpty() && bankAccounts.isEmpty() && wallets.isEmpty() && archived.isEmpty()
 
     /** Every row by id, for the mapping sheet to find its card after a recomposition or a configuration change. */
     fun find(id: String): InstrumentRow? =
@@ -276,6 +277,7 @@ data class CardsUiState(
             ?: creditCards.firstOrNull { it.id.value == id }
             ?: debitCards.firstOrNull { it.id.value == id }
             ?: bankAccounts.firstOrNull { it.id.value == id }
+            ?: wallets.firstOrNull { it.id.value == id }
             ?: archived.firstOrNull { it.id.value == id }
 
     /** The card "Which card is this?" is open for: one that needs an answer, or the one "Now listed" asks about. */
@@ -332,7 +334,7 @@ object CardsPresenter {
 
     /**
      * A card as the "Which card is this?" sheet needs it, whether or not one was chosen before. The sheet always has
-     * an answer, with no cards to pick from and with no list at all, so this is null only for a bank account.
+     * an answer, with no cards to pick from and with no list at all, so this is null only for a bank account or a wallet.
      * [offered] are the cards a "Now listed" row asks about.
      */
     fun pickerRow(
@@ -463,10 +465,10 @@ object CardsPresenter {
         if (row.title == Format.benefitKind(row.type) || row.type == BenefitType.FEE_WAIVER) row.title.replaceFirstChar(Char::lowercase) else row.title
 
     /** The balance with how fresh it is (D46); never a correction (D47). */
-    fun balance(b: BalanceEstimate, now: Instant): BalanceUi = BalanceUi(
-        label = Format.balanceKind(b.anchor.kind),
+    fun balance(b: BalanceEstimate, now: Instant, wallet: Boolean = false): BalanceUi = BalanceUi(
+        label = if (wallet) Format.walletBalance(b.anchor.observedAt, now.atZone(INDIA).toLocalDate()) else Format.balanceKind(b.anchor.kind),
         amount = Format.money(b.amount),
-        provenance = Format.balanceProvenance(b.basis, b.eventsApplied, b.anchor.observedAt, now),
+        provenance = if (wallet) null else Format.balanceProvenance(b.basis, b.eventsApplied, b.anchor.observedAt, now),
         estimated = b.basis == BalanceBasis.ESTIMATED,
     )
 
@@ -504,7 +506,7 @@ object CardsPresenter {
             // Without a catalog the name already says only the kind; repeating it would read "Credit card / Credit card".
             val detail = when {
                 product != null -> listOfNotNull(issuer, Format.network(product.network)).joinToString(" · ")
-                i.kind == InstrumentKind.BANK_ACCOUNT -> ""
+                !i.isCard -> ""
                 issuer != null -> listOfNotNull(issuer, i.network?.let(Format::network)).joinToString(" · ")
                 else -> listOfNotNull(sender, i.network?.let(Format::network)).joinToString(" · ")
             }
@@ -521,7 +523,7 @@ object CardsPresenter {
                 last4 = names.ending(i),
                 issuer = issuer,
                 detail = detail,
-                balance = b?.let { balance(it, now) },
+                balance = b?.let { balance(it, now, i.isWallet) },
                 foundOn = foundOn.takeIf { needs },
                 foundCaption = if (needs) foundCaption(i, today) else null,
                 glance = if (events != null && i.isCard && !needs && !i.archived) {
@@ -542,13 +544,15 @@ object CardsPresenter {
         val newly = live.filter(names::needsAnswer).map(::row)
         val credit = live.filter { it.kind == InstrumentKind.CREDIT_CARD && !names.needsAnswer(it) }.map(::row)
         val debit = live.filter { it.kind == InstrumentKind.DEBIT_CARD && !names.needsAnswer(it) }.map(::row)
-        val accounts = live.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.map(::row)
+        val accounts = live.filter { it.isAccount }.map(::row)
+        val wallets = live.filter { it.isWallet }.map(::row)
         return CardsUiState(
             loading = false,
             newlyDetected = newly,
             creditCards = credit,
             debitCards = debit,
             bankAccounts = accounts,
+            wallets = wallets,
             archived = sorted.filter { it.archived }.map(::row),
             banks = allBanks,
             perks = CardPerks(catalog, today),

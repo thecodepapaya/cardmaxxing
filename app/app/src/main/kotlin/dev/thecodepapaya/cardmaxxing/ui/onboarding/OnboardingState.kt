@@ -82,9 +82,9 @@ data class FoundCard(val id: InstrumentId, val last4: String, val name: String)
 @Immutable
 data class FoundSpend(val amount: String, val label: String, val thisMonth: Boolean)
 
-/** What has turned up in the user's messages so far: spending, cards (oldest first) and bank accounts. */
+/** What has turned up in the user's messages so far: spending, cards (oldest first), bank accounts and wallets. */
 @Immutable
-data class Found(val spend: FoundSpend? = null, val cards: List<FoundCard> = emptyList(), val accounts: Int = 0) {
+data class Found(val spend: FoundSpend? = null, val cards: List<FoundCard> = emptyList(), val accounts: Int = 0, val wallets: Int = 0) {
     companion object {
         fun of(instruments: List<Instrument>, events: List<Event>, catalog: CatalogSnapshot, today: LocalDate): Found {
             val shown = instruments.filterNot { it.archived }
@@ -95,7 +95,8 @@ data class Found(val spend: FoundSpend? = null, val cards: List<FoundCard> = emp
                 cards = shown.filter { it.isCard }
                     .sortedWith(compareBy({ it.discoveredAt }, { it.id.value }))
                     .map { FoundCard(it.id, it.last4, names.full(it)) },
-                accounts = shown.count { !it.isCard },
+                accounts = shown.count { it.isAccount },
+                wallets = shown.count { it.isWallet },
             )
         }
 
@@ -355,11 +356,12 @@ object OnboardingPresenter {
 
     private fun counted(n: Int, noun: String): String = Format.indianGrouping(n.toLong()) + " " + noun + if (n == 1) "" else "s"
 
-    /** "From 3 cards and 2 bank accounts", or null when neither is known yet. */
+    /** "From 3 cards and 2 bank accounts", "From 3 cards, 2 bank accounts and 1 wallet", or null when neither is known yet. */
     private fun sources(found: Found): String? = listOfNotNull(
         found.cards.size.takeIf { it > 0 }?.let { counted(it, "card") },
         found.accounts.takeIf { it > 0 }?.let { counted(it, "bank account") },
-    ).takeIf { it.isNotEmpty() }?.joinToString(" and ", prefix = "From ")
+        found.wallets.takeIf { it > 0 }?.let { counted(it, "wallet") },
+    ).takeIf { it.isNotEmpty() }?.let { of -> "From " + listOf(of.dropLast(1).joinToString(", "), of.last()).filter(String::isNotEmpty).joinToString(" and ") }
 
     private fun inbox(permission: PermissionStatus, progress: SetupProgress?, found: Found): InboxUi {
         val backfill = progress?.backfill ?: return InboxUi(InboxKind.Loading)

@@ -214,7 +214,7 @@ class RepositoryUiSource(
         // Worked out from what is stored, in the write itself: [cardReporters] hears of a write a moment later, and a
         // second choice made from it before then would undo the first.
         val changed = store.transaction {
-            val card = store.instrument(id) ?: return@transaction false
+            val card = store.instrument(id)?.takeUnless { it.isWallet } ?: return@transaction false
             val events = store.events().filter { it.instrumentId == id }
             val reporters = OwnReports.reporters(events, listOf(card), originsOf(events, listedKeys(list, store.listedSenders())))[id].orEmpty()
             if (reporters.any { it.listed } || reporters.none { it.senderKey == senderKey }) return@transaction false
@@ -228,8 +228,8 @@ class RepositoryUiSource(
 
     override val events: Flow<List<Event>> = ledger.map { it.counted }
 
-    override val balances: Flow<List<BalanceEstimate>> = combine(ledger, instruments) { l, inst ->
-        balanceTracker.estimateAll(inst.filterNot { it.archived }, l.forBalances)
+    override val balances: Flow<List<BalanceEstimate>> = combine(ledger, instruments, this.today) { l, inst, day ->
+        balanceTracker.estimateAll(inst.filterNot { it.archived }, l.forBalances, day)
     }.shared(scope)
 
     override val billingCycles: Flow<List<BillingCycleEstimate>> = combine(instruments, events, catalog, this.today) { inst, ev, cat, day ->

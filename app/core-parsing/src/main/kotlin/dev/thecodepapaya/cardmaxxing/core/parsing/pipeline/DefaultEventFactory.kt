@@ -49,6 +49,8 @@ import java.time.ZonedDateTime
  *   `amount` is rupees or zero, and an amount in another currency is in `foreign`. No rate is applied here.
  * - Balances and dues that stand only in another currency are left out; an EMI in one yields no event.
  * - `reference` is the parsed `upi_ref`, else `txn_ref`, else the 12 digits the message prints right after "UPI", if they are one number.
+ * - On a wallet, a payment received keeps `valid_until` as the last day to spend it, and the words "cashback", "promotional" or
+ *   "reward" say that the provider gave it (P95).
  * - `voucher_code` is never copied out of the SMS.
  *
  * [merchants] is read on every call, so the app can swap in a normaliser for a newly installed catalog.
@@ -88,7 +90,13 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
                     international = international,
                 )
             }
-            EventType.PAYMENT_RECEIVED -> money?.let { PaymentReceived(id, iid, at, source, it.rupees, rail, balance, foreign, reference = reference) }
+            EventType.PAYMENT_RECEIVED -> money?.let {
+                PaymentReceived(
+                    id, iid, at, source, it.rupees, rail, balance, foreign, reference = reference,
+                    expiresOn = f.validUntil.takeIf { instrument.isWallet },
+                    promotional = instrument.isWallet && GIVEN.containsMatchIn(text),
+                )
+            }
             EventType.STATEMENT_GENERATED -> StatementGenerated(id, iid, at, source, f.statementDate, rupees(f.totalDue), rupees(f.minimumDue), f.dueDate)
             EventType.DUE_REMINDER -> DueReminder(id, iid, at, source, f.dueDate, rupees(f.totalDue), rupees(f.minimumDue))
             EventType.BALANCE_UPDATE -> balance?.let { BalanceUpdate(id, iid, at, source, it) }
@@ -118,6 +126,9 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
         private val UPI_NUMBER = Regex("""\bUPI[\s:/-]*(?!91[6-9])(\d{12})(?![\d@])""", RegexOption.IGNORE_CASE)
 
         private fun upiNumber(body: String): String? = UPI_NUMBER.findAll(body).map { it.groupValues[1] }.distinct().singleOrNull()
+
+        /** What a provider calls money it gives. Not "gift": a gift card is money somebody paid. */
+        private val GIVEN = Regex("""\b(?:cash ?back|promotional|promo|reward)\b""", RegexOption.IGNORE_CASE)
 
         private val END_OF_DAY: LocalTime = LocalTime.of(23, 59, 59)
 

@@ -30,14 +30,18 @@ enum class InstrumentKind {
     @SerialName("credit_card") CREDIT_CARD,
     @SerialName("debit_card") DEBIT_CARD,
     @SerialName("bank_account") BANK_ACCOUNT,
+
+    /** A prepaid wallet of a provider on the wallet list (P95). No template or [FundingSource] names one: `InstrumentResolver.wallet` makes it. */
+    @SerialName("wallet") WALLET,
 }
 
 /**
- * A card or bank account the phone discovered from SMS (D37) or the user added.
+ * A card, bank account or wallet the phone discovered from SMS (D37), or a card the user added.
  * User data: it survives a rebuild of the derived tables.
  * Identity is (issuerId, kind, last4). From a template match (template-format.md section 4):
  * funding credit_card + card_last4 -> CREDIT_CARD; funding bank_account + card_last4 -> DEBIT_CARD;
  * funding bank_account + account_suffix only -> BANK_ACCOUNT.
+ * A wallet has no ending: it is (provider id, WALLET, ""), so there is one per provider (P95).
  * The properties after [archived] (P36) have defaults and are left out of the JSON when default, so JSON written
  * before them, and every fixture, decodes and re-encodes unchanged.
  */
@@ -46,11 +50,11 @@ enum class InstrumentKind {
 data class Instrument(
     val id: InstrumentId,
     val kind: InstrumentKind,
-    /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]). Null only in rows written before local keys existed. */
+    /** Issuer key: a catalog issuer id or a local key ([IssuerKeys]); a wallet's is its provider's id. Null only in rows written before local keys existed. */
     @SerialName("issuer_id") val issuerId: String?,
-    /** Cards: the 4 digits of card_last4. Bank accounts: the longest ending seen, 3 to 6 digits of account_suffix (8.7, "One account, several endings"). */
+    /** Cards: the 4 digits of card_last4. Bank accounts: the longest ending seen, 3 to 6 digits of account_suffix (8.7, "One account, several endings"). Wallets: empty. */
     val last4: String,
-    /** Catalog product the user mapped this card to. Always null for bank accounts. */
+    /** Catalog product the user mapped this card to. Always null for bank accounts and wallets. */
     @SerialName("product_id") val productId: String?,
     val nickname: String?,
     @SerialName("discovered_at") val discoveredAt: Instant,
@@ -83,22 +87,38 @@ data class Instrument(
      * Messages filed under them that print this card's digits still belong to it.
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("moved_from") val movedFrom: List<String> = emptyList(),
+    /** The wallet provider's name, as the wallet list wrote it when the last message was read. Set for wallets, and only for them. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("provider_name") val providerName: String? = null,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
-        require(if (kind == InstrumentKind.BANK_ACCOUNT) last4.length in 3..6 else last4.length == 4) { "bad last4 length" }
+        require(
+            when (kind) {
+                InstrumentKind.CREDIT_CARD, InstrumentKind.DEBIT_CARD -> last4.length == 4
+                InstrumentKind.BANK_ACCOUNT -> last4.length in 3..6
+                InstrumentKind.WALLET -> last4.isEmpty()
+            },
+        ) { "bad last4 length" }
         require(statementDayOverride == null || statementDayOverride in 1..31)
-        require(kind != InstrumentKind.BANK_ACCOUNT || productId == null) { "bank accounts map to no product" }
+        require(isCard || productId == null) { "only a card maps to a product" }
         require(dueDayOverride == null || dueDayOverride in 1..31)
         require(creditLimit == null || (kind == InstrumentKind.CREDIT_CARD && creditLimit.value > 0)) { "credit limit is for credit cards" }
-        require(!unlisted || (productId == null && kind != InstrumentKind.BANK_ACCOUNT)) { "unlisted is for cards with no product" }
-        require(kind != InstrumentKind.BANK_ACCOUNT || (cardName == null && network == null)) { "card details are for cards" }
+        require(!unlisted || (productId == null && isCard)) { "unlisted is for cards with no product" }
+        require(isCard || (cardName == null && network == null)) { "card details are for cards" }
+        require(isWallet == !providerName.isNullOrBlank()) { "a wallet, and nothing else, has a provider's name" }
+        require(!isWallet || !issuerId.isNullOrBlank()) { "a wallet is known by its provider" }
     }
 
     /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */
     val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
 
-    val isCard: Boolean get() = kind != InstrumentKind.BANK_ACCOUNT
+    /** A credit or debit card. Not the opposite of [isAccount]: a wallet is neither. */
+    val isCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD || kind == InstrumentKind.DEBIT_CARD
+
+    val isAccount: Boolean get() = kind == InstrumentKind.BANK_ACCOUNT
+
+    /** Money held by a wallet provider (P95): no bill, limit, benefit or catalog product, and never one with a card or account. */
+    val isWallet: Boolean get() = kind == InstrumentKind.WALLET
 
     /**
      * Messages filed under [issuerId] can be about this one: it is its issuer, or was until the user named another bank,

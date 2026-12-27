@@ -213,6 +213,9 @@ object Format {
         BalanceBasis.ESTIMATED -> "Last bank update ${ago(observedAt, now)}"
     }
 
+    /** A wallet's balance always says its day: many providers print it only now and then (P95). */
+    fun walletBalance(observedAt: Instant, today: LocalDate): String = "Balance as of " + date(observedAt.atZone(INDIA).toLocalDate(), today).replace(' ', '\u00A0')
+
     fun balanceKind(kind: BalanceKind): String = when (kind) {
         BalanceKind.AVAILABLE_BALANCE -> "Available balance"
         BalanceKind.AVAILABLE_CREDIT_LIMIT -> "Available limit"
@@ -231,17 +234,19 @@ object Format {
         InstrumentKind.CREDIT_CARD -> "Credit card"
         InstrumentKind.DEBIT_CARD -> "Debit card"
         InstrumentKind.BANK_ACCOUNT -> "Bank account"
+        InstrumentKind.WALLET -> "Wallet"
     }
 
     /**
      * The name of a card or account without its digits (ui-design.md section 8, "Card names"), the first that exists:
-     * the nickname; the product's name on the list ([productShortName]); the bank with the card name the user typed
+     * the nickname; a wallet's provider; the product's name on the list ([productShortName]); the bank with the card name the user typed
      * ("Tidewater Summit"; the bank is not said twice when the typed name already starts with it); the bank and the
      * kind ("Northwind credit card"); the kind alone ("Credit card"). [bankName] is the bank as `Names.bankName`
      * gives it: never guessed from a sender. Never blank and never "Unknown".
      */
     fun cardBaseName(i: Instrument, productShortName: String?, bankName: String?): String {
         i.nickname?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        i.providerName?.let { return it }
         productShortName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         return describedCardName(bankName, i.cardName, i.kind)
     }
