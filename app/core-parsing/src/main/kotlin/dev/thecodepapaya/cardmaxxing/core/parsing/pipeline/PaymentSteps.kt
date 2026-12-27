@@ -10,7 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PaymentSide
 
 /**
  * Reads from the wording which of a bank's two messages about one payment this is: of a card payment, received or credited (P92);
- * of a transfer, the one that says it reached somebody (P96). phone-data-model.md 8.2.
+ * of a transfer, the one that says it reached somebody (P96); of a wallet's payment, the one that confirms the order. phone-data-model.md 8.2.
  */
 internal object PaymentSteps {
     private val PAYMENT = Regex("""\bpayment\b""", RegexOption.IGNORE_CASE)
@@ -21,10 +21,15 @@ internal object PaymentSteps {
     /** Money back is told as "credited" too, and is a payment of its own. */
     private val MONEY_BACK = Regex("""\b(?:refund|cash[\s-]?back|revers)""", RegexOption.IGNORE_CASE)
 
+    private val ORDER_CONFIRMED = Regex("""\border\b[^.!?]{0,40}\b(?:confirmed|placed|accepted)\b""")
+
     /** [event] with what its message, [body] in canonical form, says of itself when that leaves no doubt; else [event] itself. */
-    fun marked(event: Event, body: String): Event = when (event) {
+    fun marked(event: Event, body: String, onWallet: Boolean = false): Event = when (event) {
         is PaymentReceived -> event.copy(step = of(body))
-        is Spend -> if (confirmsTransfer(body)) event.copy(confirmsTransfer = true) else event
+        is Spend -> {
+            val again = if (onWallet) ORDER_CONFIRMED.containsMatchIn(Lexicon.fold(body)) else confirmsTransfer(body)
+            if (again) event.copy(confirmsDebit = true) else event
+        }
         else -> event
     }
 

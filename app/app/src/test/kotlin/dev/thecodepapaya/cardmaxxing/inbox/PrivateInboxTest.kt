@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -20,6 +21,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
@@ -131,6 +133,7 @@ class PrivateInboxTest {
             line("OWN TRANSFERS (debits that are no spend)")
             transfers.values.groupingBy { "${it.instrumentId.value} to ${it.to.value}" }.eachCount().toSortedMap().forEach { (k, n) -> line("  $n  $k") }
             line()
+            text.wallets(phone.current.pack.wallets, rows, instruments, counted.kept)
             line("SENDERS (messages: outcomes)")
             for ((key, of) in rows.groupBy { it.key to it.standing }.entries.sortedByDescending { it.value.size }) {
                 if (key.second == "personal") continue
@@ -151,6 +154,26 @@ class PrivateInboxTest {
             File(out, "report.txt").writeText(text.toString())
             println("private inbox: ${inbox.size} messages, ${all.size} events, ${instruments.size} instruments; report in $out")
         }
+    }
+
+    /** Each wallet of the pack: what became of the messages that name it, the credits by whose money they are, and its balance beside the last one printed. */
+    private fun StringBuilder.wallets(directory: WalletDirectory, rows: List<Row>, instruments: List<Instrument>, kept: List<Event>) {
+        fun line(s: String) = append(s).append('\n')
+        line("WALLETS (named: the message names this wallet; other: the rest of what its headers sent)")
+        val balances = DefaultBalanceTracker().estimateAll(instruments.filter { it.isWallet }, kept, rows.last().at.atZone(INDIA).toLocalDate())
+        for (p in directory.headers.flatMap(directory::providersFor).distinct().sortedBy { it.id }) {
+            val sent = rows.filter { it.key in p.headers }
+            if (sent.isEmpty()) continue
+            val (named, other) = sent.partition { directory.match(it.key, it.body)?.id == p.id }
+            line("  ${p.id}: ${named.size} named: ${named.groupingBy { it.outcome }.eachCount().toSortedMap()}; ${other.size} other: ${other.groupingBy { it.outcome }.eachCount().toSortedMap()}")
+            val wallet = instruments.firstOrNull { it.isWallet && it.issuerId == p.id } ?: continue
+            val events = kept.filter { it.instrumentId == wallet.id }
+            val credits = events.filterIsInstance<PaymentReceived>()
+            line("    " + events.groupingBy { it::class.simpleName }.eachCount() + "; credits: ${credits.count { it.promotional }} given by the provider, ${credits.count { !it.promotional }} the user's, ${credits.count { it.expiresOn != null }} with a last day")
+            line("    loads told by a card or account: ${kept.count { it is OwnTransfer && it.to == wallet.id || it is Spend && it.loadedTo == wallet.id }}")
+            for (b in balances.filter { it.anchor.instrumentId == wallet.id }) line("    balance ${rupees(b.amount.value)}, printed ${rupees(b.anchor.amount.value)} at ${b.anchor.observedAt}, ${b.eventsApplied} events since")
+        }
+        line("")
     }
 
     /** What became of one message. [standing] is how the phone knows the sender, [gate] whether the text alone would admit it. */
@@ -201,6 +224,7 @@ class PrivateInboxTest {
         put("id", e.id.value); put("raw", (e.source as? EventSource.Sms)?.rawSmsId?.value); put("type", e::class.simpleName); put("instrument", e.instrumentId.value)
         put("at", e.occurredAt.atZone(INDIA).toLocalDateTime().toString()); put("counted", e.id in counted); put("duplicate_of", duplicateOf?.value); put("own_transfer_to", transfer?.to?.value)
         (e as? MoneyEvent)?.let { put("paise", it.amount.value); put("foreign", it.foreign?.toString()) }
+        (e as? PaymentReceived)?.let { put("promotional", it.promotional); put("expires_on", it.expiresOn?.toString()) }
         (e as? Spend)?.let { put("rail", it.rail.name); merchant(it.merchantRaw, it.category, it.upiRef) }
         (e as? Refund)?.let { put("rail", it.rail.name); merchant(it.merchantRaw, it.category, it.upiRef) }
         when (e) { is Spend -> e.balanceAfter; is Refund -> e.balanceAfter; is PaymentReceived -> e.balanceAfter; is BalanceUpdate -> e.reading; else -> null }?.let { put("reading", it.kind.name); put("reading_paise", it.amount.value) }

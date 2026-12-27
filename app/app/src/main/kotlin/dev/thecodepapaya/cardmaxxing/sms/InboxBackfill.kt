@@ -224,6 +224,8 @@ class InboxBackfill(
         suspend fun toEnd(): BackfillStats {
             val retries = waiting.keys.toList()
             if (retries.isNotEmpty()) cursor.setStats(cursor.stats().copy(failed = retries.size, finished = false))
+            // A key the directory has dropped (its card or wallet is hidden) is new again when it comes back.
+            cursor.senderKeys()?.let { prior -> knownKeys().let { known -> if (!known.containsAll(prior)) cursor.setSenderKeys(prior intersect known) } }
             if (cursor.senderKeys() == null && !legacy) cursor.setSenderKeys(knownKeys())
             // Before new rows move the cursor on: they are read with the whole directory anyway.
             if (!newRowsOnly && grown() && !legacy && firstNewRow() == null) cursor.setSenderKeys(knownKeys())

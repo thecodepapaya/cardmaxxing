@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
@@ -10,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
@@ -31,6 +33,9 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsePipeline
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.UnlistedWallet
+import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.WalletMessageReader
+import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.Wallets
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
@@ -62,8 +67,12 @@ import kotlinx.coroutines.withContext
  *    with another text passes too -> the message is stored PENDING (once, however often it repeats) and held:
  *    Ignored(SENDER_NOT_CONFIRMED), with no card, no event, no model, no upload. Pass with such a message -> the sender is confirmed: [LearnedSenders.learn],
  *    this message goes on under the issuer key `sender:<KEY>`, and then the held ones do.
+ *    A message from a header of the wallet list that names a wallet ([wallets], P95) is the wallet's: [WalletMessageReader] reads
+ *    it, and it goes straight to [InstrumentResolver.wallet] and the [EventFactory], past every step below. One the reader
+ *    cannot read is dropped, and so is whatever else a header writes that is no bank's: not stored, held, queued or sent.
  * 2. Templates (`NEW` for ON_ARRIVAL and BACKFILL, `REPARSE` for REPARSE) -> Parsed(TEMPLATE).
- * 3. Event detector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored.
+ * 3. Event detector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored. Money moved in a wallet the list does
+ *    not have is none ([UnlistedWallet]): no card or account is in it, so nothing could file it. One stored before goes too.
  * 4. Store the RawSms with status PENDING.
  * 5. [StructuralExtractor] (8.6, P35), in every mode, the inbox backfill included, then the same literal-presence
  *    [ExtractionGuard] -> Parsed(STRUCTURAL), no template id. Null, rejected or failing: go on.
@@ -104,6 +113,7 @@ import kotlinx.coroutines.withContext
  * @param learnedSenders where a confirmed sender is remembered. A failure to remember is thrown, not swallowed: the
  *   message is not stored yet, and the caller tries it again.
  * @param structural step 5; null skips it.
+ * @param wallets the active pack's wallets and which of them the user hid, asked for at each message.
  * @param scrubRules the active pack's rules, asked for at each upload check. When they cannot be read the text fails the check.
  */
 class DefaultParsePipeline(
@@ -125,15 +135,18 @@ class DefaultParsePipeline(
     private val learnedSenders: LearnedSenders? = null,
     private val structural: StructuralExtractor? = null,
     private val scrubRules: () -> ScrubRules,
+    private val wallets: () -> Wallets = { Wallets.NONE },
 ) : ParsePipeline {
+    private val walletReader = WalletMessageReader()
 
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         // 1. Sender admission. Nothing is read from the store, and nothing written, for a sender that is not admitted.
-        val sender = when (val admission = admit(sms.senderHeader, sms.body, stored = null)) {
+        val admission = admit(sms.senderHeader, sms.body, sms.receivedAt, stored = null, reread = mode == ParseMode.REPARSE)
+        val key = when (admission) {
             is Admission.Refused -> return ParseOutcome.Ignored(admission.reason)
-            is Admission.Admitted -> admission
+            is Admission.Admitted -> admission.key
+            is Admission.OfWallet -> admission.key
         }
-        val key = sender.key
         val id = RawSmsIds.of(key, sms.receivedAt, sms.body)
         val existing = store.find(id)
         if (existing != null && mode != ParseMode.REPARSE) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
@@ -149,6 +162,11 @@ class DefaultParsePipeline(
             parserVersion = null,
             lastParsedAt = null,
         )
+        val sender = when (admission) {
+            is Admission.OfWallet -> return saveOfWallet(raw, admission)
+            is Admission.Admitted -> admission
+            is Admission.Refused -> error("returned above")
+        }
         val held = if (sender.confirmed) emptyList() else {
             // Asked before anything is kept, as step 3 does for every other message.
             if (existing == null && !detector.detect(key, templateEngine.canonicalText(sms.body)).likelyEvent) {
@@ -227,9 +245,15 @@ class DefaultParsePipeline(
             val raw = store.find(id) ?: continue
             val item = store.reviewItem(id)
             if (raw.status == ParseStatus.DISMISSED || raw.parsedBy == ParsedBy.MANUAL) continue
-            val sender = when (val admission = admit(raw.senderHeader, raw.body, stored = raw.status)) {
+            val sender = when (val admission = admit(raw, reread = true)) {
                 is Admission.Refused -> {
+                    if (admission.unwanted) store.discard(id)
                     out += ParseOutcome.Ignored(admission.reason)
+                    continue
+                }
+                is Admission.OfWallet -> {
+                    // No template can describe a wallet's message, so a parsed one keeps its parse.
+                    if (raw.status != ParseStatus.PARSED) out += saveOfWallet(raw, admission)
                     continue
                 }
                 is Admission.Admitted -> admission
@@ -269,8 +293,12 @@ class DefaultParsePipeline(
         // Read once: a "Not now" after this is seen by the save, which compares with the item this run started from.
         val item = store.reviewItem(id)
         if (mode == ParseMode.BACKFILL && RawSmsStore.declinedSince(item, readItem = null)) return null
-        val sender = when (val admission = admit(raw.senderHeader, raw.body, stored = raw.status)) {
-            is Admission.Refused -> return ParseOutcome.Ignored(admission.reason)
+        val sender = when (val admission = admit(raw, reread = false)) {
+            is Admission.Refused -> {
+                if (admission.unwanted) store.discard(id)
+                return ParseOutcome.Ignored(admission.reason)
+            }
+            is Admission.OfWallet -> return saveOfWallet(raw, admission)
             is Admission.Admitted -> admission
         }
         val held = if (sender.confirmed) emptyList() else confirm(raw) ?: return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
@@ -289,18 +317,27 @@ class DefaultParsePipeline(
     private sealed interface Admission {
         class Admitted(val key: String, val issuerKey: String, val confirmed: Boolean, val tested: Boolean) : Admission
 
-        class Refused(val reason: IgnoreReason) : Admission
+        /** A message about the wallet of [provider], already read ([extraction]). */
+        class OfWallet(val key: String, val provider: WalletDirectory.Provider, val extraction: FieldExtraction) : Admission
+
+        /** [unwanted]: what an older version stored of it and nobody could read is deleted, not left waiting in review. */
+        class Refused(val reason: IgnoreReason, val unwanted: Boolean = false) : Admission
     }
+
+    private suspend fun admit(raw: RawSms, reread: Boolean): Admission = admit(raw.senderHeader, raw.body, raw.receivedAt, raw.status, reread)
 
     /**
      * Step 1 (8.5). The header alone decides for a Rejected sender and for one the catalog or a template names; [body] is
      * read, in memory, for an Unknown one, for a LEARNED one and for a BANK_LIST one. [stored] is the message's status when it is a stored one. Nothing about a message that is refused is kept: not
      * stored, not logged, not counted.
+     * [reread]: it was kept before, so a wallet the user has hidden since still gets its events, which count nowhere.
      */
-    private suspend fun admit(header: String, body: String, stored: ParseStatus?): Admission {
+    private suspend fun admit(header: String, body: String, receivedAt: Instant, stored: ParseStatus?, reread: Boolean): Admission {
         // A header that does not normalise is a personal number or a short code; classify is not asked.
         senderFilter.normalise(header) ?: return Admission.Refused(IgnoreReason.UNREGISTERED_SENDER)
-        return when (val verdict = senderFilter.classify(header)) {
+        val verdict = senderFilter.classify(header)
+        ofWallet(verdict, body, receivedAt, reread)?.let { return it }
+        return when (verdict) {
             is SenderVerdict.Rejected -> Admission.Refused(verdict.reason)
             is SenderVerdict.Known -> {
                 val tested = verdict.standing == SenderStanding.LEARNED || verdict.standing == SenderStanding.BANK_LIST
@@ -325,6 +362,34 @@ class DefaultParsePipeline(
         }
     }
 
+    /**
+     * The wallet test (8.5, "Wallets"), before the sender's own standing: the message is about the one wallet it names, or null
+     * when it goes on as any other of its sender. That is only for a sender that is a bank's too, and of what names a wallet
+     * and was not read, only for a message with a card's or an account's ending in it.
+     */
+    private fun ofWallet(verdict: SenderVerdict, body: String, receivedAt: Instant, reread: Boolean): Admission? {
+        val (key, walletOnly) = when (verdict) {
+            is SenderVerdict.Rejected -> return null
+            is SenderVerdict.Known -> verdict.key to (verdict.standing == SenderStanding.WALLET)
+            is SenderVerdict.Unknown -> verdict.key to false
+        }
+        val known = wallets()
+        val dropped = Admission.Refused(IgnoreReason.NOT_AN_EVENT, unwanted = true)
+        val provider = known.directory.match(key, body) ?: return dropped.takeIf { walletOnly }
+        val canonical = templateEngine.canonicalText(body)
+        val extraction = walletReader.read(canonical, receivedAt, provider.phrases)
+            ?: return dropped.takeIf { walletOnly || !Wallets.namesCardOrAccount(canonical) }
+        if (provider.id in known.hidden && !reread) return Admission.Refused(IgnoreReason.NOT_AN_EVENT)
+        return Admission.OfWallet(key, provider, extraction)
+    }
+
+    /** Stores a wallet's message with its event. It never waits, is never queued and never leaves the phone. */
+    private suspend fun saveOfWallet(raw: RawSms, of: Admission.OfWallet): ParseOutcome {
+        if (RawSmsStore.settledByUser(store.find(raw.id), readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
+        val wallet = instrumentResolver.wallet(of.provider.id, of.provider.name, raw.receivedAt, raw.id)
+        return save(raw, of.extraction, ParsedBy.STRUCTURAL, templateId = null, wallet)
+    }
+
     // ---------------------------------------------------------------------------------------------- the order
 
     /** [openItem] is the message's review item as the caller read it, before anything slow ran. */
@@ -339,6 +404,10 @@ class DefaultParsePipeline(
         val canonical = templateEngine.canonicalText(raw.body)
         val detection = detector.detect(raw.senderKey, canonical)
         if (!detection.likelyEvent && !stored) return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        if (stored && UnlistedWallet.moved(canonical)) {
+            store.discard(raw.id)
+            return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+        }
 
         // 4. Store.
         if (!stored) store.insertPending(raw)
@@ -514,6 +583,10 @@ class DefaultParsePipeline(
         if (RawSmsStore.settledByUser(store.find(raw.id), readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
         val instrument = instrumentResolver.resolve(sender.issuerKey, extraction, raw.receivedAt, raw.id)
             ?: return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem)
+        return save(raw, extraction, by, templateId, instrument)
+    }
+
+    private suspend fun save(raw: RawSms, extraction: FieldExtraction, by: ParsedBy, templateId: String?, instrument: Instrument): ParseOutcome {
         val now = clock.instant()
         val version = ParserVersion(pipeline = pipelineVersion, templateSet = templateRepository.templateSetVersion())
         val parsed = raw.copy(
@@ -523,7 +596,7 @@ class DefaultParsePipeline(
             parserVersion = version,
             lastParsedAt = now,
         )
-        val events = eventFactory.build(parsed, extraction, instrument, version).map { PaymentSteps.marked(it, templateEngine.canonicalText(raw.body)) }
+        val events = eventFactory.build(parsed, extraction, instrument, version).map { PaymentSteps.marked(it, templateEngine.canonicalText(raw.body), instrument.isWallet) }
         if (!store.saveParsed(parsed, events, at = now, readAs = raw)) {
             attempt { instrumentResolver.onRefused(instrument) }
             return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
@@ -587,9 +660,10 @@ class DefaultParsePipeline(
          * 8: amounts in other currencies (P62). 9: more wordings of payments, balances and bills (P91).
          * 10: payments keep the reference their message prints, a UPI address or mobile number is none (P94).
          * 11: cents with no digit before the point, a bank's book lines in any currency, more bills, refunds and card payments, a transfer's confirmation is marked (P96).
+         * 12: messages of the wallets on the pack's list; money moved in any other wallet is not kept (P95).
          * A higher number makes the app read every stored message and the whole inbox again, once (phone-data-model.md 8.1, P93).
          */
-        const val PIPELINE_VERSION: Int = 11
+        const val PIPELINE_VERSION: Int = 12
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

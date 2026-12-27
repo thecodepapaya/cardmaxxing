@@ -107,6 +107,11 @@ OTHER_SIDE = [
 NAMES = re.compile(r"\bat (?:declined cafe|failed state books|win big games|apply now store)\b")
 
 
+# 8.5, "Wallets": money moved in a wallet, with no ending but the wallet's own, is never kept.
+WALLET_MOVED = re.compile(r"\b(?:credited to|deposited in) your (?:[a-z]+ ){0,4}wallet\b")
+WALLET_NUMBER = re.compile(r"\bwallet (?:a/c )?[x*]+[0-9]+")
+
+
 def reference_gate(body: str) -> bool:
     t = NAMES.sub("at a shop", body.lower())
     if any(p.search(t) for p in OTP_DELIVERY):
@@ -251,6 +256,9 @@ class Bodies(unittest.TestCase):
         for group, case, js in all_cases():
             t = case.body.text.lower()
             if case.body.meta.get("kind") == "negative":
+                continue
+            if WALLET_MOVED.search(t) and not masked_tails(WALLET_NUMBER.sub("", t)):
+                self.assertFalse(case.body.event, js["id"])
                 continue
             self.assertTrue(case.body.event, js["id"])
             self.assertTrue(EVENT_WORDS.search(t), js["id"])

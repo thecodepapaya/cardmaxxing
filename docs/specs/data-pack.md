@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-27
 
-> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). Nothing on the phone uses the tenth part, `wallets` (P95), yet (section 16). The bundled pack comes from production (section 7), but for `wallets` until production has signed a pack with it.
+> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). The phone reads wallet messages by the tenth part, `wallets` (P95; section 16). The bundled pack comes from production (section 7), but for `wallets` until production has signed a pack with it.
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names ten **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -251,13 +251,12 @@ The bundled pack is activated by the same step 7, without storing parts. There i
 | Part changed | Work |
 |---|---|
 | `templates` | The re-parse of D54, as today: waiting messages, messages parsed by a template that is withdrawn, and structural parses of messages from senders an active template names. In a charging batch |
-| `templates`, the senders in `catalog` | Every stored message and the whole inbox are read again by the import job (phone-data-model.md 8.1, P93) |
-| `catalog`, `bank_senders` | The sender directory is rebuilt and cards move to the bank now known (phone-data-model.md 8.7). A sender that is new gets its own read of the inbox, in a charging batch (8.1) |
+| `templates`, `wallets`, the senders in `catalog` | Every stored message and the whole inbox are read again by the import job (phone-data-model.md 8.1, P93) |
+| `catalog`, `bank_senders`, `wallets` | The sender directory is rebuilt and cards move to the bank now known (phone-data-model.md 8.7). A sender that is new gets its own read of the inbox, in a charging batch (8.1) |
 | `catalog`, `merchant_rules` | One pass over stored events, no message is parsed: the user's correction, else what the rules give for the stored `merchant_key`, else the category it has if the catalog still lists it. The key itself is not recomputed |
 | `fx_rates` | Payments in other currencies that have no rupee value are estimated (phone-data-model.md 8.8). One that has an estimate keeps it |
 | `sender_headers`, `mcc`, `lounges` | Nothing. They count from the next message, or the next time a screen is drawn |
 | `scrub_rules` | Nothing. A waiting message is checked when it is about to be sent |
-| `wallets` | Nothing yet: nothing uses it |
 
 The read again is decided by its own value (`read_by`), which is written when it is done, not when it is queued. `bank_senders` and `sender_headers` are not in it: they change with the operators' list, about weekly, and no stored message is read otherwise for them.
 
@@ -453,5 +452,5 @@ A prepaid wallet (a shop's own balance, such as Amazon Pay balance) prints no ma
 - At most 200 providers, each with 1 to 32 headers and 1 to 32 phrases. Provider ids, headers and phrases ascending, each once. The list of providers may be empty.
 - **Matching** (`WalletDirectory.match`): the text in lower case, with every run of characters that are no letter, mark or digit read as one space, holds the phrase as whole words. "Orchard-Money" names it, "orchard moneyback" does not. The answer is the one provider of that header that is named; none or several give no answer.
 - **The part is required,** like the other nine: a pack without it, or with a part that breaks a rule, is refused whole.
-- **Not used yet:** which messages of a wallet are read, and what a wallet is on the phone, are the next pieces of P95.
+- **Used by** the sender directory and the wallet test: which messages are read is in [phone-data-model.md](phone-data-model.md) 8.5, "Wallets", and what a wallet is on the phone in 8.7. A changed part has the inbox read again, because what it did not name before was dropped (section 8).
 - **The first release with the part:** production must have signed a pack that has it (deploy, then `scraper pack`, which the deploy runs), then `make pack-refresh`. Then read the diff, commit and tag. Until then `checkReleasePack` fails, and `pack-refresh` against a live pack without it answers `missing_part`.

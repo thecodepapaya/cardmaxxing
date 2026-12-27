@@ -235,7 +235,12 @@ flowchart TD
     H -- "no: a personal number" --> X["Ignore, body never read"]
     H -- "yes" --> PR{"Promotional?<br/>(suffix P)"}
     PR -- "yes" --> X
-    PR -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned,<br/>else the banks' headers the app ships"}
+    PR -- "no" --> WA{"Names a wallet of the pack's list<br/>that this header sends for?"}
+    WA -- "yes" --> WR{"One amount, a completed verb,<br/>the wallet's name tied to it?"}
+    WR -- "yes" --> WP["Store it with its event,<br/>on the provider's one wallet"]
+    WR -- "no" --> WX["Drop it: never stored, queued or sent<br/>(goes on only from a bank's header,<br/>with a card or account ending)"]
+    WA -- "no, and the header is<br/>only a wallet's" --> WX
+    WA -- "no" --> K{"In the phone's directory?<br/>catalog, template senders, learned,<br/>else the banks' headers the app ships"}
     K -- "listed or named by a template" --> C{"Template<br/>matches?"}
     K -- "learned, a bank's header,<br/>or listed as promotional" --> GL{"Body test: a payment told from<br/>the card's side, a bill or a balance"}
     GL -- "fails" --> X2

@@ -13,6 +13,9 @@ import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
  * The phone's sender directory (phone-data-model.md 8.5, P34): the catalog's registry, the senders of stored
  * templates, the senders this phone learned and, under them all, the bank-sender list the app ships (D104). It decides from the header alone and never sees a body.
  *
+ * A header of the pack's wallet list ([walletKeys], P95) is known too, below the banks' and above the learned ones: its shop
+ * may be in the header-class file, and nothing it writes besides wallet messages is read, so it is never learned.
+ *
  * In order: a header that does not normalise, or whose key has no letter (a phone number, a numeric short code), is
  * unregistered; suffix `P` is promotional; then listed, template and learned keys are known, then a key of
  * [bankIssuers]; then suffix `G` (a government notice) is unregistered, and so is a key the operators' header list gives
@@ -27,6 +30,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.SenderStanding
  * @param learnedKeys keys in `learned_senders`.
  * @param bankIssuers normalised key to issuer id, from the bank-sender list and the catalog's `promotional` entries
  *   ([BankSenderList.under]). It also names the bank of a template or learned key, which itself names none.
+ * @param walletKeys the headers of the wallet list. One that is also a bank's (listed, template or [bankIssuers]) keeps that standing.
  * @param headerClasses the operators' header list by class, asked only about a key in none of the sets above; null
  *   (the default) is a phone without the list, where every such key is unknown.
  */
@@ -36,17 +40,19 @@ class DirectorySenderFilter(
     learnedKeys: Set<String> = emptySet(),
     private val headerClasses: HeaderClasses? = null,
     bankIssuers: Map<String, String> = emptyMap(),
+    walletKeys: Set<String> = emptySet(),
 ) : SenderFilter {
     private val listed: Map<String, String> = listed.toMap()
     private val templateKeys: Set<String> = templateKeys.toSet()
     private val learnedKeys: Set<String> = learnedKeys.toSet()
     private val bankIssuers: Map<String, String> = bankIssuers.toMap()
+    private val walletKeys: Set<String> = walletKeys.toSet()
 
     /**
      * Every key [classify] can answer `Known` for. When this set grows, earlier messages of the new keys were passed
      * over and the inbox is read once more (8.1).
      */
-    val knownKeys: Set<String> = this.listed.keys + this.templateKeys + this.learnedKeys + this.bankIssuers.keys
+    val knownKeys: Set<String> = this.listed.keys + this.templateKeys + this.learnedKeys + this.bankIssuers.keys + this.walletKeys
 
     override fun parse(header: String): SenderHeader? = SenderKeys.parse(header)
 
@@ -58,6 +64,7 @@ class DirectorySenderFilter(
         listed[key]?.let { return SenderVerdict.Known(key, SenderStanding.LISTED, it) }
         val bank = bankIssuers[key]
         if (key in templateKeys) return SenderVerdict.Known(key, SenderStanding.TEMPLATE, bank ?: IssuerKeys.forSender(key))
+        if (bank == null && key in walletKeys) return SenderVerdict.Known(key, SenderStanding.WALLET, IssuerKeys.forSender(key))
         if (key in learnedKeys) return SenderVerdict.Known(key, SenderStanding.LEARNED, bank ?: IssuerKeys.forSender(key))
         if (bank != null) return SenderVerdict.Known(key, SenderStanding.BANK_LIST, bank)
         if (parsed.category == 'G') return UNREGISTERED
@@ -79,12 +86,14 @@ class DirectorySenderFilter(
             learnedKeys: Set<String> = emptySet(),
             headerClasses: HeaderClasses? = null,
             bankIssuers: Map<String, String> = emptyMap(),
+            walletKeys: Set<String> = emptySet(),
         ): DirectorySenderFilter = DirectorySenderFilter(
             listed = senders.filter { it.kind != SenderKind.PROMOTIONAL }.associate { it.key to it.issuerId },
             templateKeys = templateKeys - senders.filter { it.kind == SenderKind.PROMOTIONAL }.mapTo(HashSet()) { it.key },
             learnedKeys = learnedKeys,
             headerClasses = headerClasses,
             bankIssuers = bankIssuers,
+            walletKeys = walletKeys,
         )
     }
 }

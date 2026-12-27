@@ -29,12 +29,15 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
+private val WALLET = InstrumentId("wallet:harbour-pay")
+
 /** What one sender says twice (P96). Invented senders, endings, references and amounts only. */
 @ExtendWith(ResetTestIds::class)
 class RepeatedReportsTest {
     private val day = "2026-12-10"
     private val origins = HashMap<EventId, EventOrigin>()
-    private val instruments = listOf(instrument(CARD), instrument(CARD2), instrument(BANK, InstrumentKind.BANK_ACCOUNT, last4 = "5566"))
+    private val wallet = instrument(CARD).copy(id = WALLET, kind = InstrumentKind.WALLET, issuerId = "harbour-pay", last4 = "", productId = null, providerName = "Harbour Pay")
+    private val instruments = listOf(instrument(CARD), instrument(CARD2), instrument(BANK, InstrumentKind.BANK_ACCOUNT, last4 = "5566"), wallet)
 
     private fun <E : Event> E.arrived(second: Long, sender: String = "NWBKIN", listed: Boolean = true): E =
         also { origins[it.id] = EventOrigin(sender, listed, at(day).plusSeconds(second)) }
@@ -102,6 +105,29 @@ class RepeatedReportsTest {
         assertEquals(setOf("a"), kept(a, b))
     }
 
+    // ------------------------------------------------------------------------------------- on a wallet
+
+    private fun paid(id: String, second: Long, amount: Long = 349, order: Boolean = false, sender: String = "KITSHP", text: Int = 1): Spend = spend(
+        WALLET, day, rupees(amount), Rail.OTHER, id = id, category = "dining", merchantKey = "kite cafe",
+    ).copy(confirmsDebit = order, occurredAt = at(day).plusSeconds(second), source = EventSource.Sms(RawSmsId(id), ParserVersion(1, 1), at(day).plusSeconds(second), text)).arrived(second, sender)
+
+    @Test
+    fun `a wallet's payment delivered twice is one, and equal payments minutes apart are two`() {
+        assertEquals(setOf("a"), kept(paid("a", 0), paid("b", 4)))
+        assertEquals(setOf("a", "b"), kept(paid("a", 0), paid("b", 180)))
+        assertEquals(setOf("a", "b"), kept(paid("a", 0), paid("b", 4, text = 2)), "another text, such as another balance")
+    }
+
+    @Test
+    fun `an order the wallet paid is counted once, however it is told`() {
+        assertEquals(setOf("o"), kept(paid("o", 0, order = true)), "told only by the order")
+        assertEquals(setOf("p"), kept(paid("p", 0), paid("o", 60, order = true, sender = "KITORD")))
+        assertEquals(setOf("p"), kept(paid("o", 0, order = true), paid("p", 30)))
+        assertEquals(setOf("p", "q"), kept(paid("p", 0), paid("o", 20, order = true), paid("q", 120), paid("r", 140, order = true)))
+        assertEquals(setOf("p", "o"), kept(paid("p", 0), paid("o", 601, order = true)))
+        assertEquals(setOf("p", "o"), kept(paid("p", 0), paid("o", 60, amount = 350, order = true)))
+    }
+
     // ------------------------------------------------------------------------------------- a transfer confirmed
 
     private fun debit(
@@ -109,7 +135,7 @@ class RepeatedReportsTest {
         category: String? = null, sender: String = "NWBKIN", confirms: Boolean = false, left: Long? = null,
     ): Spend = spend(
         on, day, rupees(amount), rail, id = id, category = category, merchantKey = null, balanceAfter = left?.let { BalanceReading(BalanceKind.AVAILABLE_BALANCE, rupees(it)) },
-    ).copy(reference = ref, confirmsTransfer = confirms).arrived(minute * 60, sender)
+    ).copy(reference = ref, confirmsDebit = confirms).arrived(minute * 60, sender)
 
     private fun confirmed(id: String, minute: Long, amount: Long = 5_000, ref: String? = "NWBKN0000099", on: InstrumentId = BANK, sender: String = "NWBKIN", left: Long? = null) =
         debit(id, minute, amount, ref, on = on, sender = sender, confirms = true, left = left)

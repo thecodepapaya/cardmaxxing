@@ -51,6 +51,9 @@ enum class SenderStanding {
     /** Two of its messages passed the admission gate; remembered on this phone. */
     LEARNED,
 
+    /** In neither the catalog, a template nor the bank-sender list, but the pack's wallet list has it (P95). Only a message that names the wallet is read; every other one is dropped in memory. */
+    WALLET,
+
     /** In none of these, but the operators' header list registers the header to a bank (the bank-sender list, D104), or the catalog lists it as promotional (P89). Read from its first message; each is tested as a learned sender's is. */
     BANK_LIST,
 }
@@ -182,6 +185,8 @@ data class FieldExtraction(
     val rail: Rail?,
     val fundingSource: FundingSource,
     val fields: ParsedFields,
+    /** Wallets only: the message says that the provider gave this money ([PaymentReceived.promotional]). */
+    val promotional: Boolean = false,
 )
 
 // ---------------------------------------------------------------- scrubbing and detection

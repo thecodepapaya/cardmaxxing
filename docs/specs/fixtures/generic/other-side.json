@@ -739,8 +739,8 @@
         },
         "verdict": "known",
         "admitted": null,
-        "likely_event": true,
-        "stored": true,
+        "likely_event": false,
+        "stored": false,
         "structural": null
       }
     },
@@ -757,8 +757,8 @@
         },
         "verdict": "known",
         "admitted": null,
-        "likely_event": true,
-        "stored": true,
+        "likely_event": false,
+        "stored": false,
         "structural": null
       }
     },
@@ -1544,6 +1544,78 @@
             "card_last4": "4321"
           }
         }
+      }
+    },
+    {
+      "id": "other-side-081-wallet-with-a-handle",
+      "header": "jd-zztest-t",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 deposited in your Digital Coin wallet *****5566@acme on date 05/11/2026.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "other-side-082-wallet-with-a-handle",
+      "header": "AD-TDWTRB",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 deposited in your Digital Coin wallet *****5566@acme on date 05/11/2026.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "other-side-083-wallet-with-a-handle",
+      "header": "LKSHOR-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 deposited in your Digital Coin wallet *****5566@acme on date 05/11/2026.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "other-side-084-wallet-with-a-handle",
+      "header": "BX-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 deposited in your Digital Coin wallet *****5566@acme on date 05/11/2026.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
       }
     }
   ]

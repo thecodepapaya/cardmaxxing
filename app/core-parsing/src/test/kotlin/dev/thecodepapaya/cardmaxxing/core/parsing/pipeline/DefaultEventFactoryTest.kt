@@ -89,12 +89,12 @@ class DefaultEventFactoryTest {
     fun `only on a wallet a credit has a last day and can be the provider's gift`() {
         val wallet = card.copy(id = InstrumentId("wallet:harbour-pay"), kind = InstrumentKind.WALLET, issuerId = "harbour-pay", last4 = "", providerName = "Harbour Pay")
         val f = ParsedFields(amount = Paise(5000), validUntil = LocalDate.of(2027, 1, 3))
-        fun credit(body: String, on: Instrument) = factory.build(sms(body), ext(EventType.PAYMENT_RECEIVED, f), on, version).single() as PaymentReceived
-        val gift = credit("Rs 50 Cashback added to your Harbour Pay wallet, valid till 03-Jan-27", wallet)
+        fun credit(body: String, on: Instrument, given: Boolean) = factory.build(sms(body), ext(EventType.PAYMENT_RECEIVED, f).copy(promotional = given), on, version).single() as PaymentReceived
+        val gift = credit("Rs 50 Cashback added to your Harbour Pay wallet, valid till 03-Jan-27", wallet, given = true)
         assertEquals(LocalDate.of(2027, 1, 3), gift.expiresOn)
         assertTrue(gift.promotional)
-        assertEquals(false, credit("Rs 50 added to your Harbour Pay wallet from a gift card", wallet).promotional)
-        val onCard = credit("Payment of Rs 50 received. Cashback awaits, valid till 03-Jan-27", card)
+        assertEquals(false, credit("Rs 50 added to your Harbour Pay wallet from a gift card. Get Rs 5 cashback on the next order", wallet, given = false).promotional)
+        val onCard = credit("Payment of Rs 50 received. Cashback awaits, valid till 03-Jan-27", card, given = true)
         assertEquals(null, onCard.expiresOn)
         assertEquals(false, onCard.promotional)
     }

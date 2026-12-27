@@ -16,6 +16,9 @@ class WalletDirectory private constructor(providers: List<Provider>) {
     private val byHeader: Map<String, List<Provider>> =
         providers.flatMap { p -> p.headers.map { it to p } }.groupBy({ it.first }, { it.second })
 
+    /** Every header a wallet's messages come from. */
+    val headers: Set<String> get() = byHeader.keys
+
     /** Every wallet the normalised header [headerKey] sends for. That alone names none: a shop sends offers and codes too. */
     fun providersFor(headerKey: String): List<Provider> = byHeader[headerKey].orEmpty()
 
@@ -45,6 +48,9 @@ class WalletDirectory private constructor(providers: List<Provider>) {
             "a account amount and available avl bal balance bonus card cash cashback credit credited credits debit debited for from gift " +
                 "in inr is money my of offer online pay payment payments prepaid refund reward rewards rs the to upi using wallet wallets with your"
             ).split(' ').toSet()
+
+        /** A phone without the list. */
+        val NONE = WalletDirectory(emptyList())
 
         /** Throws [IllegalArgumentException] for a part that breaks any rule of data-pack.md section 16. */
         fun parse(bytes: ByteArray): WalletDirectory {

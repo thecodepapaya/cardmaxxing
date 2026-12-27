@@ -287,4 +287,20 @@ class DirectorySenderFilterTest {
         assertEquals(setOf("NWBANK", "NWOFFR", "MRDNBK", "LKSHOR", "TDWTRB"), f.knownKeys)
         assertEquals(unregistered, DirectorySenderFilter(bankIssuers = mapOf("9000000001" to "x")).classify("9000000001"))
     }
+
+    @Test
+    fun `a header of the wallet list is known whatever its shop is, but a bank's stays the bank's`() {
+        val f = DirectorySenderFilter(
+            listed = mapOf("NWBANK" to "northwind-bank"), templateKeys = setOf("MRDNBK"), learnedKeys = setOf("LKSHOR"),
+            headerClasses = { if (it == "ACMEST") HeaderClass.OTHER else null }, bankIssuers = mapOf("TDWTRB" to "tidewater"),
+            walletKeys = setOf("ACMEST", "NWBANK", "MRDNBK", "LKSHOR", "TDWTRB"),
+        )
+        val standing = f.knownKeys.associateWith { (f.classify("AD-$it-S") as Known).standing }
+        val expected = mapOf(
+            "NWBANK" to SenderStanding.LISTED, "MRDNBK" to SenderStanding.TEMPLATE, "TDWTRB" to SenderStanding.BANK_LIST,
+            "LKSHOR" to SenderStanding.WALLET, "ACMEST" to SenderStanding.WALLET,
+        )
+        assertEquals(expected, standing)
+        assertEquals(promotional, f.classify("AD-ACMEST-P"))
+    }
 }

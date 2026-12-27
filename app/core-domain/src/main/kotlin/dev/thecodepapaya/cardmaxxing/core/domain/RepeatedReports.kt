@@ -29,10 +29,12 @@ import java.time.Instant
  *   same text and everything read from them is the same: card, type, amount, shop, reference, balance and time. The first one is
  *   kept. The text counts because not all of it is read: two transfers within seconds may differ only in a balance in dollars.
  * - **A transfer confirmed.** A [Spend] whose message says that the user's transfer reached somebody
- *   ([Spend.confirmsTransfer]) is the debit the same sender told of before, on the same account, of the same amount, at most
+ *   ([Spend.confirmsDebit]) is the debit the same sender told of before, on the same account, of the same amount, at most
  *   [CONFIRMED_WITHIN] earlier (or [CROSSED] later). Their references may differ: banks print their own number in one and the
  *   network's in the other. Both are transfers: no cash withdrawal, no card or UPI payment, and the debit has no shop of a known category. Each joins at
  *   most one other, the earliest first, so two equal transfers stay two, and a confirmation with no debit before it is itself the payment.
+ * - **An order confirmed.** The same on a wallet: a [Spend] that a confirmed order tells of ([Spend.confirmsDebit]) is the payment
+ *   of the same amount from the same wallet, at most [CROSSED] before or after it, whichever of the wallet's headers sent the two.
  *
  * Pure; the result does not depend on the order of the input, except that `kept` preserves it.
  */
@@ -51,15 +53,21 @@ object RepeatedReports {
             }
         }
         val accounts = instruments.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.mapTo(HashSet()) { it.id }
-        val spends = told.mapNotNull { t -> (t.event as? Spend)?.takeIf { it.id !in duplicateOf && it.instrumentId in accounts }?.let { Told(it, t.sender, t.arrived) } }
+        val wallets = instruments.filter { it.isWallet }.mapTo(HashSet()) { it.id }
+        val spends = told.mapNotNull { t ->
+            (t.event as? Spend)?.takeIf { it.id !in duplicateOf && (it.instrumentId in accounts || it.instrumentId in wallets) }
+                ?.let { Told(it, if (it.instrumentId in wallets) "" else t.sender, t.arrived) }
+        }
         for (same in spends.groupBy { Triple(it.sender, it.event.instrumentId, it.event.foreign?.figure ?: it.event.amount) }.values) {
-            val (confirmations, others) = same.partition { it.event.confirmsTransfer }
-            val open = others.filterTo(ArrayList()) { it.event.rail in TRANSFER_RAILS && it.event.category == null }
+            val (confirmations, others) = same.partition { it.event.confirmsDebit }
+            val onWallet = same.first().event.instrumentId in wallets
+            val within = if (onWallet) CROSSED else CONFIRMED_WITHIN
+            val open = others.filterTo(ArrayList()) { it.event.rail in TRANSFER_RAILS && (onWallet || it.event.category == null) }
             // One that prints the debit's own reference takes it before the others choose.
             for (byReference in listOf(true, false)) for (c in confirmations) {
                 if (c.event.id in duplicateOf || c.event.rail !in TRANSFER_RAILS) continue
                 val debit = open.firstOrNull {
-                    Duration.between(it.arrived, c.arrived) in CROSSED.negated()..CONFIRMED_WITHIN &&
+                    Duration.between(it.arrived, c.arrived) in CROSSED.negated()..within &&
                         (!byReference || (it.event.reference != null && it.event.reference.equals(c.event.reference, ignoreCase = true)))
                 } ?: continue
                 open -= debit

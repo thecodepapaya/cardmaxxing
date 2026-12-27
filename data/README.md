@@ -96,5 +96,5 @@ Hand-edited, and shipped as committed. Format and rules: [data-pack.md](../docs/
 | Zomato Money | `ZOMATO`: Zomato Media Private Limited, and one other company | The product's name ([Eternal's terms](https://www.eternal.com/policies/zomato-money/)) |
 
 - **Seen in real messages:** `QCAMZN` and `JUSPAY` with "Apay balance", `ZOMATO` with "Zomato Money".
-- **Not proven:** Amazon's five own headers, "Amazon Pay balance" from a registered header (seen only from numeric senders, which the phone never reads), and all of Swiggy Money. A wrong entry reads nothing: a message must have both the header and the words.
+- **Not proven:** Amazon's five own headers, "Amazon Pay balance" from a registered header (seen only from numeric senders, which the phone never reads), and all of Swiggy Money. A wrong entry reads nothing: a message must have both the header and the words, and say what happened in a form the phone reads (phone-data-model.md 8.5, "Wallets").
 - **Amazon's other headers** (pay on delivery, payment links, sellers) are left out: their names speak of something else.

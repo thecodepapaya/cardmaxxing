@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.UnlistedWallet
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
 import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
 
@@ -18,6 +19,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
  *    yet ("will be debited", a mandate set up) is none of the events that need a money figure, so it can still be a
  *    statement or a due reminder ([NegativeRules], phone-data-model.md 8.5). These apply to every sender. A message
  *    dropped here is never stored, so these rules lean towards keeping messages.
+ *    Money moved in a wallet the pack does not list is none either ([UnlistedWallet]).
  * 3. Event rules, first match wins, in this order: lounge voucher, terms change, statement, EMI conversion,
  *    reward points, fee, refund, due reminder, spend, payment received, balance update. Money events
  *    (spend, refund, payment received, fee, EMI, balance) also need a money figure in the text.
@@ -33,7 +35,7 @@ class KeywordEventDetector(private val knownSenderKeys: Set<String>? = null) : E
         if (knownSenderKeys != null && senderKey !in knownSenderKeys) return NOT_EVENT
         val t = OwnWording.of(canonicalText)
         if (t.isBlank()) return NOT_EVENT
-        if (Lexicon.deliversOtp(t)) return NOT_EVENT
+        if (Lexicon.deliversOtp(t) || UnlistedWallet.moved(canonicalText)) return NOT_EVENT
         val hasMoney = Lexicon.mentionsMoney(t)
         val moved = Lexicon.sentences(t).map { t.substring(it) }.filter { Lexicon.hasCompletedVerb(it) }
         // Every payment it states is one it offers: nothing happened.

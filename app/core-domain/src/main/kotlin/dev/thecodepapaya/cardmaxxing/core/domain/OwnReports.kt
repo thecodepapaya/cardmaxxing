@@ -87,10 +87,12 @@ object OwnReports {
 
     /**
      * True when [senderKey] counts on no card: a third party, as far as the phone can tell. A sender with no event counts
-     * on none, unless a card is known by it: found from it, or counting it because the user said so.
+     * on none, unless a card is known by it: found from it, or counting it because the user said so. A wallet is no card: a
+     * bank whose header also sends for one has shown nothing by it (P95).
      */
     fun countsNowhere(senderKey: String, events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Boolean {
-        val own = reporters(events, instruments, originOf).values.flatten().filter { it.senderKey == senderKey }
+        val wallets = instruments.filter { it.isWallet }.mapTo(HashSet()) { it.id }
+        val own = reporters(events, instruments, originOf).filterKeys { it !in wallets }.values.flatten().filter { it.senderKey == senderKey }
         if (own.isEmpty()) return instruments.none { IssuerKeys.senderOf(it.issuerId) == senderKey || senderKey in it.countedSenders }
         return own.none { it.counts }
     }

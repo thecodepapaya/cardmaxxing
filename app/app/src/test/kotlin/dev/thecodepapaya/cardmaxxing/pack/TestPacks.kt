@@ -75,7 +75,7 @@ object TestPacks {
     }.toString().toByteArray()
 
     /**
-     * A pack with no bank, no card, no template and no header of its own. The merchant and scrub rules are the app's, the
+     * A pack with no bank, no card, no wallet, no template and no header of its own. The merchant and scrub rules are the app's, the
      * code table is the golden pack's. [parts] replace any of them.
      */
     fun parts(
@@ -89,6 +89,7 @@ object TestPacks {
         PackPart.CATALOG to catalogPart(catalog),
         PackPart.TEMPLATES to templatesPart(templates, withdrawn),
         PackPart.BANK_SENDERS to bankSendersPart(banks),
+        PackPart.WALLETS to """{"format":1,"providers":[]}""".toByteArray(),
         PackPart.SENDER_HEADERS to PackedHeaderClasses.write(shops, 2026_12_25),
         PackPart.MERCHANT_RULES to BundledPack.read(PackPart.MERCHANT_RULES.file),
         PackPart.SCRUB_RULES to BundledPack.read(PackPart.SCRUB_RULES.file),

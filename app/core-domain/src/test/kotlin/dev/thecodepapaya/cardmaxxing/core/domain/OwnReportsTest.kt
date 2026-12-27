@@ -17,6 +17,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -123,6 +125,11 @@ class OwnReportsTest {
         assertFalse(OwnReports.countsNowhere("TDWTRB", events, cards) { origins[it] })
         assertTrue(OwnReports.countsNowhere("NOBODY", events, cards) { origins[it] }, "no payment read and no card known by it: it speaks for no card")
         assertFalse(OwnReports.countsNowhere("LKSHOR", emptyList(), cards) { origins[it] }, "a card is known by it")
+        val wallet = instrument(CARD).copy(
+            id = InstrumentId("wallet:harbour-pay"), kind = InstrumentKind.WALLET, issuerId = "harbour-pay", last4 = "", productId = null, providerName = "Harbour Pay",
+        )
+        val paid = spend(wallet.id, day, rupees(1)).from("KITSHP")
+        assertTrue(OwnReports.countsNowhere("KITSHP", listOf(paid), listOf(wallet)) { origins[it] }, "a wallet is no card")
         assertFalse(OwnReports.countsNowhere("NOBODY", emptyList(), listOf(found.copy(countedSenders = listOf("NOBODY")))) { origins[it] }, "the user counts it")
     }
 

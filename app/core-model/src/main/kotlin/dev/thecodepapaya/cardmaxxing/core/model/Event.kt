@@ -266,8 +266,11 @@ data class Spend(
      * all cards, because what the wallet pays is counted there. OwnTransfers works it out whenever the ledger is read; never in JSON.
      */
     @Transient val loadedTo: InstrumentId? = null,
-    /** The message says that the user's transfer reached somebody, which most banks say after the debit's own message (8.2). */
-    @EncodeDefault(EncodeDefault.Mode.NEVER) val confirmsTransfer: Boolean = false,
+    /**
+     * The message tells again of money that left: a bank says that the user's transfer reached somebody, or a wallet's shop that
+     * the order paid with it is confirmed. Most say it after the payment's own message (8.2).
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val confirmsDebit: Boolean = false,
 ) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */

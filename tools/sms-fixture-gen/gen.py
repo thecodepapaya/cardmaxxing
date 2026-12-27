@@ -687,7 +687,7 @@ OTHER_SIDE = (
     ("bill-pay-label-first", "Credit card bill paid: Rs.2,400 for card ending 4321.", False, True, None),
     ("utility-consumer-number", "Rs.500 received towards consumer no. XX5566 for your account.", False, True, None),
     ("fund-units-from-account", "Rs.2,400 credited to your folio from a/c XX5566. NAV and units follow.", False, True, None),
-    ("wallet-cashback", "Rs.50 cashback credited to your wallet a/c XX5566.", False, True, None),
+    ("wallet-cashback", "Rs.50 cashback credited to your wallet a/c XX5566.", False, False, None),
     ("wallet-loaded-from-card", "Rs.500 credited to your wallet from credit card XX4321.", False, True, None),
     ("loan-instalment", "Rs.2,400 credited to your loan account no. XX5566.", False, True, None),
     ("shop-gift-card", "Rs.500 credited to your gift card XX4321.", False, True, None),
@@ -698,6 +698,8 @@ OTHER_SIDE = (
     ("cab-ride-charged", "Rs.125 charged on your credit card XX4321.", True, True, _spend("125", merchant=None)),
     ("app-bill-received", "Payment of Rs.2,400 received for your credit card XX4321.", True, True,
      (structural("payment_received", "card", "credit_card", {"amount": 240000, "card_last4": "4321"}), {"amount": "2,400", "card_last4": "4321"})),
+    # Money moved in a wallet that is no card or account: never kept (8.5, "Wallets").
+    ("wallet-with-a-handle", "Rs.500 deposited in your Digital Coin wallet *****5566@acme on date 05/11/2026.", False, False, None),
 )  # fmt: skip
 
 

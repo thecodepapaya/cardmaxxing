@@ -87,6 +87,7 @@ class SmsModule(
         },
         learnedStore = data.learnedSenders,
         loadRefused = { derived.refusedSenders() },
+        loadHiddenWallets = { data.instruments.getAll().filter { it.isWallet && it.archived }.mapNotNullTo(HashSet()) { it.issuerId } },
         onListed = { of, banks -> if (rekeyForCatalog(data, of.catalog.senders, banks, of.bankSenders.issuers)) derived.refresh() },
         // Only when the inbox was read under fewer keys: every process start loads the directory from nothing.
         onGrew = { learned -> if (cursor.senderKeys()?.containsAll(senders.knownKeys()) == false) onDirectoryGrew(learned) },
@@ -127,6 +128,7 @@ class SmsModule(
         learnedSenders = senders.learned,
         structural = RuleStructuralExtractor(),
         scrubRules = { pack().scrubRules },
+        wallets = senders::wallets,
     ) }
     private val stored = RepositoryRawSmsStore(data)
     val corePipeline = pipelineOver(stored, resolver)
@@ -254,14 +256,15 @@ class SmsModule(
     }
 
     /**
-     * What decides how a message is read, as one value to compare: the parsing code's version, the pack's templates and the
-     * catalog's senders. Not the bank-sender list and the header classes, which change with the operators' list, about
-     * weekly: no stored message is read otherwise for them, a bank header that is new gets its own read of the inbox
-     * ([InboxBackfill], "Reading again for new senders"), and its bank's cards move to it ([rekeyForCatalog]).
+     * What decides how a message is read, as one value to compare: the parsing code's version, the pack's templates, the
+     * catalog's senders and the wallet list (P95: what it did not name before was dropped). Not the bank-sender list and the
+     * header classes, which change with the operators' list, about weekly: no stored message is read otherwise for them, a
+     * bank header that is new gets its own read of the inbox ([InboxBackfill], "Reading again for new senders"), and its
+     * bank's cards move to it ([rekeyForCatalog]).
      */
     private fun rules(): String = pack().let { p ->
         val senders = p.catalog.senders.map { "${it.key}:${it.issuerId}:${it.kind}" }.sorted().joinToString(",")
-        "$pipelineVersion " + Pack.sha256("${p.sha256(PackPart.TEMPLATES)}\n$senders".toByteArray())
+        "$pipelineVersion " + Pack.sha256("${p.sha256(PackPart.TEMPLATES)}\n${p.sha256(PackPart.WALLETS)}\n$senders".toByteArray())
     }
 
     /**
