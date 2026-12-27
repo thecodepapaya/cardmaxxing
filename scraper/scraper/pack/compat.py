@@ -1,6 +1,7 @@
 """The writer's check that released apps can read a pack (data-pack.md section 4).
 
-`scraper.pack.released` says what they read, format by format, and never changes. A pack
+`scraper.pack.released` says what they read, format by format; until a release has users
+(D117) it is taken again with every change of a format. A pack
 must hold every format there, and a part of such a format must keep its rules, whatever
 the current schemas and `parts.py` allow. A new format of a part gets its schema and rules
 there and a line in RELEASED here.

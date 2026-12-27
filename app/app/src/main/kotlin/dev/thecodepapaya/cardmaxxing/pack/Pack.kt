@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.MccTable
 import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
+import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PackedHeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
@@ -41,12 +42,15 @@ class Pack private constructor(
     /** The only rules that apply while this pack is active (D107). Throws when they cannot be read, and then nothing is sent. */
     val scrubRules: ScrubRules by part(PackPart.SCRUB_RULES, ScrubRules::parse)
 
+    /** The prepaid wallets (data-pack.md section 16). */
+    val wallets: WalletDirectory by part(PackPart.WALLETS, WalletDirectory::parse)
+
     fun sha256(part: PackPart): String = entries.getValue(part).sha256
 
     fun bytes(part: PackPart): ByteArray = content(part)
 
     /** Decodes every part, and throws [PackException] for the first that breaks its rules. */
-    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::fxRates, ::lounges, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules).forEach { it.get() } }
+    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::fxRates, ::lounges, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules, ::wallets).forEach { it.get() } }
 
     private fun <T> part(part: PackPart, read: (ByteArray) -> T): Lazy<T> = lazy {
         try {

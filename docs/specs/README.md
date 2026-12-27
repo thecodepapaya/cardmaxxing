@@ -31,7 +31,7 @@ One object, one definition:
 | Catalog snapshot | catalog.schema.json + catalog-schema.md | Kotlin `CatalogSnapshot`; built from the database per server-interfaces.md 4.4 |
 | Scrubbed-text check rules | data/pack/scrub_rules.json + scrub-check.md | `api/internal/scrubcheck/scrub-check.json` (byte copy for `go:embed`, checked by test and spec-check), read by the app with `scrub/ScrubRules` as the data pack's part `scrub_rules` |
 | Changelog entry | catalog.schema.json `$defs/changelog_entry` | openapi `ChangelogEntry.changes`, `catalog_snapshots.changelog`, Kotlin `ChangelogEntry` |
-| Pack manifest, signed file, and the parts `bank_senders`, `templates`, `merchant_rules`, `mcc` | data-pack/manifest.schema.json + data-pack.md | `packs`, `pack_parts`, `pack_contents`; openapi `SignedPack`; Kotlin `Pack` |
+| Pack manifest, signed file, and the parts `bank_senders`, `templates`, `merchant_rules`, `mcc`, `wallets` | data-pack/manifest.schema.json + data-pack.md | `packs`, `pack_parts`, `pack_contents`; openapi `SignedPack`; Kotlin `Pack` |
 
 ## Directory ownership
 

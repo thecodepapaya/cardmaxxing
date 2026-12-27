@@ -35,6 +35,7 @@ const (
 	packTestKeyPath   = "docs/specs/fixtures/catalog/test-signing-key.json"
 	packBundleDir     = "data/pack"
 	productionPath    = "data/production-pack.json"
+	packGradlePath    = "app/app/build.gradle.kts"
 
 	maxSignedPack = 64 << 10
 	maxAllParts   = 10 << 20
@@ -59,6 +60,7 @@ var packPartList = []packPart{
 	{"scrub_rules", "scrub_rules.json", "format_version", 64 << 10, false},
 	{"sender_headers", "sender_headers.bin", "", 1 << 20, false},
 	{"templates", "templates.json", "format", 1 << 20, true},
+	{"wallets", "wallets.json", "format", 64 << 10, false},
 }
 
 type packEntry struct {
@@ -130,7 +132,7 @@ func loadPackSchemas(root string) (*packSchemas, error) {
 			"scrub_rules": compile(ids[scrubSchemaPath]),
 		},
 	}
-	for _, name := range []string{"bank_senders", "fx_rates", "mcc", "merchant_rules", "templates"} {
+	for _, name := range []string{"bank_senders", "fx_rates", "mcc", "merchant_rules", "templates", "wallets"} {
 		out.part[name] = compile(m + "#/$defs/" + name)
 	}
 	return out, firstErr
@@ -490,6 +492,13 @@ func checkPackRules(rep *Report, dir string, raws map[string][]byte) {
 		}
 	}
 
+	var wallets walletList
+	if json.Unmarshal(raws["wallets"], &wallets) == nil {
+		for _, problem := range walletProblems(wallets) {
+			rep.Fail("pack", dir+"/wallets.json", "%s", problem)
+		}
+	}
+
 	var templates struct {
 		Active []struct {
 			ID string `json:"id"`
@@ -609,6 +618,38 @@ func fxProblems(t fxTable) []string {
 	return out
 }
 
+// walletList is the part wallets (data-pack.md section 16).
+type walletList struct {
+	Providers []struct {
+		ID      string   `json:"id"`
+		Headers []string `json:"headers"`
+		Phrases []string `json:"phrases"`
+	} `json:"providers"`
+}
+
+// walletProblems: ids, headers and phrases ascending, and no provider's phrase within
+// another's. The schema has the rest, repeated entries included.
+func walletProblems(t walletList) []string {
+	var out []string
+	for i, p := range t.Providers {
+		if i > 0 && t.Providers[i-1].ID >= p.ID {
+			out = append(out, "provider ids are not ascending and unique at "+p.ID)
+		}
+		if !slices.IsSorted(p.Headers) || !slices.IsSorted(p.Phrases) {
+			out = append(out, "headers or phrases of "+p.ID+" are not ascending")
+		}
+		for j, other := range t.Providers {
+			for _, phrase := range p.Phrases {
+				within := func(o string) bool { return strings.Contains(" "+o+" ", " "+phrase+" ") }
+				if i != j && slices.ContainsFunc(other.Phrases, within) {
+					out = append(out, fmt.Sprintf("phrase %q of %s is in one of %s", phrase, p.ID, other.ID))
+				}
+			}
+		}
+	}
+	return out
+}
+
 // CheckPack covers the golden fixture pack and the bundle.
 func CheckPack(rep *Report, root string) {
 	if _, err := os.Stat(filepath.Join(root, packSchemaPath)); err != nil {
@@ -622,6 +663,26 @@ func CheckPack(rep *Report, root string) {
 	}
 	checkGoldenPack(rep, root, schemas)
 	checkBundle(rep, root, schemas)
+	checkReleaseList(rep, root)
+}
+
+// checkReleaseList: checkReleasePack has a list of the bundle's files of its own, and only a
+// release build runs it.
+func checkReleaseList(rep *Report, root string) {
+	raw, err := os.ReadFile(filepath.Join(root, packGradlePath))
+	if err != nil {
+		rep.Fail("pack", packGradlePath, "%v", err)
+		return
+	}
+	files := make([]string, len(packPartList))
+	for i, p := range packPartList {
+		files[i] = strconv.Quote(p.file)
+	}
+	if want := "val PARTS = listOf(" + strings.Join(files, ", ") + ")"; !bytes.Contains(raw, []byte(want)) {
+		rep.Fail("pack", packGradlePath, "checkReleasePack does not list the pack's files: want %s", want)
+		return
+	}
+	rep.Pass()
 }
 
 func checkGoldenPack(rep *Report, root string, schemas *packSchemas) {

@@ -18,6 +18,11 @@ func packRoot(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
+	gradle, err := os.ReadFile(filepath.Join(real, packGradlePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, packGradlePath, string(gradle))
 	return root
 }
 
@@ -83,6 +88,11 @@ func TestPackDriftIsFound(t *testing.T) {
 		{"a place no lounge names", parts + "lounges.json", `"place":"NDLS"`, `"place":"BCT"`, "places: nothing names railway NDLS"},
 		{"a list a card names and the part lacks", parts + "lounges.json", `"id":"mastercard-lounges"`, `"id":"mastercard-loungez"`, "programmes: mastercard-lounges is named and not there"},
 		{"a list nothing names", parts + "lounges.json", `"id":"mastercard-lounges"`, `"id":"mastercard-loungez"`, "programmes: nothing names mastercard-loungez"},
+		{"wallet providers out of order", parts + "wallets.json", `"id": "lantern-cash"`, `"id": "zzz"`, "provider ids are not ascending"},
+		{"wallet phrases out of order", parts + "wallets.json", `"lantern cash"`, `"zz cash"`, "phrases of lantern-cash are not ascending"},
+		{"a phrase within another wallet's", parts + "wallets.json", `"orchard money"`, `"lantern"`, `phrase "lantern" of orchard-money is in one of lantern-cash`},
+		{"a phrase of general words", parts + "wallets.json", `"orchard money"`, `"your wallet balance"`, "wallets.json"},
+		{"a part the release check does not know", packGradlePath, `, "wallets.json")`, `)`, "checkReleasePack does not list the pack's files"},
 		{"a day that is none", parts + "lounges.json", `"read_on":"2026-12-23"`, `"read_on":"2026-02-30"`, "is not a day"},
 	}
 	for _, c := range cases {

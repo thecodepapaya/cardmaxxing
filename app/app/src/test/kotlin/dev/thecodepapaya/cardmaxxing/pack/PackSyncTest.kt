@@ -97,7 +97,7 @@ class PackSyncTest {
         assertEquals("a restart finds it again", 11L, Phone().also { it.store.load() }.version)
     }
 
-    /** data-pack.md section 4: the only way the server can ever change a format, so app 0.1.3 must pass over what is newer. */
+    /** data-pack.md section 4: the only way the server can change a format under a released app, so the app must pass over what is newer. */
     @Test
     fun `a pack with a part and formats this app does not know is installed without them`() = runBlocking {
         val phone = Phone()

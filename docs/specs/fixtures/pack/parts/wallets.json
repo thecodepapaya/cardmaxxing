@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "providers": [
+    { "id": "lantern-cash", "name": "Lantern Cash", "headers": ["LNTRNC", "SHPPAY"], "phrases": ["lantern cash", "lcash balance"] },
+    { "id": "orchard-money", "name": "Orchard Money", "headers": ["SHPPAY"], "phrases": ["orchard money"] }
+  ]
+}

@@ -246,6 +246,21 @@ CASES = {
         lambda d: d["rules"][0].update(pattern="["),
         "does not compile",
     ),
+    "wallet providers out of order": (
+        "wallets",
+        lambda d: d["providers"].reverse(),
+        "provider ids are not ascending",
+    ),
+    "a wallet phrase within another's": (
+        "wallets",
+        lambda d: d["providers"][0].update(phrases=["orchard"]),
+        "'orchard' of lantern-cash is in one of orchard-money",
+    ),
+    "a wallet phrase of general words": (
+        "wallets",
+        lambda d: d["providers"][0].update(phrases=["wallet balance"]),
+        "schema",
+    ),
     "a rule id twice": (
         "scrub_rules",
         lambda d: d["rules"].append(copy.deepcopy(d["rules"][0])),

@@ -2029,7 +2029,7 @@ fun instrumentKindOf(fundingSource: FundingSource, fields: ParsedFields): Instru
 }
 ```
 
-**One data pack** (D105). Templates, bank senders, header classes, merchant rules, merchant codes, scrub rules and the catalog are the parts of one `Pack`, held by `CurrentPack`. Code that needs several parts for one message or one screen takes the pack once and uses it to the end. [data-pack.md](data-pack.md) section 8 says how a pack is stored, synced and chosen, and what a changed part sets off.
+**One data pack** (D105). Templates, bank senders, header classes, merchant rules, merchant codes, scrub rules, prepaid wallets and the catalog are parts of one `Pack`, held by `CurrentPack`. Code that needs several parts for one message or one screen takes the pack once and uses it to the end. [data-pack.md](data-pack.md) section 8 says how a pack is stored, synced and chosen, and what a changed part sets off.
 
 ### 8.1 Parse order
 

@@ -31,7 +31,7 @@ flowchart LR
     CF["Cloudflare<br/>proxy, TLS<br/>(Full strict to the VM: not yet)"]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
-        CAT["Data pack<br/>catalog, lounges, templates, header lists,<br/>merchant and scrub rules;<br/>a bundled one is the floor"]
+        CAT["Data pack<br/>catalog, lounges, templates, header lists,<br/>wallets, merchant and scrub rules;<br/>a bundled one is the floor"]
         LRN["Learned senders<br/>this phone only"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
@@ -79,11 +79,11 @@ Contract: [data-pack.md](../specs/data-pack.md).
 
 ```mermaid
 flowchart LR
-    HAND["Edited by hand<br/>data/pack: merchant rules,<br/>merchant codes, scrub rules"]
+    HAND["Edited by hand<br/>data/pack: merchant rules,<br/>merchant codes, scrub rules,<br/>prepaid wallets"]
     HDR["Header list generator<br/>banks' senders, other businesses"]
     SNAP["Catalog snapshot"]
     TPL["Active and withdrawn<br/>templates"]
-    PACK["scraper pack<br/>check, also with the formats<br/>frozen at app 0.1.3; hash, sign"]
+    PACK["scraper pack<br/>check, also with the snapshot<br/>of what the app reads; hash, sign"]
     PG[("Postgres<br/>packs, pack_parts")]
     API["Go API<br/>/v1/pack/manifest<br/>/v1/pack/parts/{sha256}"]
     REPO["data/pack in the repo<br/>unsigned bundle"]

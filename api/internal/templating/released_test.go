@@ -13,8 +13,9 @@ import (
 	"thecodepapaya.dev/cardmaxxing/api/internal/platform"
 )
 
-// What app 0.1.3 sends and reads (docs/specs/data-pack.md section 4). Phones do not change,
-// so no expectation here is ever edited: a new shape is a new route. The bodies are written
+// What the app sends and reads (docs/specs/data-pack.md section 4). No release is
+// protected yet (D117); once one has users, no expectation here is edited: a new shape is a
+// new route. The bodies are written
 // out, because one made by today's code would change with it.
 func TestReleasedAppContract(t *testing.T) {
 	const zeros = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -42,7 +43,7 @@ func TestReleasedAppContract(t *testing.T) {
 		t.Fatal("no template in the frozen schema")
 	}
 
-	// Without a hint, and with every event type 0.1.3 can detect.
+	// Without a hint, and with every event type the app can detect.
 	hints := []string{""}
 	for _, h := range []string{"spend", "refund", "payment_received", "statement_generated", "due_reminder",
 		"balance_update", "fee_charged", "emi_conversion", "reward_points_credited", "lounge_voucher_issued", "terms_change"} {

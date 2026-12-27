@@ -1,4 +1,4 @@
-"""How app 0.1.3 reads JSON: `core-model` `serialization/StrictJson.kt`, and what a schema's
+"""How the app reads JSON: `core-model` `serialization/StrictJson.kt`, and what a schema's
 pattern means to it.
 
 Frozen: see the package. A reader that `canonical.py` widens later must not widen this one.

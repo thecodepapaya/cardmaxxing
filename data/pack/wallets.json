@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "providers": [
+    { "id": "amazon-pay", "name": "Amazon Pay balance", "headers": ["AMZNPA", "AMZNPY", "AMZPAY", "AMZYPA", "APAYIN", "JUSPAY", "QCAMZN"], "phrases": ["amazon pay balance", "apay balance"] },
+    { "id": "swiggy-money", "name": "Swiggy Money", "headers": ["SWIGGY"], "phrases": ["swiggy money"] },
+    { "id": "zomato-money", "name": "Zomato Money", "headers": ["ZOMATO"], "phrases": ["zomato money"] }
+  ]
+}

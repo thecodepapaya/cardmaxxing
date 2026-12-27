@@ -1,4 +1,4 @@
-"""What app 0.1.3 refuses in the signed file of `GET /v1/pack/manifest` and in the manifest
+"""What the app refuses in the signed file of `GET /v1/pack/manifest` and in the manifest
 in it: `pack/PackManifest.kt`, all but the signature itself and the keys of the build.
 
 Frozen: see the package. The app ignores properties of the manifest and of its entries, and

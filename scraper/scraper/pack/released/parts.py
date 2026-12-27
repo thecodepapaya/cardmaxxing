@@ -1,7 +1,7 @@
-"""What app 0.1.3 refuses in the other parts of format 1 beyond their schemas, the whole of
+"""What the app refuses in the other parts of format 1 beyond their schemas, the whole of
 `sender_headers` (it is binary and has none), and that app's size limits.
 
-Frozen: see the package. Transcribed from the app as released, and reading nothing else.
+Frozen: see the package. Transcribed from the app, and reading nothing else.
 Each function names the reader it states. `problems` gets a part that matches its schema.
 """
 
@@ -25,6 +25,7 @@ MAX_BYTES = {
     "scrub_rules": 64 * 1024,
     "sender_headers": 1024 * 1024,
     "templates": 1024 * 1024,
+    "wallets": 64 * 1024,
 }
 MAX_PARTS_BYTES = 10 * 1024 * 1024
 
@@ -232,6 +233,19 @@ def templates(doc: dict[str, Any]) -> list[str]:
     return out
 
 
+def wallets(doc: dict[str, Any]) -> list[str]:
+    """`WalletDirectory.parse`."""
+    providers = doc["providers"]
+    out = _ascending([p["id"] for p in providers], "provider ids")
+    for p in providers:
+        out += _ascending(p["headers"], f"headers of {p['id']}")
+        out += _ascending(p["phrases"], f"phrases of {p['id']}")
+    for a, b in itertools.permutations(providers, 2):
+        if any(f" {x} " in f" {y} " for x in a["phrases"] for y in b["phrases"]):
+            out.append(f"a phrase of {a['id']} is in one of {b['id']}")
+    return out
+
+
 def sender_headers(content: bytes) -> list[str]:
     """`PackedHeaderClasses.read` (phone-data-model.md 8.5, "The header-class file"):
     `CMSH`, format 1, the list date YYYYMMDD and the number of keys (4 bytes each,
@@ -271,4 +285,5 @@ RULES: dict[str, Callable[[Any], list[str]]] = {
     "scrub_rules": scrub_rules,
     "sender_headers": sender_headers,
     "templates": templates,
+    "wallets": wallets,
 }

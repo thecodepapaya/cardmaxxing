@@ -72,6 +72,9 @@ class PackConformanceTest {
         assertEquals(null to false, code("8999"))
         assertEquals("travel" to false, code("3150"))
         assertNull(code("9999"))
+
+        assertEquals(listOf("lantern-cash", "orchard-money"), pack.wallets.providersFor("SHPPAY").map { it.id })
+        assertEquals("Orchard Money", pack.wallets.match("SHPPAY", "Rs 40 added to Orchard Money")?.name)
     }
 
     @Test
@@ -200,7 +203,7 @@ class PackConformanceTest {
         val (pack, made) = measureTimedValue { Pack.bundled() }
         val parts: List<Pair<PackPart, (Pack) -> Any>> = listOf(
             PackPart.CATALOG to Pack::catalog, PackPart.TEMPLATES to Pack::templates, PackPart.MERCHANT_RULES to Pack::merchantRules, PackPart.MCC to Pack::mcc, PackPart.FX_RATES to Pack::fxRates, PackPart.LOUNGES to Pack::lounges,
-            PackPart.BANK_SENDERS to Pack::bankSenders, PackPart.SENDER_HEADERS to Pack::senderHeaders, PackPart.SCRUB_RULES to Pack::scrubRules,
+            PackPart.BANK_SENDERS to Pack::bankSenders, PackPart.SENDER_HEADERS to Pack::senderHeaders, PackPart.SCRUB_RULES to Pack::scrubRules, PackPart.WALLETS to Pack::wallets,
         )
         val each = parts.associate { (part, read) -> part.id to measureTime { read(pack) } }
         println("bundled pack: manifest $made, $each, together ${each.values.reduce { a, b -> a + b }}")

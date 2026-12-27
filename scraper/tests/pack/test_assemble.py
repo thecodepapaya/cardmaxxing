@@ -226,7 +226,7 @@ def test_unchanged_parts_store_nothing(db, pack) -> None:
     add_snapshot(db, 129)
     assert pack(NOW + timedelta(days=2)).version == 1798234805 + 2 * 86400
     # Every part but the catalog is shared.
-    assert counts(db) == (2, 18, 10)
+    assert counts(db) == (2, 20, 11)
 
 
 def test_changed_file_or_template_makes_a_pack(db, pack, pack_dir) -> None:
@@ -395,7 +395,7 @@ def test_a_snapshot_from_before_the_part_still_makes_a_pack(db, pack) -> None:
 def test_new_key_id_makes_a_new_pack(db, pack) -> None:
     pack()
     assert pack(NOW + timedelta(days=1), key_id="prod-2027-01").key_id == "prod-2027-01"
-    assert counts(db) == (2, 18, 9)
+    assert counts(db) == (2, 20, 10)
     # Only the newest pack is compared: going back to the old key id is a change too.
     assert pack(NOW + timedelta(days=2)) is not None
 
@@ -424,7 +424,7 @@ def test_overlapping_runs_make_one_pack(db, pack_dir, key, settings) -> None:
         for conn in others:
             conn.close()
     assert sorted(r is not None for r in results) == [False, False, False, True]
-    assert counts(db) == (1, 9, 9)
+    assert counts(db) == (1, 10, 10)
 
 
 def test_pack_after_a_deploy_does_not_wait_for_a_run(db, pack, settings) -> None:
@@ -451,8 +451,8 @@ def test_prunes_old_packs_and_the_parts_only_they_name(db, pack, monkeypatch) ->
     for n in range(5):
         add_snapshot(db, 200 + n)
         pack(NOW + timedelta(days=n))
-    # Three packs: eight shared parts and one catalog each.
-    assert counts(db) == (3, 27, 11)
+    # Three packs: nine shared parts and one catalog each.
+    assert counts(db) == (3, 30, 12)
     versions = [v for (v,) in rows(db, "SELECT version FROM packs ORDER BY version")]
     assert versions == [1798234805 + n * 86400 for n in (2, 3, 4)]
     catalogs = rows(db, "SELECT content FROM pack_parts WHERE name = 'catalog'")

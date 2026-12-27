@@ -1,10 +1,10 @@
 # Data pack
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
-> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. All nine formats are frozen as app 0.1.3 reads them (section 4, P87), and the bundled pack comes from production (section 7).
+> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). Nothing on the phone uses the tenth part, `wallets` (P95), yet (section 16). The bundled pack comes from production (section 7), but for `wallets` until production has signed a pack with it.
 
-Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names nine **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
+Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names ten **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
 Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.json); one manifest, byte for byte: [data-pack/example-manifest.json](data-pack/example-manifest.json); a signed golden pack: [fixtures/pack/](fixtures/pack/).
 
@@ -14,7 +14,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 2. **Only the scraper signs.** The API has no private key; it checks the signature and serves stored bytes unchanged.
 3. **Nothing is parsed before it is verified:** the manifest by its signature, a part by its size and SHA-256 from that manifest.
 4. **The version only goes up.** A phone never installs a downloaded pack that is not above the one it uses.
-5. **A released format never changes** (section 4). This is P39, re-anchored to the first app that ships the pack, 0.1.3.
+5. **The format of a release with users never changes** (section 4). No release has users yet (D117).
 6. **Without valid scrub rules the phone sends nothing** (section 8).
 
 ## 2. Parts
@@ -32,9 +32,10 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 | `scrub_rules` | `scrub_rules.json` | Scrubbed-text rules (D68) | [scrub-check.md](scrub-check.md), [scrub-check.schema.json](scrub-check.schema.json) | edited by hand | 64 KiB |
 | `sender_headers` | `sender_headers.bin` | Headers of non-financial businesses (D102) | the header-class file of phone-data-model.md 8.5, unchanged | the same | 1 MiB |
 | `templates` | `templates.json` | Active templates, and ids of withdrawn ones | `$defs/templates`. A reader checks the shape only: a pattern its engine cannot use never matches (as today) and does not refuse the pack | `sms_templates` | 1 MiB |
+| `wallets` | `wallets.json` | Prepaid wallets by the headers and words of their messages (P95) | `$defs/wallets`; section 16 | edited by hand | 64 KiB |
 
-- All nine are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
-- `bank_senders` becomes JSON: one JSON reader then serves eight parts, and the second binary reader goes. It is 15.5 KB raw and 5 KB compressed, against 3.7 KB. The 168,409 headers stay binary: they are looked up in place, never decoded.
+- All ten are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
+- `bank_senders` becomes JSON: one JSON reader then serves nine parts, and the second binary reader goes. It is 15.5 KB raw and 5 KB compressed, against 3.7 KB. The 168,409 headers stay binary: they are looked up in place, never decoded.
 - `templates` holds no `scrubbed_sample` and no `description`: the phone needs neither, and the part is committed in this public repo (section 7).
 - `merchant_rules.json` gets `format` in place of `version`.
 - **Each part states its own format**, and a reader refuses a part whose number is not the manifest entry's: `format`; in `catalog` `schema_version`; in `scrub_rules` `format_version`; in `sender_headers` the version byte.
@@ -62,7 +63,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 In Python: `json.dumps(o, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()`, after checking keys (ASCII), numbers (`int`, not `bool` or `float`, in range) and depth; `.encode()` itself fails on an unpaired surrogate.
 
 - **Canonical:** the manifest, the signed file, `bank_senders`, `catalog`, `fx_rates`, `lounges`, `templates`. The same input therefore gives the same bytes and hash.
-- **As committed:** `mcc`, `merchant_rules`, `scrub_rules`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
+- **As committed:** `mcc`, `merchant_rules`, `scrub_rules`, `wallets`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
 - **Only Python writes.** `scraper/scraper/headers/lists.py` writes `bank_senders` in the same form, with the line above. Go and Kotlin hash the bytes they receive. No reader re-serialises, and none checks that a file is canonical.
 
 **Manifest:** `format`, `version`, `created_at`, and per part `name`, `format`, `sha256`, `size` (the schema has the detail). A part's own content date, where it has one, is inside the part.
@@ -89,26 +90,32 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
 4. So a new property, a new enum value (an event type, a network) or a looser limit inside a part is a **new format**, not a new version of the old one. More rows in the existing shape are safe.
 5. A breaking change of the manifest itself is a new route, `/v2/pack`.
 
-**Baseline.** The first release that ships the pack, 0.1.3, is the first protected app; v0.1.0 to v0.1.2 are not (D105).
+**No app release is protected yet** (D117), 0.1.3 included. Until the owner says that a release has users:
 
-- **Frozen on 2026-12-25**, in the commit before the tag `v0.1.3`: `scraper/scraper/pack/released/` holds what that app accepts.
-  - `<name>.1.schema.json` for the eight JSON parts, each complete in itself.
-  - `catalog.py`: the rules of 0.1.3's catalog reader that a schema cannot state, transcribed from the app.
+- **A format may change in place,** and a part may be added as a required one: rules 1 and 4 do not hold yet. Production signs a pack in the new shape after the deploy, and an app that cannot read it keeps the pack it has.
+- **The snapshot is taken again in the same commit.** `scraper/scraper/pack/released/` holds what the app of today reads:
+  - `<name>.1.schema.json` for the nine JSON parts, each complete in itself (what it uses of `$defs` is copied into it).
+  - `catalog.py`: the rules of the app's catalog reader that a schema cannot state, transcribed from the app.
   - `parts.py`: the same for the other JSON parts, the size limits, and the whole reader of the binary `sender_headers`, which has no schema.
-  - `reader.py`: its strict JSON reader and the schema validator, so that a looser `canonical.py` changes nothing for a released app.
+  - `reader.py`: the app's strict JSON reader and the schema validator, so that a looser `canonical.py` changes nothing in the check.
   - `manifest.py`: the signed file and the manifest in it.
+- **How to take it:** change the files the format touches, then their hashes in `tests/pack/test_released.py`. That test fails on any change nobody meant. Last taken 2026-12-27, with `wallets`.
+
+**From the day a release has users,** the snapshot of that release is final. No file in it is edited, rules 1 and 4 hold, and a new format adds new files and a line in `compat.py`.
+
+In both times:
+
 - **Stricter than the app in three places,** because phones differ among themselves: a scrub pattern stays in the dialect of template-format.md 6.1 (without named groups), a merchant name uses only characters of Unicode 3.2 and no capital sigma, and a required text of nothing but U+0085 is blank.
-- **The writer runs them** (`pack/compat.py`, called by `check_part`, `check_pack` and `sign`) after its own rules, and refuses to sign a pack that fails one or lacks a frozen format.
-- **What a later pack may add:** a tenth part, a higher format beside format 1, and more properties in the manifest or its entries. App 0.1.3 ignores them and installs the rest (`PackSyncTest`, "a pack with a part and formats this app does not know is installed without them"). The signed file itself keeps exactly its five properties.
-- **The API is held by tests:** `internal/templating/released_test.go` sends the request 0.1.3 sends and checks the answer against the frozen template shape and the 409; `internal/pack/pack_test.go` serves the golden pack byte for byte. Their expectations are not edited either.
-- **No file there is ever edited.** `tests/pack/test_released.py` holds the SHA-256 of each. A new format adds new files and a line in `compat.py`.
-- **The release workflow** refuses a tag from `v0.1.3` on while one of these files is missing or empty.
+- **The writer runs the snapshot** (`pack/compat.py`, called by `check_part`, `check_pack` and `sign`) after its own rules, and refuses to sign a pack that fails it or lacks one of its formats.
+- **The app passes over what it does not know:** another part, a higher format beside format 1, and more properties in the manifest or its entries (`PackSyncTest`, "a pack with a part and formats this app does not know is installed without them"). The signed file itself keeps exactly its five properties.
+- **The API is held by tests:** `internal/templating/released_test.go` sends the request the app sends and checks the answer against the template shape of the snapshot and the 409; `internal/pack/pack_test.go` serves the golden pack byte for byte.
+- **The release workflow** refuses a tag from `v0.1.3` on while a file of the snapshot is missing or empty.
 
 ## 5. Server: assembling
 
 **`scraper pack`** (stage `pack`, also the last stage of `scraper run`, after `snapshot`), in one transaction under `pg_advisory_xact_lock(hashtext('pack'))`. It needs `DATABASE_URL`, `SNAPSHOT_SIGNING_KEY` and `SNAPSHOT_KEY_ID`, and no run (`packs.run_id` is then null):
 
-1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). `lounges`: section 14. The other three: the files in the image (`PACK_DIR`).
+1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). `lounges`: section 14. The other four: the files in the image (`PACK_DIR`).
 2. **No snapshot yet:** log `pack.no_snapshot`, store nothing, succeed.
 3. **Check** every part: size, schema, the rules of section 2, the catalog's cross-reference rules, and the released formats (section 4). Template patterns are not checked again: the API validated them on insert, and spec-check the seeded ones. Any failure: nothing is stored, exit 1, the run is `failed`, and phones keep the pack they have.
 4. **Unchanged:** the same (name, format, sha256) set under the same key id as the newest pack stores nothing.
@@ -175,7 +182,7 @@ Package `internal/pack` replaces `internal/catalog`. Shapes: [openapi.yaml](../.
 
 ## 7. The bundled pack
 
-`data/pack/` holds the pack the app ships: an **unsigned** `manifest.json` of the same shape, and the nine part files of section 2. Each file exists once in the repo, and every reader uses that one: the app, the scraper, the generator. (`internal/scrubcheck` keeps its embedded copy, because `go:embed` cannot leave the module.)
+`data/pack/` holds the pack the app ships: an **unsigned** `manifest.json` of the same shape, and the ten part files of section 2. Each file exists once in the repo, and every reader uses that one: the app, the scraper, the generator. (`internal/scrubcheck` keeps its embedded copy, because `go:embed` cannot leave the module.)
 
 - **Why unsigned.** Android's check of the app's own signature protects the bundle. CI can then rebuild it on any commit without a key, a debug build needs no production key, and no test-signed pack can ship.
 - **Packaging.** `core-model` adds `../../data` as a resource directory and includes only `pack/**`, so app and JVM modules read `pack/<file>` from the classpath.
@@ -192,16 +199,16 @@ One generator, `scraper/scraper/pack/`, the same code that assembles on the serv
 
 **Before a release:** deploy, `make pack-refresh`, commit, tag. A release is then built from the tag alone, offline, and always gives the same pack.
 
-- **Gradle `checkReleasePack`** (release builds, beside the `ccCatalogKeys` check) fails unless `manifest.json` matches the files; `production-pack.json` exists and verifies with a key of `ccCatalogKeys` (which already refuses the test key); and `version`, `created_at` and every entry of `manifest.json` are in the production manifest. So all nine bundled parts are ones production signed, the scrub floor included, and one version never means two contents.
+- **Gradle `checkReleasePack`** (release builds, beside the `ccCatalogKeys` check) fails unless `manifest.json` matches the files; `production-pack.json` exists and verifies with a key of `ccCatalogKeys` (which already refuses the test key); and `version`, `created_at` and every entry of `manifest.json` are in the production manifest. So every bundled part is one production signed, the scrub floor included, and one version never means two contents.
 - **How old the bundle is, nothing checks.** A newer pack in production does not fail a release: `checkReleasePack` reads only committed files, and a phone downloads the newer pack on its first sync. A limit of 14 days in the workflows was planned (P51) and is not built.
-- A hand-edited part that production does not serve yet fails the check. That is why the deploy comes first; `pack-refresh` names the parts that differ from the live pack.
+- A hand-edited part that production does not serve yet fails the check. That is why the deploy comes first; `pack-refresh` names the parts that differ from the live pack, and refuses a live pack that lacks a part.
 - **What gets committed** is what the public API already serves. The refresh is still read before it is committed, because git keeps it for good: a template's pattern is checked for a name or number the scrubber missed.
 
-No test may assert what `catalog.json`, `fx_rates.json`, `lounges.json` or `templates.json` contain; a refresh changes them. Tests use [fixtures/pack/](fixtures/pack/).
+No test may assert what `catalog.json`, `fx_rates.json`, `lounges.json` or `templates.json` contain, since a refresh changes them, nor which wallets `wallets.json` lists. Tests use [fixtures/pack/](fixtures/pack/).
 
 ## 8. Phone
 
-One type, `Pack` (a manifest and its parts' bytes, verified when loaded, each part decoded on first use), and one holder, `CurrentPack`. Everything that needs a part asks the holder: the sender directory, header classes, templates, merchant rules, merchant codes, scrub rules, exchange rates, catalog. Work on one message, or one drawing of a screen, takes the `Pack` once and uses it to the end, so a switch in between mixes nothing.
+One type, `Pack` (a manifest and its parts' bytes, verified when loaded, each part decoded on first use), and one holder, `CurrentPack`. Everything that needs a part asks the holder: the sender directory, header classes, templates, merchant rules, merchant codes, scrub rules, exchange rates, wallets, catalog. Work on one message, or one drawing of a screen, takes the `Pack` once and uses it to the end, so a switch in between mixes nothing.
 
 **Storage** (Room version 5, in the encrypted database): `packs(version, signed, installed_at)`, the active pack and the one before it, and `pack_parts(sha256, content)`, the parts those two name. A part may be 8 MiB: a test on the emulator stores and reads one of that size, because Android's cursor window holds 2 MB. `sync_state` gets `pack_version` (the active version) and `pack_applied` (part name → sha256 whose follow-up work is done). The new version has no `catalog_snapshots` and no migration: a phone with an older build is installed afresh (P66).
 
@@ -250,6 +257,7 @@ The bundled pack is activated by the same step 7, without storing parts. There i
 | `fx_rates` | Payments in other currencies that have no rupee value are estimated (phone-data-model.md 8.8). One that has an estimate keeps it |
 | `sender_headers`, `mcc`, `lounges` | Nothing. They count from the next message, or the next time a screen is drawn |
 | `scrub_rules` | Nothing. A waiting message is checked when it is about to be sent |
+| `wallets` | Nothing yet: nothing uses it |
 
 The read again is decided by its own value (`read_by`), which is written when it is done, not when it is queued. `bank_senders` and `sender_headers` are not in it: they change with the operators' list, about weekly, and no stored message is read otherwise for them.
 
@@ -425,3 +433,25 @@ A small public table: what one unit of a currency was worth in rupees, by day. T
 - `scraper pack` and `scraper rollback` ask nothing and keep the days there are. So a deploy with an older file loses none.
 - On working days the table changes, so there is a new pack nearly every night: 105 KB, 45 KB compressed.
 - **The committed file** is refreshed with `scraper fx-rates` (`--history` reads the file since 1999, 8 MB), or by `pack-refresh`.
+
+## 16. The part `wallets` (P95)
+
+A prepaid wallet (a shop's own balance, such as Amazon Pay balance) prints no masked ending in its messages, so nothing in the text looks like an account. The phone knows a wallet by two things together: the header that sent the message, and the words that name the wallet. The list is a part of the pack, so a wallet is added without an app update.
+
+```json
+{ "format": 1,
+  "providers": [
+    { "id": "orchard-money", "name": "Orchard Money", "headers": ["ORCHRD"], "phrases": ["orchard money"] } ] }
+```
+
+- **Hand-edited** (`data/pack/wallets.json`), shipped as committed. Sources and how to add one: [data/README.md](../../data/README.md).
+- `id`: a slug (lower-case letters and digits, single hyphens), at most 40 characters. It stays for good: what the phone stores will name it. `name`: what the app shows, ASCII, at most 40.
+- `headers`: normalised as in `bank_senders`. **A header may be under several providers**, and may also be a bank's or a business's in the two sender parts. Which of them counts for a message is for the admission rules of phone-data-model.md; no rule across parts looks at it.
+- `phrases`: lower-case words of `a-z` and `0-9` with single spaces, 4 to 40 characters, at least one letter.
+- **Not general words alone.** A phrase made only of words like "wallet", "balance", "money" or "your" is refused, because anybody's offer prints them. The whole list is the `not` of `$defs/wallet_phrase`, and `WalletDirectory` has the same words; `mutations.json` holds the two together.
+- **No phrase in another provider's,** as the same or as whole words inside it: such a phrase could never tell the two apart.
+- At most 200 providers, each with 1 to 32 headers and 1 to 32 phrases. Provider ids, headers and phrases ascending, each once. The list of providers may be empty.
+- **Matching** (`WalletDirectory.match`): the text in lower case, with every run of characters that are no letter, mark or digit read as one space, holds the phrase as whole words. "Orchard-Money" names it, "orchard moneyback" does not. The answer is the one provider of that header that is named; none or several give no answer.
+- **The part is required,** like the other nine: a pack without it, or with a part that breaks a rule, is refused whole.
+- **Not used yet:** which messages of a wallet are read, and what a wallet is on the phone, are the next pieces of P95.
+- **The first release with the part:** production must have signed a pack that has it (deploy, then `scraper pack`, which the deploy runs), then `make pack-refresh`. Then read the diff, commit and tag. Until then `checkReleasePack` fails, and `pack-refresh` against a live pack without it answers `missing_part`.

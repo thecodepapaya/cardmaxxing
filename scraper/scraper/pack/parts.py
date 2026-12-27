@@ -1,6 +1,6 @@
 """What each part may hold (data-pack.md section 2), and the rules
-across them. This is the writer's check: it refuses what must not be signed, which since
-app 0.1.3 includes what a released app would refuse (`compat.py`).
+across them. This is the writer's check: it refuses what must not be signed, which
+includes what the app of the snapshot in `released/` would refuse (`compat.py`).
 
 The schemas in `schemas/` are copies of the ones in docs/specs (the scraper image has
 no docs tree); a test keeps them identical. The catalog is checked by the scraper's
@@ -198,6 +198,21 @@ def _fx_rates(doc: dict[str, Any]) -> list[str]:
     return []
 
 
+def _wallets(doc: dict[str, Any]) -> list[str]:
+    """data-pack.md section 16. A message is one provider's when it prints a phrase of that
+    provider alone, so a phrase inside another provider's could never tell the two apart."""
+    providers = doc["providers"]
+    problems = _ascending([p["id"] for p in providers], "provider ids")
+    for p in providers:
+        problems += _ascending(p["headers"], f"headers of {p['id']}")
+        problems += _ascending(p["phrases"], f"phrases of {p['id']}")
+    for a, b in itertools.permutations(providers, 2):
+        for phrase in a["phrases"]:
+            if any(f" {phrase} " in f" {other} " for other in b["phrases"]):
+                problems.append(f"phrase {phrase!r} of {a['id']} is in one of {b['id']}")
+    return problems
+
+
 def _scrub_rules(doc: dict[str, Any]) -> list[str]:
     problems = []
     ids = [r["id"] for r in doc["rules"]]
@@ -265,6 +280,7 @@ _RULES = {
     "mcc": _mcc,
     "scrub_rules": _scrub_rules,
     "templates": _templates,
+    "wallets": _wallets,
 }
 
 

@@ -1,6 +1,6 @@
-"""What app 0.1.3 refuses in a `catalog` of format 1 beyond `catalog.1.schema.json`.
+"""What the app refuses in a `catalog` of format 1 beyond `catalog.1.schema.json`.
 
-Frozen: see the package. Transcribed from the app as released, in its order, and reading
+Frozen: see the package. Transcribed from the app, in its order, and reading
 nothing else: `core-model` `catalog/Catalog.kt` (32-bit numbers, days and times that
 exist), `net/CatalogSchemaCheck.kt` (order of codes and zones) and
 `net/CatalogCrossCheck.kt` (catalog-schema.md section 3).

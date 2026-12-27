@@ -39,6 +39,7 @@ PARTS: dict[str, tuple[str, str | None, int]] = {
     "scrub_rules": ("scrub_rules.json", "format_version", 64 * 1024),
     "sender_headers": ("sender_headers.bin", None, 1024 * 1024),
     "templates": ("templates.json", "format", 1024 * 1024),
+    "wallets": ("wallets.json", "format", 64 * 1024),
 }
 # The formats this code writes and reads, per name.
 FORMATS: dict[str, frozenset[int]] = dict.fromkeys(PARTS, frozenset({1}))

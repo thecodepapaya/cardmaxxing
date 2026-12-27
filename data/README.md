@@ -1,6 +1,6 @@
 # data
 
-Last updated: 2026-12-25
+Last updated: 2026-12-27
 
 `pack/` is the data pack the app ships: the floor a newer pack from the API replaces as a whole. The contract is [docs/specs/data-pack.md](../docs/specs/data-pack.md).
 
@@ -28,6 +28,7 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 | `pack/mcc.json` | edited by hand: one entry a line, `codes` by `code`, `ranges` by `from`, no overlap | Edit, then `pack-bundle` |
 | `pack/merchant_rules.json` | edited by hand | Edit, then `pack-bundle` |
 | `pack/scrub_rules.json` | edited by hand | Edit, then `pack-bundle`; fixtures and the API's copy change with it ([scrub-check.md](../docs/specs/scrub-check.md)) |
+| `pack/wallets.json` | edited by hand: prepaid wallets, one a line, ascending by `id` | [Below](#wallets-packwalletsjson), then `pack-bundle` |
 | `production-pack.json` | `pack-refresh`: the signed manifest as production served it; not packaged | Never by hand |
 
 The app takes the pack from here at build time (`core-model` packages `data/pack/` as resources); no copy lives under `app/`.
@@ -78,3 +79,22 @@ Hand-edited, and shipped as committed. What the table means and how extract uses
 - No category has a main code only because it needs one. Education, travel, transport, healthcare, entertainment and clothing have none: each of their codes is one part (schools, hotels, cabs, hospitals, cinemas, shoes). Terms that print such codes often name the category in words too, and the words count; when they print codes alone, only education is excluded, by its `core` codes (below); for the others the codes are kept and shown.
 - **`core`** (D109): a list with all of 8211, 8220, 8241, 8244, 8249 and 8299 names education. Kotak and AU both print exactly these six. 7911, 8493 and 8494 are ICICI's additions and not needed. One missing code means no category. The other categories have no such set that banks agree on.
 - 6540 covers wallets and prepaid cards; it stands for `wallet_load`, and `gift_cards` has no code.
+
+## Wallets (`pack/wallets.json`)
+
+Hand-edited, and shipped as committed. Format and rules: [data-pack.md](../docs/specs/data-pack.md) section 16. After a change, run `scraper pack-bundle`.
+
+**A wallet is added** when both of these are known, and left out otherwise:
+
+1. a header that sends its messages: the operators' header list ([its source](../tools/sender-headers/source/README.md)) registers it, for transactional or service messages, to the wallet's company or to the company that sends for it. A sender shared by many shops is fine, because the words decide;
+2. the words its messages name the wallet by, as the company publishes them or a real message prints them. Nothing else of a message comes into the repo: no text, name, amount, date or ending.
+
+| Wallet | Headers, and who the list of 2026-12-25 registers them to | Words |
+|---|---|---|
+| Amazon Pay balance | `AMZNPA`, `AMZNPY`, `AMZPAY`, `AMZYPA`: Amazon Pay (India) Private Limited; `APAYIN`: Amazon Smart Commerce Solutions Private Limited; `QCAMZN`: Qwikcilver Solutions Private Limited (Pine Labs), which runs the balance; `JUSPAY`: Juspay Technologies Private Limited, a payment processor of many shops | The product's name ([Amazon](https://www.aboutamazon.in/news/retail/what-is-amazon-pay-balance)), and its short form "APay Balance" |
+| Swiggy Money | `SWIGGY`: Swiggy Limited | The product's name ([ICICI Bank's terms](https://www.icicibank.com/terms-condition/tnc-for-swiggy-money)) |
+| Zomato Money | `ZOMATO`: Zomato Media Private Limited, and one other company | The product's name ([Eternal's terms](https://www.eternal.com/policies/zomato-money/)) |
+
+- **Seen in real messages:** `QCAMZN` and `JUSPAY` with "Apay balance", `ZOMATO` with "Zomato Money".
+- **Not proven:** Amazon's five own headers, "Amazon Pay balance" from a registered header (seen only from numeric senders, which the phone never reads), and all of Swiggy Money. A wrong entry reads nothing: a message must have both the header and the words.
+- **Amazon's other headers** (pay on delivery, payment links, sellers) are left out: their names speak of something else.

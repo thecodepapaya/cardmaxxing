@@ -30,7 +30,7 @@ These came from the owner and shape most of the design.
 9. Documentation and notes are updated in the same piece of work as the code.
 10. The server curates issuers, never cards: a card's id comes from code, its name and links from the bank's own page, and nothing discovered reaches phones before the owner confirms it (P37, awaiting confirmation).
 11. On each card only its own bank's senders count, never by message volume (P41, awaiting confirmation).
-12. A released data format never changes (P39). The first protected app is 0.1.3: its formats are frozen in `scraper/scraper/pack/released/` (P87), and v0.1.0 to v0.1.2 are not protected (D105).
+12. No app release is protected yet (D117): a data format may change in place, and the snapshot in `scraper/scraper/pack/released/` is taken again with it (P87). Once a release has users, its formats never change (P39).
 
 ## 3. How the owner wants work done
 

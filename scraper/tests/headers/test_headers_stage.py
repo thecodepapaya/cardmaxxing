@@ -366,7 +366,13 @@ def test_what_is_no_list_cannot_be_accepted(world, content):
 
 def test_the_next_pack_carries_the_accepted_parts(world, test_signing_key):
     golden = SPECS_DIR / "fixtures" / "pack" / "parts"
-    for name in ("fx_rates.json", "mcc.json", "merchant_rules.json", "scrub_rules.json"):
+    for name in (
+        "fx_rates.json",
+        "mcc.json",
+        "merchant_rules.json",
+        "scrub_rules.json",
+        "wallets.json",
+    ):
         shutil.copy(golden / name, world.pack_dir / name)
     catalog = (golden / "catalog.json").read_bytes()
     for link in json.loads(catalog)["card_programmes"]:  # a linked list is always a row

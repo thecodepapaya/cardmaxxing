@@ -18,22 +18,24 @@ REPO = Path(__file__).resolve().parents[3]
 FIXTURE = REPO / "docs" / "specs" / "fixtures" / "pack"
 RELEASED = REPO / "scraper" / "scraper" / "pack" / "released"
 
-# A released app does not change, and so neither do these. A wider shape is a new format
-# with files of its own: add lines, never change one.
+# The snapshot changes only on purpose. No release is protected yet (D117): a changed format
+# changes its files here and these hashes in the same commit. Once a release has users, a
+# wider shape is a new format with files of its own: add lines, never change one.
 FROZEN = {
-    "__init__.py": "cf082a5031e70b7b7a05fbf79d03ada34adcb1f5dde95d34e9533f97d85ce36f",
+    "__init__.py": "db7ef1896daadd6b4b80b20137e437ae630b58297cb26d895b38037664eb8aad",
     "bank_senders.1.schema.json": "4e20accf0efa7d776d4ed59c257bb9f948541d2f411d86b0b59ff59cc27e1940",
     "catalog.1.schema.json": "91b8b696de218a93917133f464755fd45ddf2a968febcd5da84bfbae0d5c922a",
-    "catalog.py": "3c24ca254d0f940a8c9ceca3572748f5ea47f2806e8af8fea35e908fbf4cc41a",
+    "catalog.py": "ff0e1e9ab87888ad7301c75ec069b00408131291100f14e0bc480bf8ee0b52e4",
     "fx_rates.1.schema.json": "20bd120235b5af8ec3e9d44c0cd794d23393dfb9aaf6b6121835f3e8e154b50a",
     "lounges.1.schema.json": "889b2a5a526517356510fded6804c73238b90bac8987d9325ea694814589a5e1",
-    "manifest.py": "4b6e7b85c3e3e3ba3a16c5490478b853c9e69f60ea04e0d4f122ea50557f2999",
+    "manifest.py": "d2fcee537beca5cc764b5107bdfceaff8327fa9ee277c6f35e8ef42d5cefcf3c",
     "mcc.1.schema.json": "09f84c69ca2b173ad28e3a79c52b1c1f69d5e63d9f14793797404d74a3e3b5e5",
     "merchant_rules.1.schema.json": "0a12e6800d46cec74fee0d97428dbecfd15fa49fb27f74fa2cff3799bb2fc122",
-    "parts.py": "67240eb7640a76a192b6fdbb7c188c5253b55a3d8ed10e6b61e9b0e3ab3809df",
-    "reader.py": "ee627afa25849d5c30521f0331a451ef645fedeeba150c383d5cd2cfc2f24aee",
+    "parts.py": "8c6688da98241b50abaef37a1b6b4decd22be2669704db07dcc750b625c3d81c",
+    "reader.py": "912d213fc152051a43a8b7d7f860470b9a0d07a4a24fefa7986ce5bd94e9c1a9",
     "scrub_rules.1.schema.json": "36a488998e1d54fbed08971360710a3f88b93ba89102e527cae933b8741aee99",
     "templates.1.schema.json": "076161ecf742678cf6001a6afe148b5ffb5a4966dd633f72ee490d14b4dcba3b",
+    "wallets.1.schema.json": "a18f791a41497b52a2225e509deba8b0e1e0fbcfd92aec26480f673029b15ae3",
 }
 
 
@@ -46,9 +48,9 @@ def test_no_released_file_has_changed():
     assert found == FROZEN
 
 
-def test_every_part_of_app_0_1_3_is_frozen():
+def test_every_part_is_in_the_snapshot():
     schemas = {tuple(f.name.split(".")[:2]) for f in RELEASED.glob("*.schema.json")}
-    assert {(name, 1) for name in PARTS} <= set(compat.RELEASED)
+    assert {(name, 1) for name in PARTS} == set(compat.RELEASED)
     assert {(n, str(f)) for n, f in compat.RELEASED} - schemas == {("sender_headers", "1")}
     assert schemas <= {(n, str(f)) for n, f in compat.RELEASED}
 
@@ -199,7 +201,7 @@ def set_part(**values):
 # The app's PackConformanceTest gives the same answers.
 SIGNED = {
     "as it is": (True, signed()),
-    "a tenth part and a second format": (
+    "an unknown part and a second format": (
         True,
         signed(lambda m: m["parts"].extend([entry("golf_courses"), entry("mcc", 2)])),
     ),
@@ -260,6 +262,7 @@ SHAPE_CHANGES = {
     "a kind of scrub rule": ("scrub_rules", lambda d: d["rules"][0].update(kind="reject_word")),
     "an event type": ("templates", lambda d: d["active"][0].update(event_type="reversal")),
     "a bank's property": ("bank_senders", lambda d: d["issuers"][0].update(website="x")),
+    "a wallet's property": ("wallets", lambda d: d["providers"][0].update(website="x")),
 }
 
 
