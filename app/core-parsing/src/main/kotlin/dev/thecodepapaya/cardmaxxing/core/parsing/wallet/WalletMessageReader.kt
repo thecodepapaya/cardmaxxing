@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.OwnWording
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.UnmarkedRupees
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
@@ -51,7 +52,7 @@ class WalletMessageReader {
 
         /** [t] without the deciding words of a shop's name. */
         private val own: String = marked(OwnWording.of(canonical))
-        private val figures = Lexicon.figures(plain)
+        private val figures = UnmarkedRupees.figures(plain)
         private val sentences = Lexicon.sentences(plain)
         private val labels: Map<Lexicon.Money, Boolean> = balanceFigures()
         private val dates = findDates()

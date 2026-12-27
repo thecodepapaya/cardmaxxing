@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClass
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -517,8 +518,49 @@ class AnySenderPipelineTest {
     }
 
     @Test
-    fun `the parser code version went up with the wallet messages it reads`() {
-        assertEquals(12, DefaultParsePipeline.PIPELINE_VERSION)
+    fun `the parser code version went up with the unmarked amounts it reads`() {
+        assertEquals(13, DefaultParsePipeline.PIPELINE_VERSION)
+    }
+
+    @Test
+    fun `figures with no mark are rupees, but not from an unlisted bank that has stated a balance in another currency`() = runTest {
+        senderIsLearned()
+        val unmarked = "A/c XX4401 debited by 1,234.50 on 05-11-26. Avl Bal Rs.2,400"
+        val abroad = "AED 25.00 spent on card XX4401. Avl limit AED 2,400.00"
+        val p = pipeline(extractor = RuleStructuralExtractor())
+        p.process(sms.copy(body = unmarked), ParseMode.ON_ARRIVAL)
+        assertEquals(setOf("amount", "account_suffix", "txn_date", "available_balance"), guarded.last().fields.map { it.name }.toSet())
+        p.process(sms.copy(body = abroad), ParseMode.ON_ARRIVAL)
+        p.process(sms.copy(body = "$unmarked."), ParseMode.ON_ARRIVAL)
+        assertEquals(setOf("account_suffix", "txn_date", "available_balance"), guarded.last().fields.map { it.name }.toSet(), "the marked figure stays")
+        // A bank of the catalog is Indian: a balance it states abroad changes nothing.
+        p.process(sms.copy(senderHeader = "AD-NWBANK-S", body = abroad), ParseMode.ON_ARRIVAL)
+        p.process(sms.copy(senderHeader = "AD-NWBANK-S", body = unmarked), ParseMode.ON_ARRIVAL)
+        assertTrue(guarded.last().fields.any { it.name == "amount" })
+    }
+
+    @Test
+    fun `what was read as rupees before the bank stated a balance abroad is taken back, whichever message came first`() = runTest {
+        senderIsLearned()
+        accept = { claimed -> claimed.fields.any { it.name == "amount" } }
+        val unmarked = "A/c XX4401 debited by 1,234.50 on 05-11-26."
+        val marked = "Rs.1,234.50 debited from A/c XX4401 on 05-11-26."
+        val abroad = "AED 25.00 spent on card XX4401. Avl limit AED 2,400.00"
+        val p = pipeline(extractor = RuleStructuralExtractor())
+        // It goes to review, or, when the sender counts on no card, keeps its row and loses its event.
+        for (countsNowhere in listOf(false, true)) {
+            store.raws.clear()
+            if (countsNowhere) resolver.thirdParties += "TDWTRB"
+            for (text in listOf(unmarked, marked)) p.process(sms.copy(body = text), ParseMode.ON_ARRIVAL)
+            assertEquals(1, store.events[idOf("TDWTRB", unmarked)]?.size)
+            p.process(sms.copy(body = abroad), ParseMode.ON_ARRIVAL)
+            assertTrue(store.events[idOf("TDWTRB", unmarked)].isNullOrEmpty())
+            assertEquals(1, store.events[idOf("TDWTRB", marked)]?.size, "a marked figure stays")
+        }
+        // Later ones have nothing to take back.
+        val reads = guarded.size
+        p.process(sms.copy(body = "$abroad Ref 7001"), ParseMode.ON_ARRIVAL)
+        assertEquals(reads + 1, guarded.size)
     }
 
     @Test

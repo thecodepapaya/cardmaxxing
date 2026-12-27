@@ -955,6 +955,45 @@ ALERTS = (
 
 
 
+# Figures with no currency mark (8.8): rupees where the place in the sentence is certain. (slug, text, the answer and its raws)
+UNMARKED = (
+    ("debited-by-upi", f"Dear UPI user A/C X5566 debited by 500.0 on date 05Nov26 trf to TEST USER Refno 600112345678. If not u? call {HELPLINE}. -Northwind Bank",
+     _acc(rail="upi", acct="5566", amount="500.0", merchant="TEST USER", date=D, ref="600112345678")),
+    ("debited-for", "Your A/c XX5566 is debited for 1,234.56 on 05-11-26.", _acc(acct="5566", amount="1,234.56", date=D)),
+    ("debited-with", "Your A/c XX5566 has been debited with 2,400 on 05-11-26.", _acc(acct="5566", amount="2,400", date=D)),
+    ("credited-by", "A/c XX5566 credited by 500 on 05-11-26.", _acc("payment_received", acct="5566", amount="500", date=D)),
+    ("credited-with", "Your A/c XX5566 is credited with 2,400.00 on 05-11-26. Avl Bal 98,765.43",
+     _acc("payment_received", acct="5566", amount="2,400.00", date=D, available_balance="98,765.43")),
+    ("figure-debited-from", "500.00 debited from A/c XX5566 on 05-11-26. Bal 2,400.00.", _acc(acct="5566", amount="500.00", date=D, available_balance="2,400.00")),
+    ("spent", f"You have spent 1,234.56 on credit card XX4321 at {SHOP} on 05-11-26. Avl Lmt 7,00,000.00",
+     _card(amount="1,234.56", date=D, merchant=SHOP, available_limit="7,00,000.00")),
+    ("limit-is", f"Rs.500 spent on credit card XX4321 at {SHOP} on 05-11-26. Available limit is 98,765.43.",
+     _card(amount="500", date=D, merchant=SHOP, available_limit="98,765.43")),
+    ("balance-is", "Rs.500 credited to your A/c XX5566 on 05-11-26. Your available Bal is 98,765.43 .",
+     _acc("payment_received", acct="5566", amount="500", date=D, available_balance="98,765.43")),
+)  # fmt: skip
+# The same places with something else in them, a number elsewhere, an unclear decimal mark, another currency beside. None is
+# admitted from an unknown sender.
+UNMARKED_NOT = (
+    ("not-otp", "5566 is your OTP. A/c XX5566 login."),
+    ("not-emis", "A/c XX5566 debited by 3 EMIs on 05-11-26."),
+    ("not-a-date", "A/c XX5566 credited by 12-12-26."),
+    ("not-a-reference", "A/c XX5566 debited by NEFT 600112345678."),
+    ("not-a-long-number", "A/c XX5566 debited by 600112345678 on 05-11-26."),
+    ("not-days", "A/c XX5566 debited. Bal 5 days."),
+    ("not-points", "Card XX4321 credited with 500 points."),
+    ("not-a-percentage", "A/c XX5566 credited with 7% on 05-11-26."),
+    ("not-an-ending", "Paid from A/c XX5566 to card 4321."),
+    ("not-unclear-thousands", "A/c XX5566 debited by 1.234 on 05-11-26."),
+    ("not-unclear-comma", "A/c XX5566 debited by 1,23 on 05-11-26."),
+    ("not-too-many-decimals", "A/c XX5566 debited by 12.345 on 05-11-26."),
+    ("not-a-year", "A/c XX5566 debited for 2026."),
+    ("not-a-complaint-number", "A/c XX5566: complaint received 1234 on 05-11-26."),
+    ("not-books", "Library card XX4321: books received 2 on 05-11-26. Please return."),
+    ("not-ringgit", "A/c XX5566 debited by RM 500 on 05-11-26. Bal 2,400."),
+)
+
+
 def _bill(event_type: str, **kw):
     return _read(event_type, None, "credit_card", card="4321", **kw)
 
@@ -1334,6 +1373,20 @@ def group_bank_alerts() -> list[Case]:
     return cases
 
 
+def unmarked_alert(slug: str, text: str, read: dict, raws: dict) -> Body:
+    """Only a marked figure opens an unknown sender; a learned one is read."""
+    body = fixed(text, gate="Rs." in text, event=True, read=read, raws=raws, kind="unmarked", name=slug)
+    body.learned = True
+    return body
+
+
+def group_no_currency_mark() -> list[Case]:
+    s = Sampler("no-currency-mark")
+    cases = [Case(slug, s.header(), directory, unmarked_alert(slug, text, read, raws))
+             for slug, text, (read, raws) in UNMARKED for directory in ("none", "learned", s.known())]  # fmt: skip
+    return cases + _fixed_cases(s, UNMARKED_NOT, event=False, kind="negative", directories=lambda s: ("none", "learned"))
+
+
 def group_other_side() -> list[Case]:
     s = Sampler("other-side")
     cases = []
@@ -1370,6 +1423,7 @@ GROUPS = {
     "footers": ("Payments with a line about something else after them, and cards of no stated kind.", group_footers),
     "bank-alerts": ("Alerts in the shapes Indian banks use: greetings, dispute lines, balance lines, run-together sentences.", group_bank_alerts),
     "other-currencies": ("Payments in other currencies, with and without the rupees they came to.", group_other_currencies),
+    "no-currency-mark": ("Figures with no currency mark: rupees where their place is certain, else nothing.", group_no_currency_mark),
     "other-side": ("Messages of senders that are no bank about the user's card or account.", group_other_side),
     "negatives": ("Messages that must store nothing: codes, failed and not-yet payments, offers, shop and personal messages.", group_negatives),
 }  # fmt: skip

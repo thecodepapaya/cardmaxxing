@@ -135,6 +135,42 @@ class BalanceTrackerTest {
         }
     }
 
+    private fun arrived(time: String) = EventSource.Sms(RawSmsId("0".repeat(64)), ParserVersion(1, 1), at("2026-12-02", time))
+    private fun left(r: Long) = BalanceReading(BalanceKind.AVAILABLE_BALANCE, rupees(r))
+    private fun estimate(events: List<dev.thecodepapaya.cardmaxxing.core.model.Event>) =
+        listOf(events, events.reversed()).map { tracker.estimate(BANK, BalanceKind.AVAILABLE_BALANCE, it)!!.amount }.distinct().single()
+
+    @Test
+    fun `messages of one burst are ordered by how their balances chain`() {
+        // 1,000 before: -10, +500, +250. The last credit's message arrived first, the debit's last.
+        val burst = listOf(
+            payment(BANK, "2026-12-02", rupees(250), id = "c", balanceAfter = left(1_740)).copy(source = arrived("08:00:01")),
+            payment(BANK, "2026-12-02", rupees(500), id = "b", balanceAfter = left(1_490)).copy(source = arrived("08:00:02")),
+            spend(BANK, "2026-12-02", rupees(10), id = "a", balanceAfter = left(990)).copy(source = arrived("08:00:02")),
+        )
+        assertEquals(rupees(1_740), estimate(burst))
+        // A message about something else in between, or one of another account, changes nothing.
+        val between = balance(BANK, "2026-12-02", BalanceKind.OUTSTANDING, rupees(5), id = "bb").copy(source = arrived("08:00:02"))
+        val elsewhere = payment(CARD, "2026-12-02", rupees(500), id = "x", balanceAfter = left(990)).copy(source = arrived("08:00:02"))
+        assertEquals(rupees(1_740), estimate(burst + between + elsewhere))
+        // What came later is applied on top of the end of the chain.
+        val later = spend(BANK, "2026-12-03", rupees(40)).copy(source = arrived("09:00"))
+        assertEquals(rupees(1_700), estimate(burst + later))
+    }
+
+    @Test
+    fun `a burst that does not join in exactly one chain keeps the order of arrival`() {
+        val credit = payment(BANK, "2026-12-02", rupees(250), id = "b", balanceAfter = left(1_240)).copy(source = arrived("08:00:01"))
+        val debit = spend(BANK, "2026-12-02", rupees(10), id = "a", balanceAfter = left(990)).copy(source = arrived("08:00:02"))
+        assertEquals(rupees(1_240), estimate(listOf(credit, debit)), "they join")
+        assertEquals(rupees(995), estimate(listOf(credit, debit.copy(balanceAfter = left(995)))), "a figure that joins nothing")
+        assertEquals(rupees(1_230), estimate(listOf(credit, debit.copy(balanceAfter = null))), "one that prints no balance")
+        // Back where it began: every message has one before it, so none is first.
+        val back = payment(BANK, "2026-12-02", rupees(10), id = "d", balanceAfter = left(1_000)).copy(source = arrived("08:00:01"))
+        assertEquals(rupees(990), estimate(listOf(back, debit)), "a circle")
+        assertEquals(rupees(990), estimate(listOf(credit, debit.copy(source = arrived("08:01")))), "no burst")
+    }
+
     @Test
     fun `same instant and no arrival orders by id`() {
         val events = listOf(

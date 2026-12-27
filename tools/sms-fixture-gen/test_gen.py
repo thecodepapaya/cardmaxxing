@@ -362,7 +362,7 @@ class Bodies(unittest.TestCase):
         for group, case, js in all_cases():
             st = case.body.structural
             # The alerts are written as banks write them, not composed to be easy; their answers are by hand.
-            if group in ("bank-alerts", "other-currencies") or st is None or st["event_type"] not in ("spend", "refund", "payment_received"):
+            if group in ("bank-alerts", "other-currencies", "no-currency-mark") or st is None or st["event_type"] not in ("spend", "refund", "payment_received"):
                 continue
             amount = case.body.raws["amount"]
             main = [s for s in sentences(case.body.text) if gen.literal_and_isolated(s, amount)][0]

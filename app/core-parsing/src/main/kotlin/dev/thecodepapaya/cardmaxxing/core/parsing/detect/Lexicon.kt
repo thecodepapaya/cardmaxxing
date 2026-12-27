@@ -110,10 +110,10 @@ object Lexicon {
     }
 
     /**
-     * The detector's wider test: any rupee or foreign figure, or a bare number with two decimals. Used to decide
+     * The detector's wider test: any rupee or foreign figure, unmarked rupees, or a bare number with two decimals. Used to decide
      * whether a sentence talks about money at all, never to read an amount.
      */
-    fun mentionsMoney(folded: String): Boolean = LOOSE_MONEY.containsMatchIn(folded)
+    fun mentionsMoney(folded: String): Boolean = LOOSE_MONEY.containsMatchIn(folded) || UnmarkedRupees.of(folded).isNotEmpty()
 
     private fun figures(t: String, before: Regex, after: Regex): List<Money> {
         val out = ArrayList<Money>()

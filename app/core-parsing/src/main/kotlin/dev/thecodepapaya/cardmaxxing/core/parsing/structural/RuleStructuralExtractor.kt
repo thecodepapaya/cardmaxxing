@@ -12,6 +12,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.OwnWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PaymentSide
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StatedMoney
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.UnmarkedRupees
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
@@ -45,7 +46,8 @@ import java.time.LocalDate
  * - a merchant is returned only when exactly one phrase can be it.
  *
  * An amount in another currency is claimed with its mark (8.8); when the message states the same sum in rupees too, the
- * rupee figure is the amount. Balances and dues are read in rupees only.
+ * rupee figure is the amount. Balances and dues are read in rupees only. An amount or a balance with no mark is rupees where
+ * its place is certain ([UnmarkedRupees], D118).
  *
  * Pure and stateless; the only clock is `receivedAt`. English only.
  */
@@ -74,7 +76,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         /** Folded, with the deciding words inside a party's name blanked ([OwnWording]). Values are cut from [text]. */
         private val t = withoutLineBelow(OwnWording.of(text))
         private val sentences = Lexicon.sentences(t)
-        private val money = Lexicon.figures(t)
+        private val money = UnmarkedRupees.figures(t)
         private val tails = Lexicon.endings(t)
         private val words = Lexicon.instrumentWords(t)
 

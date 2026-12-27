@@ -94,7 +94,7 @@ Issuers and the issuer registry (their domains and listing pages), the nine hand
    3. On-device LLM, where the phone has one
    4. Backend templating: send the scrubbed SMS, get a template back, parse locally
    5. Manual review queue
-3. **Literal-presence guard.** An amount or card number extracted by the model or the structural extractor is accepted only if it appears literally in the SMS text, with its currency.
+3. **Literal-presence guard.** An amount or card number extracted by the model or the structural extractor is accepted only if it appears literally in the SMS text, with its currency. With no currency mark it is rupees only where its place in the sentence is certain (D118).
 4. **Rebuildable store.** Raw SMS is kept encrypted along with the parser version. Everything else is derived, so history can be re-parsed when templates improve. Not kept: a held first message no second one confirmed (deleted after 45 days), an unreadable message from a sender that counts on no card, and a wallet message the rules cannot read.
 
 In the code the order is: sender admission (a wallet's message is read and stored, or dropped, right there), templates, event detector (not an event: dropped, nothing stored), store the raw SMS, structural extractor, on-device LLM, backend templating, review queue (`DefaultParsePipeline` in `app/core-parsing`, phone-data-model.md 8.1). The first import of past messages is one WorkManager job run as a foreground service with a silent progress notification, so it carries on when the app is closed (D99, P33). A message that fails while the inbox is imported waits on a short list and is tried again by later runs, because raw SMS is what everything is rebuilt from. A failed try counts only when storing works (the run stored something, or a test row could be written and deleted), and at most once a day; after three counted tries the message is given up and Settings says how many were. So an outage gives up nothing and stops the run early, and bad messages cannot block the ones behind them.
@@ -180,7 +180,7 @@ Spend, refund or reversal, payment received, statement generated, due reminder, 
 
 - Tracked locally for cards (available limit, outstanding) and bank accounts (available balance), for as many accounts as SMS reveals.
 - Sources: balance SMS, and the balance figure many transaction SMS carry, both read by templates.
-- The last balance seen in an SMS is the anchor; ledger events since then adjust it. Of two events at one time, the one whose message arrived last is the newer (P92).
+- The last balance seen in an SMS is the anchor; ledger events since then adjust it. Of two events at one time, the one whose message arrived last is the newer (P92), except within one burst of messages whose printed balances chain in one order (D118).
 - The app shows when the balance was last observed and whether the figure is observed or estimated.
 - A new balance SMS that disagrees with the running total quietly becomes the new anchor. The user is not alerted.
 

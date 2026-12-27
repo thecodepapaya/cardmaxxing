@@ -1,0 +1,1273 @@
+{
+  "fixture_format": 1,
+  "generator": {
+    "seed": 20261225,
+    "version": 1
+  },
+  "group": "no-currency-mark",
+  "cases": [
+    {
+      "id": "no-currency-mark-001-debited-by-upi",
+      "header": "JD-ZZTEST-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Dear UPI user A/C X5566 debited by 500.0 on date 05Nov26 trf to TEST USER Refno 600112345678. If not u? call 18000000002. -Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-002-debited-by-upi",
+      "header": "BX-LKSHOR-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Dear UPI user A/C X5566 debited by 500.0 on date 05Nov26 trf to TEST USER Refno 600112345678. If not u? call 18000000002. -Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "upi_ref": "600112345678",
+            "merchant": "TEST USER",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-003-debited-by-upi",
+      "header": "ad-mrdnbk",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Dear UPI user A/C X5566 debited by 500.0 on date 05Nov26 trf to TEST USER Refno 600112345678. If not u? call 18000000002. -Northwind Bank",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "upi_ref": "600112345678",
+            "merchant": "TEST USER",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-004-debited-for",
+      "header": "TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 is debited for 1,234.56 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-005-debited-for",
+      "header": "VM-TDW-TRB-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 is debited for 1,234.56 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-006-debited-for",
+      "header": "tm-nwbank-x",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 is debited for 1,234.56 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 123456,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-007-debited-with",
+      "header": "tdw-trb-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 has been debited with 2,400 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-008-debited-with",
+      "header": "TM-TDWTRB",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 has been debited with 2,400 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-009-debited-with",
+      "header": "BX-NWBANK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 has been debited with 2,400 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-010-credited-by",
+      "header": "JD-LKSHOR",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited by 500 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-011-credited-by",
+      "header": "VM-ZZTEST-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited by 500 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-012-credited-by",
+      "header": "AD-MRDNBK-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited by 500 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-013-credited-with",
+      "header": "AD-TDWTRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 is credited with 2,400.00 on 05-11-26. Avl Bal 98,765.43",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-014-credited-with",
+      "header": "JD-ZZTEST",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 is credited with 2,400.00 on 05-11-26. Avl Bal 98,765.43",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "available_balance": 9876543,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-015-credited-with",
+      "header": "MRDNBK-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your A/c XX5566 is credited with 2,400.00 on 05-11-26. Avl Bal 98,765.43",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "available_balance": 9876543,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-016-figure-debited-from",
+      "header": "TM-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "500.00 debited from A/c XX5566 on 05-11-26. Bal 2,400.00.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-017-figure-debited-from",
+      "header": "VM-TDW-TRB-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "500.00 debited from A/c XX5566 on 05-11-26. Bal 2,400.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "available_balance": 240000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-018-figure-debited-from",
+      "header": "BX-LKSHOR",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "500.00 debited from A/c XX5566 on 05-11-26. Bal 2,400.00.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "available_balance": 240000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-019-spent",
+      "header": "zztest-t",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You have spent 1,234.56 on credit card XX4321 at ACME STORE on 05-11-26. Avl Lmt 7,00,000.00",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-020-spent",
+      "header": "TM-MRDNBK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You have spent 1,234.56 on credit card XX4321 at ACME STORE on 05-11-26. Avl Lmt 7,00,000.00",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "available_limit": 70000000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-021-spent",
+      "header": "JD-TDW-TRB-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "You have spent 1,234.56 on credit card XX4321 at ACME STORE on 05-11-26. Avl Lmt 7,00,000.00",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 123456,
+            "available_limit": 70000000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-022-limit-is",
+      "header": "BX-TDWTRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on credit card XX4321 at ACME STORE on 05-11-26. Available limit is 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "available_limit": 9876543,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-023-limit-is",
+      "header": "VM-NWBANK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on credit card XX4321 at ACME STORE on 05-11-26. Available limit is 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "available_limit": 9876543,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-024-limit-is",
+      "header": "AD-LKSHOR-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on credit card XX4321 at ACME STORE on 05-11-26. Available limit is 98,765.43.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "available_limit": 9876543,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-025-balance-is",
+      "header": "TM-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c XX5566 on 05-11-26. Your available Bal is 98,765.43 .",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "available_balance": 9876543,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-026-balance-is",
+      "header": "AD-LKSHOR",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c XX5566 on 05-11-26. Your available Bal is 98,765.43 .",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "available_balance": 9876543,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-027-balance-is",
+      "header": "jd-mrdnbk-s",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c XX5566 on 05-11-26. Your available Bal is 98,765.43 .",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "available_balance": 9876543,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "no-currency-mark-028-not-otp",
+      "header": "VM-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "5566 is your OTP. A/c XX5566 login.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-029-not-otp",
+      "header": "BX-NWBANK-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "5566 is your OTP. A/c XX5566 login.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-030-not-emis",
+      "header": "TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 3 EMIs on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-031-not-emis",
+      "header": "JD-MRDNBK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 3 EMIs on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-032-not-a-date",
+      "header": "AD-ZZTEST-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited by 12-12-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-033-not-a-date",
+      "header": "vm-nwbank-x",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited by 12-12-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-034-not-a-reference",
+      "header": "TM-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by NEFT 600112345678.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-035-not-a-reference",
+      "header": "BX-TDW-TRB",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by NEFT 600112345678.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-036-not-a-long-number",
+      "header": "TDWTRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 600112345678 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-037-not-a-long-number",
+      "header": "NWBANK-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 600112345678 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-038-not-days",
+      "header": "AD-LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited. Bal 5 days.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-039-not-days",
+      "header": "BX-MRDNBK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited. Bal 5 days.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-040-not-points",
+      "header": "tm-tdwtrb-s",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Card XX4321 credited with 500 points.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-041-not-points",
+      "header": "jd-tdw-trb-t",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Card XX4321 credited with 500 points.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-042-not-a-percentage",
+      "header": "VM-ZZTEST-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited with 7% on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-043-not-a-percentage",
+      "header": "JD-TDW-TRB-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 credited with 7% on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-044-not-an-ending",
+      "header": "TM-ZZTEST",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Paid from A/c XX5566 to card 4321.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-045-not-an-ending",
+      "header": "VM-MRDNBK-T",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Paid from A/c XX5566 to card 4321.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-046-not-unclear-thousands",
+      "header": "LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 1.234 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-047-not-unclear-thousands",
+      "header": "AD-NWBANK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 1.234 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-048-not-unclear-comma",
+      "header": "BX-TDWTRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 1,23 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-049-not-unclear-comma",
+      "header": "TM-ZZTEST-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 1,23 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-050-not-too-many-decimals",
+      "header": "LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 12.345 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-051-not-too-many-decimals",
+      "header": "AD-MRDNBK",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by 12.345 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-052-not-a-year",
+      "header": "JD-NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited for 2026.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-053-not-a-year",
+      "header": "BX-TDW-TRB-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited for 2026.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-054-not-a-complaint-number",
+      "header": "VM-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566: complaint received 1234 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-055-not-a-complaint-number",
+      "header": "jd-tdw-trb-s",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566: complaint received 1234 on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-056-not-books",
+      "header": "TM-MRDNBK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Library card XX4321: books received 2 on 05-11-26. Please return.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-057-not-books",
+      "header": "ZZTEST-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Library card XX4321: books received 2 on 05-11-26. Please return.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-058-not-ringgit",
+      "header": "VM-LKSHOR-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by RM 500 on 05-11-26. Bal 2,400.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "no-currency-mark-059-not-ringgit",
+      "header": "ad-nwbank",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "A/c XX5566 debited by RM 500 on 05-11-26. Bal 2,400.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    }
+  ]
+}

@@ -39,7 +39,8 @@ object CreditUtilisation {
     fun inferCreditLimit(instrumentId: InstrumentId, events: List<Event>, tracker: BalanceTracker = DefaultBalanceTracker()): CreditLimitEstimate? {
         val available = tracker.estimate(instrumentId, BalanceKind.AVAILABLE_CREDIT_LIMIT, events) ?: return null
         val anchorEvent = events.first { it.id == available.anchor.sourceEventId }
-        val upTo = events.filter { it.instrumentId == instrumentId && EVENT_ORDER.compare(it, anchorEvent) <= 0 }
+        val ordered = BalanceOrder.of(events.filter { it.instrumentId == instrumentId }, BalanceKind.AVAILABLE_CREDIT_LIMIT)
+        val upTo = ordered.subList(0, ordered.indexOf(anchorEvent) + 1)
         val outstanding = tracker.estimate(instrumentId, BalanceKind.OUTSTANDING, upTo) ?: return null
         return CreditLimitEstimate(
             instrumentId = instrumentId,

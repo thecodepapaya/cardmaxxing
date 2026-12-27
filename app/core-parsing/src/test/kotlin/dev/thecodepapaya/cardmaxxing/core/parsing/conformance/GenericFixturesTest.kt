@@ -293,7 +293,7 @@ class GenericFixturesTest {
     fun `the matrix is the one G1 generated`() {
         assertTrue(cases.size >= 880, "${cases.size} cases")
         assertEquals(
-            setOf("amounts", "bank-alerts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "other-currencies", "other-side", "transactions", "unanswerable"),
+            setOf("amounts", "bank-alerts", "bills", "declined-types", "endings", "footers", "headers", "negatives", "no-currency-mark", "other-currencies", "other-side", "transactions", "unanswerable"),
             cases.map { it.group }.toSet(),
         )
         assertEquals(cases.size, cases.map { it.id }.toSet().size, "ids are unique")

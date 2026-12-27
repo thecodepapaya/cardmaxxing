@@ -32,6 +32,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsePipeline
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.UnmarkedRupees
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.UnlistedWallet
 import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.WalletMessageReader
@@ -392,8 +394,32 @@ class DefaultParsePipeline(
 
     // ---------------------------------------------------------------------------------------------- the order
 
-    /** [openItem] is the message's review item as the caller read it, before anything slow ran. */
+    /**
+     * [read], and when [raw] is the first of its sender to state a balance in another currency, the sender's earlier messages
+     * are read again: what they say must not depend on which message came first (8.8).
+     */
     private suspend fun run(raw: RawSms, sender: Admission.Admitted, mode: ParseMode, stored: Boolean, openItem: ReviewItem?): ParseOutcome {
+        val first = IssuerKeys.isLocal(sender.issuerKey) && isAbroad(raw) &&
+            store.fromSender(raw.senderKey).none { it.status != ParseStatus.PENDING && isAbroad(it) }
+        val outcome = read(raw, sender, mode, stored, openItem)
+        if (first && store.find(raw.id) != null) {
+            for (earlier in store.fromSender(raw.senderKey)) if (earlier.id != raw.id) attempt { takeBackUnmarked(earlier, sender) }
+        }
+        return outcome
+    }
+
+    private fun isAbroad(raw: RawSms): Boolean = UnmarkedRupees.statesForeignBalance(Lexicon.fold(templateEngine.canonicalText(raw.body)))
+
+    /** Reads [raw] again when rules or the model read it and it has a figure with no currency mark. Its row stays, as in a whole re-read (8.1). */
+    private suspend fun takeBackUnmarked(raw: RawSms, sender: Admission.Admitted) {
+        if (raw.status != ParseStatus.PARSED || (raw.parsedBy != ParsedBy.STRUCTURAL && raw.parsedBy != ParsedBy.ON_DEVICE_LLM)) return
+        if (UnmarkedRupees.of(Lexicon.fold(templateEngine.canonicalText(raw.body))).isEmpty()) return
+        val outcome = read(raw, sender, ParseMode.REPARSE, stored = true, openItem = store.reviewItem(raw.id))
+        if (outcome is ParseOutcome.Ignored && outcome.reason != IgnoreReason.ALREADY_STORED) store.saveParsed(raw, emptyList(), clock.instant(), readAs = raw)
+    }
+
+    /** [openItem] is the message's review item as the caller read it, before anything slow ran. */
+    private suspend fun read(raw: RawSms, sender: Admission.Admitted, mode: ParseMode, stored: Boolean, openItem: ReviewItem?): ParseOutcome {
         val templates = templateRepository.templates()
         val templateMode = if (mode == ParseMode.REPARSE) TemplateMode.REPARSE else TemplateMode.NEW
 
@@ -414,7 +440,7 @@ class DefaultParsePipeline(
 
         // 5. Structural extractor, guarded. Deterministic and fast, so it runs in every mode. Its claims pass the same
         // guard as the model's or are discarded, and the message goes on to the model.
-        val claims = structural?.let { attempt { it.extract(canonical, raw.receivedAt, detection.type) } }
+        val claims = structural?.let { attempt { it.extract(canonical, raw.receivedAt, detection.type) } }?.let { inKnownCurrency(it, canonical, raw, sender) }
         if (claims != null) {
             val verdict = attempt { guard.check(canonical, raw.receivedAt, claims) }
             if (verdict is GuardVerdict.Accepted) {
@@ -426,7 +452,7 @@ class DefaultParsePipeline(
         var llmRejected = false
         val model = askModel(canonical, detection.type)
         if (model.extraction != null) {
-            when (val verdict = attempt { guard.check(canonical, raw.receivedAt, model.extraction) }) {
+            when (val verdict = attempt { guard.check(canonical, raw.receivedAt, inKnownCurrency(model.extraction, canonical, raw, sender)) }) {
                 is GuardVerdict.Accepted ->
                     return finish(raw, sender, verdict.extraction, ParsedBy.ON_DEVICE_LLM, null, openItem)
                 is GuardVerdict.Rejected, null -> llmRejected = true
@@ -511,6 +537,18 @@ class DefaultParsePipeline(
             else -> recordMatch(known.state, raw.receivedAt)
         }
         return finish(raw, sender, tested, ParsedBy.BACKEND_TEMPLATE, template.id, openItem)
+    }
+
+    /**
+     * [claims] without the figures that have no currency mark, when the sender is of no bank the catalog or the bank-sender list
+     * names and a stored message of its states a balance in another currency (8.8): then nobody can say that they are rupees.
+     */
+    private suspend fun inKnownCurrency(claims: LlmExtraction, canonical: String, raw: RawSms, sender: Admission.Admitted): LlmExtraction {
+        if (!IssuerKeys.isLocal(sender.issuerKey)) return claims
+        val text = Lexicon.fold(canonical)
+        val unmarked = UnmarkedRupees.of(text).map { text.substring(it.number) }
+        if (claims.fields.none { it.raw in unmarked }) return claims
+        return if (store.fromSender(raw.senderKey).any(::isAbroad)) claims.copy(fields = claims.fields.filter { it.raw !in unmarked }) else claims
     }
 
     /** What step 6 got. [ready]: the model was there to be asked. [missed]: it has not tried the message, but may later. */
@@ -661,9 +699,10 @@ class DefaultParsePipeline(
          * 10: payments keep the reference their message prints, a UPI address or mobile number is none (P94).
          * 11: cents with no digit before the point, a bank's book lines in any currency, more bills, refunds and card payments, a transfer's confirmation is marked (P96).
          * 12: messages of the wallets on the pack's list; money moved in any other wallet is not kept (P95).
+         * 13: an amount or a balance with no currency mark is rupees where its place is certain (D118).
          * A higher number makes the app read every stored message and the whole inbox again, once (phone-data-model.md 8.1, P93).
          */
-        const val PIPELINE_VERSION: Int = 12
+        const val PIPELINE_VERSION: Int = 13
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.ForeignCurrency
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.UnmarkedRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -19,6 +20,8 @@ import java.time.Instant
  *   types) that converts to exactly the claimed value;
  * - an amount in another currency is accepted only with its currency, whose mark stands at that figure, and is read by
  *   phone-data-model.md 8.8; one claimed as rupees that has only another currency's mark is rejected;
+ * - an `amount`, `available_balance` or `available_limit` with no currency mark at it is accepted only where its place in the
+ *   sentence says that it is money ([UnmarkedRupees], D118);
  * - a failing `amount`, `currency` or `card_last4` rejects the whole extraction; any other failing field is dropped;
  * - fields not allowed for the event type (section 3), repeated fields, and fields the funding source forbids
  *   (section 4) are dropped;
@@ -34,6 +37,7 @@ class LiteralExtractionGuard : ExtractionGuard {
         val dropped = mutableListOf<String>()
         val money = if ("amount" in rules.allowed) claimedMoney(canonicalText, extraction) else Money.Rupees
         if (money is Money.Refused) return GuardVerdict.Rejected(money.field)
+        val unmarked by lazy { Unmarked(canonicalText) }
         for (field in extraction.fields) {
             val name = field.name
             if (name !in rules.allowed || name in forbidden || name in values) {
@@ -43,6 +47,7 @@ class LiteralExtractionGuard : ExtractionGuard {
             val value = when {
                 money is Money.Foreign && name == "amount" -> FieldValue.Amount(money.hundredths)
                 money is Money.Foreign && name == "currency" -> FieldValue.Text(money.currency)
+                name in NEEDS_A_PLACE && !unmarked.allows(field.raw) -> null
                 else -> FieldConversion.checkLiteral(name, field.raw, field.value, canonicalText, receivedAt)
             }
             if (value == null) {
@@ -74,6 +79,14 @@ class LiteralExtractionGuard : ExtractionGuard {
         )
     }
 
+    /** Whether a number may be money: it has a mark somewhere ("Rupees 500" is one too), or stands unmarked where only rupees can. */
+    private class Unmarked(text: String) {
+        private val numbers = Lexicon.fold(text).let { t ->
+            (UnmarkedRupees.figures(t).map { it.number } + RUPEES.findAll(t).map { m -> m.groups.drop(1).firstNotNullOf { it }.range }).mapTo(HashSet()) { text.substring(it) }
+        }
+        fun allows(raw: String) = raw in numbers
+    }
+
     /** What the claimed amount and currency are together. */
     private sealed interface Money {
         /** In rupees, or with no mark at all: the ordinary checks decide. */
@@ -102,6 +115,9 @@ class LiteralExtractionGuard : ExtractionGuard {
 
     private companion object {
         val CRITICAL = setOf("amount", "currency", "card_last4")
+        val NEEDS_A_PLACE = setOf("amount", "available_balance", "available_limit")
+        const val NUMBER = """([0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?)(?![0-9])"""
+        val RUPEES = Regex("""\brupees? $NUMBER|(?<![0-9.,])$NUMBER rupees?\b""")
         val RAIL_REQUIRED = setOf(EventType.SPEND, EventType.REFUND, EventType.PAYMENT_RECEIVED)
 
         fun forbiddenFor(source: FundingSource): Set<String> = when (source) {

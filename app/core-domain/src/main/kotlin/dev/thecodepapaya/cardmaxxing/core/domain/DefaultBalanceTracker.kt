@@ -17,7 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import java.time.LocalDate
 
 /**
- * D46, D47, phone-data-model 8.2. The anchor is the latest reading of a kind on the instrument, by [EVENT_ORDER];
+ * D46, D47, phone-data-model 8.2. The anchor is the latest reading of a kind on the instrument, by [BalanceOrder];
  * the estimate is the anchor plus the deltas of later events on that instrument. A reading that disagrees with the
  * running total simply becomes the new anchor: nothing is reported, by design. No floor at zero.
  *
@@ -36,7 +36,7 @@ class DefaultBalanceTracker : BalanceTracker {
     private class Ending(val lastDay: LocalDate, var left: Long)
 
     override fun estimate(instrumentId: InstrumentId, kind: BalanceKind, events: List<Event>, today: LocalDate?): BalanceEstimate? {
-        val onInstrument = events.filter { it.instrumentId == instrumentId }.sortedWith(EVENT_ORDER)
+        val onInstrument = BalanceOrder.of(events.filter { it.instrumentId == instrumentId }, kind)
         val anchorIndex = onInstrument.indexOfLast { it.reading?.kind == kind }
         if (anchorIndex < 0) return null
         val anchorEvent = onInstrument[anchorIndex]
@@ -105,19 +105,21 @@ class DefaultBalanceTracker : BalanceTracker {
         return out
     }
 
-    /** Signed effect of an event on a balance of [kind] (phone-data-model 8.2 table), or null when it has none. */
-    private fun delta(e: Event, kind: BalanceKind): Long? {
-        val outflow: Long = when (e) {
-            is Spend -> e.amount.value
-            is OwnTransfer -> e.amount.value
-            is FeeCharged -> e.amount.value
-            is Refund -> -e.amount.value
-            is PaymentReceived -> -e.amount.value
-            else -> return null
-        }
-        return when (kind) {
-            BalanceKind.AVAILABLE_BALANCE, BalanceKind.AVAILABLE_CREDIT_LIMIT -> -outflow
-            BalanceKind.OUTSTANDING -> outflow
+    internal companion object {
+        /** Signed effect of an event on a balance of [kind] (phone-data-model 8.2 table), or null when it has none. */
+        internal fun delta(e: Event, kind: BalanceKind): Long? {
+            val outflow: Long = when (e) {
+                is Spend -> e.amount.value
+                is OwnTransfer -> e.amount.value
+                is FeeCharged -> e.amount.value
+                is Refund -> -e.amount.value
+                is PaymentReceived -> -e.amount.value
+                else -> return null
+            }
+            return when (kind) {
+                BalanceKind.AVAILABLE_BALANCE, BalanceKind.AVAILABLE_CREDIT_LIMIT -> -outflow
+                BalanceKind.OUTSTANDING -> outflow
+            }
         }
     }
 }
