@@ -54,7 +54,7 @@ class DirectTemplateReparseTest {
             senderFilter = senderFilter(),
             templateEngine = engine,
             templateRepository = DirectTemplateReparseTrigger(templates) { reparseRequests += it.id },
-            detector = KeywordEventDetector(),
+            detector = KeywordEventDetector(TestPacks.wording),
             llm = GatedLlm(null), // no on-device model: only the backend can parse this format
             guard = ExtractionGuard { _, _, _ -> GuardVerdict.Rejected("unused") },
             scrubber = scrubber,
@@ -64,7 +64,7 @@ class DirectTemplateReparseTest {
             eventFactory = spendFactory,
             store = raws,
             clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC),
-            scrubRules = { TestPacks.pack().scrubRules },
+            scrubRules = { TestPacks.pack().scrubRules }, wording = { TestPacks.wording },
         ),
     )
     private val ingestion = SmsIngestion(senderFilter(), pipeline, derived, consent) { id ->

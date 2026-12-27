@@ -31,7 +31,7 @@ flowchart LR
     CF["Cloudflare<br/>proxy, TLS<br/>(Full strict to the VM: not yet)"]
 
     subgraph PHONE["Android app, Kotlin and Jetpack Compose"]
-        CAT["Data pack<br/>catalog, lounges, templates, header lists,<br/>wallets, merchant and scrub rules;<br/>a bundled one is the floor"]
+        CAT["Data pack<br/>catalog, lounges, templates, header lists,<br/>wallets, merchant, parse and scrub rules;<br/>a bundled one is the floor"]
         LRN["Learned senders<br/>this phone only"]
         ING["SMS ingestion and parsing"]
         DB[("Encrypted event store<br/>SQLCipher")]
@@ -79,7 +79,7 @@ Contract: [data-pack.md](../specs/data-pack.md).
 
 ```mermaid
 flowchart LR
-    HAND["Edited by hand<br/>data/pack: merchant rules,<br/>merchant codes, scrub rules,<br/>prepaid wallets"]
+    HAND["Edited by hand<br/>data/pack: merchant rules,<br/>merchant codes, scrub rules, parse rules,<br/>prepaid wallets"]
     HDR["Header list generator<br/>banks' senders, other businesses"]
     SNAP["Catalog snapshot"]
     TPL["Active and withdrawn<br/>templates"]

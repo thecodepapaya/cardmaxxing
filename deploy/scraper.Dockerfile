@@ -14,7 +14,9 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 COPY scraper/scraper ./scraper
 # The headers stage needs to know which entities of the header list are which bank.
 COPY db/seeds/senders/aliases.json ./scraper/headers/aliases.json
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
+# uv keeps the wheel it built of this package while pyproject.toml is the same, so with the cache of an earlier build it would
+# install old sources: build it anew.
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable --reinstall-package scraper
 # extract, publish and pack import jsonschema at runtime: fail the build if a runtime
 # dependency is missing from the --no-dev environment.
 RUN /app/scraper/.venv/bin/python -c "import jsonschema, scraper.extract.facts, scraper.publish.validate, scraper.pack.assemble"

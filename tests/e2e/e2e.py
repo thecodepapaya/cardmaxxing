@@ -1164,7 +1164,7 @@ def phase_api(ctx: Ctx) -> None:
           "unreviewed facts out, changelog explains why", snapshot_content, needs=["A3", "N3"])
 
     def committed_parts() -> None:
-        for name in ("bank_senders", "mcc", "merchant_rules", "scrub_rules", "sender_headers", "wallets"):
+        for name in ("bank_senders", "mcc", "merchant_rules", "parse_rules", "scrub_rules", "sender_headers", "wallets"):
             file = PACK_DIR / (name + (".bin" if name == "sender_headers" else ".json"))
             check(ctx.run1["parts"][name] == file.read_bytes(), f"{name} is not {file.name} of data/pack")
         mcc = json.loads(ctx.run1["parts"]["mcc"])
@@ -1180,7 +1180,7 @@ def phase_api(ctx: Ctx) -> None:
           "included; fx_rates is its file and the rates fetched tonight", committed_parts, needs=["A3"])
 
     def part_shapes() -> None:
-        for name in ("bank_senders", "fx_rates", "lounges", "mcc", "merchant_rules", "templates", "wallets"):
+        for name in ("bank_senders", "fx_rates", "lounges", "mcc", "merchant_rules", "parse_rules", "templates", "wallets"):
             s.part(name, json.loads(ctx.run1["parts"][name]))
     r.run("A6", "the JSON parts match their schemas", part_shapes, needs=["A3"])
 

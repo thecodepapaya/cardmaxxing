@@ -99,7 +99,7 @@ jobs:
           first="$(printf '%s\n' v0.1.3 "$TAG" | sort -V | head -n 1)"
           if [ "$first" != "v0.1.3" ]; then exit 0; fi
           for f in __init__.py reader.py manifest.py catalog.py parts.py \
-            {bank_senders,catalog,fx_rates,lounges,mcc,merchant_rules,scrub_rules,templates,wallets}.1.schema.json; do
+            {bank_senders,catalog,fx_rates,lounges,mcc,merchant_rules,parse_rules,scrub_rules,templates,wallets}.1.schema.json; do
             if [ ! -s "scraper/scraper/pack/released/$f" ]; then
               echo "::error::scraper/scraper/pack/released/$f is missing: $TAG needs the snapshot of the pack formats (docs/specs/data-pack.md section 4)"; exit 1
             fi

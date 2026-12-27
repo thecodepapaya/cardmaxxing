@@ -22,7 +22,7 @@ class CatalogMerchantsTest {
     @Test
     fun categoriesComeFromCoreMerchantAndFollowThePack() {
         val merchants = CatalogMerchants { pack }
-        val factory = DefaultEventFactory { merchants.normaliser }
+        val factory = DefaultEventFactory({ TestPacks.wording }) { merchants.normaliser }
         fun build() = factory.build(
             rawSms("m1", ParseStatus.PENDING),
             extraction(fields = ParsedFields(amount = Paise(50000), cardLast4 = "4821", merchant = "SAMPLE PETROL PUMP")),

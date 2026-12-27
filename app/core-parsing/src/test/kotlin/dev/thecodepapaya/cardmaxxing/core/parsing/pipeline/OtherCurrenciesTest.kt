@@ -20,6 +20,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
 import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
@@ -41,14 +42,14 @@ import org.junit.jupiter.api.Test
 /** What a message in another currency becomes, from the admission gate to the event (phone-data-model.md 8.8). Invented banks and shops. */
 class OtherCurrenciesTest {
     private val at = Instant.parse("2026-12-12T06:30:00Z")
-    private val gate = StructuralAdmissionGate()
-    private val detector = KeywordEventDetector()
-    private val extractor = RuleStructuralExtractor()
-    private val guard = LiteralExtractionGuard()
-    private val factory = DefaultEventFactory(object : MerchantNormaliser {
+    private val gate = StructuralAdmissionGate(bundledWording)
+    private val detector = KeywordEventDetector(bundledWording)
+    private val extractor = RuleStructuralExtractor(bundledWording)
+    private val guard = LiteralExtractionGuard(bundledWording.lexicon)
+    private val factory = DefaultEventFactory({ bundledWording }, { object : MerchantNormaliser {
         override fun key(merchant: String?): String? = merchant?.lowercase()?.trim()
         override fun category(merchantKey: String?, vpa: String?): String? = null
-    })
+    } })
     private val card = Instrument(
         id = InstrumentId("card-1"), kind = InstrumentKind.CREDIT_CARD, issuerId = "sample", last4 = "1234", productId = null,
         nickname = null, discoveredAt = at, discoveredFrom = null, cardSince = null, statementDayOverride = null, archived = false,

@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -44,7 +45,7 @@ class SenderKeysTest {
 }
 
 class KeywordEventDetectorTest {
-    private val detector = KeywordEventDetector()
+    private val detector = KeywordEventDetector(bundledWording)
 
     // Synthetic messages.
     private val cases = mapOf(
@@ -126,7 +127,7 @@ class KeywordEventDetectorTest {
     fun `sender rules`() {
         val sms = "Rs.250.00 debited from Sample Credit Card XX7712."
         assertFalse(detector.detect("", sms).likelyEvent)
-        val restricted = KeywordEventDetector(knownSenderKeys = setOf("HDFCBK"))
+        val restricted = KeywordEventDetector(bundledWording, knownSenderKeys = setOf("HDFCBK"))
         assertTrue(restricted.detect("HDFCBK", sms).likelyEvent)
         assertFalse(restricted.detect("OTHERB", sms).likelyEvent)
     }

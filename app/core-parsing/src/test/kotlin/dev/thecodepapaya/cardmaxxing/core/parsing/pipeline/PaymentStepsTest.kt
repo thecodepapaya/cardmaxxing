@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentStep
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -18,7 +19,7 @@ class PaymentStepsTest {
         EventId("p"), InstrumentId("card-1"), Instant.parse("2026-12-15T06:30:00Z"), EventSource.Manual, Paise(250_000), Rail.OTHER, null,
     )
 
-    private fun step(body: String) = (PaymentSteps.marked(payment, body) as PaymentReceived).step
+    private fun step(body: String) = (bundledWording.paymentSteps.marked(payment, body) as PaymentReceived).step
 
     @Test
     fun `the wording says which message of the two it is`() {
@@ -43,13 +44,13 @@ class PaymentStepsTest {
         val debit = Spend(
             EventId("s"), InstrumentId("acct-1"), Instant.parse("2026-12-15T06:30:00Z"), EventSource.Manual, Paise(50_000), Rail.BANK_TRANSFER, null, null, null, null, null,
         )
-        fun confirms(body: String) = (PaymentSteps.marked(debit, body) as Spend).confirmsDebit
+        fun confirms(body: String) = (bundledWording.paymentSteps.marked(debit, body) as Spend).confirmsDebit
         assertEquals(true, confirms("Your NEFT of Rs 500.00 from A/c XX5566 with UTR ZZTB00000012 has been credited to TEST USER on 05-11-26."))
         assertEquals(true, confirms("Dear Customer, your IMPS transaction of Rs 500.00 from A/c XX5566 has been credited to the A/c XX778 of TEST USER."))
         assertEquals(false, confirms("A/c XX5566 is debited with INR 500.00 on 05-11-26 with UTR ZZTB00000012 as NEFT to TDWT A/c XX778 TEST USER."))
         assertEquals(false, confirms("Your A/c XX5566 is debited for Rs 500.00 and A/c XX778 credited by IMPS."))
         assertEquals(false, confirms("Your transfer of Rs 500.00 from A/c XX5566 has been received."))
-        fun onWallet(body: String, wallet: Boolean = true) = (PaymentSteps.marked(debit, body, wallet) as Spend).confirmsDebit
+        fun onWallet(body: String, wallet: Boolean = true) = (bundledWording.paymentSteps.marked(debit, body, wallet) as Spend).confirmsDebit
         assertEquals(true, onWallet("Your order of Rs 349 is confirmed, paid using Harbour Pay"))
         assertEquals(false, onWallet("Payment of Rs 349 using Harbour Pay is successful at KITE CAFE"))
         assertEquals(false, onWallet("Your order of Rs 349 is confirmed, paid from A/c XX5566", wallet = false))

@@ -246,6 +246,21 @@ CASES = {
         lambda d: d["rules"][0].update(pattern="["),
         "does not compile",
     ),
+    "a word for two ways the money went": (
+        "parse_rules",
+        lambda d: d["lists"]["money_out"].append("credited"),
+        "['credited'] are in money_out and in money_in",
+    ),
+    "a word of a payment that also says it was not made": (
+        "parse_rules",
+        lambda d: d["lists"]["wallet_in"].append("pending"),
+        "['pending'] are in wallet_in and in not_made",
+    ),
+    "a parse rule of everyday words": (
+        "parse_rules",
+        lambda d: d["lists"]["money_out"].append("to your card"),
+        "schema",
+    ),
     "wallet providers out of order": (
         "wallets",
         lambda d: d["providers"].reverse(),

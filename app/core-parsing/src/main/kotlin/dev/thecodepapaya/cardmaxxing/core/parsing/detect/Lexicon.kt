@@ -1,10 +1,16 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.FixedWords
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.WordList
+
 /**
  * The words and shapes every bank's alert shares (phone-data-model.md 8.5, 8.6): money figures, transaction verbs,
  * masked instrument tails, card and account words, balance and bill labels, sentences. Used by the admission gate,
  * the detector's negative rules and the structural extractor, so the three never disagree about what a money figure
  * or a sentence is. It names no bank, card or merchant.
+ *
+ * The words are the active pack's ([ParseRules], data-pack.md section 17); the shapes around them are here.
  *
  * Every function takes text already passed through [fold], and every range is in UTF-16 indices of that text.
  * [fold] keeps the length, so a range also addresses the canonical text it was folded from: a raw substring for
@@ -12,20 +18,7 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.detect
  *
  * Pure and stateless. English only.
  */
-object Lexicon {
-
-    /** ASCII letters to lower case, nothing else. Unlike `lowercase()` it never changes the length. */
-    fun fold(text: String): String {
-        var i = 0
-        while (i < text.length && text[i] !in 'A'..'Z') i++
-        if (i == text.length) return text
-        val out = CharArray(text.length) { text[it] }
-        while (i < out.size) {
-            if (out[i] in 'A'..'Z') out[i] = out[i] + 32
-            i++
-        }
-        return String(out)
-    }
+class Lexicon(rules: ParseRules) {
 
     // ------------------------------------------------------------------------------------------------ money
 
@@ -44,24 +37,26 @@ object Lexicon {
         val isRupees: Boolean get() = currency == "INR"
     }
 
-    private const val NUM = """[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?(?![0-9])"""
+    private val RS = FixedWords.RUPEE_MARKS
+    private val TXN_NOUN = rules.any(WordList.TXN_NOUNS)
+    private val NUM = """[0-9]+(?:,[0-9]+)*(?:\.[0-9]{1,2})?(?![0-9])"""
 
     /**
      * "USD .99", "Rs .50": less than one unit, printed with no digit before the point. Only after a mark that ends before the
      * point: in "Rs.50" the point is the mark's, and three digits or one are not cents. Nor is ".50 lakh", or a date. The number
      * starts at the point.
      */
-    private const val CENTS = """(?<=[ ₹$€£¥])\.[0-9]{2}(?![0-9]|[.,/\-][0-9]| ?(?:lakh|lac|crore)s?\b)"""
-    private const val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
+    private val CENTS = """(?<=[ ₹$€£¥])\.[0-9]{2}(?![0-9]|[.,/\-][0-9]| ?(?:lakh|lac|crore)s?\b)"""
+    private val NOT_AFTER_TOKEN = """(?<![a-z0-9*•.,/:\-])"""
 
     // "INR Dr. 500" on a bill is 500 owed. "INR Cr. 500" is money the bank owes the user, so it is no figure here.
-    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?($NUM|$CENTS)""")
-    private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:(?:inr|rs)(?![a-z])|₹)(?! ?[0-9])""")
+    private val INR_BEFORE = Regex("""(?:(?<![a-z0-9])$RS[.:]?|₹) ?(?:dr\.? ?)?($NUM|$CENTS)""")
+    private val INR_AFTER = Regex("""$NOT_AFTER_TOKEN($NUM) ?(?:$RS(?![a-z])|₹)(?! ?[0-9])""")
     private val CODES = ForeignCurrency.CODE_PATTERN
     private val FOREIGN_BEFORE = Regex("""(${ForeignCurrency.BEFORE_PATTERN}) ?(${ForeignCurrency.NUMBER_PATTERN}|$CENTS)""")
     private val FOREIGN_AFTER = Regex("""$NOT_AFTER_TOKEN(${ForeignCurrency.NUMBER_PATTERN}) ?\(?(${ForeignCurrency.AFTER_PATTERN})(?! ?[0-9])""")
     private val LOOSE_MONEY = Regex(
-        """(?:\brs[.:]?|\binr[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?(?:[dc]r\.? ?)?(?:[0-9]|$CENTS)|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|rs\b|(?:$CODES)\b|[$€£¥])""",
+        """(?:\b$RS[.:]?|₹|\b(?:$CODES)|[$€£¥]) ?(?:[dc]r\.? ?)?(?:[0-9]|$CENTS)|[0-9][0-9,]*\.[0-9]{2}\b|[0-9] ?(?:inr|$RS\b|(?:$CODES)\b|[$€£¥])""",
     )
 
     /**
@@ -109,11 +104,14 @@ object Lexicon {
             ).sortedBy { it.range.first }
     }
 
+    /** The figures with no currency mark that are rupees (D118). */
+    val unmarked by lazy { UnmarkedRupees(rules, this) }
+
     /**
      * The detector's wider test: any rupee or foreign figure, unmarked rupees, or a bare number with two decimals. Used to decide
      * whether a sentence talks about money at all, never to read an amount.
      */
-    fun mentionsMoney(folded: String): Boolean = LOOSE_MONEY.containsMatchIn(folded) || UnmarkedRupees.of(folded).isNotEmpty()
+    fun mentionsMoney(folded: String): Boolean = LOOSE_MONEY.containsMatchIn(folded) || unmarked.of(folded).isNotEmpty()
 
     private fun figures(t: String, before: Regex, after: Regex): List<Money> {
         val out = ArrayList<Money>()
@@ -142,21 +140,24 @@ object Lexicon {
      */
     data class Verb(val range: IntRange, val direction: Direction, val completed: Boolean)
 
+    /** "Credited back" is money back, though "credited" alone is money in. */
+    private val BACK = rules.any(WordList.MONEY_BACK)
+    private val BACK_NOUN = rules.any(WordList.BACK_NOUNS)
     private val VERBS = listOf(
-        Triple(Regex("""\b(?:spent|debited|paid|sent|withdrawn|purchase|txn of|transaction of|charged)\b"""), Direction.OUT, true),
-        Triple(Regex("""\b(?:credited(?! back\b)|received|deposited)\b"""), Direction.IN, true),
-        Triple(Regex("""\b(?:refunded|reversed|credited back)\b"""), Direction.REFUND, true),
-        Triple(Regex("""\b(?:refund|reversal)\b"""), Direction.REFUND, false),
+        Triple(Regex("""\b${rules.any(WordList.MONEY_OUT)}\b"""), Direction.OUT, true),
+        Triple(Regex("""\b(?!$BACK\b)${rules.any(WordList.MONEY_IN)}\b"""), Direction.IN, true),
+        Triple(Regex("""\b$BACK\b"""), Direction.REFUND, true),
+        Triple(Regex("""\b$BACK_NOUN\b"""), Direction.REFUND, false),
     )
 
-    private val FIGURE_NEXT = """(?=(?:rs|inr|₹|[0-9]|(?:$CODES)[.:]? ?\.?[0-9]|[a-z.]{0,4}[$€£¥]))"""
-    private val MARKED_FIGURE = """(?=(?:(?:rs|inr)[.:]?|₹) ?(?:dr\.? ?)?\.?[0-9]|(?:$CODES)[.:]? ?\.?[0-9]|[$€£¥] ?\.?[0-9])"""
+    private val FIGURE_NEXT = """(?=(?:$RS|₹|[0-9]|(?:$CODES)[.:]? ?\.?[0-9]|[a-z.]{0,4}[$€£¥]))"""
+    private val MARKED_FIGURE = """(?=(?:$RS[.:]?|₹) ?(?:dr\.? ?)?\.?[0-9]|(?:$CODES)[.:]? ?\.?[0-9]|[$€£¥] ?\.?[0-9])"""
     /** A whole figure, mark first, for the forms that say what stands right after it. */
-    private val PLAIN_FIGURE = """(?:(?:rs|inr)[.:]?|₹|(?:$CODES)\.?|[$€£¥]) ?(?:[0-9][0-9,]*(?:\.[0-9]{1,2})?|\.[0-9]{2})"""
-    private val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\brs|\binr|₹|\b(?:$CODES) ?\.?[0-9]|[$€£¥]|[0-9] ?(?:$CODES)\b))"""
+    private val PLAIN_FIGURE = """(?:$RS[.:]?|₹|(?:$CODES)\.?|[$€£¥]) ?(?:[0-9][0-9,]*(?:\.[0-9]{1,2})?|\.[0-9]{2})"""
+    private val FIGURE_AHEAD = """(?=[^.!?]{0,120}?(?:\b$RS|₹|\b(?:$CODES) ?\.?[0-9]|[$€£¥]|[0-9] ?(?:$CODES)\b))"""
 
     /** The card or account was used: "has been used for Rs 500", "was used at … for Rs 500". Not "can be used". */
-    private val USED = Regex("""(?<!\bbe )(?<!\bnot )\b(?:used|swiped) (?:for|at|to|in|on)\b$FIGURE_AHEAD""")
+    private val USED = Regex("""(?<!\bbe )(?<!\bnot )\b${rules.any(WordList.CARD_USED)} (?:for|at|to|in|on)\b$FIGURE_AHEAD""")
 
     /** "Thank you for using your … Card ending 4321 for Rs 500": the thanks are for a payment already made. */
     private val THANKED = Regex(
@@ -164,19 +165,19 @@ object Lexicon {
     )
 
     /** The payment named as a thing that happened: "cash withdrawal of Rs 500 from A/c …". */
-    private val WITHDRAWAL = Regex("""\b(?:withdrawal|wdl) of $FIGURE_NEXT""")
-    private val NOT_A_WITHDRAWAL = Regex("""\b(?:requests?|requested|pending|under process|in process|limit|up ?to|free|charges?|fees?)\b""")
+    private val WITHDRAWAL = Regex("""\b${rules.any(WordList.WITHDRAWAL_NOUNS)} of $FIGURE_NEXT""")
+    private val NOT_A_WITHDRAWAL = Regex("""\b${rules.any(WordList.NOT_A_WITHDRAWAL)}\b""")
 
     /** "Auto-debit of Rs 500 … was successful": only the outcome says it happened. */
     private val DEBIT_OF = Regex("""\b(?:auto[- ]?)?debit of $FIGURE_NEXT""")
-    private val SUCCEEDED = Regex("""\b(?:(?:was|is|has been|been) )(?:successful|completed|done|processed|successfully [a-z]+)\b""")
+    private val SUCCEEDED = Regex("""\b(?:(?:was|is|has been|been) )(?:${rules.any(WordList.SUCCEEDED)}|successfully [a-z]+)\b""")
 
     /**
      * "Txn Rs 500 on Card XX4321": the noun, its figure, and the card or account it was made on. Not one that is asked for or
      * talked about ("approve txn Rs 500 on …", "OTP for txn Rs 500 on …", "max txn Rs 500 on …").
      */
-    private const val ASKED = """approve|authori[sz]e|confirm|complete|attempt|allow|decline|for|to|if|per|every|any|each|max\.?|maximum|min\.?|minimum|suspicious"""
-    private val TXN_FIGURE = """(?<!\b(?:$ASKED) )(?<!\b(?:$ASKED) (?:the|your|this|a) )\b(?:txn|transaction):? $MARKED_FIGURE"""
+    private val ASKED = """${rules.any(WordList.ASKED_FOR)}|max\.|min\."""
+    private val TXN_FIGURE = """(?<!\b(?:$ASKED) )(?<!\b(?:$ASKED) (?:the|your|this|a) )\b$TXN_NOUN:? $MARKED_FIGURE"""
     private val TXN_NAMED = Regex(TXN_FIGURE)
     private val TXN = Regex(
         TXN_FIGURE + """(?=[^!?]{0,40}?(?<![a-z0-9])(?:on|using|via|from|with|through) (?:[a-z&.'’\-]+ ){0,8}?(?:cards?|cc|a/c|ac|acct|account)(?![a-z0-9]))""",
@@ -203,13 +204,12 @@ object Lexicon {
     private val BOOKED = Regex(
         """(?<![a-z0-9])(from|to) ([0-9x*•\-]*[x*•]-([0-9]{3,18})) ($PLAIN_FIGURE)([+\-])(?![0-9a-z])""",
     )
-    private val UNDONE_ENTRY = Regex("""\b(?:reversal|refund) (?:of|for)\b""")
+    private val UNDONE_ENTRY = Regex("""\b$BACK_NOUN (?:of|for)\b""")
     private val BY_CARD = Regex("""^ ?(?:by|using|via|with|on) (?:your )?(?:[a-z]+ ){0,3}?(?:cards?|cc)\b""")
 
     /** Beside a payment told by a noun alone: it is to come, was only tried, is held, or came back. */
     private val NOT_MADE = Regex(
-        """\b(?:due|reminder|upcoming|pending|scheduled|awaiting|under process|in process|being processed|initiated|on hold|blocked|approval|under review|disputed|""" +
-            """attempted|did you|denied|timed out|could not|not (?:permitted|allowed|approved|authori[sz]ed)|returned|bounced|dishonou?red|unpaid|pre-?auth[a-z]*)\b""",
+        """\b(?:${rules.any(WordList.NOT_MADE)}|pre-?auth[a-z]*)\b""",
     )
 
     /** Every transaction word, in text order. */
@@ -254,10 +254,13 @@ object Lexicon {
     private fun bookedAccounts(t: String): List<MatchResult> =
         BOOKED.findAll(t).filter { !BY_CARD.containsMatchIn(t.substring(it.range.last + 1)) }.toList()
 
+    /** "Rs 500 debited from A/c XX1234, if unable to recognise call us": what follows the payment is about something else. */
+    internal val FOOTER = Regex("""\b${FixedWords.FOOTERS}\b""")
+
     /** A footer that runs on from the payment ("…, if disputed call …") says nothing about it. */
     private fun isMade(t: String, m: MatchResult): Boolean {
         val sentence = sentenceAt(sentences(t), m.range.first) ?: t.indices
-        val footer = NegativeRules.FOOTER.find(t, m.range.last + 1)?.range?.first ?: t.length
+        val footer = FOOTER.find(t, m.range.last + 1)?.range?.first ?: t.length
         return !NOT_MADE.containsMatchIn(t.substring(sentence.first, minOf(footer, sentence.last + 1)))
     }
 
@@ -284,11 +287,11 @@ object Lexicon {
     /** "card", "cc" (card) or "a/c", "ac", "acct", "account" (account). A "credit card a/c" is a card. */
     data class InstrumentWord(val range: IntRange, val kind: InstrumentWordKind)
 
-    private val CARD_WORD = Regex("""(?<![a-z0-9])(?:(?:credit|debit)?cards?|cc)(?![a-z0-9])""")
+    private val CARD_WORD = Regex("""(?<![a-z0-9])${FixedWords.CARD_WORDS}(?![a-z0-9])""")
 
     /** "acc" is also a company's name, so it is a word for an account only right before a masked ending. */
-    private const val ACC = """acc(?=(?: (?:no|number)\b)?[.:]? ?(?:[x*•.]+[0-9]|ending\b))"""
-    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?<!credit card )(?:a/c|ac|$ACC|acct|accounts?)(?:(?![a-z0-9])|(?=x+[0-9]))""")
+    private val ACC = """acc(?=(?: (?:no|number)\b)?[.:]? ?(?:[x*•.]+[0-9]|ending\b))"""
+    private val ACCOUNT_WORD = Regex("""(?<![a-z0-9])(?<!credit card )(?:${FixedWords.ACCOUNT_WORDS}|$ACC)(?:(?![a-z0-9])|(?=x+[0-9]))""")
 
     /** Card and account words, in text order. */
     fun instrumentWords(folded: String): List<InstrumentWord> =
@@ -303,7 +306,7 @@ object Lexicon {
     data class MaskedTail(val range: IntRange, val digits: IntRange)
 
     /** Not inside a VPA or an email address: "*1234@bank" is who was paid. */
-    private const val NOT_AN_ADDRESS = """(?![a-z0-9._\-]*@)"""
+    private val NOT_AN_ADDRESS = """(?![a-z0-9._\-]*@)"""
 
     // A mask is `x`, `*` or `•` (one or more), or two or more dots; one dot is a decimal point or a full stop.
     private val MASK_TAIL = Regex("""(?:(?:(?<![a-z])|(?<=a/c)|(?<=acct)|(?<=\bacc))x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])$NOT_AN_ADDRESS""")
@@ -389,14 +392,14 @@ object Lexicon {
     /** [available] is true when the label says "avl", "avbl", "avail" or "available". */
     data class LabelHit(val range: IntRange, val label: Label, val available: Boolean)
 
-    private const val AVL = """(?:avlbl|avl|avbl|available|avail)\.?"""
+    private val AVL = """${rules.any(WordList.AVAILABLE_WORDS)}\.?"""
     private val AVAILABLE_WORD = Regex("""\b$AVL""")
     private val LABELS = listOf(
         Label.MINIMUM_DUE to Regex("""\bmin(?:imum)?\b\.?(?: (?:amt\b\.?|amount))?(?: ?(?:due|payable)(?: (?:amt|amount)\b)?)?"""),
         Label.TOTAL_DUE to Regex("""\b(?:total (?:(?:amt\b\.?|amount) )?due(?: (?:amt|amount)\b)?|(?:amt\b\.?|amount) due)\b|\btotal (?:amt|amount)\b(?=[^!?]{0,40}\bmin(?:imum)?\b)"""),
-        Label.OUTSTANDING to Regex("""\b(?:total )?outstanding\b"""),
-        Label.LIMIT to Regex("""\b(?:$AVL ?)?(?:(?:credit|cr\.?) )?(?:limit|lmt)\b"""),
-        Label.BALANCE to Regex("""\b(?:(?:$AVL|closing|current|ledger|clear|total) ?)?(?:bal|balance)\b"""),
+        Label.OUTSTANDING to Regex("""\b(?:total )?${rules.any(WordList.OUTSTANDING_WORDS)}\b"""),
+        Label.LIMIT to Regex("""\b(?:$AVL ?)?(?:(?:credit|cr\.?) )?${rules.any(WordList.LIMIT_WORDS)}\b"""),
+        Label.BALANCE to Regex("""\b(?:(?:$AVL|${rules.any(WordList.BALANCE_KINDS)}) ?)?${rules.any(WordList.BALANCE_WORDS)}\b"""),
         Label.AVAILABLE to Regex("""\b$AVL(?: (?:amt|amount)\b)?"""),
     )
 
@@ -414,18 +417,18 @@ object Lexicon {
     }
 
     /** What comes right before the day a bill is due (8.6, "Bills"). */
-    const val DUE_CUE: String = """(?:(?:due|payable) (?:on|by|before)|pay (?:by|before)|due date|last date)"""
+    val DUE_CUE: String = rules.any(WordList.DUE_CUES)
 
     /** "statement", "e-statement", "stmt". */
-    const val STATEMENT_WORD: String = """(?:e-?)?(?:statement|stmt)"""
+    val STATEMENT_WORD: String = rules.any(WordList.STATEMENT_WORDS)
 
     // ------------------------------------------------------------------------------------------------ sentences
 
-    private val NOT_A_STOP = setOf("rs", "inr", "no", "a/c", "ac", "acc", "acct", "ref", "txn", "avl", "bal")
+    private val NOT_A_STOP = FixedWords.ABBREVIATIONS
 
     /**
      * Sentences (8.5): one ends at `.`, `!` or `?` followed by a space or the end, or at a dot between a digit
-     * and a letter. A dot inside a number, or after `rs`, `inr`, `no`, `a/c`, `ac`, `acc`, `acct`, `ref`, `txn`, `avl`, `bal` or
+     * and a letter. A dot inside a number, or after an abbreviation (`rs`, `a/c`, `ref`) or
      * a single letter ("w.e.f."), or after a currency code before its number ("USD. 25"), does not end one. Each range runs from the first character that is not a space to the closing mark, so the ranges cover the text
      * except the spaces between them. Blank text gives no sentence.
      */
@@ -464,14 +467,11 @@ object Lexicon {
 
     private val DOTTED_CODE = Regex("""(?:^|[^a-z0-9])(?:$CODES)$""")
 
-    /** The sentence of [sentences] that holds [index], or null when the index sits between two. */
-    fun sentenceAt(sentences: List<IntRange>, index: Int): IntRange? = sentences.firstOrNull { index in it }
-
     // ------------------------------------------------------------------------------------------------ not an alert
 
-    private const val OTP_WORD =
-        """(?:\botp\b|one[- ]time password|verification code|security code|\bpasscode\b|\bauth(?:entication)? code\b)"""
-    private const val CODE = """[0-9]{4,8}\b"""
+    private val OTP_WORD =
+        """(?:\b${rules.any(WordList.OTP_NAMES)}\b|one[- ]time password|verification code|security code)"""
+    private val CODE = """[0-9]{4,8}\b"""
 
     /** Shapes that deliver a code. Warnings such as "do not share your OTP/PIN" match none of them. */
     private val OTP_DELIVERY = listOf(
@@ -485,28 +485,24 @@ object Lexicon {
         Regex("""\b(?:use|enter) (?:the |your )?$OTP_WORD:? $CODE"""),
     )
     private val PROMO = Regex(
-        """pre-?approved|apply now|click here|limited period|\bhurry\b|offer valid|exclusive offer|get up to|""" +
-            """\bupto [0-9]+% off|loan of up to|eligible for a\b|upgrade now|avail now|shop now|book now|\buse code\b|""" +
-            """\bwin\b|congratulations! you are eligible|instant loan""",
+        """${rules.any(WordList.OFFER_PHRASES)}|\b${rules.any(WordList.OFFER_WORDS)}\b|\bupto [0-9]+% off|eligible for a\b|congratulations! you are eligible""",
     )
 
     private val GREETING = Regex("""^(?:(?:dear|hello|hi|greetings)\b[^,:!.]{0,40}[,:!] ?|(?:alert|update|reminder|hey)[:!] ?)+""")
 
     /** A sentence that begins by telling the reader to do something: "Get a loan …", "Win Rs 5,000 …", "Claim your …". */
     private val INVITES = Regex(
-        """^(?:(?:now|just|simply|hurry),? )?(?:get|win|earn|avail|enjoy|grab|unlock|upgrade|redeem|activate|save|refer|apply|borrow|convert|""" +
-            """looking for|need|want|claim (?:your|now|rs|inr|a|an|up)|you can|you could|you may)\b(?!:)""",
+        """^(?:(?:now|just|simply|hurry),? )?${rules.any(WordList.OFFER_INVITES)}\b(?!:)""",
     )
 
     /** What a reader would get, not what happened: "gets you an entry", "to win", "pre-approved", "you are eligible". */
     private val PROMISES = Regex(
-        """\bgets? you\b|\b(?:can|could|may|to|and|or) (?:get|win|earn|avail)\b|\bpre-?approved\b|\bpre-?qualified\b|""" +
-            """\byou(?: are|'re|’re) (?:eligible|entitled)\b|\bon (?:spends?|spending)\b|\bget up ?to\b""",
+        """\b${rules.any(WordList.OFFER_PROMISES)}\b|\b(?:can|could|may|to|and|or) (?:get|win|earn|avail)\b""",
     )
 
     /** Words of offers that a real credit may also have. They decide only where nothing shows that the credit happened. */
     private val SELLS = Regex(
-        """\b(?:instantly|instant|up ?to|eligible|offers?|in (?:just )?[0-9]+ (?:min|sec|hour|hr)[a-z]*|within (?:minutes|[0-9]+ (?:min|sec|hour|hr)[a-z]*)|in minutes|on approval|when you|once you|after you|on your next)\b|""" +
+        """\b(?:${rules.any(WordList.OFFER_SELLS)}|in (?:just )?[0-9]+ (?:min|sec|hour|hr)[a-z]*|within [0-9]+ (?:min|sec|hour|hr)[a-z]*)\b|""" +
             """\bavail\b(?!\.? ?(?:bal|balance|lmt|limit|amt|amount|cr|credit)\b)""",
     )
     private val HAPPENED = Regex(
@@ -554,4 +550,22 @@ object Lexicon {
 
     /** True when the text has offer wording ("pre-approved", "apply now", "click here"). */
     fun hasPromotionalWording(folded: String): Boolean = PROMO.containsMatchIn(folded)
+
+    companion object {
+        /** ASCII letters to lower case, nothing else. Unlike `lowercase()` it never changes the length. */
+        fun fold(text: String): String {
+            var i = 0
+            while (i < text.length && text[i] !in 'A'..'Z') i++
+            if (i == text.length) return text
+            val out = CharArray(text.length) { text[it] }
+            while (i < out.size) {
+                if (out[i] in 'A'..'Z') out[i] = out[i] + 32
+                i++
+            }
+            return String(out)
+        }
+
+        /** The sentence of [sentences] that holds [index], or null when the index sits between two. */
+        fun sentenceAt(sentences: List<IntRange>, index: Int): IntRange? = sentences.firstOrNull { index in it }
+    }
 }

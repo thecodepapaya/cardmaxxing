@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.structural
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldTypes
@@ -24,8 +25,8 @@ import org.junit.jupiter.api.Test
  */
 class RuleStructuralExtractorTest {
 
-    private val extractor = RuleStructuralExtractor()
-    private val guard = LiteralExtractionGuard()
+    private val extractor = RuleStructuralExtractor(bundledWording)
+    private val guard = LiteralExtractionGuard(bundledWording.lexicon)
     private val at: Instant = OffsetDateTime.parse("2026-11-05T09:06:00+05:30").toInstant()
 
     private fun read(text: String, hint: EventType? = null): LlmExtraction? = extractor.extract(text, at, hint)
@@ -596,7 +597,7 @@ class RuleStructuralExtractorTest {
     fun `a standing instruction that was carried out is left alone, its bank reports the spend as well`() {
         val text = "We have successfully processed the payment of INR 500.00 for ACME PLUS, as per the Standing Instruction AB12, on 05/11/2026 for your Northwind Bank Credit Card 4321."
         assertNull(read(text))
-        assertEquals(false, KeywordEventDetector().detect("NWBANK", text).likelyEvent)
+        assertEquals(false, KeywordEventDetector(bundledWording).detect("NWBANK", text).likelyEvent)
     }
 
     @Test
@@ -710,7 +711,7 @@ class RuleStructuralExtractorTest {
             "Your A/c XX5566 has a debit freeze of Rs 500.",
         ).orBare()) {
             assertNull(read(text), text)
-            assertTrue(KeywordEventDetector().detect("NWBANK", text).type != EventType.SPEND, text)
+            assertTrue(KeywordEventDetector(bundledWording).detect("NWBANK", text).type != EventType.SPEND, text)
         }
         assertEquals("MAX STORE", answered("Txn Rs.500 at MAX STORE on Card XX4321.").value("merchant"))
     }

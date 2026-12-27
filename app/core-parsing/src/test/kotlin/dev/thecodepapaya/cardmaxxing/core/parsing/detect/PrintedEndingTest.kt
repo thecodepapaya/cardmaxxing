@@ -1,12 +1,13 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 /** How much of account 774082 a message prints (phone-data-model.md 8.7). Invented text. */
 class PrintedEndingTest {
-    private fun of(printed: String) = PrintedEnding.of("Rs 10.00 debited from $printed at ACME STORE.", "774082")
+    private fun of(printed: String) = PrintedEnding.of("Rs 10.00 debited from $printed at ACME STORE.", "774082", bundledWording.lexicon)
 
     @Test
     fun `masks and separators are not part of the ending`() {
@@ -24,7 +25,7 @@ class PrintedEndingTest {
 
     @Test
     fun `an amount with the same digits is not the ending`() {
-        assertEquals("082", PrintedEnding.of("Rs 4082 debited from A/c XX082.", "774082"))
-        assertEquals("the longest one printed", "774082", PrintedEnding.of("A/c XX4082 (XX774082) debited for Rs 10", "774082"))
+        assertEquals("082", PrintedEnding.of("Rs 4082 debited from A/c XX082.", "774082", bundledWording.lexicon))
+        assertEquals("the longest one printed", "774082", PrintedEnding.of("A/c XX4082 (XX774082) debited for Rs 10", "774082", bundledWording.lexicon))
     }
 }

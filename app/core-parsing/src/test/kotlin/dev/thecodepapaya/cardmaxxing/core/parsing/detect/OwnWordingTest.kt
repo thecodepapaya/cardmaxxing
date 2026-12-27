@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -7,7 +8,7 @@ import org.junit.jupiter.api.Test
 
 /** A party's name decides nothing (phone-data-model.md 8.5, "Names"). Invented names only. */
 class OwnWordingTest {
-    private fun own(text: String) = OwnWording.of(text)
+    private fun own(text: String) = bundledWording.ownWording.of(text)
 
     @Test
     fun `a deciding word inside a name is hidden, and nothing else moves`() {

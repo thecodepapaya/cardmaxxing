@@ -2,9 +2,9 @@
 
 Last updated: 2026-12-27
 
-> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). The phone reads wallet messages by the tenth part, `wallets` (P95; section 16). The bundled pack comes from production (section 7), but for `wallets` until production has signed a pack with it.
+> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). The phone reads wallet messages by the part `wallets` (P95; section 16), and every message no template matches by the words of the eleventh, `parse_rules` (P97; section 17). The bundled pack comes from production (section 7), but for `parse_rules` until production has signed a pack with it.
 
-Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names ten **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
+Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names eleven **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
 Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.json); one manifest, byte for byte: [data-pack/example-manifest.json](data-pack/example-manifest.json); a signed golden pack: [fixtures/pack/](fixtures/pack/).
 
@@ -29,13 +29,14 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 | `lounges` | `lounges.json` | Every reviewed lounge, its place, and the lounge lists that name it | [data-pack/lounges.schema.json](data-pack/lounges.schema.json); section 14 | the lounge tables | 1 MiB |
 | `mcc` | `mcc.json` | Merchant category codes with our name and spend category (D106) | `$defs/mcc`; section 9 | edited by hand | 128 KiB |
 | `merchant_rules` | `merchant_rules.json` | Merchant dictionary | `$defs/merchant_rules`; the phone also runs `MerchantRules.validate`, the writer the same rules (`pack/released/parts.py`), and an app test runs it on the committed file | edited by hand | 256 KiB |
+| `parse_rules` | `parse_rules.json` | The words by which the phone reads a message no template matches (P97) | `$defs/parse_rules`; section 17 | edited by hand | 64 KiB |
 | `scrub_rules` | `scrub_rules.json` | Scrubbed-text rules (D68) | [scrub-check.md](scrub-check.md), [scrub-check.schema.json](scrub-check.schema.json) | edited by hand | 64 KiB |
 | `sender_headers` | `sender_headers.bin` | Headers of non-financial businesses (D102) | the header-class file of phone-data-model.md 8.5, unchanged | the same | 1 MiB |
 | `templates` | `templates.json` | Active templates, and ids of withdrawn ones | `$defs/templates`. A reader checks the shape only: a pattern its engine cannot use never matches (as today) and does not refuse the pack | `sms_templates` | 1 MiB |
 | `wallets` | `wallets.json` | Prepaid wallets by the headers and words of their messages (P95) | `$defs/wallets`; section 16 | edited by hand | 64 KiB |
 
-- All ten are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
-- `bank_senders` becomes JSON: one JSON reader then serves nine parts, and the second binary reader goes. It is 15.5 KB raw and 5 KB compressed, against 3.7 KB. The 168,409 headers stay binary: they are looked up in place, never decoded.
+- All eleven are at format 1. The signed manifest may be at most 64 KiB and all parts together at most 10 MiB. Writer and reader both enforce every limit.
+- `bank_senders` becomes JSON: one JSON reader then serves ten parts, and the second binary reader goes. It is 15.5 KB raw and 5 KB compressed, against 3.7 KB. The 168,409 headers stay binary: they are looked up in place, never decoded.
 - `templates` holds no `scrubbed_sample` and no `description`: the phone needs neither, and the part is committed in this public repo (section 7).
 - `merchant_rules.json` gets `format` in place of `version`.
 - **Each part states its own format**, and a reader refuses a part whose number is not the manifest entry's: `format`; in `catalog` `schema_version`; in `scrub_rules` `format_version`; in `sender_headers` the version byte.
@@ -63,7 +64,7 @@ Machine-readable: [data-pack/manifest.schema.json](data-pack/manifest.schema.jso
 In Python: `json.dumps(o, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()`, after checking keys (ASCII), numbers (`int`, not `bool` or `float`, in range) and depth; `.encode()` itself fails on an unpaired surrogate.
 
 - **Canonical:** the manifest, the signed file, `bank_senders`, `catalog`, `fx_rates`, `lounges`, `templates`. The same input therefore gives the same bytes and hash.
-- **As committed:** `mcc`, `merchant_rules`, `scrub_rules`, `wallets`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
+- **As committed:** `mcc`, `merchant_rules`, `parse_rules`, `scrub_rules`, `wallets`. The file people edit *is* the part; nothing rewrites it. White space, key order and escapes are free; for the rest the rules above hold (no byte-order mark, no key twice, the same keys, numbers, strings and depth), and the writer refuses a file that breaks them.
 - **Only Python writes.** `scraper/scraper/headers/lists.py` writes `bank_senders` in the same form, with the line above. Go and Kotlin hash the bytes they receive. No reader re-serialises, and none checks that a file is canonical.
 
 **Manifest:** `format`, `version`, `created_at`, and per part `name`, `format`, `sha256`, `size` (the schema has the detail). A part's own content date, where it has one, is inside the part.
@@ -99,7 +100,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
   - `parts.py`: the same for the other JSON parts, the size limits, and the whole reader of the binary `sender_headers`, which has no schema.
   - `reader.py`: the app's strict JSON reader and the schema validator, so that a looser `canonical.py` changes nothing in the check.
   - `manifest.py`: the signed file and the manifest in it.
-- **How to take it:** change the files the format touches, then their hashes in `tests/pack/test_released.py`. That test fails on any change nobody meant. Last taken 2026-12-27, with `wallets`.
+- **How to take it:** change the files the format touches, then their hashes in `tests/pack/test_released.py`. That test fails on any change nobody meant. Last taken 2026-12-27, with `parse_rules`.
 
 **From the day a release has users,** the snapshot of that release is final. No file in it is edited, rules 1 and 4 hold, and a new format adds new files and a line in `compat.py`.
 
@@ -115,7 +116,7 @@ In both times:
 
 **`scraper pack`** (stage `pack`, also the last stage of `scraper run`, after `snapshot`), in one transaction under `pg_advisory_xact_lock(hashtext('pack'))`. It needs `DATABASE_URL`, `SNAPSHOT_SIGNING_KEY` and `SNAPSHOT_KEY_ID`, and no run (`packs.run_id` is then null):
 
-1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). `lounges`: section 14. The other four: the files in the image (`PACK_DIR`).
+1. **Collect.** `catalog`: canonical form of the `content` of the highest `catalog_snapshots` version. `templates`: every `active` row and the ids of the `withdrawn` ones, both by id. `bank_senders` and `sender_headers`: the parts in force (server-interfaces.md 4.4, headers), from the newest header list accepted, else the files in the image. `fx_rates`: the file in the image, the newest pack's part and tonight's rates joined (section 15). `lounges`: section 14. The other five: the files in the image (`PACK_DIR`).
 2. **No snapshot yet:** log `pack.no_snapshot`, store nothing, succeed.
 3. **Check** every part: size, schema, the rules of section 2, the catalog's cross-reference rules, and the released formats (section 4). Template patterns are not checked again: the API validated them on insert, and spec-check the seeded ones. Any failure: nothing is stored, exit 1, the run is `failed`, and phones keep the pack they have.
 4. **Unchanged:** the same (name, format, sha256) set under the same key id as the newest pack stores nothing.
@@ -182,7 +183,7 @@ Package `internal/pack` replaces `internal/catalog`. Shapes: [openapi.yaml](../.
 
 ## 7. The bundled pack
 
-`data/pack/` holds the pack the app ships: an **unsigned** `manifest.json` of the same shape, and the ten part files of section 2. Each file exists once in the repo, and every reader uses that one: the app, the scraper, the generator. (`internal/scrubcheck` keeps its embedded copy, because `go:embed` cannot leave the module.)
+`data/pack/` holds the pack the app ships: an **unsigned** `manifest.json` of the same shape, and the eleven part files of section 2. Each file exists once in the repo, and every reader uses that one: the app, the scraper, the generator. (`internal/scrubcheck` keeps its embedded copy, because `go:embed` cannot leave the module.)
 
 - **Why unsigned.** Android's check of the app's own signature protects the bundle. CI can then rebuild it on any commit without a key, a debug build needs no production key, and no test-signed pack can ship.
 - **Packaging.** `core-model` adds `../../data` as a resource directory and includes only `pack/**`, so app and JVM modules read `pack/<file>` from the classpath.
@@ -204,11 +205,11 @@ One generator, `scraper/scraper/pack/`, the same code that assembles on the serv
 - A hand-edited part that production does not serve yet fails the check. That is why the deploy comes first; `pack-refresh` names the parts that differ from the live pack, and refuses a live pack that lacks a part.
 - **What gets committed** is what the public API already serves. The refresh is still read before it is committed, because git keeps it for good: a template's pattern is checked for a name or number the scrubber missed.
 
-No test may assert what `catalog.json`, `fx_rates.json`, `lounges.json` or `templates.json` contain, since a refresh changes them, nor which wallets `wallets.json` lists. Tests use [fixtures/pack/](fixtures/pack/).
+No test may assert what `catalog.json`, `fx_rates.json`, `lounges.json` or `templates.json` contain, since a refresh changes them, nor which wallets `wallets.json` lists. `parse_rules.json` is hand-edited and the parser's tests run over it, so an edit that breaks a reading fails there. Tests use [fixtures/pack/](fixtures/pack/).
 
 ## 8. Phone
 
-One type, `Pack` (a manifest and its parts' bytes, verified when loaded, each part decoded on first use), and one holder, `CurrentPack`. Everything that needs a part asks the holder: the sender directory, header classes, templates, merchant rules, merchant codes, scrub rules, exchange rates, wallets, catalog. Work on one message, or one drawing of a screen, takes the `Pack` once and uses it to the end, so a switch in between mixes nothing.
+One type, `Pack` (a manifest and its parts' bytes, verified when loaded, each part decoded on first use), and one holder, `CurrentPack`. Everything that needs a part asks the holder: the sender directory, header classes, templates, merchant rules, merchant codes, parse rules, scrub rules, exchange rates, wallets, catalog. Work on one message, or one drawing of a screen, takes the `Pack` once and uses it to the end, so a switch in between mixes nothing.
 
 **Storage** (since Room version 5, in the encrypted database): `packs(version, signed, installed_at)`, the active pack and the one before it, and `pack_parts(sha256, content)`, the parts those two name. A part may be 8 MiB: a test on the emulator stores and reads one of that size, because Android's cursor window holds 2 MB. `sync_state` gets `pack_version` (the active version) and `pack_applied` (part name → sha256 whose follow-up work is done). The new version has no `catalog_snapshots` and no migration: a phone with an older build is installed afresh (P66).
 
@@ -251,7 +252,7 @@ The bundled pack is activated by the same step 7, without storing parts. There i
 | Part changed | Work |
 |---|---|
 | `templates` | The re-parse of D54, as today: waiting messages, messages parsed by a template that is withdrawn, and structural parses of messages from senders an active template names. In a charging batch |
-| `templates`, `wallets`, the senders in `catalog` | Every stored message and the whole inbox are read again by the import job (phone-data-model.md 8.1, P93) |
+| `templates`, `parse_rules`, `wallets`, the senders in `catalog` | Every stored message and the whole inbox are read again by the import job (phone-data-model.md 8.1, P93) |
 | `catalog`, `bank_senders`, `wallets` | The sender directory is rebuilt and cards move to the bank now known (phone-data-model.md 8.7). A sender that is new gets its own read of the inbox, in a charging batch (8.1) |
 | `catalog`, `merchant_rules` | One pass over stored events, no message is parsed: the user's correction, else what the rules give for the stored `merchant_key`, else the category it has if the catalog still lists it. The key itself is not recomputed |
 | `fx_rates` | Payments in other currencies that have no rupee value are estimated (phone-data-model.md 8.8). One that has an estimate keeps it |
@@ -451,6 +452,186 @@ A prepaid wallet (a shop's own balance, such as Amazon Pay balance) prints no ma
 - **No phrase in another provider's,** as the same or as whole words inside it: such a phrase could never tell the two apart.
 - At most 200 providers, each with 1 to 32 headers and 1 to 32 phrases. Provider ids, headers and phrases ascending, each once. The list of providers may be empty.
 - **Matching** (`WalletDirectory.match`): the text in lower case, with every run of characters that are no letter, mark or digit read as one space, holds the phrase as whole words. "Orchard-Money" names it, "orchard moneyback" does not. The answer is the one provider of that header that is named; none or several give no answer.
-- **The part is required,** like the other nine: a pack without it, or with a part that breaks a rule, is refused whole.
+- **The part is required,** like the other ten: a pack without it, or with a part that breaks a rule, is refused whole.
 - **Used by** the sender directory and the wallet test: which messages are read is in [phone-data-model.md](phone-data-model.md) 8.5, "Wallets", and what a wallet is on the phone in 8.7. A changed part has the inbox read again, because what it did not name before was dropped (section 8).
 - **The first release with the part:** production must have signed a pack that has it (deploy, then `scraper pack`, which the deploy runs), then `make pack-refresh`. Then read the diff, commit and tag. Until then `checkReleasePack` fails, and `pack-refresh` against a live pack without it answers `missing_part`.
+
+## 17. The part `parse_rules` (P97)
+
+The words by which the phone reads a message that no template matches: the detector, the admission test, the structural extractor, the wallet reader and the marks of two messages about one payment (phone-data-model.md 8.2, 8.5, 8.6). A bank that words its messages in a new way then needs a new pack, not a new app.
+
+```json
+{ "format": 1, "lists": { "money_out": ["spent", "debited", "txn of"], "failed": ["declined", "could not be"] } }
+```
+
+- **The words are data, the engine is code.** An entry is literal text: no pattern, no wildcard, no option. So a list cannot make a slow or a wrong pattern, and no reader needs a check for one. What is done with a list is named in the tables below and lives in `core-parsing` (`Wording` and what it holds).
+- **Hand-edited** (`data/pack/parse_rules.json`), shipped as committed. How to add a wording, and when that is not enough: [data/README.md](../../data/README.md#parse-rules-packparse_rulesjson).
+- **Entries:** `a-z` and `0-9`, with single spaces, hyphens, slashes or apostrophes between; 2 to 40 characters, at least one letter. The text is compared in lower case, and an apostrophe stands for both ways of writing it. 1 to 100 entries a list, none twice. The order in the file means nothing.
+- **Every list is there** and no other: a missing, empty or unknown one refuses the pack, like every broken rule here.
+- **Kinds.** `phrases`: whole words; an entry of nothing but everyday words ("to your card") is refused, because it would match in every message. `grammar`: whole words, everyday ones too. `single`: the same, one word each. `anywhere`: found inside longer words too ("convert" in "converted"), so 4 characters at least, and no everyday words alone. The everyday words are the `not` of `$defs/parse_phrases`, and `ParseRules` has the same ones.
+- **One way only.** No entry is in two of `money_out`, `money_in`, `money_back`, `back_nouns`, nor in two of `wallet_out`, `wallet_in`, `wallet_back`; nor in one of these and in `failed`, `scheduled`, `initiated_words`, `not_made`, `wallet_failed` or `wallet_pending`.
+- **Cores (●).** A list marked so has every word it shipped with in the code too (`WordList.core`), and what applies is both together. These are the lists where a missing word could book money wrongly or admit a message. An edit adds to them; taking one of those words out changes nothing until the app has a newer core. With a word fewer in one of the others, less is read, or a name, a kind of message or a mark of two messages about one payment is missed.
+- **A word that says the opposite of its list is left out** (`ParseRules.isBarred`): one that a pack adds to a list that tells a payment and that holds a core word of another way the money went, of a payment not made or to come, of a code, an offer or another figure ("debited" in `money_in`, "is due" or "will be zapped" in `money_out`, "otp" in `txn_nouns`); a core word of a payment in a list that sets a figure or an ending aside; and a word like "declined" in `naming_words`. The pack is not refused for it, because only the app knows its cores; a test proves that the shipped file has no such word.
+- **What this does not stop:** a new word that means something else than its list says. "Awaited" in `succeeded` books a debit that is awaited, as a wrong template would. So every new word comes with a message it must not read (data/README.md).
+- **One reader a pack.** The phone compiles the lists once, when they are first needed, and a new pack with the same words (by the part's hash) keeps what is compiled. Nothing is compiled for a message.
+- **Used by** nothing on the server yet. A changed part has everything read again (section 8), so a message the old words missed becomes an event.
+
+**What stays in code,** and so needs an app release: the words that one more of would open the reader (`FixedWords`: marks of rupees; card and account words; "from", "to", "for", "on" and the like before a card, an account or a wallet; the words for a bill; the footers where a payment's sentence ends, "if not done by you"; abbreviations whose dot ends no sentence); the shapes of amounts, masked endings, dates, times, references and UPI addresses; currencies and their marks, which the scrubber shares; the order of the rules, and what counts as one sentence; that an unknown sender's message must have an amount, a completed payment and a masked ending, is judged in memory, and is never read from a personal number or a promotional header.
+
+**Amounts with no currency mark (D118; phone-data-model.md 8.8).** A new verb for `money_out`, `money_in` or `money_back` is read with a marked amount only. For "zapped 500" too, add it to the `unmarked_*` lists for the places where the bank prints it: each place is a list of its own, because "received 2" says less than "debited by 2". `txn_nouns` serve both. These lists only say which number is an amount; whether money moved is still for the lists above. No list lets an unmarked figure open an unknown sender.
+
+**Names (`name_ends` to `plain_words`).** Before anything is decided, the deciding words inside a shop's or payer's name are taken out: "Rs 500 spent at CASHBACK STORE" is a payment, not an offer.
+
+**Money and the payment**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `money_out` ● | phrases | Money that left the card or account, and it is done: the message can be a spend |
+| `money_in` ● | phrases | Money that came in, and it is done |
+| `money_back` ● | phrases | Money that came back: a refund, also where `money_out` or `money_in` is in the sentence too |
+| `back_nouns` ● | phrases | A noun for money back ("refund of Rs 500 credited") |
+| `txn_nouns` ● | phrases | A payment told by a noun: "txn of Rs 500", "txn: Rs 500", and what `succeeded` can follow |
+| `card_used` | phrases | "Card XX1234 ⟨used⟩ for Rs 500", "… at" |
+| `withdrawal_nouns` | phrases | "⟨Withdrawal⟩ of Rs 500": money out told by a noun |
+| `succeeded` | phrases | A payment noun with one of these is a payment that was made |
+| `transfer_rails` ● | phrases | The payment went by bank transfer, not by card or UPI |
+| `atm_words` ● | phrases | The payment was cash from a machine: rail ATM, and a card of no stated kind is a debit card |
+
+**Amounts with no currency mark**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `unmarked_moved` | phrases | "A/c XX1234 ⟨debited⟩ by 500": before "by", "with" or "for" and the number |
+| `unmarked_told` | phrases | "You ⟨spent⟩ 500": right before the number, at the start of a sentence or after one of `unmarked_subjects` |
+| `unmarked_subjects` | grammar | Who or what `unmarked_told` may be about: the reader, or money. Not "books received 2" |
+| `unmarked_out` | phrases | "500 ⟨debited⟩ from", "… at": the number begins the sentence and the verb follows it |
+| `unmarked_in` | phrases | "500 ⟨credited⟩ to", "… into": the same |
+| `before_a_balance` | single | May stand before a balance's or limit's label for its unmarked number to be rupees ("your bal", not "daily limit") |
+| `counted_things` ● | phrases | Earlier in the sentence, or before the label: the number counts these and is no money |
+| `codes_and_requests` ● | phrases | Earlier in the sentence: the number is a code, or is asked for |
+
+**Payments that were not made, or not yet**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `failed` ● | phrases | The payment beside it was not made: no event |
+| `future_auxiliaries` ● | grammar | Before "be" or "get" and a verb of `future_verbs`: the payment is to come |
+| `future_verbs` ● | phrases | The verbs that can follow them. Every verb of `money_out`, `money_in` and `money_back` that a pack adds counts as one too |
+| `scheduled` ● | phrases | The payment is to come |
+| `initiated_words` ● | phrases | To come, unless the same sentence also states a completed payment |
+| `mandate_words` ● | phrases | With `mandate_states`: a standing order was set up, nothing was paid |
+| `mandate_states` ● | phrases | See `mandate_words` |
+| `request_words` ● | phrases | With `request_states`: somebody asked for money |
+| `request_states` ● | phrases | See `request_words` |
+| `not_made` ● | phrases | Beside a payment that only a noun tells: it is no completed payment |
+| `not_complete` ● | grammar | Beside a refund for a named payment: it is none yet |
+| `conditions` ● | grammar | Beside money back: a promise ("credited back if …"), not what happened |
+| `asked_for` ● | grammar | After a payment noun: the payment is asked for, not told ("to approve txn of") |
+| `not_a_withdrawal` ● | phrases | Beside `withdrawal_nouns`: a request or a limit |
+
+**One-time codes and offers**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `otp_names` ● | phrases | The message gives a one-time code: never read, never stored |
+| `offer_phrases` ● | anywhere | An advert, anywhere in the text: no event unless a payment is stated beside it |
+| `offer_words` ● | phrases | The same, as whole words |
+| `offer_invites` ● | phrases | At the start of a sentence with `offer_sells` or an amount: an offer |
+| `offer_promises` ● | phrases | An offer wherever it is in the sentence |
+| `offer_sells` ● | phrases | What makes an invitation an offer |
+| `offer_topics` ● | phrases | A second amount in a sentence with one of these is not the payment's |
+| `other_subjects` ● | phrases | The message is about a fee, an EMI or points: left to a template or the phone's model |
+
+**Cards, accounts, balances and bills**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `available_words` ● | phrases | The amount after it is what is left ("Avl Bal", "Avl Lmt") |
+| `balance_words` ● | grammar | The amount after it is a balance |
+| `balance_kinds` ● | phrases | May stand before `balance_words` ("closing balance") |
+| `limit_words` ● | phrases | The amount after it is a credit limit |
+| `outstanding_words` ● | phrases | The amount after it is what the card owes |
+| `statement_words` ● | phrases | With a due amount: a card's statement |
+| `due_cues` ● | phrases | The date after it is the due date |
+| `pays_a_bill` ● | grammar | Money received on a card is the holder's own payment, not a shop's refund |
+| `another_sum` ● | grammar | An amount beside one of these is not the same sum in another currency |
+| `international_words` | phrases | With a payment noun: the payment was made abroad |
+| `service_words` | grammar | Beside `international_words`: about a setting or a fee, not a payment |
+
+**Whose money, and who was paid**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `payee_cues` | single | The name after it is who was paid |
+| `payer_cues` | single | The name after it is who paid |
+| `other_party_words` ● | phrases | The ending after it is the other party's, never the user's card |
+| `own_transfer_nouns` ● | phrases | "Your ⟨transfer⟩ to … was successful": one message more about a payment already told |
+| `holding_words` ● | single | The number after it is a wallet's, loan's or policy's: no card and no account |
+| `holding_account_words` ● | single | The same before the word "account" only ("rewards account") |
+| `holding_mentions` ● | phrases | The balance in the message is not the card's or account's |
+| `fund_words` ● | phrases | Units of a fund came in: the credit is not money |
+| `numbered_things` ● | single | A masked number after it is an order's or a customer's, not an ending |
+| `people_words` ● | single | The same with "id" or "no" between |
+| `party_stops` | grammar | A name ends before it, as a whole word |
+| `party_stop_starts` | grammar | A name ends before a word that begins so ("ref" in "refno") |
+| `not_a_party` | grammar | A phrase with one of these is not a name |
+| `reference_labels` | phrases | The number after it is the payment's reference |
+
+**Names that hold a deciding word**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `name_ends` ● | single | A shop's or payer's name ends here when its words are taken out of the reading (below) |
+| `naming_words` ● | single | Words that decide what a message is, but not inside a name ("CASHBACK STORE") |
+| `outcome_words` ● | single | Words that say what became of a payment: a name with one is not taken out |
+| `plain_words` ● | single | A name of these alone is no name |
+
+**Which kind of message**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `voucher_signs` | anywhere | With "lounge": a lounge voucher |
+| `terms_signs` | anywhere | A change of terms |
+| `statement_signs` | anywhere | With "statement": one was made |
+| `emi_signs` | anywhere | With "EMI": a payment was turned into one |
+| `points_signs` | anywhere | With "points": they were credited |
+| `fee_words` | phrases | With `fee_signs`: a fee |
+| `fee_signs` | anywhere | See `fee_words` |
+| `due_signs` | anywhere | A reminder of a due payment |
+| `balance_signs` | phrases | Before a balance or limit: a message about the balance |
+
+**Wallets**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `wallet_out` ● | phrases | Paid from the wallet |
+| `wallet_in` ● | phrases | Came into the wallet |
+| `wallet_added` ● | phrases | Those of `wallet_in` that the detector's own words lack: read as "credited" there |
+| `wallet_back` ● | phrases | Came back to the wallet |
+| `wallet_payment_nouns` ● | phrases | With `wallet_succeeded`: paid from the wallet |
+| `wallet_succeeded` | phrases | See `wallet_payment_nouns` |
+| `wallet_failed` ● | phrases | Not made: no event |
+| `wallet_pending` ● | phrases | To come: no event |
+| `wallet_conditions` ● | grammar | A condition or a promise: no event |
+| `wallet_not_money` ● | phrases | Right after the amount: no money that moved ("Rs 50 off") |
+| `wallet_savings` ● | phrases | Right after the amount of a payment: what was saved, not what was paid |
+| `wallet_other_products` ● | grammar | Right after the wallet's name: another product of the same company |
+| `wallet_other_balances` ● | grammar | Before a balance: not this wallet's |
+| `wallet_balance_bounds` ● | phrases | Beside a balance: a bound, not what is there |
+| `wallet_order_news` ● | phrases | News of an order whose payment was told before |
+| `wallet_other_means` ● | phrases | Beside a payment: paid with that, or only partly from the wallet |
+| `wallet_gift_words` | phrases | The credit is the provider's gift, not the user's money |
+| `wallet_offer_things` | phrases | An expiry date beside one of these is not the credit's |
+| `wallet_name_ends` | grammar | A shop's name ends before it |
+| `wallet_not_a_party` | grammar | A phrase with one of these is not a shop's name |
+| `wallet_generic_names` | single | A name of these alone is no name ("our store") |
+| `unlisted_wallet_verbs` ● | phrases | Money moved in a wallet no list has: the message is dropped, not queued |
+
+**Two messages about one payment**
+
+| List | Kind | What the engine does with it |
+|---|---|---|
+| `step_received` | phrases | Of a bank's two messages about one card payment: the one that says it was received |
+| `step_taken_in` | phrases | The same ("has been processed"), unless `step_credited` is there too |
+| `step_credited` | phrases | The one that says it was credited to the card |
+| `order_confirmed` | phrases | With "order": a wallet's second message about one payment |

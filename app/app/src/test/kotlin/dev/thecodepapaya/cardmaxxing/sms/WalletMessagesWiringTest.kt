@@ -78,12 +78,12 @@ class WalletMessagesWiringTest {
         ),
     )
 
-    private fun phone(version: Int = DefaultParsePipeline.PIPELINE_VERSION, detector: EventDetector = KeywordEventDetector()) = SmsModule(
+    private fun phone(version: Int = DefaultParsePipeline.PIPELINE_VERSION, detector: EventDetector = KeywordEventDetector(TestPacks.wording)) = SmsModule(
         context = app, data = data, engine = DefaultTemplateEngine(), detector = detector,
-        llm = null, guard = LiteralExtractionGuard(), scrubber = RuleScrubber(),
+        llm = null, guard = LiteralExtractionGuard(TestPacks.wording.lexicon), scrubber = RuleScrubber(),
         consent = UploadConsent { _, _, _, _ -> asked++; consent },
         backend = TemplateBackend { uploads++; error("nothing is sent") },
-        factory = DefaultEventFactory(CatalogMerchants { pack }.normaliser),
+        factory = DefaultEventFactory({ TestPacks.wording }) { CatalogMerchants { pack }.normaliser },
         pack = { pack }, live = ImportLive(intervalMs = 0, now = { 0L }), inbox = inbox, pipelineVersion = version,
     )
 

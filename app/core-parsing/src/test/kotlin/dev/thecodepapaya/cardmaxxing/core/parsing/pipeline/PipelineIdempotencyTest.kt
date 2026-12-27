@@ -1,6 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
-import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -10,8 +9,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -21,8 +22,8 @@ import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
-import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.StoredTemplate
+import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
 import java.time.Clock
 import java.time.Instant
@@ -50,11 +51,11 @@ class PipelineIdempotencyTest {
     private val guard = FakeGuard { GuardVerdict.Rejected("amount") }
 
     private val pipeline = DefaultParsePipeline(
-        scrubRules = { bundledScrubRules },
+        scrubRules = { bundledScrubRules }, wording = { bundledWording },
         senderFilter = DirectorySenderFilter(listed = mapOf("SMPLBK" to "sample-bank")),
         templateEngine = engine,
         templateRepository = templates,
-        detector = KeywordEventDetector(),
+        detector = KeywordEventDetector(bundledWording),
         llm = llm,
         guard = guard,
         scrubber = { text -> RuleScrubber().scrub(text) },

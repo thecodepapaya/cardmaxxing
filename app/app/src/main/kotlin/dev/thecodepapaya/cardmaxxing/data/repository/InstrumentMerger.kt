@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedEnding
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.data.AppDatabase
 import dev.thecodepapaya.cardmaxxing.data.EventEntity
 import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
@@ -51,7 +52,7 @@ sealed interface RekeyResult {
  * The balance anchors and billing cycle estimates it moves are caches; after a [RekeyResult.Merged] the caller should
  * recompute them from the events as after any parse.
  */
-class InstrumentMerger(private val db: AppDatabase) {
+class InstrumentMerger(private val db: AppDatabase, private val wording: () -> Wording) {
     private val instruments = db.instrumentDao()
     private val events = db.eventDao()
     private val manual = db.manualEntryDao()
@@ -129,7 +130,7 @@ class InstrumentMerger(private val db: AppDatabase) {
         val short = known.filter { a -> known.any { MaskedEndings.shareAnEnding(a.last4, it.last4) } }.flatMap { account ->
             events.forInstrument(account.id.value).filter { it.source == EventSourceColumn.SMS }.groupBy { it.rawSmsId }.mapNotNull { (raw, of) ->
                 val sms = raw?.let { rawSms.get(it) }?.toModel() ?: return@mapNotNull null
-                PrintedEnding.of(sms.body, account.last4)?.takeIf { it != account.last4 }?.let { Printed(account, it, sms, of) }
+                PrintedEnding.of(sms.body, account.last4, wording().lexicon)?.takeIf { it != account.last4 }?.let { Printed(account, it, sms, of) }
             }
         }
         var moved = false

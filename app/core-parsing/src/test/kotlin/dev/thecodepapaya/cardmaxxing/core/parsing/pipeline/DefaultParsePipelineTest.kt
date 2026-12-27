@@ -1,8 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
-import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
-import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
-import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -14,10 +11,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
@@ -74,11 +75,11 @@ class DefaultParsePipelineTest {
     private val senders = DirectorySenderFilter(listed = mapOf("SMPLBK" to "sample-bank"))
 
     private fun pipeline(withLlm: Boolean = true, filter: SenderFilter = senders, at: Instant = now) = DefaultParsePipeline(
-        scrubRules = { scrubRules() },
+        scrubRules = { scrubRules() }, wording = { bundledWording },
         senderFilter = filter,
         templateEngine = engine,
         templateRepository = templates,
-        detector = KeywordEventDetector(),
+        detector = KeywordEventDetector(bundledWording),
         llm = if (withLlm) llm else null,
         guard = guard,
         scrubber = { text -> scrubber.scrub(text) },

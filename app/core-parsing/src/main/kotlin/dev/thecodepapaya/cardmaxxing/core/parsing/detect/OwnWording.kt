@@ -1,5 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.WordList
+
 /**
  * The message's own words, apart from the names in it (phone-data-model.md 8.5, "Names"). A shop may be called "Chai
  * Points", "Fee Bazaar" or "Declined Cafe"; there the word says nothing about the payment. [of] finds the phrase that names
@@ -18,17 +21,17 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.detect
  * In text that is all capitals or all small letters the writing shows nothing, and only the word right after "at" or "to"
  * can be told to be a name's. No name of a shop or bank is known here. Pure.
  */
-object OwnWording {
+class OwnWording(rules: ParseRules, private val lexicon: Lexicon) {
 
     /** [canonical] after [Lexicon.fold], same length, with each deciding word of a party's name replaced by `z`s. */
     fun of(canonical: String): String {
         val t = Lexicon.fold(canonical)
         if (!DECIDES.containsMatchIn(t)) return t
-        val money = UnmarkedRupees.figures(t)
+        val money = lexicon.unmarked.figures(t)
         if (money.isEmpty()) return t
-        val tails = Lexicon.maskedTails(t)
+        val tails = lexicon.maskedTails(t)
         var out: CharArray? = null
-        for (sentence in Lexicon.sentences(t)) {
+        for (sentence in lexicon.sentences(t)) {
             if (money.none { it.range.first in sentence }) continue
             for (cue in CUE.findAll(t, sentence.first).takeWhile { it.range.last < sentence.last }) {
                 val words = phrase(canonical, t, cue.range.last + 1, sentence.last) { r ->
@@ -48,7 +51,7 @@ object OwnWording {
     /** [written]: names are told from other words by how they are written. */
     private class Cue(val kind: Kind, val written: Boolean)
 
-    private class Word(val range: IntRange, val text: String, val capital: Boolean) {
+    private inner class Word(val range: IntRange, val text: String, val capital: Boolean) {
         val naming get() = NAMING.matches(text)
         val outcome get() = OUTCOME.matches(text)
 
@@ -106,30 +109,20 @@ object OwnWording {
     private val TOKEN = Regex("""[^ ,;:()/]+""")
     private val INSTRUMENT = setOf("card", "cards", "cc", "a/c", "ac", "acct", "account", "accounts", "atm", "vpa")
     private val ENDS_NAME = Regex(
-        """on|ref|refno|upi|avl|avbl|avail|available|bal|not|via|using|through|thru|vide|rrn|utr|txn|has|have|is|was|will|from|by|to|at|for|""" +
-            """towards|if|with|in|you|we|call|sms|neft|imps|rtgs|.*[0-9]{2}.*""",
+        """${rules.any(WordList.NAME_ENDS)}|.*[0-9]{2}.*""",
     )
     private val QUANTITY = Regex("""no|nil|zero|low|just|only|flat|.*[0-9%].*""")
 
     /** Words the rules decide by that shops also put in their names. */
-    private val NAMING = Regex(
-        """points?|miles|fees?|charges?|penalty|surcharge|markup|emis?|instal?lments?|vouchers?|terms|interest|gst|cashback|""" +
-            """rewards?|offers?|save|earn|win|off|convert|apply|now|hurry|statement|stmt|dues?|refunds?|reversal|limit|lmt|""" +
-            """balance|outstanding|minimum|min|total|eligible|instant|instantly|get|avail|loan|deal|deals""",
-    )
+    private val NAMING = Regex(rules.any(WordList.NAMING_WORDS))
 
     /** Words that say how a payment went. */
-    private val OUTCOME = Regex(
-        """declined|failed|unsuccessful|cancelled|canceled|rejected|insufficient|blocked|scheduled|mandate|request|initiated|""" +
-            """registered|approved|created|spent|debited|paid|sent|withdrawn|purchase|credited|received|deposited|refunded|""" +
-            """reversed|charged|used|successful|completed""",
-    )
+    private val OUTCOME = Regex(rules.any(WordList.OUTCOME_WORDS))
     private val DECIDES = Regex("""\b(?:${NAMING.pattern}|${OUTCOME.pattern})\b""")
 
     /** Words that go with a fee, an instalment or a transfer, so they do not make a phrase a name. */
     private val PLAIN = Regex(
-        """annual|late|joining|renewal|processing|monthly|quarterly|yearly|payment|payments|service|finance|cash|bank|credit|""" +
-            """debit|home|personal|car|conversion|transaction|bill|transfer|the|and|of|or|your|jan[a-z]*|feb[a-z]*|march|""" +
-            """apr(?:il)?|may|june?|july?|aug(?:ust)?|sep[a-z]*|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|due|to|as|a|an""",
+        """${rules.any(WordList.PLAIN_WORDS)}|jan[a-z]*|feb[a-z]*|march|""" +
+            """apr(?:il)?|may|june?|july?|aug(?:ust)?|sep[a-z]*|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?""",
     )
 }

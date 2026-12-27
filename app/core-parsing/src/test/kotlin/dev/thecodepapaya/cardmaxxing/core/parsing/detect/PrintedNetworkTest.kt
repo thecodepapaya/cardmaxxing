@@ -1,13 +1,14 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 /** Messages are invented. */
 class PrintedNetworkTest {
-    private fun of(body: String) = PrintedNetwork.of(body, "4321")
+    private fun of(body: String) = PrintedNetwork.of(body, "4321", bundledWording.lexicon)
 
     @Test
     fun `a network that runs into the card's digits is stated`() {

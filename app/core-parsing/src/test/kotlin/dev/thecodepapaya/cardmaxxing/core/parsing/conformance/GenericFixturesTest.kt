@@ -1,6 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.conformance
 
-import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
@@ -22,9 +21,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.SenderKeys
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
@@ -140,8 +141,8 @@ class GenericFixturesTest {
     // ------------------------------------------------------------------------------------------ the phone's parts
 
     private val engine = DefaultTemplateEngine()
-    private val gate = StructuralAdmissionGate()
-    private val detector = KeywordEventDetector()
+    private val gate = StructuralAdmissionGate(bundledWording)
+    private val detector = KeywordEventDetector(bundledWording)
     private val now: Instant = Instant.parse("2027-03-01T00:00:00Z")
 
     /**
@@ -251,23 +252,23 @@ class GenericFixturesTest {
         val detectorSeen = CountingDetector(detector)
         val templates = FakeTemplateRepository(if (standing == "template" && key != null) listOf(namingTemplate(key)) else emptyList())
         val pipeline = DefaultParsePipeline(
-            scrubRules = { bundledScrubRules },
+            scrubRules = { bundledScrubRules }, wording = { bundledWording },
             senderFilter = directory(standing, key),
             templateEngine = engine,
             templateRepository = templates,
             detector = detectorSeen,
             llm = null,
-            guard = LiteralExtractionGuard(),
+            guard = LiteralExtractionGuard(bundledWording.lexicon),
             scrubber = RuleScrubber(),
             consent = consent,
             backend = backend,
             instrumentResolver = resolver,
-            eventFactory = DefaultEventFactory(NO_CATEGORIES),
+            eventFactory = DefaultEventFactory({ bundledWording }) { NO_CATEGORIES },
             store = store,
             clock = Clock.fixed(now, ZoneOffset.UTC),
             admissionGate = gateSeen,
             learnedSenders = learned,
-            structural = RuleStructuralExtractor(),
+            structural = RuleStructuralExtractor(bundledWording),
         )
 
         fun receive(header: String, body: String, at: Instant, mode: ParseMode = ParseMode.ON_ARRIVAL): ParseOutcome =
@@ -448,7 +449,7 @@ class GenericFixturesTest {
             val text = engine.canonicalText(c.body)
             val printed = numbers(text)
             val paise = printed.mapNotNull { FieldConversion.amount(it) }.toSet()
-            val abroad = Lexicon.foreignMoney(Lexicon.fold(text)).map { it.currency to it.hundredths }
+            val abroad = bundledWording.lexicon.foreignMoney(Lexicon.fold(text)).map { it.currency to it.hundredths }
             phone.resolver.asked.flatMap { (_, x) ->
                 checked++
                 val f = x.fields

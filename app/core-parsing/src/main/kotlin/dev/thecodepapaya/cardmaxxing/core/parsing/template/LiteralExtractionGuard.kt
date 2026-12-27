@@ -28,7 +28,7 @@ import java.time.Instant
  * - the result must still satisfy the event type's required fields and sets (section 3) and the rail rule
  *   (section 4 rule 1); otherwise it is rejected, naming the first missing field.
  */
-class LiteralExtractionGuard : ExtractionGuard {
+class LiteralExtractionGuard(private val lexicon: Lexicon) : ExtractionGuard {
 
     override fun check(canonicalText: String, receivedAt: Instant, extraction: LlmExtraction): GuardVerdict {
         val rules = FieldTypes.rulesFor(extraction.eventType)
@@ -80,9 +80,9 @@ class LiteralExtractionGuard : ExtractionGuard {
     }
 
     /** Whether a number may be money: it has a mark somewhere ("Rupees 500" is one too), or stands unmarked where only rupees can. */
-    private class Unmarked(text: String) {
+    private inner class Unmarked(text: String) {
         private val numbers = Lexicon.fold(text).let { t ->
-            (UnmarkedRupees.figures(t).map { it.number } + RUPEES.findAll(t).map { m -> m.groups.drop(1).firstNotNullOf { it }.range }).mapTo(HashSet()) { text.substring(it) }
+            (lexicon.unmarked.figures(t).map { it.number } + RUPEES.findAll(t).map { m -> m.groups.drop(1).firstNotNullOf { it }.range }).mapTo(HashSet()) { text.substring(it) }
         }
         fun allows(raw: String) = raw in numbers
     }
@@ -101,7 +101,7 @@ class LiteralExtractionGuard : ExtractionGuard {
         val amount = extraction.fields.firstOrNull { it.name == "amount" } ?: return Money.Rupees
         val claimed = extraction.fields.firstOrNull { it.name == "currency" }
         val t = Lexicon.fold(text)
-        val all = Lexicon.figures(t)
+        val all = lexicon.figures(t)
         val figures = all.filter { text.substring(it.number) == amount.raw }
         if (claimed == null || claimed.value == "INR") {
             // Every mark at the amount is a rupee one; with no mark there, the message has no other currency's figure at all.

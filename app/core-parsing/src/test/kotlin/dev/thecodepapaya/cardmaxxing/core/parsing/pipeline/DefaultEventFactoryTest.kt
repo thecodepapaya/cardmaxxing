@@ -22,6 +22,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.MerchantNormaliser
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
@@ -38,7 +39,7 @@ class DefaultEventFactoryTest {
         override fun key(merchant: String?): String? = merchant?.lowercase()?.trim()
         override fun category(merchantKey: String?, vpa: String?): String? = if (merchantKey == "blue kettle cafe") "dining" else null
     }
-    private val factory = DefaultEventFactory(merchants)
+    private val factory = DefaultEventFactory({ bundledWording }) { merchants }
     private val received = Instant.parse("2026-12-15T06:30:00Z")
     private val version = ParserVersion(1, 42)
     private val card = Instrument(

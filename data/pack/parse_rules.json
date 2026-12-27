@@ -1,0 +1,227 @@
+{
+  "format": 1,
+  "lists": {
+    "money_out": ["spent", "debited", "paid", "sent", "withdrawn", "purchase", "txn of", "transaction of", "charged"],
+    "money_in": ["credited", "received", "deposited"],
+    "money_back": ["refunded", "reversed", "credited back"],
+    "back_nouns": ["refund", "reversal"],
+    "txn_nouns": ["txn", "transaction"],
+    "card_used": ["used", "swiped"],
+    "withdrawal_nouns": ["withdrawal", "wdl"],
+    "succeeded": ["successful", "completed", "done", "processed"],
+    "transfer_rails": ["neft", "imps", "rtgs"],
+    "atm_words": ["atm", "cash withdrawal"],
+
+    "unmarked_moved": ["debited", "credited", "deducted"],
+    "unmarked_told": ["spent", "paid", "withdrawn", "sent", "received", "deposited", "refunded", "added", "loaded"],
+    "unmarked_subjects": ["you", "you have", "you've", "cash", "money", "payment", "amount", "amt", "refund"],
+    "unmarked_out": ["debited", "deducted", "withdrawn", "spent", "paid", "sent"],
+    "unmarked_in": ["credited", "received", "deposited", "refunded", "added", "loaded"],
+    "before_a_balance": ["your", "the", "and", "a/c", "ac", "acct", "account", "bank", "card", "wallet", "updated", "new", "net", "remaining", "final", "ur", "savings"],
+    "counted_things": ["point", "points", "miles", "coin", "coins", "unit", "units", "share", "shares", "securities", "nav", "gb", "mb", "data", "sms", "minutes", "voucher", "vouchers", "coupon", "coupons", "bond", "bonds"],
+    "codes_and_requests": ["otp", "code", "pin", "password", "passcode", "cvv", "request", "requests"],
+    "failed": [
+      "declined", "failed", "unsuccessful", "not successful", "not processed", "could not be", "couldn't be", "couldnt be",
+      "unable to", "was blocked", "is blocked", "cancelled", "canceled", "rejected", "not completed", "insufficient"
+    ],
+    "future_auxiliaries": ["will", "to", "shall", "can", "may", "could", "would", "might", "should"],
+    "future_verbs": ["debited", "credited", "charged", "deducted", "processed", "refunded", "reversed"],
+    "scheduled": ["is scheduled", "scheduled for"],
+    "initiated_words": ["initiated"],
+    "mandate_words": ["mandate"],
+    "mandate_states": ["created", "registered", "set up", "setup", "approved"],
+    "request_words": ["request"],
+    "request_states": ["received", "raised"],
+    "not_made": [
+      "due", "reminder", "upcoming", "pending", "scheduled", "awaiting", "under process", "in process", "being processed",
+      "initiated", "on hold", "blocked", "approval", "under review", "disputed", "attempted", "did you", "denied", "timed out",
+      "could not", "not permitted", "not allowed", "not approved", "not authorised", "not authorized", "returned", "bounced",
+      "dishonoured", "dishonored", "unpaid"
+    ],
+    "not_complete": ["to be", "can be", "not", "if", "yet", "must", "should", "please", "convert", "converted", "eligible"],
+    "conditions": ["if", "in case", "once", "when", "unless"],
+    "asked_for": [
+      "approve", "authorise", "authorize", "confirm", "complete", "attempt", "allow", "decline", "for", "to", "if", "per",
+      "every", "any", "each", "max", "maximum", "min", "minimum", "suspicious"
+    ],
+    "not_a_withdrawal": [
+      "request", "requests", "requested", "pending", "under process", "in process", "limit", "up to", "upto", "free", "charge",
+      "charges", "fee", "fees"
+    ],
+
+    "otp_names": [
+      "otp", "one-time password", "one time password", "verification code", "security code", "passcode", "auth code",
+      "authentication code"
+    ],
+    "offer_phrases": [
+      "pre-approved", "preapproved", "apply now", "click here", "limited period", "offer valid", "exclusive offer", "get up to",
+      "loan of up to", "upgrade now", "avail now", "shop now", "book now", "instant loan"
+    ],
+    "offer_words": ["hurry", "win", "use code"],
+    "offer_invites": [
+      "get", "win", "earn", "avail", "enjoy", "grab", "unlock", "upgrade", "redeem", "activate", "save", "refer", "apply",
+      "borrow", "convert", "looking for", "need", "want", "claim your", "claim now", "claim rs", "claim inr", "claim a",
+      "claim an", "claim up", "you can", "you could", "you may"
+    ],
+    "offer_promises": [
+      "get you", "gets you", "pre-approved", "preapproved", "pre-qualified", "prequalified", "you are eligible",
+      "you're eligible", "you are entitled", "you're entitled", "on spend", "on spends", "on spending", "get up to", "get upto"
+    ],
+    "offer_sells": [
+      "instantly", "instant", "up to", "upto", "eligible", "offer", "offers", "within minutes", "in minutes", "on approval",
+      "when you", "once you", "after you", "on your next"
+    ],
+    "offer_topics": [
+      "emi", "emis", "convert", "point", "points", "cash back", "cashback", "reward", "rewards", "offer", "offers", "voucher",
+      "vouchers", "save", "earn", "win", "off"
+    ],
+    "other_subjects": [
+      "fee", "fees", "charge", "charges", "penalty", "surcharge", "markup", "emi", "emis", "instalment", "instalments",
+      "installment", "installments", "reward point", "points", "miles", "voucher", "vouchers", "terms", "interest", "gst"
+    ],
+
+    "available_words": ["avlbl", "avl", "avbl", "available", "avail"],
+    "balance_words": ["bal", "balance"],
+    "balance_kinds": ["closing", "current", "ledger", "clear", "total"],
+    "limit_words": ["limit", "lmt"],
+    "outstanding_words": ["outstanding"],
+    "statement_words": ["statement", "stmt", "e-statement", "estatement", "e-stmt", "estmt"],
+    "due_cues": [
+      "due on", "due by", "due before", "payable on", "payable by", "payable before", "pay by", "pay before", "due date",
+      "last date"
+    ],
+    "pays_a_bill": [
+      "payment", "paid", "bill", "dues", "towards", "transfer", "transferred", "deposit", "cash", "cheque", "upi", "neft", "imps",
+      "rtgs", "bbps", "nach", "ecs", "autopay", "auto-pay", "autodebit", "auto-debit", "net banking", "netbanking",
+      "mobile banking", "atm", "branch", "a/c", "acc", "acct", "account", "saving", "savings", "self"
+    ],
+    "another_sum": [
+      "fee", "fees", "charge", "charges", "markup", "gst", "tax", "bal", "balance", "limit", "lmt", "cash back", "cashback",
+      "refund", "refunded", "discount", "due", "outstanding", "rate", "emi", "avl", "avbl", "avail", "available", "left",
+      "remaining", "spend", "can", "offer"
+    ],
+    "international_words": ["international", "intl", "int'l", "overseas", "foreign currency"],
+    "service_words": [
+      "enable", "enabled", "disable", "disabled", "block", "manage", "activate", "deactivate", "turn", "switch", "set", "limit",
+      "charge", "charges", "fee", "fees", "if", "to", "for"
+    ],
+
+    "payee_cues": ["at", "to", "towards", "for"],
+    "payer_cues": ["from", "by"],
+    "other_party_words": ["beneficiary", "payee", "recipient", "receiver", "remitter", "sender", "payer"],
+    "own_transfer_nouns": ["transfer", "transaction", "txn", "remittance", "neft", "imps", "rtgs"],
+    "holding_words": [
+      "wallet", "fastag", "loan", "policy", "folio", "demat", "trading", "epf", "pf", "ppf", "nps", "uan", "loyalty",
+      "membership", "broadband", "postpaid", "prepaid", "gift", "metro", "sim", "health", "forex", "meal", "merchant", "paylater"
+    ],
+    "holding_account_words": ["reward", "rewards", "points"],
+    "holding_mentions": [
+      "wallet", "fastag", "folio", "policy", "premium", "epf", "pf", "ppf", "nps", "uan", "sip", "nav", "units", "recharge",
+      "demat", "gift card", "prepaid", "pay later", "paylater"
+    ],
+    "fund_words": ["folio", "nav", "units", "uan"],
+    "numbered_things": ["sip", "reward", "rewards", "subscription", "order", "booking", "ticket", "invoice", "mobile", "connection"],
+    "people_words": ["member", "customer", "consumer", "subscriber", "user"],
+    "party_stops": ["on", "via", "using", "through", "thru", "vide", "has", "is", "was", "converted", "equivalent", "billed"],
+    "party_stop_starts": ["ref", "upi", "avl", "bal", "not you", "rrn", "utr", "txn", "reversed", "refunded", "approx"],
+    "not_a_party": [
+      "you", "your", "txn", "transaction", "payment", "bill", "upi", "neft", "imps", "rtgs", "atm", "cash", "cheque", "transfer",
+      "at", "to", "towards", "for", "from", "by", "in", "on", "with"
+    ],
+    "reference_labels": ["reference", "ref", "rrn", "utr", "txn id", "transaction id"],
+
+    "name_ends": [
+      "on", "ref", "refno", "upi", "avl", "avbl", "avail", "available", "bal", "not", "via", "using", "through", "thru", "vide",
+      "rrn", "utr", "txn", "has", "have", "is", "was", "will", "from", "by", "to", "at", "for", "towards", "if", "with", "in",
+      "you", "we", "call", "sms", "neft", "imps", "rtgs"
+    ],
+    "naming_words": [
+      "point", "points", "miles", "fee", "fees", "charge", "charges", "penalty", "surcharge", "markup", "emi", "emis",
+      "instalment", "instalments", "installment", "installments", "voucher", "vouchers", "terms", "interest", "gst", "cashback",
+      "reward", "rewards", "offer", "offers", "save", "earn", "win", "off", "convert", "apply", "now", "hurry", "statement",
+      "stmt", "due", "dues", "refund", "refunds", "reversal", "limit", "lmt", "balance", "outstanding", "minimum", "min", "total",
+      "eligible", "instant", "instantly", "get", "avail", "loan", "deal", "deals"
+    ],
+    "outcome_words": [
+      "declined", "failed", "unsuccessful", "cancelled", "canceled", "rejected", "insufficient", "blocked", "scheduled",
+      "mandate", "request", "initiated", "registered", "approved", "created", "spent", "debited", "paid", "sent", "withdrawn",
+      "purchase", "credited", "received", "deposited", "refunded", "reversed", "charged", "used", "successful", "completed"
+    ],
+    "plain_words": [
+      "annual", "late", "joining", "renewal", "processing", "monthly", "quarterly", "yearly", "payment", "payments", "service",
+      "finance", "cash", "bank", "credit", "debit", "home", "personal", "car", "conversion", "transaction", "bill", "transfer",
+      "the", "and", "of", "or", "your", "due", "to", "as", "an"
+    ],
+
+    "voucher_signs": ["voucher", "access code"],
+    "terms_signs": [
+      "with effect from", "effective from", "will be capped", "will be revised", "will be changed", "will be discontinued",
+      "will be updated", "will be levied", "terms and conditions are", "terms and conditions have been",
+      "terms and conditions will be"
+    ],
+    "statement_signs": ["generated", "is ready", "ready", "available", "has been sent", "e-mailed", "emailed", "dispatched"],
+    "emi_signs": ["convert", "booked", "conversion"],
+    "points_signs": ["credited", "earned", "added", "awarded"],
+    "fee_words": ["fee", "fees", "charge", "charges", "penalty", "interest", "gst", "surcharge"],
+    "fee_signs": ["charged", "levied", "debited", "applied", "billed", "imposed"],
+    "due_signs": ["is due", "payment due", "overdue"],
+    "balance_signs": ["avl", "avbl", "available", "closing", "current", "ledger"],
+
+    "wallet_out": ["paid", "debited", "spent", "deducted"],
+    "wallet_in": ["added", "credited", "loaded", "received", "deposited"],
+    "wallet_added": ["added", "loaded"],
+    "wallet_back": ["refunded", "reversed", "credited back", "added back"],
+    "wallet_payment_nouns": ["payment", "transaction", "txn", "purchase"],
+    "wallet_succeeded": [
+      "successful", "completed", "successfully made", "successfully completed", "successfully done", "successfully processed"
+    ],
+    "wallet_failed": [
+      "declined", "failed", "unsuccessful", "not successful", "cancelled", "canceled", "rejected", "insufficient", "unable",
+      "could not", "not completed", "not processed", "blocked"
+    ],
+    "wallet_pending": [
+      "pending", "processing", "under process", "in process", "scheduled", "initiated", "requested", "attempt", "attempted",
+      "attempting", "awaiting", "on hold", "shortly", "soon", "tomorrow"
+    ],
+    "wallet_conditions": ["if", "when", "once", "unless", "whenever", "every", "each", "waiting for you"],
+    "wallet_not_money": ["off", "limit", "loan", "coupon", "coupons", "discount"],
+    "wallet_savings": ["back", "cash back", "cashback", "reward", "rewards", "bonus", "saving", "savings"],
+    "wallet_other_products": [
+      "later", "debit", "gift", "e-gift", "egift", "upi", "lite", "reward", "rewards", "point", "points", "coin", "coins", "card",
+      "cards", "voucher", "vouchers", "coupon", "coupons", "offer", "offers", "loan", "emi"
+    ],
+    "wallet_other_balances": [
+      "previous", "opening", "old", "last", "minimum", "min", "point", "points", "reward", "rewards", "cash back", "cashback",
+      "coin", "coins", "card", "cards", "a/c", "account", "bank", "loan", "credit", "savings"
+    ],
+    "wallet_balance_bounds": ["low", "below", "less than", "minimum", "at least", "or more", "above", "maintain", "keep", "add"],
+    "wallet_order_news": ["delivered", "dispatched", "shipped", "out for delivery", "on the way", "on its way", "packed"],
+    "wallet_other_means": ["upi", "net banking", "netbanking", "cash", "cod"],
+    "wallet_gift_words": [
+      "cash back", "cashback", "promo", "promotional", "reward", "rewards", "bonus", "complimentary", "goodwill", "referral",
+      "compensation"
+    ],
+    "wallet_offer_things": ["offer", "offers", "code", "codes", "coupon", "coupons", "voucher", "vouchers", "deal", "deals", "sale"],
+    "wallet_name_ends": [
+      "on", "ref", "refno", "upi", "avl", "avbl", "bal", "via", "using", "with", "through", "thru", "from", "by", "to", "at",
+      "in", "for", "is", "was", "has", "have", "not", "if", "successful", "successfully", "completed", "rrn", "utr", "txn",
+      "order", "and get", "reversed", "debited", "credited", "added", "refunded", "paid", "will"
+    ],
+    "wallet_not_a_party": [
+      "you", "your", "txn", "transaction", "order", "payment", "bill", "upi", "wallet", "account", "a/c", "card", "us", "source"
+    ],
+    "wallet_generic_names": [
+      "an", "the", "our", "merchant", "merchants", "store", "stores", "shop", "shops", "partner", "partners", "outlet", "outlets",
+      "seller", "sellers", "online", "time", "checkout", "app", "website", "above", "this", "that"
+    ],
+    "unlisted_wallet_verbs": [
+      "paid", "debited", "spent", "deducted", "withdrawn", "sent", "transferred", "deposited", "credited", "received", "refunded",
+      "reversed", "added", "loaded"
+    ],
+
+    "step_received": ["received"],
+    "step_taken_in": ["processed"],
+    "step_credited": ["credited"],
+    "order_confirmed": ["confirmed", "placed", "accepted"]
+  }
+}

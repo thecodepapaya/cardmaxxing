@@ -57,6 +57,7 @@ var packPartList = []packPart{
 	{"lounges", "lounges.json", "format", 1 << 20, true},
 	{"mcc", "mcc.json", "format", 128 << 10, false},
 	{"merchant_rules", "merchant_rules.json", "format", 256 << 10, false},
+	{"parse_rules", "parse_rules.json", "format", 64 << 10, false},
 	{"scrub_rules", "scrub_rules.json", "format_version", 64 << 10, false},
 	{"sender_headers", "sender_headers.bin", "", 1 << 20, false},
 	{"templates", "templates.json", "format", 1 << 20, true},
@@ -132,7 +133,7 @@ func loadPackSchemas(root string) (*packSchemas, error) {
 			"scrub_rules": compile(ids[scrubSchemaPath]),
 		},
 	}
-	for _, name := range []string{"bank_senders", "fx_rates", "mcc", "merchant_rules", "templates", "wallets"} {
+	for _, name := range []string{"bank_senders", "fx_rates", "mcc", "merchant_rules", "parse_rules", "templates", "wallets"} {
 		out.part[name] = compile(m + "#/$defs/" + name)
 	}
 	return out, firstErr
@@ -492,6 +493,13 @@ func checkPackRules(rep *Report, dir string, raws map[string][]byte) {
 		}
 	}
 
+	var words parseRules
+	if json.Unmarshal(raws["parse_rules"], &words) == nil {
+		for _, problem := range parseRuleProblems(words) {
+			rep.Fail("pack", dir+"/parse_rules.json", "%s", problem)
+		}
+	}
+
 	var wallets walletList
 	if json.Unmarshal(raws["wallets"], &wallets) == nil {
 		for _, problem := range walletProblems(wallets) {
@@ -614,6 +622,30 @@ func fxProblems(t fxTable) []string {
 			out = append(out, fmt.Sprintf("%s has %d rates for %d currencies", d.Date, len(d.Rates), len(t.Currencies)))
 		}
 		last = d.Date
+	}
+	return out
+}
+
+// parseRules is the part parse_rules (data-pack.md section 17).
+type parseRules struct {
+	Lists map[string][]string `json:"lists"`
+}
+
+// parseRuleProblems: words that say which way the money went say it one way only, and never
+// that a payment was not made. The schema has the rest.
+func parseRuleProblems(t parseRules) []string {
+	notMade := []string{"failed", "scheduled", "initiated_words", "not_made", "wallet_failed", "wallet_pending"}
+	var out []string
+	for _, group := range [][]string{{"money_out", "money_in", "money_back", "back_nouns"}, {"wallet_out", "wallet_in", "wallet_back"}} {
+		for i, a := range group {
+			for _, b := range slices.Concat(group[i+1:], notMade) {
+				for _, w := range t.Lists[a] {
+					if slices.Contains(t.Lists[b], w) {
+						out = append(out, fmt.Sprintf("%q is in %s and in %s", w, a, b))
+					}
+				}
+			}
+		}
 	}
 	return out
 }

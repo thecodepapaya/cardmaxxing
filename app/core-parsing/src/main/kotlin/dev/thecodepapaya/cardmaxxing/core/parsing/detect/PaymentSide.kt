@@ -3,6 +3,9 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Direction
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWord
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWordKind
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.FixedWords
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.WordList
 
 /**
  * Which side of a payment a message is told from (phone-data-model.md 8.5). A bank tells it from the card's or
@@ -14,7 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWordK
  * One implementation for the admission gate and the structural extractor. It knows wordings, never a sender or a
  * company. Text is after [Lexicon.fold]. Pure.
  */
-object PaymentSide {
+class PaymentSide(rules: ParseRules, private val lexicon: Lexicon) {
 
     /**
      * How a sentence refers to a card or account: money comes out of it (SOURCE), goes to it (DESTINATION), is paid for its
@@ -23,31 +26,25 @@ object PaymentSide {
     private enum class Role { SOURCE, DESTINATION, BENEFIT, PLACE, SUBJECT }
 
     private val WORD = Regex("""[a-z0-9&'’/*•.\-]+""")
-    private val SOURCE_CUES = setOf("from", "via", "using", "by", "through", "thru", "with")
-    private val DESTINATION_CUES = setOf("to", "into")
-    private val BENEFIT_CUES = setOf("towards", "toward", "for", "against")
-    private val PLACE_CUES = setOf("in", "on", "at")
-
-    /** A cue further before the word than this is about something else ("from your Tidewater Small Finance Bank Ltd Credit Card"). */
-    private const val CUE_REACH = 9
+    private val SOURCE_CUES = FixedWords.SOURCE_CUES
+    private val DESTINATION_CUES = FixedWords.DESTINATION_CUES
+    private val BENEFIT_CUES = FixedWords.BENEFIT_CUES
+    private val PLACE_CUES = FixedWords.PLACE_CUES
 
     /** What stands right before "a/c", "account" or "card" when it is no bank's card or account: "wallet a/c", "gift card". */
-    private val HOLDING_KIND = Regex(
-        """wallet|fastag|loan|policy|folio|demat|trading|epf|pf|ppf|nps|uan|loyalty|membership|broadband|postpaid|prepaid|""" +
-            """gift|metro|sim|health|forex|meal|merchant|pay ?later""",
-    )
+    private val HOLDING_KIND = rules[WordList.HOLDING_WORDS]
 
     /** "Rewards a/c" is a shop's; "Rewards Card" is how many banks name a credit card. */
-    private val HOLDING_ACCOUNT_KIND = Regex("""rewards?|points""")
+    private val HOLDING_ACCOUNT_KIND = rules[WordList.HOLDING_ACCOUNT_WORDS]
 
     /** Things whose own number may be masked: "order XX4321", "policy no. XX1234". */
-    private val NUMBERED = Regex("""${HOLDING_KIND.pattern}|sip|rewards?|subscription|order|booking|ticket|invoice|mobile|connection""")
+    private val NUMBERED = HOLDING_KIND + rules[WordList.NUMBERED_THINGS]
 
     /**
      * People have a number only when the message says so ("consumer no. XX1234"). Alone these words are how nearly every
      * bank's alert begins ("Dear Customer, A/c XX1234 debited"), and say nothing.
      */
-    private val PEOPLE = Regex("""member|customer|consumer|subscriber|user""")
+    private val PEOPLE = rules[WordList.PEOPLE_WORDS]
     private val ID_WORDS = setOf("no", "no.", "nos", "number", "id")
 
     /** Between a holding's name and its number: "policy no. XX1234", "loan account number ending 1234". */
@@ -55,15 +52,15 @@ object PaymentSide {
 
     /** In the sentence of a credit, these say the money went to a holding, whatever the number is called. */
     private val HELD_ELSEWHERE = Regex(
-        """\b(?:wallet|fastag|folio|policy|premium|epf|pf|ppf|nps|uan|sip|nav|units|recharge|demat|gift card|prepaid|pay ?later)\b""",
+        """\b${rules.any(WordList.HOLDING_MENTIONS)}\b""",
     )
 
     /** Of those, the ones no bank's narration of a credit to an account has. */
-    private val FUND_WORDS = Regex("""\b(?:folio|nav|units|uan)\b""")
-    private val TRANSFER = Regex("""\b(?:neft|imps|rtgs)\b""")
+    private val FUND_WORDS = Regex("""\b${rules.any(WordList.FUND_WORDS)}\b""")
+    private val TRANSFER = Regex("""\b${rules.any(WordList.TRANSFER_RAILS)}\b""")
 
     /** "Credit card bill", "a/c payment": the word names what was paid, not where the money is. */
-    private val NAMES_A_BILL = Regex(""" (?:bill|payment|dues)\b""")
+    private val NAMES_A_BILL = Regex(""" ${FixedWords.BILL_NOUNS}\b""")
 
     private fun wordsBefore(t: String, start: Int, end: Int): List<String> =
         WORD.findAll(t.substring(start, end)).map { it.value }.toList()
@@ -91,8 +88,8 @@ object PaymentSide {
         if (at == 0 || t[at - 1] != ' ') return false
         val before = WORD.findAll(t.substring(0, at - 1)).lastOrNull() ?: return false
         if (before.range.last != at - 2) return false
-        return HOLDING_KIND.matches(before.value) ||
-            (word.kind == InstrumentWordKind.ACCOUNT && HOLDING_ACCOUNT_KIND.matches(before.value))
+        return before.value in HOLDING_KIND ||
+            (word.kind == InstrumentWordKind.ACCOUNT && before.value in HOLDING_ACCOUNT_KIND)
     }
 
     /**
@@ -100,7 +97,7 @@ object PaymentSide {
      * one, or is a card or account of one.
      */
     fun isOfHolding(t: String, tail: Lexicon.MaskedTail): Boolean {
-        val word = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first }
+        val word = lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first }
         val from = if (word == null) 0 else word.range.last + 1
         var numbered = false
         for (w in wordsBefore(t, from, tail.range.first).asReversed()) {
@@ -108,7 +105,7 @@ object PaymentSide {
                 numbered = numbered || w in ID_WORDS
                 continue
             }
-            if (NUMBERED.matches(w) || (numbered && PEOPLE.matches(w))) return true
+            if (w in NUMBERED || (numbered && w in PEOPLE)) return true
             break
         }
         return word != null && isHolding(t, word)
@@ -132,10 +129,10 @@ object PaymentSide {
      */
     fun isOtherParty(t: String, sentence: IntRange): Boolean {
         val s = t.substring(sentence)
-        val verbs = Lexicon.verbs(s).filter { it.completed }
+        val verbs = lexicon.verbs(s).filter { it.completed }
         if (verbs.isEmpty()) return false
         // "Received from your credit card in trading a/c XX22": the trading account is not where the user's bank sees it.
-        val words = Lexicon.instrumentWords(t).filter {
+        val words = lexicon.instrumentWords(t).filter {
             it.range.first in sentence && !isHolding(t, it) && !NAMES_A_BILL.matchesAt(t, it.range.last + 1)
         }
         if (words.isEmpty()) return false
@@ -159,8 +156,8 @@ object PaymentSide {
      * bill in the same message is somebody else's.
      */
     fun isPaidFrom(t: String, tail: Lexicon.MaskedTail): Boolean {
-        val word = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first } ?: return false
-        val sentence = Lexicon.sentenceAt(Lexicon.sentences(t), word.range.first) ?: return false
+        val word = lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first } ?: return false
+        val sentence = Lexicon.sentenceAt(lexicon.sentences(t), word.range.first) ?: return false
         return role(t, sentence, word) == Role.SOURCE
     }
 
@@ -171,7 +168,7 @@ object PaymentSide {
      */
     fun isOwnTransfer(t: String, sentence: IntRange): Boolean {
         val s = t.substring(sentence)
-        val verbs = Lexicon.verbs(s).filter { it.completed && !TRANSFER_NOUN.matches(s.substring(it.range)) }
+        val verbs = lexicon.verbs(s).filter { it.completed && !TRANSFER_NOUN.matches(s.substring(it.range)) }
         return verbs.isNotEmpty() && verbs.all { it.direction == Direction.IN && s.substring(it.range) != "received" } &&
             OWN_TRANSFER.containsMatchIn(s.substring(0, verbs.first().range.first))
     }
@@ -191,7 +188,7 @@ object PaymentSide {
      * - it was sent to the reader, and from there ("TEST USER sent you Rs 500 from A/c XX1234").
      */
     fun isCounterparty(t: String, sentence: IntRange, tail: Lexicon.MaskedTail, yours: Boolean): Boolean {
-        val named = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first } ?: return false
+        val named = lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first } ?: return false
         if (CALLED_OTHER.containsMatchIn(t.substring(0, named.range.first))) return true
         if (tail.range.first !in sentence || named.range.first !in sentence) return false
         val account = named.kind == InstrumentWordKind.ACCOUNT
@@ -200,15 +197,15 @@ object PaymentSide {
         if (isOwnTransfer(t, sentence)) return !yours && role != Role.SOURCE
         val before = t.substring(sentence.first, named.range.first)
         val greeting = GREETING.find(t)?.range?.last ?: -1
-        val others = Lexicon.instrumentWords(t).filter { it != named && it.range.first in sentence && it.range.first > greeting }
+        val others = lexicon.instrumentWords(t).filter { it != named && it.range.first in sentence && it.range.first > greeting }
         fun other(test: (InstrumentWord, Role) -> Boolean) = others.any { test(it, role(t, sentence, it)) }
-        val verbs = Lexicon.verbs(t.substring(sentence)).filter { it.completed }
+        val verbs = lexicon.verbs(t.substring(sentence)).filter { it.completed }
         // "has a debit …": whose entry it is stands before it. Only a debit says after it which account it is from.
         val entry = verbs.firstOrNull { t.startsWith("has ", sentence.first + it.range.first) }
         if (entry != null) {
             val at = sentence.first + entry.range.first
             val source = entry.direction == Direction.OUT && role == Role.SOURCE && named.range.first > at
-            val holder = Lexicon.instrumentWords(t).any { it.range.first in sentence.first until at && it.range.first > greeting }
+            val holder = lexicon.instrumentWords(t).any { it.range.first in sentence.first until at && it.range.first > greeting }
             if (holder && tail.range.first > at && !source) return true
         }
         val back = verbs.lastOrNull { it.direction == Direction.REFUND }
@@ -256,18 +253,18 @@ object PaymentSide {
 
     /** "beneficiary A/c", "Remitter: TDWT A/c": right before the account word, with a name or a bank's between at most. */
     private val CALLED_OTHER = Regex(
-        """\b(?:beneficiary|payee|recipient|receiver|remitter|sender|payer)(?:['’]s)?[ :\-]+""" +
+        """\b${rules.any(WordList.OTHER_PARTY_WORDS)}(?:['’]s)?[ :\-]+""" +
             """(?:(?!(?:your|to|into|in|from|for|by|on|is|was|has|and)\b)[a-z&.'’\-]+ ){0,4}$""",
     )
     private val YOUR = Regex("""\byour (?:(?!(?:and|or|to|from|for|by|on|is|was|has)\b)[a-z&.'’\-]+ ){0,8}$""")
     private val OWN_PAYMENT = Regex("""\byour (?:(?!(?:to|from|for|by|on|is|was|has|account|acct|acc|ac|card|cc)\b)[a-z\-]+ ){0,3}?payment\b""")
     private val CHARGED = Regex("""debited|charged""")
-    private val MOVED = Regex("""\b(?:transfer|transferred|neft|imps|rtgs)\b""")
-    private val UNDONE = Regex("""\b(?:txn|transaction|payment|purchase|order|transfer)\b""")
+    private val MOVED = Regex("""\b(?:transfer|transferred|${rules.any(WordList.TRANSFER_RAILS)})\b""")
+    private val UNDONE = Regex("""\b(?:${rules.any(WordList.TXN_NOUNS)}|payment|purchase|order|transfer)\b""")
     private val TO_READER = Regex("""\b(?:sent|paid|transferred)(?: to)? you\b|\bto you\b""")
 
     /** "from TEST USER, A/c XX1234": the comma does not part the account from whose it is. */
-    private const val A_NAME = """(?!(?:your|a/c|ac|acct|account|card|cc)\b)[a-z&.'’\-]+(?: (?!(?:your|a/c|ac|acct|account|card|cc)\b)[a-z&.'’\-]+){0,4}, (?:[a-z&.\-]+ ){0,3}$"""
+    private val A_NAME = """(?!(?:your|a/c|ac|acct|account|card|cc)\b)[a-z&.'’\-]+(?: (?!(?:your|a/c|ac|acct|account|card|cc)\b)[a-z&.'’\-]+){0,4}, (?:[a-z&.\-]+ ){0,3}$"""
     private val FROM_NAME = Regex("""\b(?:from|by) $A_NAME""")
     private val TO_NAME = Regex("""\bto $A_NAME""")
 
@@ -275,9 +272,9 @@ object PaymentSide {
      * "refund for your transaction". */
     private val OWN_TRANSFER = Regex(
         """(?<!\b(?:refund|reversal) (?:for|of|against) )\byour (?:(?!(?:and|or|to|from|for|by|via|in|on|is|was|has|account|acct|acc|ac|card|cc|salary|pension|deposit|refund|inward|incoming)\b)[a-z&.'’\-]+ ){0,4}?""" +
-            """(?:transfer|transaction|txn|remittance|neft|imps|rtgs)\b""",
+            """${rules.any(WordList.OWN_TRANSFER_NOUNS)}\b""",
     )
-    private val TRANSFER_NOUN = Regex("""(?:txn|transaction)(?: of|:? ?)""")
+    private val TRANSFER_NOUN = Regex("""${rules.any(WordList.TXN_NOUNS)}(?: of|:? ?)""")
 
     /** "of TEST USER" right after an ending. "Of Northwind Bank" says whose books it is in, not whose it is. */
     private val OF_SOMEBODY = Regex(
@@ -288,7 +285,7 @@ object PaymentSide {
     enum class Flow { FROM, TO, ABOUT, OTHER }
 
     fun flowOf(t: String, sentence: IntRange, tail: Lexicon.MaskedTail): Flow {
-        val word = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first && it.range.first in sentence } ?: return Flow.OTHER
+        val word = lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first && it.range.first in sentence } ?: return Flow.OTHER
         return when (role(t, sentence, word)) {
             Role.SOURCE -> Flow.FROM
             Role.DESTINATION -> Flow.TO
@@ -301,7 +298,7 @@ object PaymentSide {
      * "to" after one of these is where the money went; "charged to" and "debited to" name the card that paid. A withdrawal to
      * an account left something that is not the account (a fund, a wallet).
      */
-    private val PAYER_VERBS = Regex("""paid|sent|(?:withdrawal|wdl) of ?""")
+    private val PAYER_VERBS = Regex("""paid|sent|${rules.any(WordList.WITHDRAWAL_NOUNS)} of ?""")
     private val TOWARDS = Regex("""\btowards?\b""")
 
     /**
@@ -310,16 +307,21 @@ object PaymentSide {
      */
     fun creditsHolding(t: String, sentence: IntRange): Boolean {
         val s = t.substring(sentence)
-        val verbs = Lexicon.verbs(s).filter { it.completed }
+        val verbs = lexicon.verbs(s).filter { it.completed }
         if (verbs.isEmpty() || verbs.any { it.direction != Direction.IN }) return false
         val greeting = GREETING.find(s)?.range?.last ?: -1
         val held = HELD_ELSEWHERE.findAll(s).filter { it.range.first > greeting }.toList()
         if (held.isEmpty()) return false
         if (FUND_WORDS.containsMatchIn(s)) return true
-        val account = Lexicon.instrumentWords(t).firstOrNull {
+        val account = lexicon.instrumentWords(t).firstOrNull {
             it.range.first in sentence && !isHolding(t, it) && role(t, sentence, it) != Role.SOURCE
         } ?: return true
         val named = maxOf(account.range.first - sentence.first, verbs.first().range.first)
         return held.any { it.range.first < named }
+    }
+
+    private companion object {
+        /** A cue further before the word than this is about something else ("from your Tidewater Small Finance Bank Ltd Credit Card"). */
+        const val CUE_REACH = 9
     }
 }

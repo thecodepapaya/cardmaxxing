@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmField
@@ -143,7 +144,7 @@ class LiteralAndAmountPropertyTest {
 
     // ------------------------------------------------------------------------------------------- the guard
 
-    private val guard = LiteralExtractionGuard()
+    private val guard = LiteralExtractionGuard(bundledWording.lexicon)
     private val sms = "Rs.1,500.75 spent on Sample Card XX4321 at ACME STORE on 05-12-26. Avl Lmt Rs.25,000. Avl Bal Rs.9,999"
 
     private fun x(type: EventType, rail: Rail?, funding: FundingSource, vararg f: Pair<String, String>) =

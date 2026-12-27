@@ -148,6 +148,28 @@ class PackSyncTest {
         assertEquals(0, installed)
     }
 
+    /** data-pack.md section 17. */
+    @Test
+    fun `words that are no words refuse the pack, new ones come with it, and the same ones are not compiled again`() = runBlocking {
+        val phone = Phone()
+        val text = "Rs 500 zapped on Card XX4321 at ACME STORE"
+        fun reads() = phone.current.pack.wording.detector.detect("NWBANK", text).likelyEvent
+        serve(11, TestPacks.parts(parts = mapOf(PackPart.PARSE_RULES to TestPacks.parseRulesPart(mapOf("money_out" to listOf("zap+ed"))))))
+        val result = phone.sync.run()
+        assertTrue("$result", result is PackSyncResult.Refused && "parse_rules" in result.reason)
+        assertEquals(10L to false, phone.version to reads())
+
+        val taught = mapOf(PackPart.PARSE_RULES to TestPacks.parseRulesPart(mapOf("money_out" to listOf("zapped"))))
+        serve(12, TestPacks.parts(parts = taught))
+        assertEquals(PackSyncResult.Installed(12), phone.sync.run())
+        assertTrue(reads())
+
+        val wording = phone.current.pack.wording
+        serve(13, TestPacks.parts(templates = listOf(b), parts = taught))
+        assertEquals(PackSyncResult.Installed(13), phone.sync.run())
+        assertSame(wording, phone.current.pack.wording)
+    }
+
     @Test
     fun `other bytes than the signed ones are refused, a server that fails is asked again`() = runBlocking {
         val phone = Phone()

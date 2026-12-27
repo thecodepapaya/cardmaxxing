@@ -2143,7 +2143,7 @@ The reason is only ever a first one: a message that has moved on does not go bac
 - A message the receiver did get is skipped: the same sender key, `date_sent` and text give the same `RawSmsId`, and a message being read at that moment is waited for. An inbox row with no `date_sent` has only its arrival time, so another id: in every read of the inbox it is skipped when the same sender's same text is stored with a time up to 5 minutes before it (`InboxBackfill.SAME_MESSAGE`).
 - The slow stages stay in the charging batch, which is scheduled when a message needs them. New rows alone never start a read again for a learned sender.
 
-**New rules read everything again, once (P93, replaces the review-only pass of P41).** One value says how messages are read: `ParserVersion.pipeline` with a hash over the active pack's `templates` and `wallets` and the catalog's senders. `bank_senders` and `sender_headers` are left out: they change about weekly, a new bank header gets its own read of the inbox (above), and a header that changed class counts from its next message. When it differs from the value everything was last read by (`sync_state`, `read_by`), the import job `sms.backfill` is queued, at app start, after a new pack and before any message. It does, in this order:
+**New rules read everything again, once (P93, replaces the review-only pass of P41).** One value says how messages are read: `ParserVersion.pipeline` with a hash over the active pack's `templates`, `parse_rules` and `wallets` and the catalog's senders. `bank_senders` and `sender_headers` are left out: they change about weekly, a new bank header gets its own read of the inbox (above), and a header that changed class counts from its next message. When it differs from the value everything was last read by (`sync_state`, `read_by`), the import job `sms.backfill` is queued, at app start, after a new pack and before any message. It does, in this order:
 
 1. The inbox cursor goes back to the start, once per value (`rules` in `sms_backfill`).
 2. **Stored messages.** Each `PARSED` message is read as if it had just come, in mode `REPARSE`, slow stages put off. Its events are replaced in one write, so the screens are never empty meanwhile. No event by the new rules, or no longer admitted (8.5): the row stays, `PARSED`, without events, so that later rules can read it again; nothing shows or sends it. Not readable any more: review.
@@ -2288,6 +2288,8 @@ A card with no product, with a product id the catalog does not hold, or with a p
 **Marking a use.** The user marks a use of any benefit with a `quota`; an unlimited one has nothing to count down. The mark is a `BenefitUsageLogged` with the rule's series and the time of the tap. "Undo" and "Remove" delete it. A benefit lists exactly the marks that count for it (`CardBenefits.usedOn`, the one rule, for the engine and the screens). Marks are the user's own data, not derived: they are in `manual_entries`, encrypted on the phone, never sent, and a rebuild from the messages puts them back. A voucher message counts as one use (D24).
 
 ### 8.5 Sender admission (P34)
+
+**Words and engine (P97).** The words named in this section and in 8.6 are the ones the app ships. The phone takes them from the active pack's `parse_rules` part (data-pack.md section 17, with what each list decides), so a newer pack may know more. Shapes, order and every rule about who may be read are code.
 
 Revises D18. The aim: a card from any bank shows up, whether or not anyone has listed that bank, and nothing about anyone's personal messages is read or kept.
 
@@ -2447,6 +2449,8 @@ A message dropped by these rules is never stored, so they lean towards keeping: 
 
 ### 8.6 Structural extractor (P35)
 
+Its words are those of the active pack (`parse_rules`, 8.5 "Words and engine").
+
 Between templates and the phone's model: rules that read the parts every bank's alert has, so a bank nobody has written a template for still gets its spending, credits, balances and bills on any phone, with nothing sent anywhere. No bank, card or merchant name appears in it. It handles six event types and declines the rest (fee, EMI, reward points, lounge voucher, terms change go on to the model).
 
 It returns claims with their raw substrings (`LlmExtraction`); `ExtractionGuard` then applies template-format.md 8.4 exactly as for the model, so literal presence is enforced by the same code. It returns null unless the message is unambiguous:
@@ -2600,7 +2604,7 @@ A card used abroad or on a foreign site is billed in rupees, but its alert often
 - *No mark at all* (`UnmarkedRupees`, D118): below.
 - A figure that gives a rate ("1 USD = INR 84.18", "@ 84.18", "rate Rs 84.18") is not an amount.
 
-**A figure with no currency mark is rupees where its place is certain** (`UnmarkedRupees`, D118). The structural extractor, the detector, the body test of learned and bank-list senders, the wallet reader and the guard of the model's claims share the rule. Templates do not: template-format.md 7.1, which the server shares, is unchanged. A marked figure is read exactly as before.
+**A figure with no currency mark is rupees where its place is certain** (`UnmarkedRupees`, D118). The structural extractor, the detector, the body test of learned and bank-list senders, the wallet reader and the guard of the model's claims share the rule. Templates do not: template-format.md 7.1, which the server shares, is unchanged. A marked figure is read exactly as before. The verbs, whom they may be about, and what counts something else are the pack's (data-pack.md section 17, "Amounts with no currency mark"); what may stand around the number is code.
 
 - *The amount:* right after "debited", "credited" or "deducted" with "by", "for" or "with" (not a year after "for"); right after "txn of" or "transaction of"; right after spent, paid, withdrawn, sent, received, deposited, refunded, added or loaded, when the verb begins the sentence or follows "you", "you have", cash, money, payment, amount or refund (not "complaint received 1234", "cheque paid 1234"); or at the start of a sentence (also after "Alert:" or a greeting) right before such a verb and its preposition ("500 debited from"). What follows must go on with the payment (on, from, to, at, for, trf, ref, a stop), so "3 EMIs", "500 points", "7%", "12 Dec", "12-12-26" and "2 in 24 hours" are none. Points, units, a code or a password named earlier in the sentence rule it out. When a marked figure that is no labelled balance stands in the message, that is the amount and no unmarked one is.
 - *A balance or a limit:* right after its label, with "is", "now" or "of" between at most, and with nothing after it that counts something ("Bal 5 days", "9.99 GB"). A points, fund or data balance is none.

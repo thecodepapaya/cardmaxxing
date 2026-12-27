@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmField
@@ -15,7 +16,7 @@ import org.junit.jupiter.api.Test
 
 /** Synthetic SMS only. */
 class LiteralExtractionGuardTest {
-    private val guard = LiteralExtractionGuard()
+    private val guard = LiteralExtractionGuard(bundledWording.lexicon)
     private val at = Instant.parse("2026-12-15T06:30:00Z")
     private val text = "Spent Rs.1,500.75 on Sample Bank Card XX4321 at ACME STORE on 05-12-26. Avl Lmt Rs.25,000"
 

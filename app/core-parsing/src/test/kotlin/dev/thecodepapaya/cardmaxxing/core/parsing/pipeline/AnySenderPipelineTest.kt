@@ -1,6 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
-import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
@@ -12,6 +11,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClass
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.HeaderClasses
@@ -98,7 +99,7 @@ class AnySenderPipelineTest {
         at: Instant = now,
         extractor: StructuralExtractor = structural,
     ) = DefaultParsePipeline(
-        scrubRules = { bundledScrubRules },
+        scrubRules = { bundledScrubRules }, wording = { bundledWording },
         senderFilter = filter,
         templateEngine = engine,
         templateRepository = templates,
@@ -527,7 +528,7 @@ class AnySenderPipelineTest {
         senderIsLearned()
         val unmarked = "A/c XX4401 debited by 1,234.50 on 05-11-26. Avl Bal Rs.2,400"
         val abroad = "AED 25.00 spent on card XX4401. Avl limit AED 2,400.00"
-        val p = pipeline(extractor = RuleStructuralExtractor())
+        val p = pipeline(extractor = RuleStructuralExtractor(bundledWording))
         p.process(sms.copy(body = unmarked), ParseMode.ON_ARRIVAL)
         assertEquals(setOf("amount", "account_suffix", "txn_date", "available_balance"), guarded.last().fields.map { it.name }.toSet())
         p.process(sms.copy(body = abroad), ParseMode.ON_ARRIVAL)
@@ -546,7 +547,7 @@ class AnySenderPipelineTest {
         val unmarked = "A/c XX4401 debited by 1,234.50 on 05-11-26."
         val marked = "Rs.1,234.50 debited from A/c XX4401 on 05-11-26."
         val abroad = "AED 25.00 spent on card XX4401. Avl limit AED 2,400.00"
-        val p = pipeline(extractor = RuleStructuralExtractor())
+        val p = pipeline(extractor = RuleStructuralExtractor(bundledWording))
         // It goes to review, or, when the sender counts on no card, keeps its row and loses its event.
         for (countsNowhere in listOf(false, true)) {
             store.raws.clear()

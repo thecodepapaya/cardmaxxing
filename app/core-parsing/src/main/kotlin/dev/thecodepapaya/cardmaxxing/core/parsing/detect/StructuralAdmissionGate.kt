@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 
 /**
@@ -29,29 +30,35 @@ import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
  *
  * The text is tested in memory and nothing about it is kept; the caller drops a message that fails. Pure.
  */
-class StructuralAdmissionGate : AdmissionGate {
+class StructuralAdmissionGate(wording: Wording) : AdmissionGate {
+    private val lexicon = wording.lexicon
+    private val negativeRules = wording.negativeRules
+    private val ownWording = wording.ownWording
+    private val paymentSide = wording.paymentSide
+    private val DUE = Regex("""\b${lexicon.DUE_CUE}\b""")
+
     override fun admits(canonicalText: String): Boolean {
-        val t = OwnWording.of(canonicalText)
-        return isTransaction(t, Lexicon.figures(t))
+        val t = ownWording.of(canonicalText)
+        return isTransaction(t, lexicon.figures(t))
     }
 
     override fun admitsFromLearned(canonicalText: String): Boolean {
-        val t = OwnWording.of(canonicalText)
-        return isTransaction(t, UnmarkedRupees.figures(t)) || isBill(t)
+        val t = ownWording.of(canonicalText)
+        return isTransaction(t, lexicon.unmarked.figures(t)) || isBill(t)
     }
 
     private fun isTransaction(t: String, money: List<Lexicon.Money>): Boolean {
         if (t.isBlank()) return false
         if (money.isEmpty()) return false
-        if (!Lexicon.hasCompletedVerb(t)) return false
+        if (!lexicon.hasCompletedVerb(t)) return false
         if (!hasBankTail(t)) return false
-        if (Lexicon.deliversOtp(t) || isOffer(t, money)) return false
+        if (lexicon.deliversOtp(t) || isOffer(t, money)) return false
         // "Get a loan of Rs 5,00,000 credited to your A/c XX1234 instantly": the verb states no payment that happened.
-        if (Lexicon.sentences(t).map { t.substring(it) }.filter { Lexicon.hasCompletedVerb(it) }.let { all -> all.isNotEmpty() && all.all(::statesOffer) }) return false
-        if (NegativeRules.check(t) != NegativeRules.Verdict.NONE) return false
-        return Lexicon.sentences(t).none { s ->
+        if (lexicon.sentences(t).map { t.substring(it) }.filter { lexicon.hasCompletedVerb(it) }.let { all -> all.isNotEmpty() && all.all(::statesOffer) }) return false
+        if (negativeRules.check(t) != NegativeRules.Verdict.NONE) return false
+        return lexicon.sentences(t).none { s ->
             // "Recharge of Rs 125 done. Payment received using credit card XX4321." has its figure in the other sentence.
-            PaymentSide.isOtherParty(t, s) || (money.any { it.range.first in s } && PaymentSide.creditsHolding(t, s))
+            paymentSide.isOtherParty(t, s) || (money.any { it.range.first in s } && paymentSide.creditsHolding(t, s))
         }
     }
 
@@ -60,36 +67,35 @@ class StructuralAdmissionGate : AdmissionGate {
      * sentence, free of it, says that money left a card or account. A credit beside an offer is mostly the offer.
      */
     private fun isOffer(t: String, money: List<Lexicon.Money>): Boolean {
-        if (!Lexicon.hasPromotionalWording(t)) return false
-        return Lexicon.sentences(t).none { s ->
+        if (!lexicon.hasPromotionalWording(t)) return false
+        return lexicon.sentences(t).none { s ->
             val text = t.substring(s)
-            val verbs = Lexicon.verbs(text).filter { it.completed }
+            val verbs = lexicon.verbs(text).filter { it.completed }
             verbs.isNotEmpty() && verbs.all { it.direction == Lexicon.Direction.OUT } && money.any { it.range.first in s } &&
-                Lexicon.maskedTails(t).any { it.range.first in s } && !Lexicon.hasPromotionalWording(Lexicon.paymentPart(text))
+                lexicon.maskedTails(t).any { it.range.first in s } && !lexicon.hasPromotionalWording(lexicon.paymentPart(text))
         }
     }
 
-    private fun statesOffer(sentence: String): Boolean = Lexicon.mentionsMoney(sentence) && Lexicon.isOffer(sentence)
+    private fun statesOffer(sentence: String): Boolean = lexicon.mentionsMoney(sentence) && lexicon.isOffer(sentence)
 
     private fun isBill(t: String): Boolean {
         if (t.isBlank()) return false
-        if (Lexicon.deliversOtp(t) || Lexicon.hasPromotionalWording(t)) return false
-        if (NegativeRules.check(t) == NegativeRules.Verdict.FAILED) return false
-        if (PaymentSide.mentionsHolding(t)) return false
+        if (lexicon.deliversOtp(t) || lexicon.hasPromotionalWording(t)) return false
+        if (negativeRules.check(t) == NegativeRules.Verdict.FAILED) return false
+        if (paymentSide.mentionsHolding(t)) return false
         // A sentence that moves money makes it a transaction, which has its own test.
-        val figures = UnmarkedRupees.figures(t)
-        if (Lexicon.sentences(t).any { s -> figures.any { it.range.first in s } && Lexicon.hasCompletedVerb(t.substring(s)) }) return false
-        val labels = Lexicon.labels(t)
+        val figures = lexicon.unmarked.figures(t)
+        if (lexicon.sentences(t).any { s -> figures.any { it.range.first in s } && lexicon.hasCompletedVerb(t.substring(s)) }) return false
+        val labels = lexicon.labels(t)
         val names = hasBankTail(t)
         val bill = DUE.containsMatchIn(t) || labels.any { it.label == Lexicon.Label.TOTAL_DUE || it.label == Lexicon.Label.MINIMUM_DUE }
-        if (bill) return names || (Lexicon.maskedTails(t).isEmpty() && CREDIT_CARD.containsMatchIn(t))
+        if (bill) return names || (lexicon.maskedTails(t).isEmpty() && CREDIT_CARD.containsMatchIn(t))
         return names && figures.any { it.isRupees } && labels.isNotEmpty()
     }
 
-    private fun hasBankTail(t: String): Boolean = Lexicon.maskedTails(t).any { !PaymentSide.isOfHolding(t, it) }
+    private fun hasBankTail(t: String): Boolean = lexicon.maskedTails(t).any { !paymentSide.isOfHolding(t, it) }
 
     private companion object {
-        val DUE = Regex("""\b${Lexicon.DUE_CUE}\b""")
         val CREDIT_CARD = Regex("""\bcredit ?cards?\b""")
     }
 }

@@ -55,11 +55,11 @@ class OwnTransfersWiringTest {
     fun close() = database.close()
 
     private fun phone(version: Int = DefaultParsePipeline.PIPELINE_VERSION) = SmsModule(
-        context = app, data = data, engine = DefaultTemplateEngine(), detector = KeywordEventDetector(),
-        llm = null, guard = LiteralExtractionGuard(), scrubber = RuleScrubber(),
+        context = app, data = data, engine = DefaultTemplateEngine(), detector = KeywordEventDetector(TestPacks.wording),
+        llm = null, guard = LiteralExtractionGuard(TestPacks.wording.lexicon), scrubber = RuleScrubber(),
         consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
         backend = TemplateBackend { error("nothing is sent") },
-        factory = DefaultEventFactory(CatalogMerchants { pack }.normaliser),
+        factory = DefaultEventFactory({ TestPacks.wording }) { CatalogMerchants { pack }.normaliser },
         pack = { pack }, live = ImportLive(intervalMs = 0, now = { 0L }), inbox = inbox, pipelineVersion = version,
     )
 

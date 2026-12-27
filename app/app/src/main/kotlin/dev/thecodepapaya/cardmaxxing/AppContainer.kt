@@ -21,12 +21,12 @@ import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
 import dev.thecodepapaya.cardmaxxing.sms.SmsPermissions
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
-import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
+import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
+import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackendResult
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
@@ -123,8 +123,10 @@ class AppContainer(context: Context, val packs: CurrentPack = CurrentPack.shared
 
     val templateEngine = DefaultTemplateEngine()
     val scrubber = RuleScrubber()
-    val detector = KeywordEventDetector()
-    val guard = LiteralExtractionGuard()
+
+    /** Both read with the words of the pack that is active when they are asked. */
+    val detector = EventDetector { senderKey, text -> packs.pack.wording.detector.detect(senderKey, text) }
+    val guard = ExtractionGuard { text, receivedAt, extraction -> packs.pack.wording.guard.check(text, receivedAt, extraction) }
 
     /**
      * The user's merchant category corrections (P1), persisted in the encrypted database. Loaded into memory before
@@ -136,7 +138,7 @@ class AppContainer(context: Context, val packs: CurrentPack = CurrentPack.shared
     val merchants: CatalogMerchants by lazy { CatalogMerchants(categoryOverrides) { packs.pack } }
 
     /** Every spend category stored on an event comes from [merchants]. */
-    val eventFactory = DefaultEventFactory { merchants.normaliser }
+    val eventFactory = DefaultEventFactory({ packs.pack.wording }) { merchants.normaliser }
 
     /**
      * D42: nothing is uploaded without the user seeing the scrubbed preview. The pipeline queues the message as

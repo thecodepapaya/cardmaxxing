@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.merchant.DefaultMerchantNormaliser
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
+import java.time.Instant
 import java.time.LocalDate
 import java.util.Base64
 import kotlin.time.measureTime
@@ -75,6 +76,10 @@ class PackConformanceTest {
 
         assertEquals(listOf("lantern-cash", "orchard-money"), pack.wallets.providersFor("SHPPAY").map { it.id })
         assertEquals("Orchard Money", pack.wallets.match("SHPPAY", "Rs 40 added to Orchard Money")?.name)
+
+        val spend = "Rs 500 spent on Card XX4321 at ACME STORE"
+        val read = pack.wording.structural.extract(spend, Instant.parse("2026-12-24T10:00:00Z"), pack.wording.detector.detect("NWBANK", spend).type)
+        assertEquals(listOf("500", "4321", "ACME STORE"), read?.fields?.map { it.raw })
     }
 
     @Test
@@ -171,6 +176,9 @@ class PackConformanceTest {
         bad(PackPart.CATALOG, edited(PackPart.CATALOG, "\"schema_version\":\\s*1", "\"schema_version\":2"))
         bad(PackPart.SCRUB_RULES, edited(PackPart.SCRUB_RULES, "\"reject_match\"", "\"reject_fuzzy\""))
         bad(PackPart.SCRUB_RULES, edited(PackPart.SCRUB_RULES, "\\[0-9]\\{4}", "[0-9"))
+        bad(PackPart.PARSE_RULES, edited(PackPart.PARSE_RULES, "\"spent\"", "\"spent.*\""))
+        bad(PackPart.PARSE_RULES, edited(PackPart.PARSE_RULES, "\"spent\"", "\"your card\""))
+        bad(PackPart.PARSE_RULES, edited(PackPart.PARSE_RULES, "\"money_out\"", "\"money_away\""))
         bad(PackPart.SCRUB_RULES, """{"format_version":1,"description":"d","pattern_input":[],"rules":[]}""".toByteArray())
     }
 
@@ -204,6 +212,7 @@ class PackConformanceTest {
         val parts: List<Pair<PackPart, (Pack) -> Any>> = listOf(
             PackPart.CATALOG to Pack::catalog, PackPart.TEMPLATES to Pack::templates, PackPart.MERCHANT_RULES to Pack::merchantRules, PackPart.MCC to Pack::mcc, PackPart.FX_RATES to Pack::fxRates, PackPart.LOUNGES to Pack::lounges,
             PackPart.BANK_SENDERS to Pack::bankSenders, PackPart.SENDER_HEADERS to Pack::senderHeaders, PackPart.SCRUB_RULES to Pack::scrubRules, PackPart.WALLETS to Pack::wallets,
+            PackPart.PARSE_RULES to Pack::wording,
         )
         val each = parts.associate { (part, read) -> part.id to measureTime { read(pack) } }
         println("bundled pack: manifest $made, $each, together ${each.values.reduce { a, b -> a + b }}")

@@ -4,6 +4,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldTypes
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
@@ -30,8 +31,8 @@ import org.junit.jupiter.api.Test
  */
 class StructuralGenericFixturesTest {
 
-    private val extractor = RuleStructuralExtractor()
-    private val guard = LiteralExtractionGuard()
+    private val extractor = RuleStructuralExtractor(bundledWording)
+    private val guard = LiteralExtractionGuard(bundledWording.lexicon)
 
     private class Case(val id: String, val body: String, val receivedAt: java.time.Instant, val stored: Boolean, val expected: JsonObject?)
 

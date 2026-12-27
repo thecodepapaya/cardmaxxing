@@ -1,12 +1,13 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.pipeline
 
-import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
@@ -51,11 +52,11 @@ class PipelineWithRealEngineTest {
         val backend = FakeBackend { TemplateBackendResult.Success(template) }
         val repo = FakeTemplateRepository()
         val pipeline = DefaultParsePipeline(
-            scrubRules = { bundledScrubRules },
+            scrubRules = { bundledScrubRules }, wording = { bundledWording },
             senderFilter = DirectorySenderFilter(listed = mapOf(key to "sample-issuer")),
             templateEngine = DefaultTemplateEngine(),
             templateRepository = repo,
-            detector = KeywordEventDetector(),
+            detector = KeywordEventDetector(bundledWording),
             llm = null,
             guard = FakeGuard { GuardVerdict.Rejected("amount") },
             scrubber = RuleScrubber(),

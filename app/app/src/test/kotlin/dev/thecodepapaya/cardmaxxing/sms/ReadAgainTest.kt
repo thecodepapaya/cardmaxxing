@@ -17,7 +17,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.FieldSpec
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
@@ -34,6 +33,7 @@ import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import dev.thecodepapaya.cardmaxxing.pack.PackStore
 import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Clock
@@ -71,25 +71,24 @@ class ReadAgainTest {
     @After
     fun close() = database.close()
 
-    private fun pack(version: Long, templates: List<SmsTemplate> = emptyList(), withdrawn: Set<String> = emptySet()) =
-        TestPacks.pack(version, TestPacks.parts(templates = templates, withdrawn = withdrawn, catalog = TestPacks.catalogOf(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))))
+    private fun pack(version: Long, templates: List<SmsTemplate> = emptyList(), withdrawn: Set<String> = emptySet(), parts: Map<PackPart, ByteArray> = emptyMap()) =
+        TestPacks.pack(version, TestPacks.parts(parts = parts, templates = templates, withdrawn = withdrawn, catalog = TestPacks.catalogOf(listOf(Sender("TDWTRB", "tidewater", SenderKind.TRANSACTIONAL)))))
 
     /** What a sync does with another pack, as far as reading messages goes. */
-    private suspend fun install(vararg templates: SmsTemplate, withdrawn: Set<String> = emptySet()) {
-        pack = pack(pack.version + 1, templates.toList(), withdrawn)
+    private suspend fun install(vararg templates: SmsTemplate, withdrawn: Set<String> = emptySet(), parts: Map<PackPart, ByteArray> = emptyMap()) {
+        pack = pack(pack.version + 1, templates.toList(), withdrawn, parts)
         PackStore(data, CurrentPack(pack), CatalogKeys.of(emptyMap(), allowTestKey = false), Clock.systemUTC()).load()
     }
 
     /** [misses]: what this version's detector takes for no event. */
     private fun phone(version: Int = OLD, llm: OnDeviceLlm? = null, misses: (String) -> Boolean = { false }): SmsModule {
-        val detector = KeywordEventDetector()
         return SmsModule(
             context = app, data = data, engine = DefaultTemplateEngine(),
-            detector = EventDetector { key, text -> if (misses(text)) Detection(false, null, 0f) else detector.detect(key, text) },
-            llm = llm, guard = LiteralExtractionGuard(), scrubber = RuleScrubber(),
+            detector = EventDetector { key, text -> if (misses(text)) Detection(false, null, 0f) else pack.wording.detector.detect(key, text) },
+            llm = llm, guard = LiteralExtractionGuard(pack.wording.lexicon), scrubber = RuleScrubber(),
             consent = UploadConsent { _, _, _, _ -> asked++; ConsentDecision.ASK_LATER },
             backend = TemplateBackend { uploads++; error("nothing is sent") },
-            factory = DefaultEventFactory(CatalogMerchants { pack }.normaliser),
+            factory = DefaultEventFactory({ pack.wording }) { CatalogMerchants { pack }.normaliser },
             pack = { pack }, live = ImportLive(intervalMs = 0, now = { 0L }), inbox = inbox, pipelineVersion = version,
         )
     }
@@ -236,6 +235,21 @@ class ReadAgainTest {
         assertEquals("only the look for new rows", reads + 1, inbox.calls.size)
         assertEquals(0, uploads)
         assertEquals(0, asked)
+    }
+
+    @Test
+    fun `another pack's words are new rules too, and a message its bank words in a new way becomes an event`() = runBlocking {
+        inbox.rows = listOf(row(1, spend(100)), row(2, spend(200).replace("spent", "zapped")))
+        phone().import()
+        assertEquals(listOf(100L), amounts())
+
+        install(parts = mapOf(PackPart.PARSE_RULES to TestPacks.parseRulesPart(mapOf("money_out" to listOf("zapped")))))
+        val taught = phone()
+        assertTrue(taught.mustReadAgain())
+        taught.import()
+        assertEquals("the same version of the app", listOf(100L, 200L), amounts())
+        assertFalse(taught.mustReadAgain())
+        assertEquals(0, uploads)
     }
 
     @Test

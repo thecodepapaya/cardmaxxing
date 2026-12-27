@@ -7,6 +7,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PackedHeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
 import java.security.KeyFactory
@@ -16,6 +18,7 @@ import java.security.spec.EdECPrivateKeySpec
 import java.security.spec.NamedParameterSpec
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,6 +26,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -34,6 +38,9 @@ import kotlinx.serialization.json.putJsonArray
 object TestPacks {
     val golden: Map<PackPart, ByteArray> by lazy { PackPart.entries.associateWith { Fixtures.bytes("pack/parts/${it.file}") } }
     val goldenSigned: ByteArray by lazy { Fixtures.bytes("pack/pack.json") }
+
+    /** The fallback reader over the words the app ships. */
+    val wording: Wording by lazy { Wording(ParseRules.parse(BundledPack.read(PackPart.PARSE_RULES.file))) }
 
     /** The shared sample snapshot with nothing in it. */
     val noCatalog: CatalogSnapshot by lazy {
@@ -59,6 +66,13 @@ object TestPacks {
         putJsonArray("withdrawn") { withdrawn.sorted().forEach { add(it) } }
     }.toString().toByteArray()
 
+    /** The words the app ships, and [add] in the lists it names. */
+    fun parseRulesPart(add: Map<String, List<String>>): ByteArray {
+        val file = CoreJson.parseToJsonElement(BundledPack.read(PackPart.PARSE_RULES.file).toString(Charsets.UTF_8)).jsonObject
+        val lists = file.getValue("lists").jsonObject.mapValues { (name, words) -> JsonArray(words.jsonArray + add[name].orEmpty().map(::JsonPrimitive)) }
+        return JsonObject(file + ("lists" to JsonObject(lists))).toString().toByteArray()
+    }
+
     /** [banks]: issuer id to its headers; the id is the name too. */
     fun bankSendersPart(banks: Map<String, Collection<String>>): ByteArray = buildJsonObject {
         put("as_on", "2026-12-25")
@@ -75,7 +89,7 @@ object TestPacks {
     }.toString().toByteArray()
 
     /**
-     * A pack with no bank, no card, no wallet, no template and no header of its own. The merchant and scrub rules are the app's, the
+     * A pack with no bank, no card, no wallet, no template and no header of its own. The merchant, parse and scrub rules are the app's, the
      * code table is the golden pack's. [parts] replace any of them.
      */
     fun parts(
@@ -92,6 +106,7 @@ object TestPacks {
         PackPart.WALLETS to """{"format":1,"providers":[]}""".toByteArray(),
         PackPart.SENDER_HEADERS to PackedHeaderClasses.write(shops, 2026_12_25),
         PackPart.MERCHANT_RULES to BundledPack.read(PackPart.MERCHANT_RULES.file),
+        PackPart.PARSE_RULES to BundledPack.read(PackPart.PARSE_RULES.file),
         PackPart.SCRUB_RULES to BundledPack.read(PackPart.SCRUB_RULES.file),
     ) + parts
 

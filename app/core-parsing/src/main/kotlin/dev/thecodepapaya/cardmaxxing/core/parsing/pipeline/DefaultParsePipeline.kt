@@ -13,6 +13,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
+import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.Wallets
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
@@ -32,12 +36,6 @@ import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsePipeline
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.UnmarkedRupees
-import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
-import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.UnlistedWallet
-import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.WalletMessageReader
-import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.Wallets
 import dev.thecodepapaya.cardmaxxing.core.ports.ScrubResult
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
@@ -69,12 +67,12 @@ import kotlinx.coroutines.withContext
  *    with another text passes too -> the message is stored PENDING (once, however often it repeats) and held:
  *    Ignored(SENDER_NOT_CONFIRMED), with no card, no event, no model, no upload. Pass with such a message -> the sender is confirmed: [LearnedSenders.learn],
  *    this message goes on under the issuer key `sender:<KEY>`, and then the held ones do.
- *    A message from a header of the wallet list that names a wallet ([wallets], P95) is the wallet's: [WalletMessageReader] reads
+ *    A message from a header of the wallet list that names a wallet ([wallets], P95) is the wallet's: [dev.thecodepapaya.cardmaxxing.core.parsing.wallet.WalletMessageReader] reads
  *    it, and it goes straight to [InstrumentResolver.wallet] and the [EventFactory], past every step below. One the reader
  *    cannot read is dropped, and so is whatever else a header writes that is no bank's: not stored, held, queued or sent.
  * 2. Templates (`NEW` for ON_ARRIVAL and BACKFILL, `REPARSE` for REPARSE) -> Parsed(TEMPLATE).
  * 3. Event detector: not a likely event -> Ignored(NOT_AN_EVENT), nothing stored. Money moved in a wallet the list does
- *    not have is none ([UnlistedWallet]): no card or account is in it, so nothing could file it. One stored before goes too.
+ *    not have is none ([dev.thecodepapaya.cardmaxxing.core.parsing.wallet.UnlistedWallet]): no card or account is in it, so nothing could file it. One stored before goes too.
  * 4. Store the RawSms with status PENDING.
  * 5. [StructuralExtractor] (8.6, P35), in every mode, the inbox backfill included, then the same literal-presence
  *    [ExtractionGuard] -> Parsed(STRUCTURAL), no template id. Null, rejected or failing: go on.
@@ -137,10 +135,9 @@ class DefaultParsePipeline(
     private val learnedSenders: LearnedSenders? = null,
     private val structural: StructuralExtractor? = null,
     private val scrubRules: () -> ScrubRules,
+    private val wording: () -> Wording,
     private val wallets: () -> Wallets = { Wallets.NONE },
 ) : ParsePipeline {
-    private val walletReader = WalletMessageReader()
-
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         // 1. Sender admission. Nothing is read from the store, and nothing written, for a sender that is not admitted.
         val admission = admit(sms.senderHeader, sms.body, sms.receivedAt, stored = null, reread = mode == ParseMode.REPARSE)
@@ -379,8 +376,8 @@ class DefaultParsePipeline(
         val dropped = Admission.Refused(IgnoreReason.NOT_AN_EVENT, unwanted = true)
         val provider = known.directory.match(key, body) ?: return dropped.takeIf { walletOnly }
         val canonical = templateEngine.canonicalText(body)
-        val extraction = walletReader.read(canonical, receivedAt, provider.phrases)
-            ?: return dropped.takeIf { walletOnly || !Wallets.namesCardOrAccount(canonical) }
+        val extraction = wording().walletReader.read(canonical, receivedAt, provider.phrases)
+            ?: return dropped.takeIf { walletOnly || !Wallets.namesCardOrAccount(canonical, wording()) }
         if (provider.id in known.hidden && !reread) return Admission.Refused(IgnoreReason.NOT_AN_EVENT)
         return Admission.OfWallet(key, provider, extraction)
     }
@@ -408,12 +405,12 @@ class DefaultParsePipeline(
         return outcome
     }
 
-    private fun isAbroad(raw: RawSms): Boolean = UnmarkedRupees.statesForeignBalance(Lexicon.fold(templateEngine.canonicalText(raw.body)))
+    private fun isAbroad(raw: RawSms): Boolean = wording().lexicon.unmarked.statesForeignBalance(Lexicon.fold(templateEngine.canonicalText(raw.body)))
 
     /** Reads [raw] again when rules or the model read it and it has a figure with no currency mark. Its row stays, as in a whole re-read (8.1). */
     private suspend fun takeBackUnmarked(raw: RawSms, sender: Admission.Admitted) {
         if (raw.status != ParseStatus.PARSED || (raw.parsedBy != ParsedBy.STRUCTURAL && raw.parsedBy != ParsedBy.ON_DEVICE_LLM)) return
-        if (UnmarkedRupees.of(Lexicon.fold(templateEngine.canonicalText(raw.body))).isEmpty()) return
+        if (wording().lexicon.unmarked.of(Lexicon.fold(templateEngine.canonicalText(raw.body))).isEmpty()) return
         val outcome = read(raw, sender, ParseMode.REPARSE, stored = true, openItem = store.reviewItem(raw.id))
         if (outcome is ParseOutcome.Ignored && outcome.reason != IgnoreReason.ALREADY_STORED) store.saveParsed(raw, emptyList(), clock.instant(), readAs = raw)
     }
@@ -430,7 +427,7 @@ class DefaultParsePipeline(
         val canonical = templateEngine.canonicalText(raw.body)
         val detection = detector.detect(raw.senderKey, canonical)
         if (!detection.likelyEvent && !stored) return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
-        if (stored && UnlistedWallet.moved(canonical)) {
+        if (stored && wording().unlistedWallet.moved(canonical)) {
             store.discard(raw.id)
             return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
         }
@@ -546,7 +543,7 @@ class DefaultParsePipeline(
     private suspend fun inKnownCurrency(claims: LlmExtraction, canonical: String, raw: RawSms, sender: Admission.Admitted): LlmExtraction {
         if (!IssuerKeys.isLocal(sender.issuerKey)) return claims
         val text = Lexicon.fold(canonical)
-        val unmarked = UnmarkedRupees.of(text).map { text.substring(it.number) }
+        val unmarked = wording().lexicon.unmarked.of(text).map { text.substring(it.number) }
         if (claims.fields.none { it.raw in unmarked }) return claims
         return if (store.fromSender(raw.senderKey).any(::isAbroad)) claims.copy(fields = claims.fields.filter { it.raw !in unmarked }) else claims
     }
@@ -634,7 +631,7 @@ class DefaultParsePipeline(
             parserVersion = version,
             lastParsedAt = now,
         )
-        val events = eventFactory.build(parsed, extraction, instrument, version).map { PaymentSteps.marked(it, templateEngine.canonicalText(raw.body), instrument.isWallet) }
+        val events = eventFactory.build(parsed, extraction, instrument, version).map { wording().paymentSteps.marked(it, templateEngine.canonicalText(raw.body), instrument.isWallet) }
         if (!store.saveParsed(parsed, events, at = now, readAs = raw)) {
             attempt { instrumentResolver.onRefused(instrument) }
             return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)

@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.template
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmField
@@ -137,7 +138,7 @@ class SenderAndEndingsTest {
 
     // ------------------------------------------------------------------------------------------------ 8.4
 
-    private val guard = LiteralExtractionGuard()
+    private val guard = LiteralExtractionGuard(bundledWording.lexicon)
     private val sms = "Rs.1,500.75 spent on Northwind Bank Card ending 54321 at ACME STORE. A/c XXXXXXXX00015566"
 
     private fun spend(vararg f: LlmField, funding: FundingSource = FundingSource.CREDIT_CARD) =

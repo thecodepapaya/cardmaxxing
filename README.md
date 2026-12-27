@@ -74,7 +74,7 @@ flowchart LR
     phone -->|scrubbed text, if approved| api
 ```
 
-- **One signed data pack** holds everything the app downloads: cards, lounges, SMS templates, sender lists, merchant rules and category codes, exchange rates, prepaid wallets and scrubbing rules. The app ships with one and replaces it as a whole when a newer one is out.
+- **One signed data pack** holds everything the app downloads: cards, lounges, SMS templates, sender lists, merchant rules and category codes, exchange rates, prepaid wallets, the words the app reads messages by and scrubbing rules. The app ships with one and replaces it as a whole when a newer one is out.
 - **New cards come from the banks' own websites.** Each one is confirmed by a person before it reaches phones.
 - **Benefits are worked out on the phone by fixed rules,** with no AI model. The server uses models through OpenRouter to read bank documents and write SMS templates.
 

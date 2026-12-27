@@ -36,11 +36,11 @@ import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.net.Fixtures
-import dev.thecodepapaya.cardmaxxing.sms.BackfillStats
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.pack.Pack
 import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import dev.thecodepapaya.cardmaxxing.pack.TestPacks
+import dev.thecodepapaya.cardmaxxing.sms.BackfillStats
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.ConsentRetry
 import dev.thecodepapaya.cardmaxxing.sms.FakeInbox
@@ -206,13 +206,13 @@ class AnyCardPhone(
         context = app,
         data = data,
         engine = DefaultTemplateEngine(),
-        detector = KeywordEventDetector(),
+        detector = KeywordEventDetector(TestPacks.wording),
         llm = null,
-        guard = LiteralExtractionGuard(),
+        guard = LiteralExtractionGuard(TestPacks.wording.lexicon),
         scrubber = RuleScrubber(),
         consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
         backend = backend,
-        factory = DefaultEventFactory { merchants.normaliser },
+        factory = DefaultEventFactory({ TestPacks.wording }) { merchants.normaliser },
         pack = { current.pack },
         clock = clock,
         live = live,

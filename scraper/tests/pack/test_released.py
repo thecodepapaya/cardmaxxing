@@ -31,7 +31,8 @@ FROZEN = {
     "manifest.py": "d2fcee537beca5cc764b5107bdfceaff8327fa9ee277c6f35e8ef42d5cefcf3c",
     "mcc.1.schema.json": "09f84c69ca2b173ad28e3a79c52b1c1f69d5e63d9f14793797404d74a3e3b5e5",
     "merchant_rules.1.schema.json": "0a12e6800d46cec74fee0d97428dbecfd15fa49fb27f74fa2cff3799bb2fc122",
-    "parts.py": "8c6688da98241b50abaef37a1b6b4decd22be2669704db07dcc750b625c3d81c",
+    "parse_rules.1.schema.json": "e5e09fe08d01e92aa7b3a1fba74ef4096be0cd4461320f0b2d5bc4d7ed0094e0",
+    "parts.py": "cec8449a3afa7dc7d10367d5d56fdd00b92662d801f003c4f0c40d169164cfc6",
     "reader.py": "912d213fc152051a43a8b7d7f860470b9a0d07a4a24fefa7986ce5bd94e9c1a9",
     "scrub_rules.1.schema.json": "36a488998e1d54fbed08971360710a3f88b93ba89102e527cae933b8741aee99",
     "templates.1.schema.json": "076161ecf742678cf6001a6afe148b5ffb5a4966dd633f72ee490d14b4dcba3b",
@@ -262,6 +263,7 @@ SHAPE_CHANGES = {
     "a kind of scrub rule": ("scrub_rules", lambda d: d["rules"][0].update(kind="reject_word")),
     "an event type": ("templates", lambda d: d["active"][0].update(event_type="reversal")),
     "a bank's property": ("bank_senders", lambda d: d["issuers"][0].update(website="x")),
+    "a list of words": ("parse_rules", lambda d: d["lists"].update(more=["word"])),
     "a wallet's property": ("wallets", lambda d: d["providers"][0].update(website="x")),
 }
 

@@ -16,7 +16,7 @@ import kotlinx.serialization.json.longOrNull
 /** A pack that breaks data-pack.md and is refused whole. [reason] is one of the fixed words the scraper uses too; the message never quotes content. */
 class PackException(val reason: String, detail: String, cause: Throwable? = null) : Exception("$reason: $detail", cause)
 
-/** The ten parts (data-pack.md section 2) with their size limits. This app reads format 1 of each. */
+/** The eleven parts (data-pack.md section 2) with their size limits. This app reads format 1 of each. */
 enum class PackPart(val id: String, val file: String, val maxBytes: Int) {
     BANK_SENDERS("bank_senders", "bank_senders.json", 64 * 1024),
     CATALOG("catalog", "catalog.json", 8 * 1024 * 1024),
@@ -24,6 +24,7 @@ enum class PackPart(val id: String, val file: String, val maxBytes: Int) {
     LOUNGES("lounges", "lounges.json", 1024 * 1024),
     MCC("mcc", "mcc.json", 128 * 1024),
     MERCHANT_RULES("merchant_rules", "merchant_rules.json", 256 * 1024),
+    PARSE_RULES("parse_rules", "parse_rules.json", 64 * 1024),
     SCRUB_RULES("scrub_rules", "scrub_rules.json", 64 * 1024),
     SENDER_HEADERS("sender_headers", "sender_headers.bin", 1024 * 1024),
     TEMPLATES("templates", "templates.json", 1024 * 1024),

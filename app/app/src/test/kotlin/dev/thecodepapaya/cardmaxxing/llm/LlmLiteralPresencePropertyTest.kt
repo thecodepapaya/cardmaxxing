@@ -1,7 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.llm
 
-import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
+import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Instant
 import kotlin.random.Random
 import kotlinx.serialization.json.add
@@ -21,7 +22,7 @@ import org.junit.Test
  */
 class LlmLiteralPresencePropertyTest {
 
-    private val guard = LiteralExtractionGuard()
+    private val guard = LiteralExtractionGuard(TestPacks.wording.lexicon)
     private val at = Instant.parse("2026-12-20T06:30:00Z")
 
     /** Paise of every amount-shaped number printed in [text]: digit runs with grouping commas and up to 2 decimals. */

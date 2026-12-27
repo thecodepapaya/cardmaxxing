@@ -31,6 +31,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedNetwork
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.BenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.BillingCycleEstimator
@@ -141,6 +142,7 @@ class RepositoryUiSource(
     crossSenderDeduplicator: CrossSenderDeduplicator? = null,
     /** The banks' headers and names the app ships (D104), for a bank the installed list does not have. */
     private val bankSenders: () -> BankSenderList = { CurrentPack.shared.pack.bankSenders },
+    private val wording: () -> Wording = { CurrentPack.shared.pack.wording },
 ) : UiSource {
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
@@ -173,7 +175,7 @@ class RepositoryUiSource(
             val keys = (listOfNotNull(card.discoveredFrom) + readBy.keys).distinct().take(EVIDENCE_MESSAGES).map { Triple(it, card.last4, readBy[it]) }
             val unread = keys.filterNot(said::containsKey).associateBy { it.first }
             if (unread.isNotEmpty()) {
-                store.rawSms(unread.keys.toList()).forEach { said[unread.getValue(it.id)] = Said(PrintedNetwork.of(it.body, card.last4), it.templateId != null) }
+                store.rawSms(unread.keys.toList()).forEach { said[unread.getValue(it.id)] = Said(PrintedNetwork.of(it.body, card.last4, wording().lexicon), it.templateId != null) }
             }
             val messages = keys.mapNotNull(said::get).ifEmpty { return@mapNotNull null }
             card.id to CardEvidence(messages.mapNotNullTo(HashSet()) { it.network }.singleOrNull(), kindGuessed = messages.none { it.byTemplate })

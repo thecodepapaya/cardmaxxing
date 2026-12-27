@@ -13,7 +13,7 @@ Kotlin and Jetpack Compose. Gradle modules:
 
 The `core-*` modules are plain JVM; only `app` needs the Android SDK.
 
-**The data pack** (`docs/specs/data-pack.md`). Card data, lounges, templates, sender lists, merchant rules and codes, exchange rates, prepaid wallets and scrub rules are the parts of one pack. The app packages the one in [`data/pack/`](../data/README.md) at the repository root (`core-model` adds it as resources; there is no copy under `app/`), and the daily sync replaces it whole with a newer signed one. Debug builds and tests use whatever is committed there.
+**The data pack** (`docs/specs/data-pack.md`). Card data, lounges, templates, sender lists, merchant rules and codes, exchange rates, prepaid wallets, parse rules and scrub rules are the parts of one pack. The app packages the one in [`data/pack/`](../data/README.md) at the repository root (`core-model` adds it as resources; there is no copy under `app/`), and the daily sync replaces it whole with a newer signed one. Debug builds and tests use whatever is committed there.
 
 ## Setup
 
@@ -223,5 +223,5 @@ secrets.
 A release proves that the pack it ships came from production. `data/production-pack.json`, the manifest exactly as
 production served it, must verify with one of `ccCatalogKeys`, and its version and every part's hash must be those of
 `data/pack/manifest.json`. Without the file the release fails and says so. To make it: deploy, `make pack-refresh`, read the
-diff, commit, tag. The same order holds after a part is added or edited (now: `wallets`): until production has signed a pack with
-it, the check fails. Debug builds and tests do not run this check.
+diff, commit, tag. The same order holds after a part is added or edited (now: `parse_rules`):
+until production has signed a pack with it, the check fails. Debug builds and tests do not run this check.

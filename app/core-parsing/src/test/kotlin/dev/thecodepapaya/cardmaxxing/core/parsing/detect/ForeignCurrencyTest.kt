@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -9,7 +10,7 @@ import org.junit.jupiter.api.Test
 /** Figures in other currencies (phone-data-model.md 8.8). Synthetic text, invented names. */
 class ForeignCurrencyTest {
     private fun read(text: String): List<Pair<String?, Long?>> =
-        Lexicon.foreignMoney(Lexicon.fold(text)).map { it.currency to it.hundredths }
+        bundledWording.lexicon.foreignMoney(Lexicon.fold(text)).map { it.currency to it.hundredths }
 
     @Test
     fun `numbers that say one thing`() {
@@ -54,7 +55,7 @@ class ForeignCurrencyTest {
 
     @Test
     fun `a number between two marks with a number before them belongs to neither for certain`() {
-        fun currencies(s: String) = Lexicon.figures(Lexicon.fold(s)).map { it.currency }
+        fun currencies(s: String) = bundledWording.lexicon.figures(Lexicon.fold(s)).map { it.currency }
         assertEquals(listOf(null), currencies("Txn of 25.00 USD 2,104.55 INR on card"))
         assertEquals(listOf(null), currencies("Txn of 2,104.55 INR 25.00 USD on card"))
         assertEquals(listOf("INR", "USD"), currencies("INR 2,104.55 USD 25.00 on card"))
@@ -63,8 +64,8 @@ class ForeignCurrencyTest {
 
     private fun same(text: String): Boolean {
         val t = Lexicon.fold(text)
-        val (a, b) = Lexicon.figures(t).also { assertEquals(2, it.size, text) }
-        return StatedMoney.isSameSum(t, a, b)
+        val (a, b) = bundledWording.lexicon.figures(t).also { assertEquals(2, it.size, text) }
+        return bundledWording.statedMoney.isSameSum(t, a, b)
     }
 
     @Test
@@ -82,7 +83,7 @@ class ForeignCurrencyTest {
 
     @Test
     fun `exchange rates are no amounts`() {
-        fun rates(text: String) = Lexicon.fold(text).let { t -> Lexicon.figures(t).filter { StatedMoney.isRate(t, it) }.map { t.substring(it.number) } }
+        fun rates(text: String) = Lexicon.fold(text).let { t -> bundledWording.lexicon.figures(t).filter { bundledWording.statedMoney.isRate(t, it) }.map { t.substring(it.number) } }
         assertEquals(listOf("84.18"), rates("USD 25.00 spent @ INR 84.18"))
         assertEquals(listOf("1", "84.18"), rates("USD 25.00 spent. 1 USD = INR 84.18"))
         assertEquals(listOf("84.18"), rates("USD 25.00 spent, rate: Rs 84.18"))
@@ -93,7 +94,7 @@ class ForeignCurrencyTest {
 
     @Test
     fun `a message calls its own transaction international`() {
-        fun says(s: String) = StatedMoney.saysInternational(Lexicon.fold(s))
+        fun says(s: String) = bundledWording.statedMoney.saysInternational(Lexicon.fold(s))
         for (s in listOf("Rs 2,104.55 spent on card XX1234. Intl txn.", "International transaction of Rs 500 on card XX1234", "Overseas purchase Rs 500")) assertTrue(says(s), s)
         for (s in listOf(
             "Rs 500 spent on card XX1234", "Rs 500 spent. To enable international transaction visit the app and choose your card there",
@@ -103,7 +104,7 @@ class ForeignCurrencyTest {
 
     @Test
     fun `sentences keep a dotted code with its number`() {
-        assertEquals(2, Lexicon.sentences("spent usd. 25 at acme. not you?").size)
-        assertEquals(2, Lexicon.sentences("spent 25 usd. not you?").size)
+        assertEquals(2, bundledWording.lexicon.sentences("spent usd. 25 at acme. not you?").size)
+        assertEquals(2, bundledWording.lexicon.sentences("spent 25 usd. not you?").size)
     }
 }

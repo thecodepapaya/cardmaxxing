@@ -33,6 +33,7 @@ import dev.thecodepapaya.cardmaxxing.net.CatalogKeys
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import dev.thecodepapaya.cardmaxxing.pack.Pack
 import dev.thecodepapaya.cardmaxxing.pack.PackStore
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.sms.InboxMessage
 import java.io.File
 import java.time.Clock
@@ -70,7 +71,7 @@ import org.xml.sax.helpers.DefaultHandler
 class PrivateInboxTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val engine = DefaultTemplateEngine()
-    private val gate = StructuralAdmissionGate()
+    private val gate = StructuralAdmissionGate(TestPacks.wording)
 
     @Test
     fun `a private inbox gives a report`() = runBlocking {

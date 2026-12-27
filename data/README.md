@@ -27,6 +27,7 @@ None of these needs a database or a signing key. `tools/spec-check` checks the s
 | `pack/fx_rates.json` | the European Central Bank's reference rates, crossed to the rupee | `scraper fx-rates`, or `pack-refresh` |
 | `pack/mcc.json` | edited by hand: one entry a line, `codes` by `code`, `ranges` by `from`, no overlap | Edit, then `pack-bundle` |
 | `pack/merchant_rules.json` | edited by hand | Edit, then `pack-bundle` |
+| `pack/parse_rules.json` | edited by hand: the words by which the phone reads a message no template matches | [Below](#parse-rules-packparse_rulesjson), then `pack-bundle` |
 | `pack/scrub_rules.json` | edited by hand | Edit, then `pack-bundle`; fixtures and the API's copy change with it ([scrub-check.md](../docs/specs/scrub-check.md)) |
 | `pack/wallets.json` | edited by hand: prepaid wallets, one a line, ascending by `id` | [Below](#wallets-packwalletsjson), then `pack-bundle` |
 | `production-pack.json` | `pack-refresh`: the signed manifest as production served it; not packaged | Never by hand |
@@ -43,6 +44,8 @@ The app takes the pack from here at build time (`core-model` packages `data/pack
 - `sender_headers.bin`: 168,425 headers of the list as on 2026-12-27.
 - `bank_senders.json`: dated 2026-12-25, the day its content last changed.
 - `fx_rates.json`: as served.
+
+**`parse_rules.json` is not in that pack:** no pack with this eleventh part is signed yet, so every release build fails in `checkReleasePack` until the deploy and the refresh below. Debug builds, the tests and CI do not run that check.
 
 Before the next release: deploy, `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit. The two sender parts follow the server's nightly list, so take them this way and not from a run of `gen.py`, whose list may differ from the server's.
 
@@ -82,6 +85,23 @@ Hand-edited, and shipped as committed. What the table means and how extract uses
 - No category has a main code only because it needs one. Education, travel, transport, healthcare, entertainment and clothing have none: each of their codes is one part (schools, hotels, cabs, hospitals, cinemas, shoes). Terms that print such codes often name the category in words too, and the words count; when they print codes alone, only education is excluded, by its `core` codes (below); for the others the codes are kept and shown.
 - **`core`** (D109): a list with all of 8211, 8220, 8241, 8244, 8249 and 8299 names education. Kotak and AU both print exactly these six. 7911, 8493 and 8494 are ICICI's additions and not needed. One missing code means no category. The other categories have no such set that banks agree on.
 - 6540 covers wallets and prepaid cards; it stands for `wallet_load`, and `gift_cards` has no code.
+
+## Parse rules (`pack/parse_rules.json`)
+
+Hand-edited, and shipped as committed. Every list with what it decides, and the rules for an entry: [data-pack.md](../docs/specs/data-pack.md) section 17.
+
+**A bank words its messages in a new way:**
+
+1. Find the list by what the new word *says* ("money left the card": `money_out`; "it was not made": `failed`; "the name after it is who was paid": `payee_cues`) and add the word there, in lower case, as the message prints it. No pattern: "auto-pay" and "autopay" are two entries. A verb the bank also prints beside an amount with no "Rs" goes in the `unmarked_*` list of that place too.
+2. Add an invented message with the word to `RuleStructuralExtractorTest` (a wallet's: `WalletMessageReaderTest`), and one it must *not* read.
+3. `cd scraper && uv run scraper pack-bundle`, then the tests of `core-parsing`: they run over this file.
+4. Deploy. Phones take it with their next daily pack and read all their messages again.
+
+- **A word that also has a harmless meaning** is worse than none: a list has no way to say "but not when …". Take more words ("used at", not "used").
+- **Taking a word out** of a list marked ● there does nothing: the app has it too. Taking one out of another list makes the phone read less.
+- **A word that says the opposite of its list** by a word the app knows ("debited" for money in, "is due" for money out) is left out by the phone, and `ParseRulesTest` fails.
+- **An app release is needed** for a mark of rupees, a word for a card or an account, a word before one ("from", "to"), a footer or an abbreviation (`FixedWords`), and when the word is not the problem: another shape of amount, masked ending, date or reference; the parts in an order no rule reads; a new kind of event; another currency; a word that decides only together with something new.
+- Nothing of a real message comes into the repo but the word itself.
 
 ## Wallets (`pack/wallets.json`)
 

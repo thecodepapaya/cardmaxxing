@@ -1,8 +1,12 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.wallet
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -11,16 +15,13 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
 
 /** Every wallet, shop and message here is invented. */
 class WalletMessageReaderTest {
     private val at = Instant.parse("2026-08-05T09:00:00Z")
 
     private fun read(body: String): FieldExtraction? =
-        WalletMessageReader().read(Normalization.canonicalText(body), at, listOf("harbour pay", "orchard money"))
+        WalletMessageReader(bundledWording).read(Normalization.canonicalText(body), at, listOf("harbour pay", "orchard money"))
 
     private fun check(body: String, type: EventType, paise: Long?, balance: Long? = null, merchant: String? = null, promotional: Boolean = false): FieldExtraction {
         val x = read(body)
@@ -184,12 +185,12 @@ class WalletMessageReaderTest {
 
     @Test
     fun `money in a wallet nobody lists is told by its own words`() {
-        assertTrue(UnlistedWallet.moved("Rs.500.00 deposited in your Harbour Coin wallet *****1234@kitebank on date 05/08/2026"))
-        assertTrue(UnlistedWallet.moved("Rs.500.00 withdrawn from your Harbour Coin wallet *****1234@kitebank on 05/08/2026"))
-        assertTrue(UnlistedWallet.moved("Your Harbour wallet *****1234 has been credited with Rs 50"))
-        assertFalse(UnlistedWallet.moved("Rs 500 debited from A/c XX1234 and added to your Harbour wallet"))
-        assertFalse(UnlistedWallet.moved("Rs 500 debited from your Tidewater Bank account and added to your Harbour wallet"))
-        assertFalse(UnlistedWallet.moved("Rs 500 spent on Card XX1234 at HARBOUR WALLET"))
-        assertFalse(UnlistedWallet.moved("Your Harbour wallet is ready. Rs 500 paid at KITE CAFE"))
+        assertTrue(bundledWording.unlistedWallet.moved("Rs.500.00 deposited in your Harbour Coin wallet *****1234@kitebank on date 05/08/2026"))
+        assertTrue(bundledWording.unlistedWallet.moved("Rs.500.00 withdrawn from your Harbour Coin wallet *****1234@kitebank on 05/08/2026"))
+        assertTrue(bundledWording.unlistedWallet.moved("Your Harbour wallet *****1234 has been credited with Rs 50"))
+        assertFalse(bundledWording.unlistedWallet.moved("Rs 500 debited from A/c XX1234 and added to your Harbour wallet"))
+        assertFalse(bundledWording.unlistedWallet.moved("Rs 500 debited from your Tidewater Bank account and added to your Harbour wallet"))
+        assertFalse(bundledWording.unlistedWallet.moved("Rs 500 spent on Card XX1234 at HARBOUR WALLET"))
+        assertFalse(bundledWording.unlistedWallet.moved("Your Harbour wallet is ready. Rs 500 paid at KITE CAFE"))
     }
 }

@@ -1,12 +1,8 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
-import dev.thecodepapaya.cardmaxxing.pack.TestPacks
-import java.time.Instant
-import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
-import dev.thecodepapaya.cardmaxxing.core.model.RawSms
-import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
+import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
@@ -14,11 +10,13 @@ import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
@@ -38,7 +36,9 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
 import dev.thecodepapaya.cardmaxxing.llm.GeminiNanoLlm
 import dev.thecodepapaya.cardmaxxing.llm.ModelStatus
 import dev.thecodepapaya.cardmaxxing.llm.PromptModel
+import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Clock
+import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
@@ -109,7 +109,7 @@ class PipelineWiringTest {
         senderFilter = senderFilter(),
         templateEngine = engine,
         templateRepository = templates,
-        detector = KeywordEventDetector(),
+        detector = KeywordEventDetector(TestPacks.wording),
         llm = GatedLlm(llm),
         guard = guard,
         scrubber = scrubber,
@@ -118,7 +118,7 @@ class PipelineWiringTest {
         instrumentResolver = StoreInstrumentResolver(instruments, notifier),
         eventFactory = spendFactory,
         store = raws,
-        clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
+        clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules }, wording = { TestPacks.wording },
     )
     private val pipeline = CoreSmsPipeline(core)
     private val derivedStore = MemoryDerivedStore()
@@ -155,9 +155,9 @@ class PipelineWiringTest {
         }
         val resolver = StoreInstrumentResolver(instruments, notifier)
         fun pipeline(store: RawSmsStore) = DefaultParsePipeline(
-            senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
+            senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(TestPacks.wording),
             llm = null, guard = guard, scrubber = scrubber, consent = consent, backend = backend, instrumentResolver = resolver,
-            eventFactory = spendFactory, store = store, clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
+            eventFactory = spendFactory, store = store, clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules }, wording = { TestPacks.wording },
         )
         val mode = dev.thecodepapaya.cardmaxxing.core.ports.ParseMode.ON_ARRIVAL
         assertEquals(ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED), pipeline(refusing).process(incoming(MATCHING_BODY), mode))
@@ -221,7 +221,7 @@ class PipelineWiringTest {
             senderFilter = senderFilter(),
             templateEngine = engine,
             templateRepository = templates,
-            detector = KeywordEventDetector(),
+            detector = KeywordEventDetector(TestPacks.wording),
             llm = GatedLlm(null),
             guard = guard,
             scrubber = scrubber,
@@ -230,7 +230,7 @@ class PipelineWiringTest {
             instrumentResolver = StoreInstrumentResolver(instruments, notifier),
             eventFactory = spendFactory,
             store = raws,
-            clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
+            clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules }, wording = { TestPacks.wording },
         )
         val ing = SmsIngestion(senderFilter(), CoreSmsPipeline(noLlmCore), derived, consent) { id ->
             raws.raws[id]?.let { scrubber.scrub(engine.canonicalText(it.body)).scrubbedText }
@@ -273,10 +273,10 @@ class PipelineWiringTest {
         )
         val pipeline = CoreSmsPipeline(
             DefaultParsePipeline(
-                senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(),
+                senderFilter = senderFilter(), templateEngine = engine, templateRepository = templates, detector = KeywordEventDetector(TestPacks.wording),
                 llm = gated, guard = guard, scrubber = scrubber, consent = consent, backend = backend,
                 instrumentResolver = StoreInstrumentResolver(instruments, notifier), eventFactory = spendFactory, store = raws,
-                clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules },
+                clock = Clock.fixed(T0.plusSeconds(5), ZoneOffset.UTC), scrubRules = { scrubRules }, wording = { TestPacks.wording },
             ),
         )
         val ingestion = SmsIngestion(senderFilter(), pipeline, derived, consent) { id ->

@@ -11,9 +11,9 @@ object PrintedEnding {
     private val DIGIT_RUN = Regex("(?<![0-9])[0-9]{3,18}(?![0-9])")
 
     /** The longest part of [ending] that [body] prints, from its masked tails, else from any digit run; null for none. */
-    fun of(body: String, ending: String): String? {
+    fun of(body: String, ending: String, lexicon: Lexicon): String? {
         val text = Lexicon.fold(Normalization.canonicalText(body))
-        return longest(Lexicon.maskedTails(text).map { text.substring(it.digits) }, ending)
+        return longest(lexicon.maskedTails(text).map { text.substring(it.digits) }, ending)
             ?: longest(DIGIT_RUN.findAll(text).map { it.value }.toList(), ending)
     }
 

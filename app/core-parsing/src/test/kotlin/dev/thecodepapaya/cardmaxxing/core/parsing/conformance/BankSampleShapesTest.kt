@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.core.parsing.conformance
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
@@ -60,8 +61,8 @@ class BankSampleShapesTest {
     fun `payments in the shapes real banks use are admitted, and read right or not at all`() {
         val payments = samples().filter { it.type in setOf("spend", "refund", "payment_received") }
         assertTrue(payments.size > 80, "${payments.size} samples")
-        val gate = StructuralAdmissionGate()
-        val extractor = RuleStructuralExtractor()
+        val gate = StructuralAdmissionGate(bundledWording)
+        val extractor = RuleStructuralExtractor(bundledWording)
         val vetoed = ArrayList<String>()
         var refused = 0
         var read = 0
@@ -72,7 +73,7 @@ class BankSampleShapesTest {
                 val t = Lexicon.fold(text)
                 refused++
                 // Without a masked ending or a verb the message has not the structure; with both, some word refused it.
-                val whole = Lexicon.money(t).isNotEmpty() && Lexicon.hasCompletedVerb(t) && Lexicon.maskedTails(t).isNotEmpty()
+                val whole = bundledWording.lexicon.money(t).isNotEmpty() && bundledWording.lexicon.hasCompletedVerb(t) && bundledWording.lexicon.maskedTails(t).isNotEmpty()
                 if (whole) vetoed += "${s.template}: $text"
             }
             val got = extractor.extract(text, OffsetDateTime.parse(s.at).toInstant(), EventType.SPEND)

@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.GuardVerdict
@@ -20,7 +21,7 @@ import java.time.Instant
 class UnmarkedRupeesTest {
     private val at = Instant.parse("2026-11-05T09:06:00Z")
 
-    private fun found(text: String): List<String> = Lexicon.fold(text).let { t -> UnmarkedRupees.of(t).map { t.substring(it.number) } }
+    private fun found(text: String): List<String> = Lexicon.fold(text).let { t -> bundledWording.lexicon.unmarked.of(t).map { t.substring(it.number) } }
 
     @ParameterizedTest
     @CsvSource(
@@ -138,7 +139,7 @@ class UnmarkedRupeesTest {
         assertEquals(listOf("2,400"), found("Rs.500 spent on card XX4321. Avl Lmt 2,400"))
         assertEquals(listOf("500"), found("A/c XX5566 debited by 500 on 05-11-26. Avl Bal Rs.2,400"))
         val marked = "Rs.500 debited from A/c XX5566 on 05-11-26. Avl Bal Rs.2,400"
-        assertEquals(Lexicon.figures(Lexicon.fold(marked)), UnmarkedRupees.figures(Lexicon.fold(marked)))
+        assertEquals(bundledWording.lexicon.figures(Lexicon.fold(marked)), bundledWording.lexicon.unmarked.figures(Lexicon.fold(marked)))
     }
 
     @Test
@@ -148,7 +149,7 @@ class UnmarkedRupeesTest {
 
     @Test
     fun `an unknown sender needs a mark, a learned one does not`() {
-        val gate = StructuralAdmissionGate()
+        val gate = StructuralAdmissionGate(bundledWording)
         val alert = "A/c XX5566 debited by 500.0 on 05-11-26."
         assertFalse(gate.admits(alert))
         assertTrue(gate.admitsFromLearned(alert))
@@ -158,26 +159,26 @@ class UnmarkedRupeesTest {
 
     @Test
     fun `a balance in another currency is told apart from a payment in one`() {
-        assertTrue(UnmarkedRupees.statesForeignBalance(Lexicon.fold("AED 25.00 spent on card XX4321. Avl limit AED 2,400.00")))
-        assertTrue(UnmarkedRupees.statesForeignBalance(Lexicon.fold("Your available balance is AED 2,400.00")))
-        assertFalse(UnmarkedRupees.statesForeignBalance(Lexicon.fold("AED 25.00 spent on card XX4321. Avl limit Rs.2,400.00")))
-        assertFalse(UnmarkedRupees.statesForeignBalance(Lexicon.fold("Avl Bal 2,400.00")))
+        assertTrue(bundledWording.lexicon.unmarked.statesForeignBalance(Lexicon.fold("AED 25.00 spent on card XX4321. Avl limit AED 2,400.00")))
+        assertTrue(bundledWording.lexicon.unmarked.statesForeignBalance(Lexicon.fold("Your available balance is AED 2,400.00")))
+        assertFalse(bundledWording.lexicon.unmarked.statesForeignBalance(Lexicon.fold("AED 25.00 spent on card XX4321. Avl limit Rs.2,400.00")))
+        assertFalse(bundledWording.lexicon.unmarked.statesForeignBalance(Lexicon.fold("Avl Bal 2,400.00")))
     }
 
     @Test
     fun `the extractor reads both roles in one message`() {
-        val x = RuleStructuralExtractor().extract("Your A/c XX5566 is credited with 2,400.00 on 05-11-26. Your available Bal is 98,765.43 .", at, null)!!
+        val x = RuleStructuralExtractor(bundledWording).extract("Your A/c XX5566 is credited with 2,400.00 on 05-11-26. Your available Bal is 98,765.43 .", at, null)!!
         assertEquals(EventType.PAYMENT_RECEIVED, x.eventType)
         assertEquals("240000", x.fields.single { it.name == "amount" }.value)
         assertEquals("9876543", x.fields.single { it.name == "available_balance" }.value)
-        assertNull(RuleStructuralExtractor().extract("A/c XX5566 debited by 3 EMIs on 05-11-26.", at, null))
+        assertNull(RuleStructuralExtractor(bundledWording).extract("A/c XX5566 debited by 3 EMIs on 05-11-26.", at, null))
     }
 
     private fun claim(text: String, vararg fields: Pair<String, String>): GuardVerdict {
-        val model = RuleStructuralExtractor().extract("Rs.1 debited from A/c XX5566", at, null)!!
+        val model = RuleStructuralExtractor(bundledWording).extract("Rs.1 debited from A/c XX5566", at, null)!!
         val suffix = model.fields.single { it.name == "account_suffix" }
         val claimed = fields.map { (name, raw) -> LlmField(name, raw, raw.filter { it in '0'..'9' } + if ('.' in raw) "" else "00") }
-        return LiteralExtractionGuard().check(text, at, LlmExtraction(EventType.SPEND, model.rail, model.fundingSource, claimed + suffix))
+        return LiteralExtractionGuard(bundledWording.lexicon).check(text, at, LlmExtraction(EventType.SPEND, model.rail, model.fundingSource, claimed + suffix))
     }
 
     @Test

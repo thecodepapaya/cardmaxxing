@@ -4,6 +4,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Money
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.FixedWords
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.WordList
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
 
 /**
@@ -11,7 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.template.FieldConversion
  * (phone-data-model.md 8.8). Shared by the structural extractor, the literal-presence guard and the event factory.
  * Text is after [Lexicon.fold]. Pure; knows no rate.
  */
-object StatedMoney {
+class StatedMoney(rules: ParseRules, private val lexicon: Lexicon) {
     private val CODES get() = ForeignCurrency.CODE_PATTERN
 
     private val RATE_BEFORE = Regex(
@@ -19,7 +22,7 @@ object StatedMoney {
     )
     private val RATE_AFTER = Regex("""^ ?(?:/|per ) ?(?:1 ?)?(?:$CODES|[$€£¥])(?! ?[0-9])""")
     private val ONE_UNIT = Regex("""1(?:\.0+)?""")
-    private val IN_RUPEES = Regex("""^ ?= ?(?:rs|inr|₹)""")
+    private val IN_RUPEES = Regex("""^ ?= ?(?:${FixedWords.RUPEE_MARKS}|₹)""")
 
     /** Nothing but punctuation and joining words between the two figures. A comma or semicolon could part two amounts. */
     private val JOINED = Regex(
@@ -32,7 +35,7 @@ object StatedMoney {
     )
 
     /** Words that make the second figure another sum. */
-    private val ANOTHER = Regex("""\b(?:fees?|charges?|markup|gst|tax|bal|balance|limit|lmt|cash ?back|refund(?:ed)?|discount|due|outstanding|rate|emi|avl|avbl|avail|available|left|remaining|spend|can|offer)\b""")
+    private val ANOTHER = Regex("""\b${rules.any(WordList.ANOTHER_SUM)}\b""")
 
     /** True when [figure] gives an exchange rate ("1 USD = INR 84.18", "@ 84.18"), in a message with a foreign figure. */
     fun isRate(t: String, figure: Money): Boolean =
@@ -90,19 +93,22 @@ object StatedMoney {
         figures.filter { it !== figure && isSameSum(t, figure, it) }.singleOrNull()
 
     private val INTERNATIONAL = Regex(
-        """\b(?:international|intl|int['’]l|overseas|foreign currency) ?\.? ?(?:(?:card|pos|online|atm|e-?com(?:merce)?|debit|credit) )?""" +
-            """(?:txn|transaction|purchase|spend|payment|withdrawal|usage)\b""",
+        """\b${rules.any(WordList.INTERNATIONAL_WORDS)} ?\.? ?(?:(?:card|pos|online|atm|e-?com(?:merce)?|debit|credit) )?""" +
+            """(?:${rules.any(WordList.TXN_NOUNS)}|purchase|spend|payment|withdrawal|usage)\b""",
     )
 
     /** "Enable international transaction", "for intl txn call": about a service, not this payment. */
-    private val ABOUT_A_SERVICE = Regex("""\b(?:enabled?|disabled?|block|manage|activate|deactivate|turn|switch|set|limit|charges?|fees?|if|to|for)\b[^.]*$""")
-    private const val SHORT = 40
+    private val ABOUT_A_SERVICE = Regex("""\b${rules.any(WordList.SERVICE_WORDS)}\b[^.]*$""")
 
     /** True when the message calls the transaction international: beside its amount, or in a short line of its own. */
-    fun saysInternational(t: String): Boolean = Lexicon.sentences(t).any { range ->
+    fun saysInternational(t: String): Boolean = lexicon.sentences(t).any { range ->
         val s = t.substring(range)
         INTERNATIONAL.findAll(s).any { m ->
-            (Lexicon.figures(s).isNotEmpty() || s.length <= SHORT) && !ABOUT_A_SERVICE.containsMatchIn(s.substring(maxOf(0, m.range.first - 30), m.range.first))
+            (lexicon.figures(s).isNotEmpty() || s.length <= SHORT) && !ABOUT_A_SERVICE.containsMatchIn(s.substring(maxOf(0, m.range.first - 30), m.range.first))
         }
+    }
+
+    private companion object {
+        const val SHORT = 40
     }
 }

@@ -9,6 +9,8 @@ import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PackedHeaderClasses
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.TemplatesPart
 import dev.thecodepapaya.cardmaxxing.net.readCatalog
@@ -45,12 +47,18 @@ class Pack private constructor(
     /** The prepaid wallets (data-pack.md section 16). */
     val wallets: WalletDirectory by part(PackPart.WALLETS, WalletDirectory::parse)
 
+    /** The fallback reader over this pack's words (data-pack.md section 17). A pack with the same words has the same one, compiled already. */
+    val wording: Wording by part(PackPart.PARSE_RULES) { bytes ->
+        val hash = sha256(PackPart.PARSE_RULES)
+        lastWording?.takeIf { it.first == hash }?.second ?: Wording(ParseRules.parse(bytes)).also { lastWording = hash to it }
+    }
+
     fun sha256(part: PackPart): String = entries.getValue(part).sha256
 
     fun bytes(part: PackPart): ByteArray = content(part)
 
     /** Decodes every part, and throws [PackException] for the first that breaks its rules. */
-    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::fxRates, ::lounges, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules, ::wallets).forEach { it.get() } }
+    fun check(): Pack = apply { listOf(::catalog, ::templates, ::merchantRules, ::fxRates, ::lounges, ::mcc, ::bankSenders, ::senderHeaders, ::scrubRules, ::wallets, ::wording).forEach { it.get() } }
 
     private fun <T> part(part: PackPart, read: (ByteArray) -> T): Lazy<T> = lazy {
         try {
@@ -61,6 +69,10 @@ class Pack private constructor(
     }
 
     companion object {
+        /** The last [wording] made, by the hash of its words. */
+        @Volatile
+        private var lastWording: Pair<String, Wording>? = null
+
         /** The pack of [manifest], once the size and hash of every part hold. [bytes] gives a part's bytes, or null when there are none. */
         suspend fun of(manifest: PackManifest, bytes: suspend (PackPart, PackEntry) -> ByteArray?): Pack {
             val entries = manifest.select()

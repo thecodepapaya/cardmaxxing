@@ -32,6 +32,17 @@ from scraper.publish.validate import catalog_schema, crossref_problems
 CANONICAL_PARTS = frozenset({"bank_senders", "catalog", "fx_rates", "lounges", "templates"})
 # The phone holds these catalog numbers in 32 bits.
 INT32_KEYS = frozenset({"page", "points", "quota"})
+# Each names one way the money went, or says that a payment was not made.
+PARSE_MONEY = ("money_out", "money_in", "money_back", "back_nouns")
+PARSE_WALLET_MONEY = ("wallet_out", "wallet_in", "wallet_back")
+PARSE_NOT_MADE = (
+    "failed",
+    "scheduled",
+    "initiated_words",
+    "not_made",
+    "wallet_failed",
+    "wallet_pending",
+)
 # Above the packed key of twelve Z, the longest header.
 KEY_LIMIT = 37**12
 
@@ -213,6 +224,19 @@ def _wallets(doc: dict[str, Any]) -> list[str]:
     return problems
 
 
+def _parse_rules(doc: dict[str, Any]) -> list[str]:
+    """data-pack.md section 17: words that say which way the money went say it one way only,
+    and never that a payment was not made. The schema has the rest."""
+    lists = {name: set(words) for name, words in doc["lists"].items()}
+    problems = []
+    for group in (PARSE_MONEY, PARSE_WALLET_MONEY):
+        pairs = [*itertools.combinations(group, 2), *itertools.product(group, PARSE_NOT_MADE)]
+        for a, b in pairs:
+            if both := lists[a] & lists[b]:
+                problems.append(f"{sorted(both)[:5]} are in {a} and in {b}")
+    return problems
+
+
 def _scrub_rules(doc: dict[str, Any]) -> list[str]:
     problems = []
     ids = [r["id"] for r in doc["rules"]]
@@ -278,6 +302,7 @@ _RULES = {
     "fx_rates": _fx_rates,
     "lounges": _lounges,
     "mcc": _mcc,
+    "parse_rules": _parse_rules,
     "scrub_rules": _scrub_rules,
     "templates": _templates,
     "wallets": _wallets,

@@ -6,7 +6,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.OwnWording
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.UnmarkedRupees
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.FixedWords
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.WordList
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Conversion
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DateTimeFormats
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
@@ -24,14 +27,65 @@ import java.time.Instant
  * Every field is converted from a span of the canonical text, so it is in the message literally. No wallet, shop or bank is
  * named here: the names come in as the provider's `phrases`. Pure.
  */
-class WalletMessageReader {
+class WalletMessageReader(wording: Wording) {
+    private val rules = wording.rules
+    private val lexicon = wording.lexicon
+    private val negativeRules = wording.negativeRules
+    private val ownWording = wording.ownWording
 
     fun read(canonicalText: String, receivedAt: Instant, phrases: List<String>): FieldExtraction? {
         if (canonicalText.isBlank() || canonicalText.length > MAX_LENGTH) return null
         val text = Reading(canonicalText, receivedAt, phrases)
-        if (!text.namesWallet || Lexicon.deliversOtp(text.t)) return null
+        if (!text.namesWallet || lexicon.deliversOtp(text.t)) return null
         return text.extract()
     }
+
+    // The patterns with words of the pack; those that have none are in the companion. All match text after Lexicon.fold.
+
+    /** "<name> Later", "<name> credit card", "<name> UPI", "<name> gift card": another product with the wallet's name in front. */
+    private val NOT_THE_WALLET = Regex("""[ \-]+(?:${rules.any(WordList.WALLET_OTHER_PRODUCTS)}|credit(?! ?balance))\b""")
+    private val OUT_VERB = Regex("""\b${rules.any(WordList.WALLET_OUT)}\b""")
+    private val IN_VERB = Regex("""\b${rules.any(WordList.WALLET_IN)}\b""")
+    private val BACK_VERB = Regex("""\b${rules.any(WordList.WALLET_BACK)}\b""")
+    private val REFUND_NOUN = Regex("""\b${rules.any(WordList.BACK_NOUNS)}\b""")
+    private val PAYMENT_NOUN = Regex("""\b${rules.any(WordList.WALLET_PAYMENT_NOUNS)}\b""")
+    private val SUCCEEDED = Regex("""(?<!\bnot )\b${rules.any(WordList.WALLET_SUCCEEDED)}\b""")
+    private val ADDED = Regex("""\b${rules.any(WordList.WALLET_ADDED)}\b""")
+    private val FROM = Regex("""\b${ParseRules.oneOf(FixedWords.SOURCE_CUES)} $WORDS$M""")
+    private val INTO = Regex("""(?<!\blinked )(?<!\bregistered )(?<!\bconnected )\b${ParseRules.oneOf(FixedWords.WALLET_INTO_CUES)} $WORDS$M""")
+    private val TO = Regex("""\b${ParseRules.oneOf(FixedWords.DESTINATION_CUES)}\b""")
+    private val CONDITION = Regex(
+        """\b(?:${rules.any(WordList.WALLET_CONDITIONS)}|after (?:you|delivery|(?:your |the )?(?:order|purchase|payment|first|next))|on (?:your |the |a )?(?:next|first)|""" +
+            """friends? (?:has |have |just )?(?:received|paid|added))\b|^(?:please )?(?:confirm|verify|approve)\b""",
+    )
+    private val NOT_MONEY = Regex(""" ${rules.any(WordList.WALLET_NOT_MONEY)}\b""")
+    private val SAVING = Regex(""" ${rules.any(WordList.WALLET_SAVINGS)}\b""")
+    private val PENDING = Regex(
+        """\b(?:${rules.any(WordList.WALLET_PENDING)}|""" +
+            """(?:in|within) (?:the )?(?:next )?[0-9]+(?: ?(?:-|to) ?[0-9]+)? ?(?:min|hour|hr|day|week|business|working)[a-z]*)\b""",
+    )
+    private val FAILURE = Regex("""\b${rules.any(WordList.WALLET_FAILED)}\b""")
+
+    /** An order on its way tells again of a payment that has had its own message, often a day before. */
+    private val ORDER_NEWS = Regex(
+        """\b${rules.any(WordList.WALLET_ORDER_NEWS)}\b|\border\b[^.!?]{0,40}\bpicked up\b""",
+    )
+    private val PAID_WITH = Regex("""\b${rules.any(WordList.WALLET_OTHER_MEANS)}\b""")
+    private val A_BILL = Regex(""" ${FixedWords.BILL_NOUNS}\b""")
+    private val GIVEN = Regex("""\b${rules.any(WordList.WALLET_GIFT_WORDS)}\b""")
+    private val OF_AN_OFFER = Regex("""\b${rules.any(WordList.WALLET_OFFER_THINGS)}\b|%""")
+    private val NOT_THE_BALANCE = Regex(
+        """\b${rules.any(WordList.WALLET_OTHER_BALANCES)} (?:avl\.? |available )?$""",
+    )
+    private val BOUND = Regex("""\b${rules.any(WordList.WALLET_BALANCE_BOUNDS)}\b""")
+    private val NAME_END = Regex(
+        """ ${rules.any(WordList.WALLET_NAME_ENDS)}\b| - |[(,;:|!?]|\.(?: |$)""",
+    )
+    private val NO_NAME = Regex("""\b${rules.any(WordList.WALLET_NOT_A_PARTY)}\b|^[0-9:.+\- ]+$|https?:|www\.""")
+    private val GENERIC = Regex("""a|${rules.any(WordList.WALLET_GENERIC_NAMES)}""")
+    private val REFERENCE = Regex(
+        """(?<![a-z0-9])(upi ref(?:erence)?|${rules.any(WordList.REFERENCE_LABELS)})(?: ?(?:no|number|id))?\.?[ :/#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9@])""",
+    )
 
     private enum class Kind { OUT, IN, BACK }
 
@@ -40,7 +94,7 @@ class WalletMessageReader {
 
     private class DateHit(val range: IntRange, val format: String, val value: FieldValue.Date)
 
-    private class Reading(private val canonical: String, private val receivedAt: Instant, phrases: List<String>) {
+    private inner class Reading(private val canonical: String, private val receivedAt: Instant, phrases: List<String>) {
         private val plain = Lexicon.fold(canonical)
         private val names: List<IntRange> = phrases
             .flatMap { p -> Regex("""(?<![\p{L}\p{N}])${p.split(' ').joinToString("[^\\p{L}\\p{N}]+") { Regex.escape(it) }}(?![\p{L}\p{N}])""").findAll(plain) }
@@ -51,9 +105,9 @@ class WalletMessageReader {
         val t: String = marked(plain)
 
         /** [t] without the deciding words of a shop's name. */
-        private val own: String = marked(OwnWording.of(canonical))
-        private val figures = UnmarkedRupees.figures(plain)
-        private val sentences = Lexicon.sentences(plain)
+        private val own: String = marked(ownWording.of(canonical))
+        private val figures = lexicon.unmarked.figures(plain)
+        private val sentences = lexicon.sentences(plain)
         private val labels: Map<Lexicon.Money, Boolean> = balanceFigures()
         private val dates = findDates()
 
@@ -147,10 +201,10 @@ class WalletMessageReader {
             val told = s.substring(0, footer)
             val asCredit = ADDED.replace(c, "credited")
             if (CONDITION.containsMatchIn(told) || PENDING.containsMatchIn(EXPIRES_SOON.replace(told, " "))) return false
-            if (NegativeRules.check(ADDED.replace(told, "credited")) != NegativeRules.Verdict.NONE) return false
+            if (negativeRules.check(ADDED.replace(told, "credited")) != NegativeRules.Verdict.NONE) return false
             // "Rs 150 added to <name> expires tomorrow" reminds of a credit told before; "… as it expired" is no payment.
             if (if (kind == Kind.OUT) EXPIRY_WORD.containsMatchIn(told) else tie.first > verb.first && RUNS_OUT_NOW.matchesAt(s, tie.last + 1)) return false
-            if (Lexicon.isOffer(asCredit) || Lexicon.hasPromotionalWording(c)) return false
+            if (lexicon.isOffer(asCredit) || lexicon.hasPromotionalWording(c)) return false
             val failure = FAILURE.findAll(told).map { it.range }.toList()
             return when (kind) {
                 Kind.OUT -> failure.isEmpty() && !ORDER_NEWS.containsMatchIn(own) && !otherInstrument(c) && !TO_YOU.containsMatchIn(c)
@@ -162,7 +216,7 @@ class WalletMessageReader {
 
         /** A card, an account or cash in the clause besides the wallet: a payment split between two, or not the wallet's at all. */
         private fun otherInstrument(clause: String): Boolean =
-            PAID_WITH.containsMatchIn(clause) || Lexicon.instrumentWords(clause).any { w ->
+            PAID_WITH.containsMatchIn(clause) || lexicon.instrumentWords(clause).any { w ->
                 clause.substring(0, w.range.first).trimEnd().lastOrNull() != MARK && !A_BILL.matchesAt(clause, w.range.last + 1)
             }
 
@@ -192,7 +246,7 @@ class WalletMessageReader {
 
         private fun sellsElsewhere(m: Movement): Boolean {
             val rest = own.substring(0, m.clause.first) + " " + own.substring(m.clause.last + 1)
-            return Lexicon.hasPromotionalWording(rest) || Lexicon.sentences(rest).any { r -> Lexicon.isOffer(rest.substring(r).trimStart(',', ';', ' ')) }
+            return lexicon.hasPromotionalWording(rest) || lexicon.sentences(rest).any { r -> lexicon.isOffer(rest.substring(r).trimStart(',', ';', ' ')) }
         }
 
         private fun isEvidenced(m: Movement): Boolean =
@@ -204,13 +258,13 @@ class WalletMessageReader {
         /** Figures that stand right after a balance label; true for those that are this wallet's balance. */
         private fun balanceFigures(): Map<Lexicon.Money, Boolean> {
             val out = LinkedHashMap<Lexicon.Money, Boolean>()
-            val hits = Lexicon.labels(plain).filter { it.label == Lexicon.Label.BALANCE || it.label == Lexicon.Label.AVAILABLE }
+            val hits = lexicon.labels(plain).filter { it.label == Lexicon.Label.BALANCE || it.label == Lexicon.Label.AVAILABLE }
             for (hit in hits) {
                 val sentence = Lexicon.sentenceAt(sentences, hit.range.first) ?: continue
                 val figure = figures.firstOrNull { it.range.first > hit.range.last && it.range.first in sentence } ?: continue
                 if (!BALANCE_GAP.matches(t.substring(hit.range.last + 1, figure.range.first))) continue
                 val before = t.substring(sentence.first, maxOf(sentence.first, hit.range.first))
-                val ofAnother = NOT_THE_BALANCE.containsMatchIn(before) || Lexicon.maskedTails(plain.substring(sentence)).isNotEmpty()
+                val ofAnother = NOT_THE_BALANCE.containsMatchIn(before) || lexicon.maskedTails(plain.substring(sentence)).isNotEmpty()
                 out[figure] = !ofAnother
             }
             return out
@@ -229,7 +283,7 @@ class WalletMessageReader {
                 val s = own.substring(r)
                 MARK in s && !s.endsWith("?") && !CONDITION.containsMatchIn(s) && !BOUND.containsMatchIn(s) && !WILL.containsMatchIn(s)
             }
-            if (!clear || Lexicon.hasPromotionalWording(own) || sentences.any { Lexicon.isOffer(own.substring(it)) }) return null
+            if (!clear || lexicon.hasPromotionalWording(own) || sentences.any { lexicon.isOffer(own.substring(it)) }) return null
             return extraction(EventType.BALANCE_UPDATE, mapOf("available_balance" to value))
         }
 
@@ -313,17 +367,6 @@ class WalletMessageReader {
 
         // Everything below matches text after Lexicon.fold: lower-case ASCII letters.
 
-        /** "<name> Later", "<name> credit card", "<name> UPI", "<name> gift card": another product with the wallet's name in front. */
-        val NOT_THE_WALLET = Regex("""[ \-]+(?:later|credit(?! ?balance)|debit|gift|e-?gift|upi|lite|rewards?|points?|coins?|cards?|vouchers?|coupons?|offers?|loan|emi)\b""")
-
-        val OUT_VERB = Regex("""\b(?:paid|debited|spent|deducted)\b""")
-        val IN_VERB = Regex("""\b(?:added|credited|loaded|received|deposited)\b""")
-        val BACK_VERB = Regex("""\b(?:refunded|reversed|(?:credited|added) back)\b""")
-        val REFUND_NOUN = Regex("""\b(?:refund|reversal)\b""")
-        val PAYMENT_NOUN = Regex("""\b(?:payment|transaction|txn|purchase)\b""")
-        val SUCCEEDED = Regex("""(?<!\bnot )\b(?:successful|completed|successfully (?:made|completed|done|processed))\b""")
-        val ADDED = Regex("""\b(?:added|loaded)\b""")
-
         /** Right before a verb: it is to happen, may happen, or did not. */
         val NOT_DONE_BEFORE = Regex(
             """\b(?:(?:will|shall|can|may|could|would|should|might|must|to|cannot)(?: (?:be|get|have|been|also|soon|now|automatically|instantly|not))*|""" +
@@ -333,9 +376,6 @@ class WalletMessageReader {
         )
 
         private const val WORDS = """(?:(?!(?:and|or|to|into|in|from|using|via|with|through|thru|by|at|for|on|cards?|cc|accounts?|a/c|ac|acct|bank|upi)\b)[a-z0-9&'’.\-]+ ){0,3}"""
-        val FROM = Regex("""\b(?:from|using|via|with|through|thru|by) $WORDS$M""")
-        val INTO = Regex("""(?<!\blinked )(?<!\bregistered )(?<!\bconnected )\b(?:to|into|in) $WORDS$M""")
-        val TO = Regex("""\b(?:to|into)\b""")
         val SUBJECT = Regex("""$M(?: (?:balance|wallet|account|a/c))?(?: (?:is|was|has been))?(?: successfully)? """)
 
         /** A comma, a dash or "and get …" after a complete statement begins another one. */
@@ -343,55 +383,31 @@ class WalletMessageReader {
 
         /** "…, if not you call us": says nothing about the payment. Any other "if" is a condition. */
         val FOOTER = Regex("""\b(?:if (?:not|disputed|un[a-z]+|(?:you|u) (?:did|have|do)(?: not|n['’]t)|this was)|in case|not (?:you|u|done by|by you))\b""")
-        val CONDITION = Regex(
-            """\b(?:if|when|once|unless|whenever|every|each|after (?:you|delivery|(?:your |the )?(?:order|purchase|payment|first|next))|on (?:your |the |a )?(?:next|first)|""" +
-                """waiting for you|friends? (?:has |have |just )?(?:received|paid|added))\b|^(?:please )?(?:confirm|verify|approve)\b""",
-        )
-
         /** Around the figure: a bound ("orders above Rs 499"), a discount or a limit is no money that moved. */
         val BOUND_BEFORE = Regex("""\b(?:above|over|below|under|at ?least|min(?:imum)?(?: of)?|up ?to) $""")
-        val NOT_MONEY = Regex(""" (?:off|limit|loan|coupons?|discount)\b""")
         val SAVED_BEFORE = Regex("""\b(?:saved?|earned|won)(?: (?:a|flat|of))? $""")
-        val SAVING = Regex(""" (?:back|cash ?back|rewards?|bonus|savings?)\b""")
         val CARD_ADDED = Regex("""(?<!\bgift )(?<!\bgift-)\bcard(?: [x*•.]*[0-9]{3,})? (?:has been|is|was) (?:successfully )?(?:added|linked)\b""")
 
         val EXPIRY_WORD = Regex("""\bexpir(?:e[sd]?|y|ing)\b""")
         val RUNS_OUT_NOW = Regex(
             """(?: (?:wallet|balance|account|a/c))?(?: on [0-9a-z][0-9a-z/.\- ]{3,12}?)?(?: \([^)]*\))?(?: (?:(?:is|are|has|have|will|about to|going to|set to) )+expir(?:e|ed|ing)| expire[sd])\b""",
         )
-        val PENDING = Regex(
-            """\b(?:pending|processing|under process|in process|scheduled|initiated|requested|attempt(?:ed|ing)?|awaiting|on hold|shortly|soon|tomorrow|""" +
-                """(?:in|within) (?:the )?(?:next )?[0-9]+(?: ?(?:-|to) ?[0-9]+)? ?(?:min|hour|hr|day|week|business|working)[a-z]*)\b""",
-        )
         val EXPIRES_SOON = Regex("""\bexpir(?:es?|ing) (?:soon|shortly|tomorrow|(?:in|within) [0-9]+ [a-z]+)\b""")
-        val FAILURE = Regex("""\b(?:declined|failed|unsuccessful|not successful|cancelled|canceled|rejected|insufficient|unable|could not|not (?:completed|processed)|blocked)\b""")
         val REASON = Regex("""\b(?:as|because|since|due to|for|of|against|towards)\b""")
 
-        /** An order on its way tells again of a payment that has had its own message, often a day before. */
-        val ORDER_NEWS = Regex(
-            """\b(?:delivered|dispatched|shipped|out for delivery|on (?:the|its) way|packed)\b|\border\b[^.!?]{0,40}\bpicked up\b""",
-        )
-        val PAID_WITH = Regex("""\b(?:upi|net ?banking|cash|cod)\b""")
-        val A_BILL = Regex(""" (?:bill|payment|dues)\b""")
         val TO_YOU = Regex("""\bto you\b""")
 
-        val GIVEN = Regex("""\b(?:cash ?back|promo(?:tional)?|rewards?|bonus|complimentary|goodwill|referral|compensation)\b""")
         val ADVERT_BEFORE = Regex("""(?:%|\b(?:get|earn|win|enjoy|avail|up ?to)) (?:[a-z0-9%]+ ){0,2}$""")
         val GIFT_HEADING = Regex("""\b(?:cash ?back|rewards?|bonus) (?:is |was |has been )?(?:received|credited|added|unlocked|earned)\b|\byou(?:['’]ve| have)? won\b""")
         val GIFT_CARD = Regex("""\bgift ?cards?\b|\bvouchers?\b""")
         val BY_YOU = Regex("""\bby you\b|\byou(?:['’]ve| have)?(?: successfully)? (?:added|loaded)\b""")
         val RUNS_OUT = Regex("""\bexpir(?:es|y|ing|e)\b|\bvalid (?:till|until|up ?to|thru|for [0-9]+)\b|\buse (?:it |this )?(?:by|before)\b""")
-        val OF_AN_OFFER = Regex("""\b(?:offers?|codes?|coupons?|vouchers?|deals?|sale)\b|%""")
         val HAPPENED = Regex("""\b(?:has|have) been\b|\b(?:is|was|were) (?:successfully )?(?:added|credited|loaded|refunded|received)\b|\bsuccessful(?:ly)?\b""")
 
         val BALANCE_GAP = Regex(
             """(?: (?:in|of|on|for)(?: (?:your|the))? $M(?: (?:wallet|account))?)?[ .:=\-]*""" +
                 """(?:as (?:on|of|at) [0-9][0-9a-z:/.\-]*(?: [0-9a-z:]{2,8}){0,3}?[ .:=\-]+)?(?:(?:is|now|stands at)[ .:=\-]+)*""",
         )
-        val NOT_THE_BALANCE = Regex(
-            """\b(?:previous|opening|old|last|minimum|min|points?|rewards?|cash ?back|coins?|cards?|a/c|account|bank|loan|credit|savings) (?:avl\.? |available )?$""",
-        )
-        val BOUND = Regex("""\b(?:low|below|less than|minimum|at least|or more|above|maintain|keep|add)\b""")
         val WILL = Regex("""\b(?:will|shall|would|could|may|might)\b""")
 
         /** "1,00": a comma where a decimal point may be meant. */
@@ -400,18 +416,8 @@ class WalletMessageReader {
 
         val PAYEE = Regex("""(?<![a-z0-9])(?:at|to|towards) |(?<= )@ """)
         val PAYER = Regex("""(?<![a-z0-9])(?:from|by|at) """)
-        val NAME_END = Regex(
-            """ (?:on|ref|refno|upi|avl|avbl|bal|via|using|with|through|thru|from|by|to|at|in|for|is|was|has|have|not|if|successful|successfully|completed|rrn|utr|txn|""" +
-                """order|and get|reversed|debited|credited|added|refunded|paid|will)\b| - |[(,;:|!?]|\.(?: |$)""",
-        )
-        val NO_NAME = Regex("""\b(?:you|your|txn|transaction|order|payment|bill|upi|wallet|account|a/c|card|us|source)\b|^[0-9:.+\- ]+$|https?:|www\.""")
-        val GENERIC = Regex("""a|an|the|our|merchants?|stores?|shops?|partners?|outlets?|sellers?|online|time|checkout|app|website|above|this|that""")
-
         val ON = Regex("""(?<!\bplaced )(?<!\bordered )(?<!\bexpires )(?<!\bexpire )(?<!\border )\bon $""")
         val TIME_AFTER = Regex(""",?(?: at)? ([0-9]{2}:[0-9]{2}(?::[0-9]{2})?(?: ([ap]m))?)(?![0-9a-z:])""")
-        val REFERENCE = Regex(
-            """(?<![a-z0-9])(upi ref(?:erence)?|ref(?:erence)?|rrn|utr|txn id|transaction id)(?: ?(?:no|number|id))?\.?[ :/#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9@])""",
-        )
         val EXPIRY = Regex("""\b(?:expir(?:es?|y|ing)(?: (?:date|on|by|is))*|valid (?:till|until|up ?to|thru)|use (?:it |this )?(?:by|before))[ :]+""")
 
         /** The dates of 8.6 and those with a one-digit day. One with no year counts only after a word that leads to a date. */

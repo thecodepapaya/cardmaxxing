@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules.Verdict
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import kotlin.random.Random
@@ -15,10 +16,10 @@ import org.junit.jupiter.api.Test
  * are invented (Northwind, Tidewater, ACME STORE, Blue Kettle Cafe).
  */
 class AdmissionAndNegativeRulesTest {
-    private val gate = StructuralAdmissionGate()
-    private val detector = KeywordEventDetector()
+    private val gate = StructuralAdmissionGate(bundledWording)
+    private val detector = KeywordEventDetector(bundledWording)
 
-    private fun negative(sms: String) = NegativeRules.check(Lexicon.fold(sms))
+    private fun negative(sms: String) = bundledWording.negativeRules.check(Lexicon.fold(sms))
 
     private val admitted = listOf(
         "Rs.1,234.00 spent on Northwind Credit Card XX4321 at ACME STORE on 21-12-26.",
@@ -362,7 +363,7 @@ class AdmissionAndNegativeRulesTest {
         val untailed = listOf(null, "card 4321", "card", "A/c 556", "card no. 4321", "account 000015566")
         repeat(3000) {
             val sms = payment(r, untailed.random(r))
-            assertTrue(Lexicon.maskedTails(Lexicon.fold(sms)).isEmpty(), sms)
+            assertTrue(bundledWording.lexicon.maskedTails(Lexicon.fold(sms)).isEmpty(), sms)
             assertFalse(gate.admits(sms), sms)
         }
         // Arbitrary text: admitted only with a tail, a rupee figure and a verb.
@@ -371,8 +372,8 @@ class AdmissionAndNegativeRulesTest {
             val sms = (0 until r.nextInt(0, 12)).joinToString(if (r.nextBoolean()) " " else "") { words.random(r) }
             val t = Lexicon.fold(sms)
             if (gate.admits(sms)) {
-                assertTrue(Lexicon.maskedTails(t).isNotEmpty() && Lexicon.money(t).isNotEmpty() && Lexicon.hasCompletedVerb(t), sms)
-                assertEquals(Verdict.NONE, NegativeRules.check(t), sms)
+                assertTrue(bundledWording.lexicon.maskedTails(t).isNotEmpty() && bundledWording.lexicon.money(t).isNotEmpty() && bundledWording.lexicon.hasCompletedVerb(t), sms)
+                assertEquals(Verdict.NONE, bundledWording.negativeRules.check(t), sms)
             }
         }
     }

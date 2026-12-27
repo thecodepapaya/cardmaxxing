@@ -20,9 +20,9 @@ object PrintedNetwork {
     )
 
     /** The network [body] prints for the card ending in [last4]; null for none, or for two different ones. */
-    fun of(body: String, last4: String): Network? {
+    fun of(body: String, last4: String, lexicon: Lexicon): Network? {
         val text = Lexicon.fold(Normalization.canonicalText(body))
-        return Lexicon.endings(text).filter { text.substring(it.digits).endsWith(last4) }
+        return lexicon.endings(text).filter { text.substring(it.digits).endsWith(last4) }
             .mapNotNullTo(HashSet()) { before(text.substring(0, it.digits.first)) }.singleOrNull()
     }
 

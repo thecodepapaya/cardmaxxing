@@ -10,10 +10,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
-import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
+import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
@@ -124,10 +123,14 @@ class SmsModule(
         store = store,
         clock = clock,
         pipelineVersion = pipelineVersion,
-        admissionGate = StructuralAdmissionGate(),
+        admissionGate = object : AdmissionGate {
+            override fun admits(canonicalText: String) = pack().wording.admissionGate.admits(canonicalText)
+            override fun admitsFromLearned(canonicalText: String) = pack().wording.admissionGate.admitsFromLearned(canonicalText)
+        },
         learnedSenders = senders.learned,
-        structural = RuleStructuralExtractor(),
+        structural = { text, receivedAt, hint -> pack().wording.structural.extract(text, receivedAt, hint) },
         scrubRules = { pack().scrubRules },
+        wording = { pack().wording },
         wallets = senders::wallets,
     ) }
     private val stored = RepositoryRawSmsStore(data)
@@ -256,15 +259,15 @@ class SmsModule(
     }
 
     /**
-     * What decides how a message is read, as one value to compare: the parsing code's version, the pack's templates, the
-     * catalog's senders and the wallet list (P95: what it did not name before was dropped). Not the bank-sender list and the
+     * What decides how a message is read, as one value to compare: the parsing code's version, the pack's templates and
+     * parse rules, the catalog's senders and the wallet list (P95: what it did not name before was dropped). Not the bank-sender list and the
      * header classes, which change with the operators' list, about weekly: no stored message is read otherwise for them, a
      * bank header that is new gets its own read of the inbox ([InboxBackfill], "Reading again for new senders"), and its
      * bank's cards move to it ([rekeyForCatalog]).
      */
     private fun rules(): String = pack().let { p ->
         val senders = p.catalog.senders.map { "${it.key}:${it.issuerId}:${it.kind}" }.sorted().joinToString(",")
-        "$pipelineVersion " + Pack.sha256("${p.sha256(PackPart.TEMPLATES)}\n${p.sha256(PackPart.WALLETS)}\n$senders".toByteArray())
+        "$pipelineVersion " + Pack.sha256("${p.sha256(PackPart.TEMPLATES)}\n${p.sha256(PackPart.PARSE_RULES)}\n${p.sha256(PackPart.WALLETS)}\n$senders".toByteArray())
     }
 
     /**

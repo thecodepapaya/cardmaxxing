@@ -370,6 +370,7 @@ def test_the_next_pack_carries_the_accepted_parts(world, test_signing_key):
         "fx_rates.json",
         "mcc.json",
         "merchant_rules.json",
+        "parse_rules.json",
         "scrub_rules.json",
         "wallets.json",
     ):

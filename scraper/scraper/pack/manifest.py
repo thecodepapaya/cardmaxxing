@@ -36,6 +36,7 @@ PARTS: dict[str, tuple[str, str | None, int]] = {
     "lounges": ("lounges.json", "format", 1024 * 1024),
     "mcc": ("mcc.json", "format", 128 * 1024),
     "merchant_rules": ("merchant_rules.json", "format", 256 * 1024),
+    "parse_rules": ("parse_rules.json", "format", 64 * 1024),
     "scrub_rules": ("scrub_rules.json", "format_version", 64 * 1024),
     "sender_headers": ("sender_headers.bin", None, 1024 * 1024),
     "templates": ("templates.json", "format", 1024 * 1024),

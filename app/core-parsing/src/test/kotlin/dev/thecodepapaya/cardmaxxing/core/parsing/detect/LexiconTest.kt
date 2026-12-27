@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.detect
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.bundledWording
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Direction
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.InstrumentWordKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon.Label
@@ -12,13 +13,13 @@ import org.junit.jupiter.api.Test
 /** The shared words and shapes of phone-data-model.md 8.5 and 8.6. Synthetic text, invented names. */
 class LexiconTest {
 
-    private fun numbers(text: String): List<String> = Lexicon.fold(text).let { t -> Lexicon.money(t).map { t.substring(it.number) } }
+    private fun numbers(text: String): List<String> = Lexicon.fold(text).let { t -> bundledWording.lexicon.money(t).map { t.substring(it.number) } }
 
-    private fun foreign(text: String): List<String> = Lexicon.fold(text).let { t -> Lexicon.foreignMoney(t).map { t.substring(it.number) } }
+    private fun foreign(text: String): List<String> = Lexicon.fold(text).let { t -> bundledWording.lexicon.foreignMoney(t).map { t.substring(it.number) } }
 
-    private fun tails(text: String): List<String> = Lexicon.fold(text).let { t -> Lexicon.maskedTails(t).map { t.substring(it.digits) } }
+    private fun tails(text: String): List<String> = Lexicon.fold(text).let { t -> bundledWording.lexicon.maskedTails(t).map { t.substring(it.digits) } }
 
-    private fun sentences(text: String): List<String> = Lexicon.sentences(text).map { text.substring(it) }
+    private fun sentences(text: String): List<String> = bundledWording.lexicon.sentences(text).map { text.substring(it) }
 
     @Test
     fun `fold lowers ASCII letters only and keeps the length`() {
@@ -74,15 +75,15 @@ class LexiconTest {
 
     @Test
     fun `the wide money test also takes a bare two-decimal number`() {
-        assertTrue(Lexicon.mentionsMoney("txn of 1,234.00 declined"))
-        assertTrue(Lexicon.mentionsMoney("usd 20 spent"))
-        assertTrue(Lexicon.mentionsMoney("rs 5"))
-        assertFalse(Lexicon.mentionsMoney("card xx4321 blocked"))
+        assertTrue(bundledWording.lexicon.mentionsMoney("txn of 1,234.00 declined"))
+        assertTrue(bundledWording.lexicon.mentionsMoney("usd 20 spent"))
+        assertTrue(bundledWording.lexicon.mentionsMoney("rs 5"))
+        assertFalse(bundledWording.lexicon.mentionsMoney("card xx4321 blocked"))
     }
 
     @Test
     fun `verbs and their direction`() {
-        fun dirs(s: String) = Lexicon.verbs(Lexicon.fold(s)).map { it.direction to it.completed }
+        fun dirs(s: String) = bundledWording.lexicon.verbs(Lexicon.fold(s)).map { it.direction to it.completed }
         for (v in listOf("spent", "debited", "paid", "sent", "withdrawn", "purchase", "txn of", "transaction of", "charged")) {
             assertEquals(listOf(Direction.OUT to true), dirs("Rs 5 $v x"), v)
         }
@@ -91,14 +92,14 @@ class LexiconTest {
         for (v in listOf("refund", "reversal")) assertEquals(listOf(Direction.REFUND to false), dirs("$v of Rs 5"), v)
         assertEquals(listOf(Direction.OUT to true, Direction.IN to true), dirs("Rs 5 debited and credited"))
         assertEquals(emptyList<Any>(), dirs("unspent present resent prepaid purchases discredited txn"))
-        assertTrue(Lexicon.hasCompletedVerb("rs 5 spent"))
-        assertFalse(Lexicon.hasCompletedVerb("refund of rs 5 initiated"))
-        assertFalse(Lexicon.hasCompletedVerb("your payment is due"))
+        assertTrue(bundledWording.lexicon.hasCompletedVerb("rs 5 spent"))
+        assertFalse(bundledWording.lexicon.hasCompletedVerb("refund of rs 5 initiated"))
+        assertFalse(bundledWording.lexicon.hasCompletedVerb("your payment is due"))
     }
 
     @Test
     fun `card and account words`() {
-        fun kinds(s: String) = Lexicon.instrumentWords(Lexicon.fold(s)).map { it.kind }
+        fun kinds(s: String) = bundledWording.lexicon.instrumentWords(Lexicon.fold(s)).map { it.kind }
         assertEquals(listOf(InstrumentWordKind.CARD), kinds("Northwind Credit Card XX4321"))
         assertEquals(listOf(InstrumentWordKind.CARD), kinds("your CC 4321"))
         for (w in listOf("A/c", "a/c.", "AC", "Acct", "account", "accounts")) assertEquals(listOf(InstrumentWordKind.ACCOUNT), kinds("from $w XX556"), w)
@@ -143,7 +144,7 @@ class LexiconTest {
 
     @Test
     fun `labels`() {
-        fun labels(s: String) = Lexicon.labels(Lexicon.fold(s)).map { Triple(it.label, it.available, Lexicon.fold(s).substring(it.range)) }
+        fun labels(s: String) = bundledWording.lexicon.labels(Lexicon.fold(s)).map { Triple(it.label, it.available, Lexicon.fold(s).substring(it.range)) }
         assertEquals(listOf(Triple(Label.BALANCE, true, "avl bal")), labels("Avl Bal Rs 5"))
         assertEquals(listOf(Triple(Label.BALANCE, true, "available balance")), labels("Available balance is Rs 5"))
         assertEquals(listOf(Triple(Label.BALANCE, false, "bal")), labels("Bal: Rs 5"))
@@ -161,7 +162,7 @@ class LexiconTest {
         assertEquals(listOf(Triple(Label.MINIMUM_DUE, false, "min")), labels("min Rs 5"))
         assertEquals(
             listOf(Label.TOTAL_DUE, Label.MINIMUM_DUE, Label.LIMIT),
-            Lexicon.labels("total due rs 5, min due rs 1. avl limit rs 9").map { it.label },
+            bundledWording.lexicon.labels("total due rs 5, min due rs 1. avl limit rs 9").map { it.label },
         )
         assertEquals(emptyList<Any>(), labels("Rs 5 spent at ACME STORE on card XX4321, unlimited minutes, global"))
     }
@@ -194,7 +195,7 @@ class LexiconTest {
         val alphabet = "ab rs.a/c!? 5.0x*"
         repeat(5000) {
             val t = (0 until r.nextInt(0, 60)).joinToString("") { alphabet[r.nextInt(alphabet.length)].toString() }
-            val ranges = Lexicon.sentences(t)
+            val ranges = bundledWording.lexicon.sentences(t)
             var at = 0
             for (range in ranges) {
                 assertTrue(t.substring(at, range.first).all { it == ' ' }, "'$t'")
@@ -208,7 +209,7 @@ class LexiconTest {
 
     @Test
     fun `payments told without a plain verb`() {
-        fun completed(text: String) = Lexicon.verbs(Lexicon.fold(text)).filter { it.completed }.map { it.direction }
+        fun completed(text: String) = bundledWording.lexicon.verbs(Lexicon.fold(text)).filter { it.completed }.map { it.direction }
         for (text in listOf(
             "Your Credit Card XX4321 has been used for Rs.500 at ACME STORE", "Card ending 4321 was used at ACME STORE for Rs.500",
             "Your card XX4321 was swiped for Rs.500 at ACME STORE", "Thank you for using your Tidewater Bank Credit Card ending 4321 for Rs.500", "Thanks for using Debit Card XX9087 for Rs.500",
@@ -216,7 +217,7 @@ class LexiconTest {
             "Auto-debit of Rs.500 from your Credit Card XX4321 was successful", "Debit of Rs.500 from A/c XX5566 has been processed",
         )) {
             assertEquals(listOf(Direction.OUT), completed(text), text)
-            assertTrue(Lexicon.hasCompletedVerb(Lexicon.fold(text)), text)
+            assertTrue(bundledWording.lexicon.hasCompletedVerb(Lexicon.fold(text)), text)
         }
         for (text in listOf(
             "Credit Card XX4321 can be used for Rs.500 at ACME STORE", "Your coupon has been used for Rs.500", "Credit Card XX4321 not used for Rs.500",
@@ -224,7 +225,7 @@ class LexiconTest {
             "Free limit for withdrawal of Rs.500 a day on A/c XX5566", "Auto-debit of Rs.500 from your Credit Card XX4321", "Auto-debit of Rs.500 was unsuccessful",
         )) {
             assertEquals(emptyList<Direction>(), completed(text), text)
-            assertFalse(Lexicon.hasCompletedVerb(Lexicon.fold(text)), text)
+            assertFalse(bundledWording.lexicon.hasCompletedVerb(Lexicon.fold(text)), text)
         }
     }
 
@@ -235,14 +236,14 @@ class LexiconTest {
             "Avail Rs.5,00,000 credited to A/c XX1234", "Win Rs.500 credited to your card XX4321", "You are eligible for Rs.500 credited to A/c XX1234",
             "Pre-approved: Rs.5,00,000 credited to A/c XX1234", "Up to Rs.5,00,000 credited to A/c XX1234", "Rs.5,00,000 credited to your A/c XX1234 instantly",
             "Rs.5,00,000 credited to your A/c XX1234 in 10 minutes", "Rs.5,00,000 loan credited to your A/c XX1234 on approval", "Spend Rs.500 on Credit Card XX4321 to get Rs.50 credited to it",
-        )) assertTrue(Lexicon.isOffer(Lexicon.fold(text)), text)
+        )) assertTrue(bundledWording.lexicon.isOffer(Lexicon.fold(text)), text)
         for (text in listOf(
             "Rs.500 credited to your A/c XX1234", "Rs.500 credited to your A/c XX1234 instantly via IMPS", "Rs.500 has been instantly credited to your A/c XX1234",
             "Rs.500 credited to A/c XX1234 on 05-11-26, get a loan instantly", "Rs.500 spent on Credit Card XX4321 at ACME STORE, avail EMI",
             "Rs.500 credited to A/c XX1234. Avail Bal Rs.900", "Dear Customer, Rs.500 debited from A/c XX1234", "Rs.500 instantly debited from A/c XX1234",
-        )) assertFalse(Lexicon.isOffer(Lexicon.fold(text)), text)
-        assertEquals("rs.500 spent on card xx4321 at acme store", Lexicon.beforeOffer("rs.500 spent on card xx4321 at acme store, get up to 10% off"))
-        assertEquals("rs.500 spent on card xx4321, at acme store", Lexicon.beforeOffer("rs.500 spent on card xx4321, at acme store"))
+        )) assertFalse(bundledWording.lexicon.isOffer(Lexicon.fold(text)), text)
+        assertEquals("rs.500 spent on card xx4321 at acme store", bundledWording.lexicon.beforeOffer("rs.500 spent on card xx4321 at acme store, get up to 10% off"))
+        assertEquals("rs.500 spent on card xx4321, at acme store", bundledWording.lexicon.beforeOffer("rs.500 spent on card xx4321, at acme store"))
     }
 
     @Test
@@ -253,23 +254,23 @@ class LexiconTest {
             val raw = (0 until r.nextInt(0, 80)).joinToString("") { alphabet[r.nextInt(alphabet.length)].toString() }
             val t = Lexicon.fold(raw)
             assertEquals(raw.length, t.length)
-            val ranges = Lexicon.money(t).flatMap { listOf(it.range, it.number) } + Lexicon.foreignMoney(t).map { it.range } +
-                Lexicon.verbs(t).map { it.range } + Lexicon.instrumentWords(t).map { it.range } +
-                Lexicon.maskedTails(t).flatMap { listOf(it.range, it.digits) } + Lexicon.labels(t).map { it.range } + Lexicon.sentences(t)
+            val ranges = bundledWording.lexicon.money(t).flatMap { listOf(it.range, it.number) } + bundledWording.lexicon.foreignMoney(t).map { it.range } +
+                bundledWording.lexicon.verbs(t).map { it.range } + bundledWording.lexicon.instrumentWords(t).map { it.range } +
+                bundledWording.lexicon.maskedTails(t).flatMap { listOf(it.range, it.digits) } + bundledWording.lexicon.labels(t).map { it.range } + bundledWording.lexicon.sentences(t)
             for (range in ranges) assertTrue(range.first >= 0 && range.last < t.length && range.first <= range.last, "'$raw'")
-            for (m in Lexicon.money(t)) assertTrue(t.substring(m.number).all { it in '0'..'9' || it == ',' || it == '.' }, "'$raw'")
-            for (m in Lexicon.maskedTails(t)) {
+            for (m in bundledWording.lexicon.money(t)) assertTrue(t.substring(m.number).all { it in '0'..'9' || it == ',' || it == '.' }, "'$raw'")
+            for (m in bundledWording.lexicon.maskedTails(t)) {
                 val digits = t.substring(m.digits)
                 assertTrue(digits.length in 3..18 && digits.all { it in '0'..'9' }, "'$raw'")
                 // Digit-isolated: no digit on either side of the run.
                 assertFalse(m.digits.first > 0 && t[m.digits.first - 1] in '0'..'9', "'$raw'")
                 assertFalse(m.digits.last + 1 < t.length && t[m.digits.last + 1] in '0'..'9', "'$raw'")
             }
-            Lexicon.deliversOtp(t)
-            Lexicon.hasPromotionalWording(t)
-            Lexicon.mentionsMoney(t)
-            Lexicon.isOffer(t)
-            assertTrue(t.startsWith(Lexicon.beforeOffer(t)), "'$raw'")
+            bundledWording.lexicon.deliversOtp(t)
+            bundledWording.lexicon.hasPromotionalWording(t)
+            bundledWording.lexicon.mentionsMoney(t)
+            bundledWording.lexicon.isOffer(t)
+            assertTrue(t.startsWith(bundledWording.lexicon.beforeOffer(t)), "'$raw'")
         }
     }
 }

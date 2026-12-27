@@ -22,6 +22,7 @@ MAX_BYTES = {
     "lounges": 1024 * 1024,
     "mcc": 128 * 1024,
     "merchant_rules": 256 * 1024,
+    "parse_rules": 64 * 1024,
     "scrub_rules": 64 * 1024,
     "sender_headers": 1024 * 1024,
     "templates": 1024 * 1024,
@@ -210,6 +211,21 @@ def _in_dialect(pattern: str) -> bool:
         return False
 
 
+def parse_rules(doc: dict[str, Any]) -> list[str]:
+    """`ParseRules.parse`."""
+    lists, out = doc["lists"], []
+    not_made = ["failed", "scheduled", "initiated_words", "not_made", "wallet_failed"]
+    not_made.append("wallet_pending")
+    for group in (
+        ["money_out", "money_in", "money_back", "back_nouns"],
+        ["wallet_out", "wallet_in", "wallet_back"],
+    ):
+        for a, b in itertools.product(group, group + not_made):
+            if a != b and set(lists[a]) & set(lists[b]):
+                out.append(f"{a} and {b} have an entry in common")
+    return out
+
+
 def scrub_rules(doc: dict[str, Any]) -> list[str]:
     """`ScrubRules.parse`. A pattern that does not compile refuses the pack there."""
     ids = [r["id"] for r in doc["rules"]]
@@ -282,6 +298,7 @@ RULES: dict[str, Callable[[Any], list[str]]] = {
     "lounges": lounges,
     "mcc": mcc,
     "merchant_rules": merchant_rules,
+    "parse_rules": parse_rules,
     "scrub_rules": scrub_rules,
     "sender_headers": sender_headers,
     "templates": templates,

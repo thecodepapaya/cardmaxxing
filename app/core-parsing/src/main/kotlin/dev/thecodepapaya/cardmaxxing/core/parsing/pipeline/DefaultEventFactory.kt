@@ -27,7 +27,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
 import dev.thecodepapaya.cardmaxxing.core.model.TermsChange
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.INDIA
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
-import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StatedMoney
+import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.Normalization
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
@@ -45,7 +45,7 @@ import java.time.ZonedDateTime
  *   receivedAt, which it is when there is no date.
  * - Merchant key and spend category come from [merchants] (core-merchant's categoriser in the app), so spend
  *   aggregation and benefit exclusions all see the same category.
- * - The currency of an amount is read from the message at that amount, for every parser ([StatedMoney.amount], 8.8): an event's
+ * - The currency of an amount is read from the message at that amount, for every parser ([dev.thecodepapaya.cardmaxxing.core.parsing.detect.StatedMoney.amount], 8.8): an event's
  *   `amount` is rupees or zero, and an amount in another currency is in `foreign`. No rate is applied here.
  * - Balances and dues that stand only in another currency are left out; an EMI in one yields no event.
  * - `reference` is the parsed `upi_ref`, else `txn_ref`, else the 12 digits the message prints right after "UPI", if they are one number.
@@ -55,18 +55,18 @@ import java.time.ZonedDateTime
  *
  * [merchants] is read on every call, so the app can swap in a normaliser for a newly installed catalog.
  */
-class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : EventFactory {
-
-    constructor(merchants: MerchantNormaliser) : this({ merchants })
+class DefaultEventFactory(private val wording: () -> Wording, private val merchants: () -> MerchantNormaliser) : EventFactory {
 
     override fun build(sms: RawSms, extraction: FieldExtraction, instrument: Instrument, parserVersion: ParserVersion): List<Event> {
         val f = extraction.fields
+        val wording = wording()
+        val statedMoney = wording.statedMoney
         val text = Lexicon.fold(Normalization.canonicalText(sms.body))
-        val figures = Lexicon.figures(text)
-        val money = f.amount?.let { StatedMoney.amount(text, figures, it.value, f.currency) ?: return emptyList() }
+        val figures = wording.lexicon.figures(text)
+        val money = f.amount?.let { statedMoney.amount(text, figures, it.value, f.currency) ?: return emptyList() }
         val foreign = money?.foreign
-        val international = foreign != null || StatedMoney.saysInternational(text)
-        fun rupees(p: Paise?): Paise? = p?.takeIf { StatedMoney.inRupees(text, figures, it.value) }
+        val international = foreign != null || statedMoney.saysInternational(text)
+        fun rupees(p: Paise?): Paise? = p?.takeIf { statedMoney.inRupees(text, figures, it.value) }
         val balance = balanceReading(f)?.takeIf { rupees(it.amount) != null }
         val id = EventId("sms:${sms.id.value}:0")
         val source = EventSource.Sms(sms.id, parserVersion, sms.receivedAt, sms.body.hashCode())
