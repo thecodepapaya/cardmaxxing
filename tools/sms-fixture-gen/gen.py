@@ -628,9 +628,15 @@ DECLINED_TYPES = (
 # Stored, but the extractor must return null: each breaks exactly one "→ null" rule of 8.6.
 UNANSWERABLE = (
     ("two-amounts", "Rs.1,234.56 and Rs.50 spent on credit card XX4321 at ACME STORE.", True),
-    ("two-tails", "Rs.2,400 sent from A/c XX5566 to A/c XX778.", True),
     ("two-endings-no-owner", "Rs.500 debited from a/c XX5566 and credited to a/c XX778. UPI Ref 600112345678", True),
     ("two-endings-both-yours", "Your a/c XX5566 is debited for Rs.500 and your a/c XX778 is credited.", True),
+    # The only ending is the other party's.
+    ("other-party-only-to", "A/c is debited with INR 50.00 on 05-11-26 as NEFT to TDWT A/c ***9087 Test User. Avl Bal is INR 2,400.00.", True),
+    ("other-party-only-of", "Rs.500 credited to A/c XX9087 of TEST USER.", True),
+    ("other-party-only-beneficiary", "Rs.500 credited to beneficiary A/c XX9087. Avl Bal Rs.2,400", True),
+    ("other-party-only-transfer", "Rs.500 debited for transfer to A/c XX9087. Avl Bal Rs.2,400", True),
+    ("sent-to-the-reader", "TEST USER sent you Rs.500 from A/c XX9087 to A/c XX5566. Avl Bal Rs.2,400", True),
+    ("own-transfer-arrived", "Dear Customer, your NEFT transaction with reference number 600112345678 for INR 50.00 has been credited to the TDWT A/c XXXXXXXXXX9087 of TEST USER on 05-11-2026.", True),
     ("two-directions", "Rs.125 debited from A/c XX5566 and credited to TEST USER.", True),
     ("credit-card-with-account-balance", "Rs.50 spent on credit card XX4321 at ACME STORE. Avl bal Rs.98,765.43.", True),
     ("foreign-figure-unclear", "EUR 1.234 spent on credit card XX4321 at ACME STORE.", True),  # 1.234 or 1234
@@ -865,6 +871,19 @@ ALERTS = (
     ("upi-two-endings-payer", "Your a/c no. XXXXXXXX5566 is debited for Rs.500 on 05-11-26 and credited to a/c no. XXXXXXXX9087 (UPI Ref no 600112345678)",
      _acc(rail="upi", acct="5566", amount="500", date=D, ref="600112345678")),
     ("upi-two-endings-payee", "Rs.500 debited from a/c XX5566 and credited to your a/c XX778. UPI Ref 600112345678", _acc("payment_received", "upi", acct="778", amount="500", ref="600112345678")),
+    # Two endings, none called "your": the one after "to" or "from" is the other party's.
+    ("two-endings-sent", "Rs.2,400 sent from A/c XX5566 to A/c XX778.", _acc(acct="5566", amount="2,400")),
+    ("two-endings-neft-out", "NWBK: A/c 011-223***-566 is debited with INR 50.00- on 05-11-26 with UTR 600112345678 as NEFT via Online to TDWT A/c ***9087 Test User . Avl Bal is INR 2,400.00 .",
+     _acc(rail="bank_transfer", acct="566", amount="50.00", date=D, ref="600112345678", available_balance="2,400.00")),
+    ("two-endings-neft-in", "NWBK: A/c 011-223***-566 is credited with INR 50.00+ on 05-11-26 with UTR 600112345678 as NEFT from TDWT A/c ***9087 of TEST USER . Your Avl Bal is INR 2,400.00 .",
+     _acc("payment_received", "bank_transfer", acct="566", amount="50.00", date=D, ref="600112345678", available_balance="2,400.00")),
+    ("own-transfer-from", "Your NEFT transaction from A/c XX5566 for INR 50.00 has been credited to the TDWT A/c XX9087 of TEST USER on 05-11-2026.",
+     _acc(rail="bank_transfer", acct="5566", amount="50.00", date=D)),
+    # A masked payment address is no ending; a mask may stand apart from its digits; a card may have no mask at all.
+    ("ac-masked-vpa", "Credit Alert! Rs.500.00 credited to A/c XX5566 on 05-11-26 from VPA *9087@nwb (UPI Ref 600112345678)",
+     _acc("payment_received", "upi", acct="5566", amount="500.00", date=D, vpa="9087@nwb", ref="600112345678")),
+    ("cc-mask-apart", f"Alert: You've spent INR 50.00 on your card ** 12345 at {SHOP} on 05-11-26.", _card(card="12345", amount="50.00", date=D, merchant=SHOP)),
+    ("cc-bare-ending", f"Rs.50.00 spent on Northwind Bank Card 4321 at {SHOP} on 05-11-26.", _card(amount="50.00", date=D, merchant=SHOP)),
     # A shop named with a word that decides elsewhere: it is a name there.
     ("name-points", "INR 500 spent on Card XX4321 at ACME POINTS on 05-Nov-26", _card(amount="500", date=D, merchant="ACME POINTS")),
     ("name-point", "INR 500 spent on Card XX4321 on 05-Nov-26 at ACME POINT. Avl Lmt: INR 2,400", _card(amount="500", date=D, merchant="ACME POINT", available_limit="2,400")),
@@ -1223,12 +1242,16 @@ def group_other_currencies() -> list[Case]:
             for slug, text, (read, raws) in OTHER_CURRENCIES for directory in ("none", s.known())]  # fmt: skip
 
 
+# A bare ending is read from a bank the phone knows; it opens no unknown sender (8.5).
+NO_MASK = {"cc-bare-ending"}
+
+
 def group_bank_alerts() -> list[Case]:
     s = Sampler("bank-alerts")
     cases = []
     for slug, text, (read, raws) in ALERTS:
         for directory in ("none", s.known()):
-            cases.append(Case(slug, s.header(), directory, fixed(text, gate=True, event=True, read=read, raws=raws, kind="alert", name=slug)))
+            cases.append(Case(slug, s.header(), directory, fixed(text, gate=slug not in NO_MASK, event=True, read=read, raws=raws, kind="alert", name=slug)))
     for slug, text, (read, raws) in BILL_ALERTS:
         for directory in ("learned", "listed", "none"):
             body = fixed(text, gate=slug in MOVES_WORDS, event=True, read=read, raws=raws, kind="alert", name=slug)

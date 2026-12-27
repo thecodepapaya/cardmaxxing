@@ -71,6 +71,112 @@ class RuleStructuralExtractorTest {
         )) assertNull(read(text), text)
     }
 
+    private fun LlmExtraction.filed() = Triple(eventType, value("account_suffix") ?: value("card_last4"), value("amount"))
+
+    @Test
+    fun `the other party's ending never gets the amount or the balance`() {
+        val out = answered(
+            "NWBK: A/c 011-223***-566 is debited with INR 40.00- on 05NOV with UTR NWBKN60011 as NEFT via Online to TDWT A/c ***9087 Test User . " +
+                "Avl Bal is INR 1,250.00 . Report fraud 18000000002.",
+        )
+        assertEquals(Triple(EventType.SPEND, "566", "4000"), out.filed())
+        assertEquals("125000" to Rail.BANK_TRANSFER, out.value("available_balance") to out.rail)
+        val into = answered(
+            "NWBK: A/c 011-223***-566 is credited with INR 2,400.00+ on 05NOV with UTR TDWTR60011 as NEFT from TDWT A/c ***9087 of TEST USER . " +
+                "Your Avl Bal is INR 3,650.00 .",
+        )
+        assertEquals(Triple(EventType.PAYMENT_RECEIVED, "566", "240000"), into.filed())
+        assertEquals("365000", into.value("available_balance"))
+        for ((text, filed) in listOf(
+            "Rs.2,400 sent from A/c XX5566 to A/c XX778." to Triple(EventType.SPEND, "5566", "240000"),
+            "Rs.500 received in A/c XX5566 from Tidewater Bank A/c XX778." to Triple(EventType.PAYMENT_RECEIVED, "5566", "50000"),
+            "Your a/c XX5566 is debited for Rs.500 and credited to a/c XX778 of TEST USER." to Triple(EventType.SPEND, "5566", "50000"),
+            "Your A/c XX5566 of TEST USER is debited for Rs.500." to Triple(EventType.SPEND, "5566", "50000"),
+            "Rs.500 debited to A/c XX5566 by transfer to A/c XX778." to Triple(EventType.SPEND, "5566", "50000"),
+            "Rs.500 debited from A/c XX5566 for IMPS to TEST USER, A/c XX778." to Triple(EventType.SPEND, "5566", "50000"),
+            "A/c XX5566 debited Rs.500; beneficiary A/c XX778." to Triple(EventType.SPEND, "5566", "50000"),
+            "Rs.500 credited to A/c XX5566 from TEST USER, A/c XX778." to Triple(EventType.PAYMENT_RECEIVED, "5566", "50000"),
+            "Rs.500 credited to A/c XX5566; remitter A/c XX778." to Triple(EventType.PAYMENT_RECEIVED, "5566", "50000"),
+            "Account update: Rs.500 debited to A/c XX5566." to Triple(EventType.SPEND, "5566", "50000"),
+            "Rs.500 received from TEST USER, A/c XX5566 credited." to Triple(EventType.PAYMENT_RECEIVED, "5566", "50000"),
+            "Rs.500 debited from A/c XX5566 of Northwind Bank." to Triple(EventType.SPEND, "5566", "50000"),
+            "Dear Account Holder, Rs.500 charged to A/c XX5566." to Triple(EventType.SPEND, "5566", "50000"),
+        )) assertEquals(filed, answered(text).filed(), text)
+        // The user's own ending is not there, or cannot be told: nothing.
+        for (text in listOf(
+            "A/c is debited with INR 40.00 on 05-11-26 as NEFT to TDWT A/c ***9087 Test User. Avl Bal is INR 1,250.00.",
+            "Your a/c is credited with INR 40.00 from TDWT A/c ***9087. Avl Bal is INR 1,250.00.",
+            "Rs.500 credited to A/c XX9087 of TEST USER.",
+            "Rs.500 credited to beneficiary A/c XX9087. Avl Bal Rs.2,400",
+            "Rs.500 credited to TEST USER A/c XX9087 by IMPS from your account. Avl Bal Rs.2,400",
+            "Rs.500 credited to A/c XX9087 from your A/c XX5566. Avl Bal Rs.2,400",
+            "Your payment of Rs.500 has been credited to A/c XX9087.",
+            "Rs.500 debited for transfer to A/c XX9087. Avl Bal Rs.2,400",
+            "NEFT txn of Rs.500 to A/c XX9087 is successful. Avl Bal Rs.2,400",
+            "Rs.500 debited; IMPS beneficiary A/c XX9087. Avl Bal Rs.2,400",
+            "Rs.500 debited from your savings account towards A/c XX9087. Avl Bal Rs.2,400",
+            "Rs.500 debited from your account to TEST USER, A/c XX9087. Avl Bal Rs.2,400",
+            "Your account is credited with Rs.500 from TEST USER, A/c XX9087. Avl Bal Rs.2,400",
+            "Rs.500 credited to your account. Remitter A/c XX9087. Avl Bal Rs.2,400",
+            // Told by the bank of whoever was paid: the money came in, and the ending after "from" is the sender's.
+            "TEST USER sent you Rs.500 from A/c XX9087. Avl Bal Rs.2,400",
+            "TEST USER sent you Rs.500 from A/c XX9087 to A/c XX5566. Avl Bal Rs.2,400",
+            "Rs.500 sent by TEST USER from A/c XX9087 to your A/c XX5566. Avl Bal Rs.2,400",
+            "Rs.500 paid to your A/c XX5566 from A/c XX9087. Avl Bal Rs.2,400",
+            "Rs.500 debited from a/c XX5566 of TEST USER and credited to a/c XX778 of SAMPLE PERSON.",
+        )) assertNull(read(text), text)
+    }
+
+    @Test
+    fun `the user's own transfer that reached somebody is money out, or nothing`() {
+        val reached = "has been credited to the TDWT A/c XXXXXXXXXX9087 of TEST USER on 05-11-2026 at 09:05:07 ."
+        assertNull(read("Dear Customer, your NEFT transaction with reference number NWBKN60011 for INR 40.00 $reached"))
+        assertNull(read("Your IMPS transfer for INR 40.00 was credited to the A/c XX9087."))
+        assertNull(read("Your NEFT transaction for INR 40.00 has been credited to TEST USER. A/c XX5566."))
+        assertNull(read("Your NEFT transfer of INR 40.00 from A/c XX5566 has been received."))
+        assertEquals(Triple(EventType.SPEND, "5566", "4000"), answered("Your NEFT transaction from A/c XX5566 for INR 40.00 $reached").filed())
+        assertEquals(Triple(EventType.SPEND, "5566", "4000"), answered("Your NEFT transfer of INR 40.00 from A/c XX5566 has been credited to TEST USER.").filed())
+        // A payment to the user's own card, and a transfer into the user's own account.
+        assertEquals(Triple(EventType.PAYMENT_RECEIVED, "4321", "4000"), answered("Online Payment of Rs.40 was credited to your card ending 4321.").filed())
+        assertEquals(Triple(EventType.PAYMENT_RECEIVED, "5566", "4000"), answered("Your NEFT transfer for Rs.40 has been credited to your A/c XX5566.").filed())
+    }
+
+    @Test
+    fun `a card payment that names the account it came from is the card's, and a credit card's`() {
+        for (text in listOf(
+            "Payment of Rs.500 credited to your Card XX4321 from A/c XX5566.",
+            "Payment of Rs.500 received on your Credit Card XX4321 from A/c XX5566.",
+        )) {
+            val x = answered(text)
+            assertEquals(Triple(EventType.PAYMENT_RECEIVED, "4321", "50000") to FundingSource.CREDIT_CARD, x.filed() to x.fundingSource, text)
+        }
+        assertNull(read("Rs.500 credited to your card from your A/c XX5566."))
+    }
+
+    @Test
+    fun `four digits after a card word that are no ending`() {
+        for (text in listOf(
+            "Rs.50 spent on card XX4321 at ACME STORE. To block card 1800 123 4567.",
+            "Rs.50 spent on card XX4321 at ACME STORE. Get card 2026 now.",
+            "Rs.50 spent on card XX4321 at ACME STORE. SMS BLOCK CARD 9087 to 18000000002.",
+        )) assertEquals("4321", answered(text).value("card_last4"), text)
+        assertEquals("5566", answered("Rs.50 debited from A/c XX5566. SMS BLOCK CC 4321 to 18000000002.").value("account_suffix"))
+        assertNull(read("Rs.50 spent on your card. Card 1800 123 4567 to report."))
+        assertNull(read("Rs.50 spent on your credit card 5000 limit left."))
+        assertNull(read("Rs.50 spent on your credit card 1234 5678 9012 4321 at ACME STORE."))
+    }
+
+    @Test
+    fun `a card's ending with no mask or after a mask that stands apart, and none from an address`() {
+        assertEquals("4321", answered("Rs.50.00 spent On Northwind Bank Card 4321 At *9087@nwb by UPI 600112345678 On 05-11 Not You? SMS BLOCK CC 4321 to 18000000002").value("card_last4"))
+        val apart = answered("You've spent INR 50.00 on your card ** 54321 at ACME STORE on 05 Nov 2026.")
+        assertEquals("4321" to "54321", apart.value("card_last4") to apart.raw("card_last4"))
+        assertEquals("5566", answered("Rs.50 debited from A/c XX5566 to VPA xx9087.shop@nwb.").value("account_suffix"))
+        assertNull(read("Rs.50 paid from your card to *9087@nwb."))
+        assertNull(read("Rs.50 spent on credit card 4321.50 at ACME STORE."))
+        assertNull(read("Rs.50 spent on your gift card 4321 at ACME STORE."))
+    }
+
     @Test
     fun `an amount due is read without a label only when it is the card's`() {
         for ((text, minimum) in listOf(
@@ -383,7 +489,7 @@ class RuleStructuralExtractorTest {
 
     @Test
     fun `two endings, no ending or an ending of unknown kind is null`() {
-        assertNull(read("Rs.2,400 sent from A/c XX5566 to A/c XX778."))
+        assertNull(read("Rs.2,400 debited from A/c XX5566 and credited to A/c XX778."))
         assertNull(read("Rs.500 spent on your credit card at ACME STORE."))
         assertNull(read("Rs.500 credited to your A/c from TEST USER."))
         // A card ending has four to eight digits.

@@ -123,6 +123,10 @@ class LexiconTest {
         assertEquals(listOf("4321"), tails("card ending in 4321"))
         assertEquals(listOf("556", "4321"), tails("A/c XX556 to card XX4321"))
         assertEquals(listOf("000000015566"), tails("account XXXX000000015566"))
+        assertEquals(listOf("566"), tails("A/c 011-223***-566 is"))
+        assertEquals(listOf("4321"), tails("card no. XXXX-XXXX-XXXX-4321"))
+        assertEquals(listOf("54321"), tails("card ** 54321 at"))
+        assertEquals(listOf("4321"), tails("card ending *** 4321"))
     }
 
     @Test

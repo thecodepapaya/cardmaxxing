@@ -3815,11 +3815,11 @@
       }
     },
     {
-      "id": "bank-alerts-139-name-points",
+      "id": "bank-alerts-139-two-endings-sent",
       "header": "TM-TDW-TRB",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "INR 500 spent on Card XX4321 at ACME POINTS on 05-Nov-26",
+      "body": "Rs.2,400 sent from A/c XX5566 to A/c XX778.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -3831,26 +3831,408 @@
         "stored": true,
         "structural": {
           "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
+          "rail": "other",
+          "funding_source": "bank_account",
           "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME POINTS",
-            "txn_date": "2026-11-05"
+            "amount": 240000,
+            "account_suffix": "5566"
           }
         }
       }
     },
     {
-      "id": "bank-alerts-140-name-points",
+      "id": "bank-alerts-140-two-endings-sent",
       "header": "VM-NWBANK-S",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "INR 500 spent on Card XX4321 at ACME POINTS on 05-Nov-26",
+      "body": "Rs.2,400 sent from A/c XX5566 to A/c XX778.",
       "expected": {
         "header": {
           "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 240000,
+            "account_suffix": "5566"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-141-two-endings-neft-out",
+      "header": "ad-lkshor",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "NWBK: A/c 011-223***-566 is debited with INR 50.00- on 05-11-26 with UTR 600112345678 as NEFT via Online to TDWT A/c ***9087 Test User . Avl Bal is INR 2,400.00 .",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "available_balance": 240000,
+            "account_suffix": "566",
+            "txn_ref": "600112345678",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-142-two-endings-neft-out",
+      "header": "BX-TDWTRB-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "NWBK: A/c 011-223***-566 is debited with INR 50.00- on 05-11-26 with UTR 600112345678 as NEFT via Online to TDWT A/c ***9087 Test User . Avl Bal is INR 2,400.00 .",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "available_balance": 240000,
+            "account_suffix": "566",
+            "txn_ref": "600112345678",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-143-two-endings-neft-in",
+      "header": "JD-MRDNBK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "NWBK: A/c 011-223***-566 is credited with INR 50.00+ on 05-11-26 with UTR 600112345678 as NEFT from TDWT A/c ***9087 of TEST USER . Your Avl Bal is INR 2,400.00 .",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "available_balance": 240000,
+            "account_suffix": "566",
+            "txn_ref": "600112345678",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-144-two-endings-neft-in",
+      "header": "ZZTEST-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "NWBK: A/c 011-223***-566 is credited with INR 50.00+ on 05-11-26 with UTR 600112345678 as NEFT from TDWT A/c ***9087 of TEST USER . Your Avl Bal is INR 2,400.00 .",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "available_balance": 240000,
+            "account_suffix": "566",
+            "txn_ref": "600112345678",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-145-own-transfer-from",
+      "header": "TM-NWBANK-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your NEFT transaction from A/c XX5566 for INR 50.00 has been credited to the TDWT A/c XX9087 of TEST USER on 05-11-2026.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-146-own-transfer-from",
+      "header": "VM-MRDNBK-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Your NEFT transaction from A/c XX5566 for INR 50.00 has been credited to the TDWT A/c XX9087 of TEST USER on 05-11-2026.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 5000,
+            "account_suffix": "5566",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-147-ac-masked-vpa",
+      "header": "AD-TDWTRB-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit Alert! Rs.500.00 credited to A/c XX5566 on 05-11-26 from VPA *9087@nwb (UPI Ref 600112345678)",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "upi_ref": "600112345678",
+            "vpa": "9087@nwb",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-148-ac-masked-vpa",
+      "header": "JD-TDW-TRB",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Credit Alert! Rs.500.00 credited to A/c XX5566 on 05-11-26 from VPA *9087@nwb (UPI Ref 600112345678)",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "upi",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "upi_ref": "600112345678",
+            "vpa": "9087@nwb",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-149-cc-mask-apart",
+      "header": "LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Alert: You've spent INR 50.00 on your card ** 12345 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "2345",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-150-cc-mask-apart",
+      "header": "BX-ZZTEST-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Alert: You've spent INR 50.00 on your card ** 12345 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "2345",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-151-cc-bare-ending",
+      "header": "JD-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50.00 spent on Northwind Bank Card 4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-152-cc-bare-ending",
+      "header": "VM-ZZTEST",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.50.00 spent on Northwind Bank Card 4321 at ACME STORE on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 5000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-153-name-points",
+      "header": "tdwtrb-x",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR 500 spent on Card XX4321 at ACME POINTS on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME POINTS",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-154-name-points",
+      "header": "BX-MRDNBK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "INR 500 spent on Card XX4321 at ACME POINTS on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
           "category": "S"
         },
         "verdict": "known",
@@ -3871,405 +4253,11 @@
       }
     },
     {
-      "id": "bank-alerts-141-name-point",
-      "header": "ad-lkshor",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "INR 500 spent on Card XX4321 on 05-Nov-26 at ACME POINT. Avl Lmt: INR 2,400",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": null
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "available_limit": 240000,
-            "card_last4": "4321",
-            "merchant": "ACME POINT",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-142-name-point",
-      "header": "BX-TDWTRB-T",
-      "directory": "listed",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "INR 500 spent on Card XX4321 on 05-Nov-26 at ACME POINT. Avl Lmt: INR 2,400",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "available_limit": 240000,
-            "card_last4": "4321",
-            "merchant": "ACME POINT",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-143-name-fee",
-      "header": "JD-MRDNBK-X",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 debited from A/c XX5566 towards FEE BAZAAR on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "other",
-          "funding_source": "bank_account",
-          "fields": {
-            "amount": 50000,
-            "account_suffix": "5566",
-            "merchant": "FEE BAZAAR",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-144-name-fee",
-      "header": "ZZTEST-S",
-      "directory": "template",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 debited from A/c XX5566 towards FEE BAZAAR on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "other",
-          "funding_source": "bank_account",
-          "fields": {
-            "amount": 50000,
-            "account_suffix": "5566",
-            "merchant": "FEE BAZAAR",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-145-name-emi",
-      "header": "TM-NWBANK-X",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at EMI STORE on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "EMI STORE",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-146-name-emi",
-      "header": "VM-MRDNBK-T",
-      "directory": "template",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at EMI STORE on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "EMI STORE",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-147-name-interest",
-      "header": "AD-TDWTRB-S",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at INTEREST BOOKS. Avl Lmt Rs.2,400",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "S"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "available_limit": 240000,
-            "card_last4": "4321",
-            "merchant": "INTEREST BOOKS"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-148-name-interest",
-      "header": "JD-TDW-TRB",
-      "directory": "listed",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at INTEREST BOOKS. Avl Lmt Rs.2,400",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "available_limit": 240000,
-            "card_last4": "4321",
-            "merchant": "INTEREST BOOKS"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-149-name-voucher",
-      "header": "LKSHOR-X",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at VOUCHER WORLD on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "VOUCHER WORLD",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-150-name-voucher",
-      "header": "BX-ZZTEST-S",
-      "directory": "learned",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at VOUCHER WORLD on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "VOUCHER WORLD",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-151-name-declined",
-      "header": "JD-LKSHOR-T",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at DECLINED CAFE on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "DECLINED CAFE",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-152-name-declined",
-      "header": "VM-ZZTEST",
-      "directory": "template",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at DECLINED CAFE on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "DECLINED CAFE",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-153-name-failed",
-      "header": "tdwtrb-x",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at FAILED STATE BOOKS on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "FAILED STATE BOOKS",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-154-name-failed",
-      "header": "BX-MRDNBK-S",
-      "directory": "listed",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at FAILED STATE BOOKS on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "FAILED STATE BOOKS",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-155-name-win",
+      "id": "bank-alerts-155-name-point",
       "header": "tm-tdw-trb",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at WIN BIG GAMES on 05-Nov-26",
+      "body": "INR 500 spent on Card XX4321 on 05-Nov-26 at ACME POINT. Avl Lmt: INR 2,400",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -4285,23 +4273,417 @@
           "funding_source": "credit_card",
           "fields": {
             "amount": 50000,
+            "available_limit": 240000,
             "card_last4": "4321",
-            "merchant": "WIN BIG GAMES",
+            "merchant": "ACME POINT",
             "txn_date": "2026-11-05"
           }
         }
       }
     },
     {
-      "id": "bank-alerts-156-name-win",
+      "id": "bank-alerts-156-name-point",
       "header": "AD-NWBANK-T",
       "directory": "learned",
       "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at WIN BIG GAMES on 05-Nov-26",
+      "body": "INR 500 spent on Card XX4321 on 05-Nov-26 at ACME POINT. Avl Lmt: INR 2,400",
       "expected": {
         "header": {
           "key": "NWBANK",
           "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "available_limit": 240000,
+            "card_last4": "4321",
+            "merchant": "ACME POINT",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-157-name-fee",
+      "header": "TM-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 debited from A/c XX5566 towards FEE BAZAAR on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "merchant": "FEE BAZAAR",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-158-name-fee",
+      "header": "AD-LKSHOR-T",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 debited from A/c XX5566 towards FEE BAZAAR on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "other",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "merchant": "FEE BAZAAR",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-159-name-emi",
+      "header": "ZZTEST",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at EMI STORE on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "EMI STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-160-name-emi",
+      "header": "BX-TDWTRB-S",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at EMI STORE on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "EMI STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-161-name-interest",
+      "header": "JD-NWBANK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at INTEREST BOOKS. Avl Lmt Rs.2,400",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "available_limit": 240000,
+            "card_last4": "4321",
+            "merchant": "INTEREST BOOKS"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-162-name-interest",
+      "header": "VM-MRDNBK-S",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at INTEREST BOOKS. Avl Lmt Rs.2,400",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "available_limit": 240000,
+            "card_last4": "4321",
+            "merchant": "INTEREST BOOKS"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-163-name-voucher",
+      "header": "TM-ZZTEST",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at VOUCHER WORLD on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "VOUCHER WORLD",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-164-name-voucher",
+      "header": "BX-TDWTRB-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at VOUCHER WORLD on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "VOUCHER WORLD",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-165-name-declined",
+      "header": "JD-NWBANK-S",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at DECLINED CAFE on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "DECLINED CAFE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-166-name-declined",
+      "header": "TDW-TRB",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at DECLINED CAFE on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "DECLINED CAFE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-167-name-failed",
+      "header": "VM-MRDNBK-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at FAILED STATE BOOKS on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "FAILED STATE BOOKS",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-168-name-failed",
+      "header": "AD-LKSHOR-X",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at FAILED STATE BOOKS on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "FAILED STATE BOOKS",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-169-name-win",
+      "header": "BX-TDWTRB-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at WIN BIG GAMES on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "WIN BIG GAMES",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-170-name-win",
+      "header": "JD-ZZTEST-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at WIN BIG GAMES on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
         },
         "verdict": "known",
         "admitted": null,
@@ -4321,15 +4703,15 @@
       }
     },
     {
-      "id": "bank-alerts-157-name-apply-now",
-      "header": "TM-TDW-TRB-X",
+      "id": "bank-alerts-171-name-apply-now",
+      "header": "vm-tdw-trb",
       "directory": "none",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.500 spent on Credit Card XX4321 at APPLY NOW STORE on 05-Nov-26",
       "expected": {
         "header": {
           "key": "TDWTRB",
-          "category": "X"
+          "category": null
         },
         "verdict": "unknown",
         "admitted": true,
@@ -4349,11 +4731,177 @@
       }
     },
     {
-      "id": "bank-alerts-158-name-apply-now",
-      "header": "AD-LKSHOR-T",
-      "directory": "template",
+      "id": "bank-alerts-172-name-apply-now",
+      "header": "ad-nwbank-x",
+      "directory": "listed",
       "received_at": "2026-11-05T09:06:00+05:30",
       "body": "Rs.500 spent on Credit Card XX4321 at APPLY NOW STORE on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "APPLY NOW STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-173-cc-offer-after-comma",
+      "header": "TM-LKSHOR-T",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE on 05-Nov-26, get up to 10% off next time",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "T"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-174-cc-offer-after-comma",
+      "header": "MRDNBK-X",
+      "directory": "learned",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE on 05-Nov-26, get up to 10% off next time",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-175-cc-offer-link",
+      "header": "AD-TDWTRB",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE. Get a loan of up to Rs.7,00,000 instantly. Click https://example.com/l",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-176-cc-offer-link",
+      "header": "ZZTEST-S",
+      "directory": "template",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE. Get a loan of up to Rs.7,00,000 instantly. Click https://example.com/l",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "spend",
+          "rail": "card",
+          "funding_source": "credit_card",
+          "fields": {
+            "amount": 50000,
+            "card_last4": "4321",
+            "merchant": "ACME STORE"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-177-ac-credited-instantly",
+      "header": "VM-NWBANK",
+      "directory": "none",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c XX5566 instantly via IMPS from TEST USER on 05-Nov-26",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "payment_received",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
+          "fields": {
+            "amount": 50000,
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
+            "txn_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-178-ac-credited-instantly",
+      "header": "BX-LKSHOR-T",
+      "directory": "listed",
+      "received_at": "2026-11-05T09:06:00+05:30",
+      "body": "Rs.500 credited to your A/c XX5566 instantly via IMPS from TEST USER on 05-Nov-26",
       "expected": {
         "header": {
           "key": "LKSHOR",
@@ -4364,107 +4912,24 @@
         "likely_event": true,
         "stored": true,
         "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
+          "event_type": "payment_received",
+          "rail": "bank_transfer",
+          "funding_source": "bank_account",
           "fields": {
             "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "APPLY NOW STORE",
+            "account_suffix": "5566",
+            "merchant": "TEST USER",
             "txn_date": "2026-11-05"
           }
         }
       }
     },
     {
-      "id": "bank-alerts-159-cc-offer-after-comma",
-      "header": "ZZTEST",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE on 05-Nov-26, get up to 10% off next time",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": null
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-160-cc-offer-after-comma",
-      "header": "BX-TDWTRB-S",
+      "id": "bank-alerts-179-statement-greeting",
+      "header": "JD-MRDNBK-S",
       "directory": "learned",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE on 05-Nov-26, get up to 10% off next time",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-161-cc-offer-link",
-      "header": "JD-NWBANK-T",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE. Get a loan of up to Rs.7,00,000 instantly. Click https://example.com/l",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "spend",
-          "rail": "card",
-          "funding_source": "credit_card",
-          "fields": {
-            "amount": 50000,
-            "card_last4": "4321",
-            "merchant": "ACME STORE"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-162-cc-offer-link",
-      "header": "VM-MRDNBK-S",
-      "directory": "listed",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 spent on Credit Card XX4321 at ACME STORE. Get a loan of up to Rs.7,00,000 instantly. Click https://example.com/l",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
       "expected": {
         "header": {
           "key": "MRDNBK",
@@ -4475,51 +4940,24 @@
         "likely_event": true,
         "stored": true,
         "structural": {
-          "event_type": "spend",
-          "rail": "card",
+          "event_type": "statement_generated",
+          "rail": null,
           "funding_source": "credit_card",
           "fields": {
-            "amount": 50000,
+            "total_due": 240000,
+            "minimum_due": 12500,
             "card_last4": "4321",
-            "merchant": "ACME STORE"
+            "due_date": "2026-11-05"
           }
         }
       }
     },
     {
-      "id": "bank-alerts-163-ac-credited-instantly",
-      "header": "TM-ZZTEST",
-      "directory": "none",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 credited to your A/c XX5566 instantly via IMPS from TEST USER on 05-Nov-26",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": null
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "payment_received",
-          "rail": "bank_transfer",
-          "funding_source": "bank_account",
-          "fields": {
-            "amount": 50000,
-            "account_suffix": "5566",
-            "merchant": "TEST USER",
-            "txn_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-164-ac-credited-instantly",
-      "header": "BX-TDWTRB-X",
-      "directory": "learned",
-      "received_at": "2026-11-05T09:06:00+05:30",
-      "body": "Rs.500 credited to your A/c XX5566 instantly via IMPS from TEST USER on 05-Nov-26",
+      "id": "bank-alerts-180-statement-greeting",
+      "header": "TM-TDW-TRB-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
       "expected": {
         "header": {
           "key": "TDWTRB",
@@ -4530,517 +4968,435 @@
         "likely_event": true,
         "stored": true,
         "structural": {
-          "event_type": "payment_received",
-          "rail": "bank_transfer",
-          "funding_source": "bank_account",
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
           "fields": {
-            "amount": 50000,
-            "account_suffix": "5566",
-            "merchant": "TEST USER",
-            "txn_date": "2026-11-05"
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
           }
         }
       }
     },
     {
-      "id": "bank-alerts-165-statement-greeting",
+      "id": "bank-alerts-181-statement-greeting",
+      "header": "AD-TDWTRB-S",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-182-statement-colon",
+      "header": "bx-mrdnbk-t",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-183-statement-colon",
+      "header": "TDW-TRB-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-184-statement-colon",
+      "header": "TM-LKSHOR",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-185-statement-email",
+      "header": "VM-ZZTEST",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. Call 18000000002",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "statement_date": "2026-10-16",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-186-statement-email",
+      "header": "JD-NWBANK-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. Call 18000000002",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": "X"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "statement_date": "2026-10-16",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-187-statement-email",
+      "header": "MRDNBK-S",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. Call 18000000002",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "statement_generated",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "statement_date": "2026-10-16",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-188-reminder-greeting",
+      "header": "JD-TDWTRB-T",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-189-reminder-greeting",
+      "header": "AD-NWBANK",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
+      "expected": {
+        "header": {
+          "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-190-reminder-greeting",
+      "header": "BX-TDW-TRB-X",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": true,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-191-reminder-link",
+      "header": "vm-lkshor-s",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-192-reminder-link",
+      "header": "TM-ZZTEST-T",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-193-reminder-link",
+      "header": "VM-TDW-TRB",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-194-reminder-bare-card",
+      "header": "ad-mrdnbk-s",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-195-reminder-bare-card",
+      "header": "TDWTRB-T",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-196-reminder-bare-card",
+      "header": "BX-LKSHOR-X",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
+      "expected": {
+        "header": {
+          "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-197-limit-on-card",
       "header": "JD-NWBANK-S",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-166-statement-greeting",
-      "header": "TDW-TRB",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-167-statement-greeting",
-      "header": "VM-MRDNBK-T",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, Credit Card XX4321 statement is generated. Total due Rs.2,400. Min due Rs.125. Pay by 05-Nov-26.",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "bank-alerts-168-statement-colon",
-      "header": "AD-LKSHOR-X",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": "X"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-169-statement-colon",
-      "header": "tdw-trb-x",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "X"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-170-statement-colon",
-      "header": "BX-NWBANK-T",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Statement for Credit Card XX4321: total due Rs.2,400, minimum due Rs.125, due on 05-Nov-26.",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "bank-alerts-171-statement-email",
-      "header": "JD-TDWTRB-S",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. Call 18000000002",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "statement_date": "2026-10-16",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-172-statement-email",
-      "header": "TM-LKSHOR",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. Call 18000000002",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "statement_date": "2026-10-16",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-173-statement-email",
-      "header": "AD-MRDNBK-X",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardmember, your Northwind Bank Credit Card XX4321 statement dated 16-10-26 has been sent to your email. Total Amount Due: Rs.2,400, Minimum Amount Due: Rs.125, due date: 05-11-26. Call 18000000002",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "statement_generated",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "statement_date": "2026-10-16",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-174-reminder-greeting",
-      "header": "VM-ZZTEST-S",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-175-reminder-greeting",
-      "header": "ZZTEST",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-176-reminder-greeting",
-      "header": "TM-NWBANK-T",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardholder, amount due on Credit Card XX4321 is Rs.2,400, due by 05-11-26. Ignore if paid.",
-      "expected": {
-        "header": {
-          "key": "NWBANK",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": true,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-177-reminder-link",
-      "header": "VM-MRDNBK-S",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-178-reminder-link",
-      "header": "JD-TDWTRB-X",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "X"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-179-reminder-link",
-      "header": "BX-LKSHOR-T",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Reminder: total due on Credit Card XX4321: Rs.2,400, min due Rs.125, pay by 05/11/2026. Pay at https://example.com/p",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": "T"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "bank-alerts-180-reminder-bare-card",
-      "header": "AD-TDW-TRB",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-181-reminder-bare-card",
-      "header": "tm-tdwtrb-t",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-182-reminder-bare-card",
-      "header": "AD-TDW-TRB-X",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, payment for card XX4321 is due on 05-Nov-26. Total due: INR 2,400.00. Min due: INR 125.00",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "bank-alerts-183-limit-on-card",
-      "header": "NWBANK",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, your available credit limit on Credit Card XX4321 is Rs.2,400.",
       "expected": {
         "header": {
           "key": "NWBANK",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "balance_update",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "available_limit": 240000,
-            "card_last4": "4321"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-184-limit-on-card",
-      "header": "BX-LKSHOR-S",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, your available credit limit on Credit Card XX4321 is Rs.2,400.",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
           "category": "S"
         },
         "verdict": "known",
@@ -5059,15 +5415,41 @@
       }
     },
     {
-      "id": "bank-alerts-185-limit-on-card",
-      "header": "VM-MRDNBK-S",
+      "id": "bank-alerts-198-limit-on-card",
+      "header": "TM-ZZTEST-T",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, your available credit limit on Credit Card XX4321 is Rs.2,400.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "T"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "available_limit": 240000,
+            "card_last4": "4321"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-199-limit-on-card",
+      "header": "BX-NWBANK-X",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, your available credit limit on Credit Card XX4321 is Rs.2,400.",
       "expected": {
         "header": {
-          "key": "MRDNBK",
-          "category": "S"
+          "key": "NWBANK",
+          "category": "X"
         },
         "verdict": "unknown",
         "admitted": false,
@@ -5077,15 +5459,15 @@
       }
     },
     {
-      "id": "bank-alerts-186-limit-colon",
-      "header": "JD-ZZTEST-T",
+      "id": "bank-alerts-200-limit-colon",
+      "header": "JD-TDWTRB",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Available limit on Credit Card XX4321: Rs.2,400",
       "expected": {
         "header": {
-          "key": "ZZTEST",
-          "category": "T"
+          "key": "TDWTRB",
+          "category": null
         },
         "verdict": "known",
         "admitted": null,
@@ -5103,7 +5485,7 @@
       }
     },
     {
-      "id": "bank-alerts-187-limit-colon",
+      "id": "bank-alerts-201-limit-colon",
       "header": "ZZTEST-X",
       "directory": "listed",
       "received_at": "2026-10-18T10:00:00+05:30",
@@ -5129,15 +5511,15 @@
       }
     },
     {
-      "id": "bank-alerts-188-limit-colon",
-      "header": "BX-TDWTRB",
+      "id": "bank-alerts-202-limit-colon",
+      "header": "VM-TDW-TRB-T",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Available limit on Credit Card XX4321: Rs.2,400",
       "expected": {
         "header": {
           "key": "TDWTRB",
-          "category": null
+          "category": "T"
         },
         "verdict": "unknown",
         "admitted": false,
@@ -5147,14 +5529,40 @@
       }
     },
     {
-      "id": "bank-alerts-189-balance-in",
-      "header": "TM-NWBANK",
+      "id": "bank-alerts-203-balance-in",
+      "header": "TM-LKSHOR-S",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.",
       "expected": {
         "header": {
-          "key": "NWBANK",
+          "key": "LKSHOR",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "available_balance": 240000,
+            "account_suffix": "5566"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-204-balance-in",
+      "header": "AD-MRDNBK",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
           "category": null
         },
         "verdict": "known",
@@ -5173,41 +5581,15 @@
       }
     },
     {
-      "id": "bank-alerts-190-balance-in",
-      "header": "VM-LKSHOR-T",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "balance_update",
-          "rail": null,
-          "funding_source": "bank_account",
-          "fields": {
-            "available_balance": 240000,
-            "account_suffix": "5566"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-191-balance-in",
-      "header": "JD-TDW-TRB-S",
+      "id": "bank-alerts-205-balance-in",
+      "header": "TM-LKSHOR",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Avl bal in A/c XX5566 is Rs.2,400 as on 05-11-26.",
       "expected": {
         "header": {
-          "key": "TDWTRB",
-          "category": "S"
+          "key": "LKSHOR",
+          "category": null
         },
         "verdict": "unknown",
         "admitted": false,
@@ -5217,14 +5599,40 @@
       }
     },
     {
-      "id": "bank-alerts-192-balance-greeting",
-      "header": "AD-MRDNBK-X",
+      "id": "bank-alerts-206-balance-greeting",
+      "header": "JD-MRDNBK-S",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, A/c XX5566 balance is Rs.2,400.",
       "expected": {
         "header": {
           "key": "MRDNBK",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "balance_update",
+          "rail": null,
+          "funding_source": "bank_account",
+          "fields": {
+            "available_balance": 240000,
+            "account_suffix": "5566"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-207-balance-greeting",
+      "header": "TDWTRB-X",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Customer, A/c XX5566 balance is Rs.2,400.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
           "category": "X"
         },
         "verdict": "known",
@@ -5243,41 +5651,15 @@
       }
     },
     {
-      "id": "bank-alerts-193-balance-greeting",
-      "header": "TM-LKSHOR-S",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Customer, A/c XX5566 balance is Rs.2,400.",
-      "expected": {
-        "header": {
-          "key": "LKSHOR",
-          "category": "S"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "balance_update",
-          "rail": null,
-          "funding_source": "bank_account",
-          "fields": {
-            "available_balance": 240000,
-            "account_suffix": "5566"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-194-balance-greeting",
-      "header": "JD-TDW-TRB",
+      "id": "bank-alerts-208-balance-greeting",
+      "header": "BX-NWBANK-T",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, A/c XX5566 balance is Rs.2,400.",
       "expected": {
         "header": {
-          "key": "TDWTRB",
-          "category": null
+          "key": "NWBANK",
+          "category": "T"
         },
         "verdict": "unknown",
         "admitted": false,
@@ -5287,8 +5669,8 @@
       }
     },
     {
-      "id": "bank-alerts-195-statement-stmt",
-      "header": "AD-TDWTRB-X",
+      "id": "bank-alerts-209-statement-stmt",
+      "header": "ad-tdw-trb-x",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Stmt for Credit Card XX4321: Total due Rs.2,400. Min due Rs.125. Payment due date 05-Nov-26. Ignore if paid.",
@@ -5315,15 +5697,15 @@
       }
     },
     {
-      "id": "bank-alerts-196-statement-stmt",
-      "header": "VM-ZZTEST-T",
+      "id": "bank-alerts-210-statement-stmt",
+      "header": "VM-ZZTEST",
       "directory": "listed",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Stmt for Credit Card XX4321: Total due Rs.2,400. Min due Rs.125. Payment due date 05-Nov-26. Ignore if paid.",
       "expected": {
         "header": {
           "key": "ZZTEST",
-          "category": "T"
+          "category": null
         },
         "verdict": "known",
         "admitted": null,
@@ -5343,15 +5725,15 @@
       }
     },
     {
-      "id": "bank-alerts-197-statement-stmt",
-      "header": "MRDNBK-S",
+      "id": "bank-alerts-211-statement-stmt",
+      "header": "AD-LKSHOR-T",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Stmt for Credit Card XX4321: Total due Rs.2,400. Min due Rs.125. Payment due date 05-Nov-26. Ignore if paid.",
       "expected": {
         "header": {
-          "key": "MRDNBK",
-          "category": "S"
+          "key": "LKSHOR",
+          "category": "T"
         },
         "verdict": "unknown",
         "admitted": true,
@@ -5371,14 +5753,88 @@
       }
     },
     {
-      "id": "bank-alerts-198-due-is-due",
-      "header": "BX-NWBANK-T",
+      "id": "bank-alerts-212-due-is-due",
+      "header": "BX-TDWTRB-S",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Reminder: Rs.2,400 is due on 05-Nov-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges.",
       "expected": {
         "header": {
+          "key": "TDWTRB",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-213-due-is-due",
+      "header": "VM-ZZTEST-S",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: Rs.2,400 is due on 05-Nov-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
+          "category": "S"
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-214-due-is-due",
+      "header": "NWBANK",
+      "directory": "none",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Reminder: Rs.2,400 is due on 05-Nov-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges.",
+      "expected": {
+        "header": {
           "key": "NWBANK",
+          "category": null
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-215-due-payment-of",
+      "header": "JD-TDW-TRB-T",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Dear Cardmember, payment of Rs.2,400 for Credit Card ending 4321 is due on 05-Nov-26.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
           "category": "T"
         },
         "verdict": "known",
@@ -5391,7 +5847,6 @@
           "funding_source": "credit_card",
           "fields": {
             "total_due": 240000,
-            "minimum_due": 12500,
             "card_last4": "4321",
             "due_date": "2026-11-05"
           }
@@ -5399,55 +5854,9 @@
       }
     },
     {
-      "id": "bank-alerts-199-due-is-due",
-      "header": "TM-TDW-TRB",
+      "id": "bank-alerts-216-due-payment-of",
+      "header": "TM-MRDNBK-X",
       "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Reminder: Rs.2,400 is due on 05-Nov-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-200-due-is-due",
-      "header": "BX-TDWTRB-X",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Reminder: Rs.2,400 is due on 05-Nov-26 for your Credit Card XX4321. Minimum due Rs.125. Please pay to avoid charges.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "X"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "bank-alerts-201-due-payment-of",
-      "header": "AD-MRDNBK-X",
-      "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Cardmember, payment of Rs.2,400 for Credit Card ending 4321 is due on 05-Nov-26.",
       "expected": {
@@ -5472,14 +5881,32 @@
       }
     },
     {
-      "id": "bank-alerts-202-due-payment-of",
-      "header": "jd-lkshor-s",
-      "directory": "listed",
+      "id": "bank-alerts-217-due-payment-of",
+      "header": "LKSHOR-X",
+      "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Cardmember, payment of Rs.2,400 for Credit Card ending 4321 is due on 05-Nov-26.",
       "expected": {
         "header": {
           "key": "LKSHOR",
+          "category": "X"
+        },
+        "verdict": "unknown",
+        "admitted": false,
+        "likely_event": false,
+        "stored": false,
+        "structural": null
+      }
+    },
+    {
+      "id": "bank-alerts-218-due-bill-of",
+      "header": "JD-ZZTEST-S",
+      "directory": "learned",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
+      "expected": {
+        "header": {
+          "key": "ZZTEST",
           "category": "S"
         },
         "verdict": "known",
@@ -5492,6 +5919,7 @@
           "funding_source": "credit_card",
           "fields": {
             "total_due": 240000,
+            "minimum_due": 12500,
             "card_last4": "4321",
             "due_date": "2026-11-05"
           }
@@ -5499,11 +5927,39 @@
       }
     },
     {
-      "id": "bank-alerts-203-due-payment-of",
-      "header": "VM-NWBANK-T",
+      "id": "bank-alerts-219-due-bill-of",
+      "header": "BX-MRDNBK",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
+      "expected": {
+        "header": {
+          "key": "MRDNBK",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-220-due-bill-of",
+      "header": "AD-NWBANK-T",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Dear Cardmember, payment of Rs.2,400 for Credit Card ending 4321 is due on 05-Nov-26.",
+      "body": "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
       "expected": {
         "header": {
           "key": "NWBANK",
@@ -5517,116 +5973,14 @@
       }
     },
     {
-      "id": "bank-alerts-204-due-bill-of",
-      "header": "ZZTEST",
-      "directory": "learned",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-205-due-bill-of",
-      "header": "vm-zztest-t",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
-      "expected": {
-        "header": {
-          "key": "ZZTEST",
-          "category": "T"
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-206-due-bill-of",
-      "header": "TDW-TRB-S",
-      "directory": "none",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Your Credit Card XX4321 bill of Rs.2,400 is due by 05-Nov-26. Min due Rs.125. Pay now to avoid late fee.",
-      "expected": {
-        "header": {
-          "key": "TDWTRB",
-          "category": "S"
-        },
-        "verdict": "unknown",
-        "admitted": false,
-        "likely_event": false,
-        "stored": false,
-        "structural": null
-      }
-    },
-    {
-      "id": "bank-alerts-207-due-payable",
-      "header": "AD-TDWTRB",
+      "id": "bank-alerts-221-due-payable",
+      "header": "VM-TDW-TRB-X",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Total amount due of INR 2,400 on Credit Card XX4321 is payable by 05-Nov-26. Minimum amount due INR 125.00.",
       "expected": {
         "header": {
           "key": "TDWTRB",
-          "category": null
-        },
-        "verdict": "known",
-        "admitted": null,
-        "likely_event": true,
-        "stored": true,
-        "structural": {
-          "event_type": "due_reminder",
-          "rail": null,
-          "funding_source": "credit_card",
-          "fields": {
-            "total_due": 240000,
-            "minimum_due": 12500,
-            "card_last4": "4321",
-            "due_date": "2026-11-05"
-          }
-        }
-      }
-    },
-    {
-      "id": "bank-alerts-208-due-payable",
-      "header": "JD-MRDNBK-X",
-      "directory": "listed",
-      "received_at": "2026-10-18T10:00:00+05:30",
-      "body": "Total amount due of INR 2,400 on Credit Card XX4321 is payable by 05-Nov-26. Minimum amount due INR 125.00.",
-      "expected": {
-        "header": {
-          "key": "MRDNBK",
           "category": "X"
         },
         "verdict": "known",
@@ -5647,14 +6001,42 @@
       }
     },
     {
-      "id": "bank-alerts-209-due-payable",
-      "header": "BX-LKSHOR-S",
+      "id": "bank-alerts-222-due-payable",
+      "header": "TM-TDWTRB",
+      "directory": "listed",
+      "received_at": "2026-10-18T10:00:00+05:30",
+      "body": "Total amount due of INR 2,400 on Credit Card XX4321 is payable by 05-Nov-26. Minimum amount due INR 125.00.",
+      "expected": {
+        "header": {
+          "key": "TDWTRB",
+          "category": null
+        },
+        "verdict": "known",
+        "admitted": null,
+        "likely_event": true,
+        "stored": true,
+        "structural": {
+          "event_type": "due_reminder",
+          "rail": null,
+          "funding_source": "credit_card",
+          "fields": {
+            "total_due": 240000,
+            "minimum_due": 12500,
+            "card_last4": "4321",
+            "due_date": "2026-11-05"
+          }
+        }
+      }
+    },
+    {
+      "id": "bank-alerts-223-due-payable",
+      "header": "AD-TDW-TRB-S",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Total amount due of INR 2,400 on Credit Card XX4321 is payable by 05-Nov-26. Minimum amount due INR 125.00.",
       "expected": {
         "header": {
-          "key": "LKSHOR",
+          "key": "TDWTRB",
           "category": "S"
         },
         "verdict": "unknown",
@@ -5665,14 +6047,14 @@
       }
     },
     {
-      "id": "bank-alerts-210-balance-as-on",
-      "header": "TM-NWBANK-T",
+      "id": "bank-alerts-224-balance-as-on",
+      "header": "VM-ZZTEST-T",
       "directory": "learned",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.",
       "expected": {
         "header": {
-          "key": "NWBANK",
+          "key": "ZZTEST",
           "category": "T"
         },
         "verdict": "known",
@@ -5691,15 +6073,15 @@
       }
     },
     {
-      "id": "bank-alerts-211-balance-as-on",
-      "header": "MRDNBK",
+      "id": "bank-alerts-225-balance-as-on",
+      "header": "TM-TDWTRB-T",
       "directory": "listed",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.",
       "expected": {
         "header": {
-          "key": "MRDNBK",
-          "category": null
+          "key": "TDWTRB",
+          "category": "T"
         },
         "verdict": "known",
         "admitted": null,
@@ -5717,15 +6099,15 @@
       }
     },
     {
-      "id": "bank-alerts-212-balance-as-on",
-      "header": "bx-lkshor-x",
+      "id": "bank-alerts-226-balance-as-on",
+      "header": "BX-MRDNBK",
       "directory": "none",
       "received_at": "2026-10-18T10:00:00+05:30",
       "body": "Dear Customer, Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs.2,400.",
       "expected": {
         "header": {
-          "key": "LKSHOR",
-          "category": "X"
+          "key": "MRDNBK",
+          "category": null
         },
         "verdict": "unknown",
         "admitted": false,

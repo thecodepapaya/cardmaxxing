@@ -98,6 +98,20 @@ class AccountEndingsWiringTest {
     }
 
     @Test
+    fun `a transfer is on the user's account whichever way it is masked, and the other party's never becomes one`() = onPhone { phone ->
+        phone.arrive(0, "XX5566")
+        phone.arrive(1, "011-223***-566")
+        suspend fun outcome(n: Int, body: String) =
+            phone.sms.onArrival(listOf(incoming(body, "AD-TDWTRB-S", T0.plusSeconds(n * 3_600L)))).outcomes.single()
+        val out = "TDWT: A/c 011-223***-566 is debited with INR 12.00- on 20-12-26 with UTR 600112345678 as NEFT via Online to NWBK A/c ***9087 Test User . Avl Bal is INR 2,400.00 ."
+        assertTrue(outcome(2, out) is ParseOutcome.Parsed)
+        val reached = "Dear Customer, your NEFT transaction for INR 12.00 has been credited to the NWBK A/c XXXXXX9087 of TEST USER on 20-12-26."
+        assertTrue(outcome(3, reached) !is ParseOutcome.Parsed)
+        assertEquals("5566", phone.accounts().single().last4)
+        assertEquals(mapOf(0 to "5566", 1 to "5566", 2 to "5566"), phone.filed())
+    }
+
+    @Test
     fun `which account a message is on does not depend on the order the messages came in`() {
         val messages = listOf(0 to "XX301", 1 to "XX1301", 2 to "XX991301", 3 to "XX881301", 4 to "XX5566")
         val expected = mapOf(0 to "1301", 1 to "1301", 2 to "991301", 3 to "881301", 4 to "5566")

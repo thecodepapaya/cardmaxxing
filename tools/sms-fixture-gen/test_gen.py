@@ -28,7 +28,9 @@ VERB = re.compile(
     r"txn of|transaction of|thank you for using|withdrawal of|(?<!can be )used (?:for|at)|(?:auto-)?debit of(?=.*\bwas successful))\b"
 )
 # A mask is x, X, * or • (one or more) or two or more dots; "Rs.500" is not a masked tail.
-TAIL = re.compile(r"(?:[x*•]+|\.{2,}|\bending (?:with |in )?)([0-9]+)")
+TAIL = re.compile(r"(?:[x*•]+|\.{2,}|\bending (?:with |in )?|[x*•]{2,} (?=[0-9]{4,6}\b))([0-9]+)(?![a-z0-9._-]*@)")
+# "a/c 011-223***-566": the mask in the middle, only right after the account word.
+MIDDLE_MASK = re.compile(r"\ba/c [0-9x*-]*[x*]-([0-9]{3,18})\b(?!-)")
 OUT = re.compile(r"\b(?:spent|debited|withdrawn|paid|sent|charged|purchase|txn of|transaction of|used (?:for|at)|thank you for using)\b")
 INSTRUMENT_WORD = re.compile(r"\b(?:card|cc|a/c|ac|acct|account)\b")
 FAILED = re.compile(
@@ -82,7 +84,7 @@ def masked_tails(text: str) -> set[str]:
         run = m.group(1)
         if 3 <= len(run) <= 18 and gen.digit_isolated(text, m.start(1), m.end(1)):
             out.add(run)
-    return out
+    return out | {m.group(1) for m in MIDDLE_MASK.finditer(text)}
 
 
 # 8.5, "The other side of a payment", for the wordings the generator uses.
@@ -327,6 +329,12 @@ class Bodies(unittest.TestCase):
             if case.slug.startswith("upi-two-endings"):  # the user's side is the one called "your"
                 self.assertEqual(len(tails), 2, js["id"])
                 self.assertRegex(case.body.text, rf"[Yy]our a/c (?:no\. )?X+{raw}\b", js["id"])
+            elif case.slug.startswith(("two-endings", "own-transfer")):  # the first; the other is where it went or came from
+                self.assertEqual(len(tails), 2, js["id"])
+                self.assertRegex(case.body.text, rf"^[^@]*?A/c [0-9X*-]*{raw}\b.* (?:to|from) (?:the )?(?:TDWT )?A/c [X*]+[0-9]+", js["id"])
+            elif case.slug in gen.NO_MASK:
+                self.assertEqual(tails, set(), js["id"])
+                self.assertIn(f"Card {raw} ", case.body.text, js["id"])
             else:
                 self.assertEqual(tails, {raw} if raw else set(), js["id"])
             if raw:

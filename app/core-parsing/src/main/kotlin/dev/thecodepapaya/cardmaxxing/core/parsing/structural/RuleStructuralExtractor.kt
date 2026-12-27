@@ -73,7 +73,7 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
         private val t = OwnWording.of(text)
         private val sentences = Lexicon.sentences(t)
         private val money = Lexicon.figures(t)
-        private val tails = Lexicon.maskedTails(t)
+        private val tails = Lexicon.endings(t)
         private val words = Lexicon.instrumentWords(t)
 
         /** Money figure index to the label that names it: a balance, limit, outstanding or due figure. */
@@ -142,15 +142,15 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             val sentence = t.substring(main)
             if (isOfDeclinedType(sentence) || Lexicon.hasPromotionalWording(Lexicon.paymentPart(sentence)) || Lexicon.isOffer(sentence)) return null
             // A shop's or a payment app's side of the payment: the direction would be read the wrong way round.
-            if (PaymentSide.isOtherParty(t, main)) return null
+            if (!PaymentSide.isOwnTransfer(t, main) && PaymentSide.isOtherParty(t, main)) return null
             // A bill figure or a due date beside a payment: two messages in one, not ours to split.
             if (labelled.values.any { it.label == Label.TOTAL_DUE || it.label == Label.MINIMUM_DUE }) return null
             if (dueDates.isNotEmpty()) return null
 
-            val own = if (distinctTails() == 2) userSide(main) ?: return null else null
-            val verbs = own?.let { listOf(it.verb) } ?: clauseVerbs(main, at.number.first)
+            val own = userSide(main) ?: return null
+            val verbs = clauseVerbs(main, at.number.first)
             if (verbs.none { it.completed }) return null
-            val directions = verbs.map { it.direction }.toSet()
+            val directions = own.direction?.let(::setOf) ?: verbs.map { it.direction }.toSet()
             val type = when {
                 directions == setOf(Direction.OUT) -> EventType.SPEND
                 directions == setOf(Direction.IN) -> EventType.PAYMENT_RECEIVED
@@ -163,9 +163,9 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 else -> return null
             }
 
-            if (own == null && distinctTails() != 1) return null
-            val instrument = instrument(own?.tail) ?: return null
-            val funding = funding(bareCard = if (ATM.containsMatchIn(sentence)) FundingSource.BANK_ACCOUNT else FundingSource.CREDIT_CARD, instrument) ?: return null
+            val instrument = instrument(own.tail) ?: return null
+            val others = words.filter { it.range.first in main && isOthersWord(main, it, own.tail) }
+            val funding = funding(bareCard = if (ATM.containsMatchIn(sentence)) FundingSource.BANK_ACCOUNT else FundingSource.CREDIT_CARD, instrument, others) ?: return null
 
             val vpas = VPA.findAll(text.substring(main)).map { it.value }.toList()
             val refs = REFERENCE.findAll(t).toList()
@@ -229,24 +229,36 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             return !interestPaid
         }
 
-        private class Side(val tail: Lexicon.MaskedTail, val verb: Lexicon.Verb)
+        /** The user's ending, and which way the money went for it; null where the verbs of the sentence say it. */
+        private class Side(val tail: Lexicon.MaskedTail, val direction: Direction?)
 
         /**
-         * A transfer that names both ends ("Your a/c XX5566 is debited for Rs 500 and credited to a/c XX778"): the end the
-         * message calls "your", with the verb that is about it, when the two agree on where the money went. Null when neither
-         * or both are called so, or when anything else is in the way: which one is the user's is never guessed.
+         * The ending that is the user's. One that is the other party's ([PaymentSide.isCounterparty]) never is, also when it is
+         * the only one. Of two endings it is the one left when the other is the other party's ("A/c XX5566 is debited … to …
+         * A/c XX778"), else the one the message calls "your" ("Your a/c XX5566 is debited for Rs 500 and credited to a/c
+         * XX778"), read with the verb that is about it. Null when that does not settle it, or when the message calls the
+         * one set aside "your" and not the one left ("credited to a/c XX778 from your a/c XX5566"): it is never guessed.
          */
         private fun userSide(main: IntRange): Side? {
-            if (tails.any { it.range.first !in main }) return null
-            val yours = tails.filter { tail ->
-                val word = words.lastOrNull { it.range.last < tail.digits.first && it.range.first in main } ?: return null
-                val from = maxOf(main.first, tails.filter { it.range.last < word.range.first }.maxOfOrNull { it.range.last + 1 } ?: 0)
-                YOURS.containsMatchIn(t.substring(from, word.range.first))
+            val count = distinctTails()
+            if (count !in 1..2) return null
+            fun different(list: List<Lexicon.MaskedTail>) = list.distinctBy { t.substring(it.digits) }
+            val left = different(tails.filterNot { PaymentSide.isCounterparty(t, main, it, isYours(main, it)) })
+            val sent = PaymentSide.isOwnTransfer(t, main)
+            if (count == 1) {
+                val tail = left.singleOrNull()?.takeIf { !sent || it.range.first in main } ?: return null
+                return Side(tail, Direction.OUT.takeIf { sent && PaymentSide.flowOf(t, main, tail) == PaymentSide.Flow.FROM })
             }
-            val tail = yours.distinctBy { t.substring(it.digits) }.singleOrNull() ?: return null
+            if (tails.any { tail -> tail.range.first !in main || words.none { it.range.last < tail.digits.first && it.range.first in main } }) return null
+            val tail = left.singleOrNull() ?: different(left.filter { isYours(main, it) }).singleOrNull() ?: return null
             val offset = main.first
             val verbs = Lexicon.verbs(t.substring(main)).filter { it.completed }
-            fun direction(want: Direction, verb: Lexicon.Verb?) = verb?.takeIf { it.direction == want }?.let { Side(tail, it) }
+            if (left.size == 1) {
+                if (!isYours(main, tail) && tails.any { t.substring(it.digits) != t.substring(tail.digits) && isYours(main, it) }) return null
+                if (sent) return Side(tail, Direction.OUT)
+                verbs.map { it.direction }.distinct().singleOrNull()?.let { return Side(tail, it) }
+            }
+            fun direction(want: Direction, verb: Lexicon.Verb?) = verb?.takeIf { it.direction == want }?.let { Side(tail, want) }
             val before = verbs.lastOrNull { it.range.last + offset < tail.range.first }
             return when (PaymentSide.flowOf(t, main, tail)) {
                 PaymentSide.Flow.FROM -> direction(Direction.OUT, before)
@@ -254,10 +266,24 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
                 PaymentSide.Flow.ABOUT -> {
                     val after = verbs.firstOrNull { it.range.first + offset > tail.range.last } ?: return null
                     val between = tail.range.last + 1..after.range.first + offset
-                    if (tails.any { it.range.first in between }) null else Side(tail, after).takeIf { after.direction != Direction.REFUND }
+                    if (tails.any { it.range.first in between }) null else Side(tail, after.direction).takeIf { after.direction != Direction.REFUND }
                 }
                 PaymentSide.Flow.OTHER -> null
             }
+        }
+
+        /** True when [word] names the account of an ending that is the other party's, not that of [own]. */
+        private fun isOthersWord(main: IntRange, word: Lexicon.InstrumentWord, own: Lexicon.MaskedTail): Boolean {
+            val tail = tails.firstOrNull { it.digits.first > word.range.last } ?: return false
+            return t.substring(tail.digits) != t.substring(own.digits) && words.last { it.range.last < tail.digits.first } == word &&
+                PaymentSide.isCounterparty(t, main, tail, isYours(main, tail))
+        }
+
+        /** True when the message calls the card or account of [tail] "your". */
+        private fun isYours(main: IntRange, tail: Lexicon.MaskedTail): Boolean {
+            val word = words.lastOrNull { it.range.last < tail.digits.first && it.range.first in main } ?: return false
+            val from = maxOf(main.first, tails.filter { it.range.last < word.range.first }.maxOfOrNull { it.range.last + 1 } ?: 0)
+            return YOURS.containsMatchIn(t.substring(from, word.range.first))
         }
 
         /** The other party: the one phrase after a cue word that is nothing else (8.6, `merchant`). */
@@ -425,12 +451,13 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
          * 8.6, `funding_source`. [instrument] is null when the message has no masked ending. [bareCard] is what a card
          * of no stated kind ("card XX4321") is taken for: a credit card on a bill or a payment, a debit card at an ATM.
          * The resolver files a parse made by rule under the same bank's card of the other kind when there is one (8.7).
+         * [others] are the words for the other party's account, which say nothing about the user's.
          */
-        private fun funding(bareCard: FundingSource?, instrument: Instrument?): FundingSource? {
+        private fun funding(bareCard: FundingSource?, instrument: Instrument?, others: List<Lexicon.InstrumentWord> = emptyList()): FundingSource? {
             fun said(re: Regex) = re.findAll(t).any { m -> scope.any { m.range.first in it } }
             val credit = said(CREDIT_CARD) || labelled.values.any { it.label in CREDIT_LABELS }
             val bank = said(DEBIT_CARD) || said(SAVINGS) ||
-                words.any { w -> w.kind == InstrumentWordKind.ACCOUNT && scope.any { w.range.first in it } } ||
+                words.any { w -> w.kind == InstrumentWordKind.ACCOUNT && w !in others && scope.any { w.range.first in it } } ||
                 labelled.values.any { it.label == Label.BALANCE }
             return when {
                 credit && bank -> null

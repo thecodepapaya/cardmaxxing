@@ -208,21 +208,55 @@ object Lexicon {
     /** A masked ending. [digits] is the whole digit run (3 to 18, digit-isolated); [range] adds the mask or word. */
     data class MaskedTail(val range: IntRange, val digits: IntRange)
 
+    /** Not inside a VPA or an email address: "*1234@bank" is who was paid. */
+    private const val NOT_AN_ADDRESS = """(?![a-z0-9._\-]*@)"""
+
     // A mask is `x`, `*` or `•` (one or more), or two or more dots; one dot is a decimal point or a full stop.
-    private val MASK_TAIL = Regex("""(?:(?:(?<![a-z])|(?<=a/c)|(?<=acct))x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])""")
+    private val MASK_TAIL = Regex("""(?:(?:(?<![a-z])|(?<=a/c)|(?<=acct))x|[*•]|\.\.)[x*•.]*([0-9]{3,18})(?![0-9])$NOT_AN_ADDRESS""")
     private val ENDING_TAIL = Regex("""\bending(?: with| in)? ([0-9]{3,18})(?![0-9])""")
+
+    /** "a/c 011-223***-566": the mask is in the middle of the number, and a dash parts it from the ending. Only right after the word. */
+    private val MIDDLE_MASK_TAIL = Regex(
+        """(?<![a-z0-9])(?:a/c|ac|acct|account|card)(?: (?:no|number)\b\.?)?:? ?([0-9x*•\-]*[x*•]-([0-9]{3,18}))(?![0-9]|-[0-9])$NOT_AN_ADDRESS""",
+    )
+
+    /** "card ** 54321": the mask stands apart from the ending. */
+    private val SPACED_MASK_TAIL = Regex("""(?<![a-z0-9*•])[x*•]{2,} ([0-9]{4,6})(?![0-9]|[.,/:\-][0-9])$NOT_AN_ADDRESS""")
+
+    /**
+     * "Card 4321": four digits with no mask, right after a card word. Not the first of several groups ("card 1800 123 4567")
+     * and not a count ("credit card 5000 limit").
+     */
+    private val BARE_CARD_TAIL = Regex(
+        """(?<![a-z0-9])(?:credit|debit)?(?:card|cc) ([0-9]{4})(?![0-9a-z%]|[.,/:\-][0-9]| ?%| [0-9]{3,4}(?![0-9.,/\-])| (?:limit|lmt|points?|offers?)\b)$NOT_AN_ADDRESS""",
+    )
 
     /**
      * Masked instrument tails (8.5 item 3), in text order: digits after a mask (`XX4401`, `*4401`, `A/c ...4401`)
-     * or after "ending", "ending with", "ending in". Empty when the message has no card or account word, because
+     * or after "ending", "ending with", "ending in"; the mask may be in the middle of the number (`A/c 011-223***-566`) or
+     * apart from the ending (`card ** 54321`). Empty when the message has no card or account word, because
      * a masked number alone can be an order or a ticket.
      */
     fun maskedTails(folded: String): List<MaskedTail> {
         if (!CARD_WORD.containsMatchIn(folded) && !ACCOUNT_WORD.containsMatchIn(folded)) return emptyList()
-        return (MASK_TAIL.findAll(folded) + ENDING_TAIL.findAll(folded))
+        return (MASK_TAIL.findAll(folded) + ENDING_TAIL.findAll(folded) + SPACED_MASK_TAIL.findAll(folded))
             .map { MaskedTail(it.range, it.groups[1]!!.range) }
+            .plus(MIDDLE_MASK_TAIL.findAll(folded).map { MaskedTail(it.groups[1]!!.range, it.groups[2]!!.range) })
             .sortedBy { it.range.first }
             .toList()
+    }
+
+    /**
+     * [maskedTails] and the four bare digits right after a card word ("Card 4321") in a sentence with a money figure, in text
+     * order: what the structural extractor reads. A footer ("SMS BLOCK CC 4321 to …") names no ending of its own. The
+     * admission gate asks for a mask, so an unknown sender still needs one.
+     */
+    fun endings(folded: String): List<MaskedTail> {
+        val bare = BARE_CARD_TAIL.findAll(folded).map { it.groups[1]!!.range }.toList()
+        if (bare.isEmpty()) return maskedTails(folded)
+        val money = figures(folded)
+        val told = sentences(folded).filter { s -> money.any { it.range.first in s } }
+        return (maskedTails(folded) + bare.filter { b -> told.any { b.first in it } }.map { MaskedTail(it, it) }).sortedBy { it.range.first }
     }
 
     // ------------------------------------------------------------------------------------------------ labels

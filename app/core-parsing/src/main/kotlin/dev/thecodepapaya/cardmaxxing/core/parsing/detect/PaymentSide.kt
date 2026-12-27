@@ -164,6 +164,100 @@ object PaymentSide {
         return role(t, sentence, word) == Role.SOURCE
     }
 
+    /**
+     * True when [sentence] says that the reader's own transfer reached somebody ("your NEFT transaction … for Rs 500 has been
+     * credited to the … A/c XX1234 of TEST USER"): money that left, although the verb is "credited". "Your transfer … has been
+     * received" is what whoever was paid writes, and stays theirs ([isOtherParty]).
+     */
+    fun isOwnTransfer(t: String, sentence: IntRange): Boolean {
+        val s = t.substring(sentence)
+        val verbs = Lexicon.verbs(s).filter { it.completed && !TRANSFER_NOUN.matches(s.substring(it.range)) }
+        return verbs.isNotEmpty() && verbs.all { it.direction == Direction.IN && s.substring(it.range) != "received" } &&
+            OWN_TRANSFER.containsMatchIn(s.substring(0, verbs.first().range.first))
+    }
+
+    /**
+     * True when [tail] is the ending of the other party's account, so nothing in the message is ever filed on it:
+     *
+     * - the message calls it so, in any sentence ("beneficiary A/c XX1234", "Remitter A/c XX1234");
+     * - it is somebody's by name ("A/c XX1234 of TEST USER"), unless the message calls it "your" ([yours]);
+     * - the reader's own transfer or payment arrived there ([isOwnTransfer]);
+     * - money came in, and from there ("A/c XX5566 is credited … from … A/c XX1234"), or to there from the reader's own;
+     * - money went out, and to there, and the message names what it left ("A/c XX5566 is debited … to … A/c XX1234") or
+     *   says that it was a transfer ("debited for NEFT to A/c XX1234"). "Charged to card XX4321" alone names the card
+     *   that paid;
+     * - it was sent to the reader, and from there ("TEST USER sent you Rs 500 from A/c XX1234").
+     */
+    fun isCounterparty(t: String, sentence: IntRange, tail: Lexicon.MaskedTail, yours: Boolean): Boolean {
+        val named = Lexicon.instrumentWords(t).lastOrNull { it.range.last < tail.digits.first } ?: return false
+        if (CALLED_OTHER.containsMatchIn(t.substring(0, named.range.first))) return true
+        if (tail.range.first !in sentence || named.range.first !in sentence) return false
+        val account = named.kind == InstrumentWordKind.ACCOUNT
+        if (!yours && account && OF_SOMEBODY.matchesAt(t, tail.range.last + 1)) return true
+        val role = role(t, sentence, named)
+        if (isOwnTransfer(t, sentence)) return !yours && role != Role.SOURCE
+        val before = t.substring(sentence.first, named.range.first)
+        val greeting = GREETING.find(t)?.range?.last ?: -1
+        val others = Lexicon.instrumentWords(t).filter { it != named && it.range.first in sentence && it.range.first > greeting }
+        fun other(test: (InstrumentWord, Role) -> Boolean) = others.any { test(it, role(t, sentence, it)) }
+        val verbs = Lexicon.verbs(t.substring(sentence)).filter { it.completed }
+        return when (verbs.map { it.direction }.distinct().singleOrNull()) {
+            Direction.IN -> when (role) {
+                Role.SOURCE -> true
+                Role.DESTINATION -> !yours && (
+                    other { w, r -> r == Role.SOURCE && YOUR.containsMatchIn(t.substring(sentence.first, w.range.first)) } ||
+                        (account && OWN_PAYMENT.containsMatchIn(before))
+                    )
+                Role.SUBJECT -> FROM_NAME.containsMatchIn(before) && other { _, r -> r != Role.SOURCE }
+                else -> false
+            }
+            Direction.OUT -> {
+                // "Debited to A/c XX5566" is the account that paid, whatever else the sentence names.
+                val verb = verbs.lastOrNull { it.range.last < before.length }
+                val afterCharged = verb?.takeIf { CHARGED.matches(before.substring(it.range)) }?.let { before.substring(it.range.last + 1) }
+                val transfer = MOVED.containsMatchIn(afterCharged ?: before)
+                when {
+                    role == Role.SOURCE -> TO_READER.containsMatchIn(t.substring(sentence))
+                    role == Role.DESTINATION && transfer -> true
+                    role == Role.DESTINATION && afterCharged?.startsWith(" to ") == true -> false
+                    role == Role.DESTINATION || (role == Role.SUBJECT && TO_NAME.containsMatchIn(before)) ->
+                        other { w, r -> r == Role.SOURCE || (r == Role.SUBJECT && account && w.kind == InstrumentWordKind.ACCOUNT) }
+                    role == Role.BENEFIT -> account && other { w, r -> r == Role.SOURCE && w.kind == InstrumentWordKind.ACCOUNT }
+                    else -> false
+                }
+            }
+            else -> false
+        }
+    }
+
+    /** "beneficiary A/c", "Remitter: TDWT A/c": right before the account word, with a name or a bank's between at most. */
+    private val CALLED_OTHER = Regex(
+        """\b(?:beneficiary|payee|recipient|receiver|remitter|sender|payer)(?:['’]s)?[ :\-]+""" +
+            """(?:(?!(?:your|to|into|in|from|for|by|on|is|was|has|and)\b)[a-z&.'’\-]+ ){0,4}$""",
+    )
+    private val YOUR = Regex("""\byour (?:(?!(?:and|or|to|from|for|by|on|is|was|has)\b)[a-z&.'’\-]+ ){0,8}$""")
+    private val OWN_PAYMENT = Regex("""\byour (?:(?!(?:to|from|for|by|on|is|was|has|account|acct|ac|card|cc)\b)[a-z\-]+ ){0,3}?payment\b""")
+    private val CHARGED = Regex("""debited|charged""")
+    private val MOVED = Regex("""\b(?:transfer|transferred|neft|imps|rtgs)\b""")
+    private val TO_READER = Regex("""\b(?:sent|paid|transferred)(?: to)? you\b|\bto you\b""")
+
+    /** "from TEST USER, A/c XX1234": the comma does not part the account from whose it is. */
+    private const val A_NAME = """(?!(?:your|a/c|ac|acct|account|card|cc)\b)[a-z&.'’\-]+(?: (?!(?:your|a/c|ac|acct|account|card|cc)\b)[a-z&.'’\-]+){0,4}, (?:[a-z&.\-]+ ){0,3}$"""
+    private val FROM_NAME = Regex("""\b(?:from|by) $A_NAME""")
+    private val TO_NAME = Regex("""\bto $A_NAME""")
+
+    /** "your transfer", "your NEFT transaction", with only a bank's name or the like between. "Your salary transfer" came in. */
+    private val OWN_TRANSFER = Regex(
+        """\byour (?:(?!(?:and|or|to|from|for|by|via|in|on|is|was|has|account|acct|ac|card|cc|salary|pension|deposit|refund|inward|incoming)\b)[a-z&.'’\-]+ ){0,4}?""" +
+            """(?:transfer|transaction|txn|remittance|neft|imps|rtgs)\b""",
+    )
+    private val TRANSFER_NOUN = Regex("""(?:txn|transaction) of""")
+
+    /** "of TEST USER" right after an ending. "Of Northwind Bank" says whose books it is in, not whose it is. */
+    private val OF_SOMEBODY = Regex(
+        """ of (?!(?:(?!(?:at|with|in|on|is|has)\b)[a-z&.'’\-]+ ){0,4}bank\b)(?!(?:rs|inr|your)\b)[a-z]""",
+    )
+
     /** How the card or account of [tail] stands to the money: out of it, into it, or what the sentence is about. */
     enum class Flow { FROM, TO, ABOUT, OTHER }
 
