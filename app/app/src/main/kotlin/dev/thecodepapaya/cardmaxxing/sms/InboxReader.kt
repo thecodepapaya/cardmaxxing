@@ -6,8 +6,11 @@ import android.provider.Telephony
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
 import java.time.Instant
 
-/** One inbox row. [rowId] is the provider's `_id`, used as the backfill cursor. */
-data class InboxMessage(val rowId: Long, val sms: IncomingSms)
+/**
+ * One inbox row. [rowId] is the provider's `_id`, used as the backfill cursor. [hasSentTime] is false when the row has no
+ * `date_sent`: its time is then when it arrived, not the one [SmsReceiver] saw, so its RawSmsId is another one too.
+ */
+data class InboxMessage(val rowId: Long, val sms: IncomingSms, val hasSentTime: Boolean = true)
 
 /** Reads historical SMS in ascending `_id` order, a batch at a time. */
 fun interface InboxReader {
@@ -28,7 +31,8 @@ fun interface InboxReader {
  * [InboxReader] over the SMS content provider (`content://sms/inbox`). Needs READ_SMS.
  *
  * The message time is `date_sent` (the service-centre timestamp, the same value [SmsReceiver] sees), falling back to
- * `date` when a row has no `date_sent`. That keeps RawSmsId identical for a message seen live and again here.
+ * `date` when a row has no `date_sent`. The first keeps RawSmsId identical for a message seen live and again here; a row
+ * without it is compared by its text ([InboxMessage.hasSentTime], [InboxBackfill]).
  */
 class ContentResolverInboxReader(private val resolver: ContentResolver) : InboxReader {
 
@@ -95,7 +99,7 @@ class ContentResolverInboxReader(private val resolver: ContentResolver) : InboxR
             return if (address.isNullOrBlank() || body.isNullOrEmpty()) {
                 InboxMessage(rowId, IncomingSms("", "", at))
             } else {
-                InboxMessage(rowId, IncomingSms(address, body, at))
+                InboxMessage(rowId, IncomingSms(address, body, at), hasSentTime = sent > 0)
             }
         }
 

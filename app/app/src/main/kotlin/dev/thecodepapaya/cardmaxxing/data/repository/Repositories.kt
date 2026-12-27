@@ -115,6 +115,10 @@ class RawSmsRepository(private val db: AppDatabase) {
 
     suspend fun exists(id: RawSmsId): Boolean = dao.exists(id.value)
 
+    /** Whether a message of [senderKey] with exactly the text [body], received from [from] to [to], is stored. */
+    suspend fun hasText(senderKey: String, body: String, from: Instant, to: Instant): Boolean =
+        dao.hasText(senderKey, body, from.toEpochMilli(), to.toEpochMilli())
+
     /** Stores a new message. False when the same id is already stored (re-import of the same SMS). */
     suspend fun insertIfAbsent(sms: RawSms): Boolean = dao.insertIfAbsent(sms.toEntity()) != -1L
 
@@ -501,10 +505,10 @@ class SyncStateRepository(private val db: AppDatabase) {
 
     fun observeLastDailySyncAt(): Flow<Instant?> = dao.observe(KEY_LAST_SYNC).map { v -> v?.toLong()?.let(Instant::ofEpochMilli) }
 
-    /** The parser version whose rules every message left in review has been offered to (8.1); 0 before the first time. */
-    suspend fun reviewOfferedTo(): Int = dao.get(KEY_REVIEW_OFFERED)?.toInt() ?: 0
+    /** The rules every stored message and the whole inbox have been read by (8.1, "New rules"); null before the first import. Inbox rows not read yet are the cursor's to know. */
+    suspend fun readBy(): String? = dao.get(KEY_READ_BY)
 
-    suspend fun setReviewOfferedTo(pipelineVersion: Int) = dao.put(SyncStateEntity(KEY_REVIEW_OFFERED, pipelineVersion.toString()))
+    suspend fun setReadBy(rules: String) = dao.put(SyncStateEntity(KEY_READ_BY, rules))
 
     /** Sender keys a catalog installed here or the bank-sender list (D104) names or once named, of any kind (8.7, "Own reports"). */
     suspend fun listedSenders(): Set<String> = keysOf(dao.get(KEY_LISTED_SENDERS))
@@ -530,7 +534,7 @@ class SyncStateRepository(private val db: AppDatabase) {
         const val KEY_PACK_VERSION = "pack_version"
         const val KEY_PACK_APPLIED = "pack_applied"
         const val KEY_LAST_SYNC = "last_daily_sync_at"
-        const val KEY_REVIEW_OFFERED = "review_offered_to_pipeline"
+        const val KEY_READ_BY = "read_by"
         const val KEY_LISTED_SENDERS = "listed_senders"
     }
 }

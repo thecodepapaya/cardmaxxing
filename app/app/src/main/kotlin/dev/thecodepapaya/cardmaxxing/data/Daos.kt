@@ -93,6 +93,9 @@ interface RawSmsDao {
     @Query("SELECT EXISTS(SELECT 1 FROM raw_sms WHERE id = :id)")
     suspend fun exists(id: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM raw_sms WHERE sender_key = :senderKey AND received_at BETWEEN :from AND :to AND body = :body)")
+    suspend fun hasText(senderKey: String, body: String, from: Long, to: Long): Boolean
+
     /** Returns -1 when a row with that id already exists (the message was stored before). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIfAbsent(entity: RawSmsEntity): Long

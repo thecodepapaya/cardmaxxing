@@ -54,17 +54,17 @@ class PrefsBackfillCursorStoreTest {
             .putLong("last_row_id", 4_000).putBoolean("finished", true).putStringSet("sender_keys", setOf("NWBANK")).commit()
         val store = PrefsBackfillCursorStore(context)
         assertEquals(null, store.senderKeys())
-        assertTrue(store.readBeforeAdmission())
 
         store.setSenderKeys(setOf("NWBANK", "TDWTRB"))
         assertEquals(setOf("NWBANK", "TDWTRB"), PrefsBackfillCursorStore(context).senderKeys())
-        assertEquals(false, PrefsBackfillCursorStore(context).readBeforeAdmission())
         assertEquals(false, context.getSharedPreferences("sms_backfill", Context.MODE_PRIVATE).contains("sender_keys"))
     }
 
     @Test
-    fun `a new install is not taken for one from before`() {
-        assertEquals(false, PrefsBackfillCursorStore(context).readBeforeAdmission())
+    fun `the rules the inbox was read by are remembered across the process`() {
+        assertEquals(null, PrefsBackfillCursorStore(context).rules())
+        PrefsBackfillCursorStore(context).setRules("8 abc")
+        assertEquals("8 abc", PrefsBackfillCursorStore(context).rules())
     }
 
     @Test

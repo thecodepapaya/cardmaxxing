@@ -18,7 +18,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
-import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.RuleScrubber
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.DefaultTemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.parsing.template.LiteralExtractionGuard
@@ -84,6 +83,7 @@ class AnyBankWiringTest {
         pack = { pack },
         onDirectoryGrew = { learned -> grew += learned },
         live = live,
+        inbox = FakeInbox(emptyList()),
     )
 
     @After
@@ -516,14 +516,14 @@ class AnyBankWiringTest {
         left("old-1", spend, attempts = 7)
         left("old-2", reminder.replace("due", "owed"), attempts = 2)
 
-        sms.runBacklog(reparse = false, canReadInbox = false, shouldStop = { false })
+        sms.runBackfill(shouldStop = { false }, onProgress = {}, onBatch = {})
 
         assertEquals(Paise(64050), (data.events.getAll().single() as Spend).amount)
         assertEquals(1, cards().size)
         val waiting = data.reviewQueue.open().single()
         assertEquals("the user's answer stands", "old-2" to ReviewReason.UPLOAD_DECLINED, waiting.rawSmsId.value to waiting.reason)
         assertTrue(uploads.isEmpty())
-        assertEquals(DefaultParsePipeline.PIPELINE_VERSION, data.syncState.reviewOfferedTo())
+        assertFalse("done once", sms.mustReadAgain())
     }
 
     @Test
@@ -767,7 +767,6 @@ class AnyBankWiringTest {
         assertEquals("the held message is read", ParseStatus.PARSED, data.rawSms.getAll().single { it.senderKey == "LKSHOR" }.status)
         assertTrue(backfill().run().finished)
         assertEquals(setOf("tidewater", "lakeshore", "meridian"), cards().map { it.issuerId }.toSet())
-        assertEquals(DefaultParsePipeline.PIPELINE_VERSION, data.syncState.reviewOfferedTo())
         val after = Triple(cards(), counted(), data.rawSms.getAll())
         sms.senders.refresh()
         sms.runBacklog(reparse = true, canReadInbox = false, shouldStop = { false })

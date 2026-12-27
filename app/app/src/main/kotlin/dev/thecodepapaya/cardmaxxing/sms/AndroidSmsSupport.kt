@@ -78,11 +78,11 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         prefs.edit { putLong(K_REREAD_AT, at.toEpochMilli()) }
     }
 
-    /**
-     * True for a cursor that moved before the phone admitted senders by itself (P34): its keys were saved under the
-     * older name, which is no longer read, so [senderKeys] is null and [InboxBackfill] reads the inbox once more.
-     */
-    fun readBeforeAdmission(): Boolean = lastRowId() > 0 && !prefs.contains(K_KEYS)
+    override fun rules(): String? = prefs.getString(K_RULES, null)
+
+    override fun setRules(rules: String) {
+        prefs.edit { putString(K_RULES, rules) }
+    }
 
     /** Stored as "row:attempts:millis" items joined by commas, in order; no millis when no attempt was counted yet. */
     override fun failedRows(): List<FailedRow> =
@@ -132,6 +132,7 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
         const val K_OLD_KEYS = "sender_keys"
         const val K_REREADING = "rereading"
         const val K_REREAD_AT = "reread_at"
+        const val K_RULES = "rules"
     }
 }
 

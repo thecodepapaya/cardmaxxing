@@ -244,11 +244,14 @@ The bundled pack is activated by the same step 7, without storing parts. There i
 | Part changed | Work |
 |---|---|
 | `templates` | The re-parse of D54, as today: waiting messages, messages parsed by a template that is withdrawn, and structural parses of messages from senders an active template names. In a charging batch |
-| `catalog`, `bank_senders` | The sender directory is rebuilt and cards move to the bank now known (phone-data-model.md 8.7). The inbox is read again only if a key is new |
+| `templates`, the senders in `catalog` | Every stored message and the whole inbox are read again by the import job (phone-data-model.md 8.1, P93) |
+| `catalog`, `bank_senders` | The sender directory is rebuilt and cards move to the bank now known (phone-data-model.md 8.7). A sender that is new gets its own read of the inbox, in a charging batch (8.1) |
 | `catalog`, `merchant_rules` | One pass over stored events, no message is parsed: the user's correction, else what the rules give for the stored `merchant_key`, else the category it has if the catalog still lists it. The key itself is not recomputed |
 | `fx_rates` | Payments in other currencies that have no rupee value are estimated (phone-data-model.md 8.8). One that has an estimate keeps it |
 | `sender_headers`, `mcc`, `lounges` | Nothing. They count from the next message, or the next time a screen is drawn |
 | `scrub_rules` | Nothing. A waiting message is checked when it is about to be sent |
+
+The read again is decided by its own value (`read_by`), which is written when it is done, not when it is queued. `bank_senders` and `sender_headers` are not in it: they change with the operators' list, about weekly, and no stored message is read otherwise for them.
 
 A new pack never raises `PIPELINE_VERSION`; that is for changes of code.
 

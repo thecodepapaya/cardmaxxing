@@ -6,16 +6,19 @@ import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.ForeignEstimator
+import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.StructuralAdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
+import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.structural.RuleStructuralExtractor
 import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
+import dev.thecodepapaya.cardmaxxing.core.ports.InstrumentResolver
 import dev.thecodepapaya.cardmaxxing.core.ports.OnDeviceLlm
 import dev.thecodepapaya.cardmaxxing.core.ports.Scrubber
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateBackend
@@ -23,6 +26,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.pack.Pack
+import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import java.time.Clock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -49,7 +53,7 @@ class SmsModule(
     backend: TemplateBackend,
     factory: EventFactory,
     /** The active data pack: senders, header classes, scrub rules, exchange rates and the cards' foreign currency fees. */
-    pack: () -> Pack,
+    private val pack: () -> Pack,
     clock: Clock = Clock.systemUTC(),
     /**
      * D54 on the direct path: a template the backend wrote for one message was stored. The app wiring enqueues the
@@ -65,6 +69,9 @@ class SmsModule(
     onDirectoryGrew: (learned: Boolean) -> Unit = {},
     /** Where inbox reads show how far they are; the app's screens read [ImportLive.shared]. */
     live: ImportLive = ImportLive.shared,
+    inbox: InboxReader = ContentResolverInboxReader(context.applicationContext.contentResolver),
+    /** The version of the parsing code. Only tests give another. */
+    private val pipelineVersion: Int = DefaultParsePipeline.PIPELINE_VERSION,
 ) : ImportSource {
     private val appContext: Context = context.applicationContext
 
@@ -96,7 +103,8 @@ class SmsModule(
 
     private val gatedLlm = GatedLlm(llm)
 
-    val corePipeline = DefaultParsePipeline(
+    /** The pipeline over [store], which every reading of a message goes through, the rebuild's included. */
+    private val pipelineOver = { store: RawSmsStore, instruments: InstrumentResolver -> DefaultParsePipeline(
         senderFilter = senders.filter,
         templateEngine = engine,
         templateRepository = DirectTemplateReparseTrigger(RepositoryPipelineTemplateStore(data)) { template ->
@@ -110,15 +118,18 @@ class SmsModule(
         scrubber = scrubber,
         consent = gatedConsent,
         backend = backend,
-        instrumentResolver = resolver,
+        instrumentResolver = instruments,
         eventFactory = factory,
-        store = RepositoryRawSmsStore(data),
+        store = store,
         clock = clock,
+        pipelineVersion = pipelineVersion,
         admissionGate = StructuralAdmissionGate(),
         learnedSenders = senders.learned,
         structural = RuleStructuralExtractor(),
         scrubRules = { pack().scrubRules },
-    )
+    ) }
+    private val stored = RepositoryRawSmsStore(data)
+    val corePipeline = pipelineOver(stored, resolver)
     val pipeline: SmsPipeline = CoreSmsPipeline(corePipeline)
 
     /** Stored duplicate marks and balance anchors. Also run after two cards became one (AndroidUiHooks.refreshDerivedViews). */
@@ -141,7 +152,7 @@ class SmsModule(
     )
 
     val backfill = InboxBackfill(
-        ContentResolverInboxReader(appContext.contentResolver),
+        inbox,
         senders.filter,
         pipeline,
         cursor,
@@ -156,15 +167,18 @@ class SmsModule(
         modelAtStart = gatedLlm::atStart,
         live = live,
         isLearned = senders::isLearned,
+        isStored = data.rawSms::hasText,
     )
     private val held = HeldMessages(
         queries, senders.filter, inFlight, delete = data.rawSms::deleteUnread, clock,
         countsNowhere = { key -> senders.isTested(key) && derived.reportsNoCard(key) },
     )
-    private val reviewAgain = ReviewAgain(
-        pipeline, queries, derived, inFlight,
-        offeredTo = { data.syncState.reviewOfferedTo() },
-        setOfferedTo = { data.syncState.setReviewOfferedTo(it) },
+    private val asNew = AsNewStore(stored)
+    private val rebuild = Rebuild(
+        pipelineOver(asNew, NamedInstrumentsOnly(resolver)), asNew, pipeline, queries, senders.filter, derived, inFlight,
+        removeUnused = resolver::removeUnused,
+        version = { ParserVersion(pipelineVersion, data.syncState.packVersion()) },
+        clock = clock,
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart, isHeld = held::isHeld)
 
@@ -220,10 +234,50 @@ class SmsModule(
         onBatch: suspend (BackfillStats) -> Unit,
     ): BackfillStats {
         prepare()
-        withContext(DeferSlowStages) { reviewAgain.run(shouldStop) }
-        // After the read, not before: an old message may be what confirms the sender of the next one. A read that did not
-        // finish may still find it, so then nothing is deleted.
-        return backfill.run(shouldStop, onProgress, onBatch).also { if (it.finished) held.expire() }
+        val rules = rules()
+        var rebuilt = true
+        if (data.syncState.readBy() != rules) {
+            backfill.startOver(rules)
+            if (cursor.rereading()) onProgress(null)
+            rebuilt = withContext(DeferSlowStages) { rebuild.run(shouldStop) }
+        }
+        val run = backfill.run(shouldStop, onProgress = onProgress, onBatch = onBatch)
+        if (run.finished) {
+            // After the read, not before: an old message may be what confirms the sender of the next one. A read that did
+            // not finish may still find it, so then nothing is deleted.
+            held.expire()
+        }
+        // Not only when finished: rows that failed wait on the cursor's list and are tried again from there. Left open for
+        // them, everything would be read again at every start and every message until the last of them is given up.
+        if (rebuilt && !cursor.rereading()) data.syncState.setReadBy(rules)
+        return run
+    }
+
+    /**
+     * What decides how a message is read, as one value to compare: the parsing code's version, the pack's templates and the
+     * catalog's senders. Not the bank-sender list and the header classes, which change with the operators' list, about
+     * weekly: no stored message is read otherwise for them, a bank header that is new gets its own read of the inbox
+     * ([InboxBackfill], "Reading again for new senders"), and its bank's cards move to it ([rekeyForCatalog]).
+     */
+    private fun rules(): String = pack().let { p ->
+        val senders = p.catalog.senders.map { "${it.key}:${it.issuerId}:${it.kind}" }.sorted().joinToString(",")
+        "$pipelineVersion " + Pack.sha256("${p.sha256(PackPart.TEMPLATES)}\n$senders".toByteArray())
+    }
+
+    /**
+     * Messages were read by other rules than today's: the import's job has to run ([runBackfill]). It reads every stored
+     * message and the whole inbox again. False before the first import, which reads everything by today's rules anyway.
+     */
+    suspend fun mustReadAgain(): Boolean = cursor.everStarted() && data.syncState.readBy() != rules()
+
+    /**
+     * The app was opened: reads the messages that came since the inbox was last read and that the receiver may have missed.
+     * One count query when there is none. True when a batch should follow for what only the slow stages can read.
+     */
+    suspend fun catchUp(): Boolean {
+        if (!backfill.hasNewRows()) return false
+        prepare()
+        return backfill.run(newRowsOnly = true).let { it.queued > 0 || it.failed > 0 }
     }
 
     /**
@@ -238,7 +292,6 @@ class SmsModule(
     ): BacklogReport {
         prepare()
         return held.expiringAfter {
-            reviewAgain.run(shouldStop)
             backlog.run(reparse, canReadInbox, shouldStop, reparseSenders)
         }
     }

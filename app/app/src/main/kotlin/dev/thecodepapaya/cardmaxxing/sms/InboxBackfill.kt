@@ -9,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.SenderFilter
 import dev.thecodepapaya.cardmaxxing.core.ports.SenderVerdict
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.cancelAndJoin
@@ -46,6 +47,8 @@ import kotlinx.coroutines.withContext
  * phone admitted senders by itself (P34) has no such set and is read again once, so an upgraded install picks up the
  * senders it ignored before.
  *
+ * **Reading again for new rules** (P93): [startOver] puts the cursor back to the start, once per set of rules.
+ *
  * Nothing is lost when a message fails, for example because the disk is full: its row joins a list of waiting rows
  * ([BackfillCursorStore.failedRows]) that later runs try again, the least recently tried first. After [MAX_ATTEMPTS]
  * counted attempts the row is given up and counted in [BackfillStats.missed].
@@ -77,6 +80,8 @@ class InboxBackfill(
     private val live: ImportLive = ImportLive(),
     /** True for a key only this phone learned, not one a catalog or template names ([SenderRegistry.isLearned]). */
     private val isLearned: (key: String) -> Boolean = { false },
+    /** True when a message of sender `key` with this very text, received between the two times, is stored. */
+    private val isStored: suspend (key: String, body: String, from: Instant, to: Instant) -> Boolean = { _, _, _, _ -> false },
 ) {
     init {
         require(batchSize > 0)
@@ -99,9 +104,12 @@ class InboxBackfill(
      *
      * A message the pipeline throws on waits for a later run ([BackfillStats.failed]) and this one goes on with the next
      * (see the class comment). Only the exception type is logged.
+     *
+     * [newRowsOnly] is the catch-up when the app opens: never a read again for new senders, which waits for the batch.
      */
     suspend fun run(
         shouldStop: () -> Boolean = { false },
+        newRowsOnly: Boolean = false,
         onProgress: suspend (ImportProgress?) -> Unit = {},
         onBatch: suspend (BackfillStats) -> Unit = {},
     ): BackfillStats {
@@ -116,20 +124,53 @@ class InboxBackfill(
             }
         }
         try {
-            return runLocked(shouldStop, onProgress, onBatch)
+            return runLocked(shouldStop, newRowsOnly, onProgress, onBatch)
         } finally {
             oneRun.unlock()
         }
     }
 
+    /**
+     * True when the inbox was read before and has rows after the last one read. One query for ids, no message is read.
+     * False while the inbox is being read again from the start: the import's job does that, and gets to the new rows.
+     */
+    fun hasNewRows(): Boolean = cursor.lastRowId() > 0 && !cursor.rereading() && reader.count(cursor.lastRowId()) != 0
+
+    /**
+     * The next run reads the whole inbox, because messages are read by other [rules] than when the read the cursor belongs
+     * to began. Once per [rules]: a read that was stopped goes on from its place. A message already stored is skipped.
+     */
+    suspend fun startOver(rules: String) = oneRun.withLock {
+        if (cursor.rules() == rules) return@withLock
+        if (cursor.lastRowId() > 0) goBackTo(1L)
+        // Last: a process killed before this starts over again.
+        cursor.setRules(rules)
+    }
+
+    /**
+     * Puts the cursor before row [from], to read again from there. The cursor goes back first: a process killed between
+     * these writes reads the inbox again anyway. Parsed and queued totals stay right, because a stored message is skipped
+     * (ALREADY_STORED).
+     */
+    private fun goBackTo(from: Long) {
+        cursor.setRereading(true)
+        cursor.setLastRowId(minOf(cursor.lastRowId(), from - 1))
+        cursor.setSenderKeys(knownKeys())
+        cursor.setLastRereadAt(clock.instant())
+        // Given-up rows are read again too, and counted again if they are given up again.
+        cursor.setStats(cursor.stats().copy(missed = 0))
+        cursor.setProgress(null)
+    }
+
     private suspend fun runLocked(
         shouldStop: () -> Boolean,
+        newRowsOnly: Boolean,
         onProgress: suspend (ImportProgress?) -> Unit,
         onBatch: suspend (BackfillStats) -> Unit,
     ): BackfillStats {
         val model = currentCoroutineContext()[ModelAtStart] ?: modelAtStart()
         return try {
-            withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, onProgress, onBatch).toEnd() }
+            withContext(model ?: EmptyCoroutineContext) { Run(shouldStop, newRowsOnly, onProgress, onBatch).toEnd() }
         } finally {
             live.end()
         }
@@ -138,6 +179,7 @@ class InboxBackfill(
     /** One run: rows after the cursor first, then the rows that were already waiting. */
     private inner class Run(
         private val shouldStop: () -> Boolean,
+        private val newRowsOnly: Boolean,
         private val onProgress: suspend (ImportProgress?) -> Unit,
         private val onBatch: suspend (BackfillStats) -> Unit,
     ) {
@@ -184,14 +226,14 @@ class InboxBackfill(
             if (retries.isNotEmpty()) cursor.setStats(cursor.stats().copy(failed = retries.size, finished = false))
             if (cursor.senderKeys() == null && !legacy) cursor.setSenderKeys(knownKeys())
             // Before new rows move the cursor on: they are read with the whole directory anyway.
-            if (grown() && !legacy && firstNewRow() == null) cursor.setSenderKeys(knownKeys())
+            if (!newRowsOnly && grown() && !legacy && firstNewRow() == null) cursor.setSenderKeys(knownKeys())
             place = if (rereading) null else placeInInbox()
             show()
             var readAll = readNew()
             var rereads = 0
             // Learned senders wait for each other, but never hold up an import: what waits is not part of it.
             val wait = !rereading && learnedJustRead()
-            while (readAll && grown() && !(wait && onlyLearnedAreNew()) && rereads < MAX_REREADS && !stop()) {
+            while (!newRowsOnly && readAll && grown() && !(wait && onlyLearnedAreNew()) && rereads < MAX_REREADS && !stop()) {
                 val from = firstNewRow()
                 if (from == null) {
                     cursor.setSenderKeys(knownKeys())
@@ -201,7 +243,7 @@ class InboxBackfill(
                 readAgain(from)
                 readAll = readNew()
             }
-            val complete = readAll && (!grown() || (wait && onlyLearnedAreNew()))
+            val complete = readAll && (newRowsOnly || !grown() || (wait && onlyLearnedAreNew()))
             if (complete && rereading) {
                 rereading = false
                 cursor.setRereading(false)
@@ -251,18 +293,10 @@ class InboxBackfill(
             return reader.firstRowFrom(cursor.lastRowId()) { header -> senderFilter.normalise(header)?.let { it in new } == true }
         }
 
-        /**
-         * Starts the one more read, at row [from]. The cursor goes back first: a process killed between these writes reads
-         * the inbox again anyway. Parsed and queued totals stay right, because a stored message is skipped (ALREADY_STORED).
-         */
+        /** Starts the one more read, at row [from]. */
         private suspend fun readAgain(from: Long) {
             rereading = true
-            cursor.setRereading(true)
-            cursor.setLastRowId(minOf(cursor.lastRowId(), from - 1))
-            cursor.setSenderKeys(knownKeys())
-            cursor.setLastRereadAt(clock.instant())
-            // Given-up rows are read again too, and counted again if they are given up again.
-            cursor.setStats(cursor.stats().copy(missed = 0))
+            goBackTo(from)
             place = null
             show()
         }
@@ -358,7 +392,7 @@ class InboxBackfill(
             val id = RawSmsIds.of(key, m.sms.receivedAt, m.sms.body)
             if (!inFlight.acquire(id, shouldStop)) return false
             val outcome = try {
-                pipeline.process(m.sms, ParseMode.BACKFILL)
+                if (seenLive(key, m)) ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED) else pipeline.process(m.sms, ParseMode.BACKFILL)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -392,6 +426,13 @@ class InboxBackfill(
             return true
         }
 
+        /**
+         * A row with no sent time has another id than the same message had for the receiver, so it is known by its text: the
+         * same sender wrote it, received up to [SAME_MESSAGE] before the row says.
+         */
+        private suspend fun seenLive(key: String, m: InboxMessage): Boolean =
+            !m.hasSentTime && isStored(key, m.sms.body, m.sms.receivedAt.minus(SAME_MESSAGE), m.sms.receivedAt)
+
         private suspend fun save(lastHandled: Long?) {
             if (delta.stored > 0) derived.refresh()
             // The waiting rows first: a process killed between the two writes must not have moved past one.
@@ -399,8 +440,8 @@ class InboxBackfill(
             lastHandled?.let(cursor::setLastRowId)
             cursor.setProgress(place)
             val before = cursor.stats()
-            // A finished import stays finished while the inbox is read again for a new sender, unless a row fails.
-            val saved = (before + delta).copy(failed = waiting.size, finished = before.finished && rereading && waiting.isEmpty())
+            // A finished import stays finished while new rows, or the whole inbox again, are read, unless a row fails.
+            val saved = (before + delta).copy(failed = waiting.size, finished = before.finished && waiting.isEmpty())
             cursor.setStats(saved)
             total += delta
             delta = BackfillStats()
@@ -449,6 +490,9 @@ class InboxBackfill(
 
         /** Reads from the start in one run for keys added meanwhile; one is the rule, the rest is for keys added during it. */
         const val MAX_REREADS = 3
+
+        /** How long before an inbox row's arrival time the network may have stamped the same message. */
+        val SAME_MESSAGE: Duration = Duration.ofMinutes(5)
 
         private val NOT_ADMITTED = setOf(IgnoreReason.UNREGISTERED_SENDER, IgnoreReason.PROMOTIONAL_SENDER)
         private const val TAG = "InboxBackfill"

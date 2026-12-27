@@ -301,6 +301,11 @@ class MemoryCursor : BackfillCursorStore {
     override fun setRereading(rereading: Boolean) {
         reread = rereading
     }
+    var readUnder: String? = null
+    override fun rules() = readUnder
+    override fun setRules(rules: String) {
+        readUnder = rules
+    }
     var rereadAt: Instant? = null
     override fun lastRereadAt() = rereadAt
     override fun setLastRereadAt(at: Instant) {

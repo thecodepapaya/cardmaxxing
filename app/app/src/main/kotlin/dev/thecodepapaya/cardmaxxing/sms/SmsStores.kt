@@ -137,6 +137,11 @@ interface BackfillCursorStore {
 
     fun setLastRereadAt(at: Instant) {}
 
+    /** The rules ([SmsModule.rules]) messages were read by when the read the cursor belongs to began; null before the first. */
+    fun rules(): String?
+
+    fun setRules(rules: String)
+
     /** Inbox rows the pipeline failed on and has not given up, least recently tried first; later runs try them again. */
     fun failedRows(): List<FailedRow>
 

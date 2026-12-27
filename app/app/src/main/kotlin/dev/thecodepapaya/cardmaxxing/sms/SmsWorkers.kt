@@ -223,14 +223,12 @@ object SmsWork {
             .setConstraints(charging)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(DAILY_BATCH_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
-        // An install from before the phone admitted senders by itself (P34): its inbox is read once more, now, for the
-        // banks that were ignored then.
-        if (PrefsBackfillCursorStore(context).readBeforeAdmission() && SmsPermissions.canReadInbox(context)) enqueueBackfill(context)
     }
 
     /**
-     * Start (or resume) the inbox backfill. Call after READ_SMS is granted, while the app is on screen. One that is
-     * running or waiting is left alone, unless the user asked for it [again] after it failed.
+     * Start (or resume) the inbox backfill. Called after READ_SMS is granted, while the app is on screen, and when
+     * everything has to be read again by new rules ([SmsModule.mustReadAgain]), from anywhere. One that is running
+     * or waiting is left alone, unless the user asked for it [again] after it failed.
      */
     fun enqueueBackfill(context: Context, again: Boolean = false) {
         WorkManager.getInstance(context).enqueueUniqueWork(BACKFILL_WORK, backfillPolicy(again), backfillRequest())

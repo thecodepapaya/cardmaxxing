@@ -19,6 +19,7 @@ import dev.thecodepapaya.cardmaxxing.pack.PackPart
 import dev.thecodepapaya.cardmaxxing.pack.PackStore
 import dev.thecodepapaya.cardmaxxing.sms.CatalogMerchants
 import dev.thecodepapaya.cardmaxxing.sms.SmsModule
+import dev.thecodepapaya.cardmaxxing.sms.SmsPermissions
 import dev.thecodepapaya.cardmaxxing.sms.SmsWork
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultEventFactory
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -84,15 +86,18 @@ class AppContainer(context: Context, val packs: CurrentPack = CurrentPack.shared
             val pack = packs.pack
             val now = PackPart.entries.associate { it.id to pack.sha256(it) }
             val applied = data.syncState.packApplied()
-            if (applied == now) return@withLock
-            fun changed(vararg parts: PackPart) = parts.any { applied[it.id] != now[it.id] }
-            categoryOverrides.load()
-            if (changed(PackPart.CATALOG, PackPart.MERCHANT_RULES)) data.events.recategorise(merchants::recategorised)
-            if (changed(PackPart.CATALOG, PackPart.BANK_SENDERS, PackPart.TEMPLATES)) sms?.directoryChanged()
-            // Payments in other currencies that waited for a rate get their estimate (phone-data-model.md 8.8).
-            if (changed(PackPart.FX_RATES)) sms?.derived?.refresh()
-            if (changed(PackPart.TEMPLATES)) SmsWork.enqueueReparse(appContext, pack.templates.senders)
-            data.syncState.setPackApplied(now)
+            if (applied != now) {
+                fun changed(vararg parts: PackPart) = parts.any { applied[it.id] != now[it.id] }
+                categoryOverrides.load()
+                if (changed(PackPart.CATALOG, PackPart.MERCHANT_RULES)) data.events.recategorise(merchants::recategorised)
+                if (changed(PackPart.CATALOG, PackPart.BANK_SENDERS, PackPart.TEMPLATES)) sms?.directoryChanged()
+                // Payments in other currencies that waited for a rate get their estimate (phone-data-model.md 8.8).
+                if (changed(PackPart.FX_RATES)) sms?.derived?.refresh()
+                if (changed(PackPart.TEMPLATES)) SmsWork.enqueueReparse(appContext, pack.templates.senders)
+                data.syncState.setPackApplied(now)
+            }
+            // Another version of the app or another pack reads messages otherwise: all of them are read again (8.1, P93).
+            if (SmsPermissions.canReadInbox(appContext) && sms?.mustReadAgain() == true) SmsWork.enqueueBackfill(appContext)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -105,6 +110,13 @@ class AppContainer(context: Context, val packs: CurrentPack = CurrentPack.shared
         val sms = sms ?: return
         preparePack()
         sms.settleAccounts()
+    }
+
+    /** The app came on screen: messages the receiver missed are read now (8.1, P93). Failures are only logged ([logUncaught]). */
+    fun catchUpInbox() {
+        appScope.launch(Dispatchers.IO) {
+            if (SmsPermissions.canReadInbox(appContext) && sms?.catchUp() == true) SmsWork.enqueueBatch(appContext)
+        }
     }
 
     // ------------------------------------------------------------------ pure parsing ports (core-parsing)

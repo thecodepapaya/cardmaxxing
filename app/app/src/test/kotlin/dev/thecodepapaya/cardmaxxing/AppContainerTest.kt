@@ -1,6 +1,18 @@
 package dev.thecodepapaya.cardmaxxing
 
+import android.Manifest
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import androidx.work.Configuration
+import androidx.work.CoroutineWorker
+import androidx.work.WorkManager
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
@@ -19,6 +31,8 @@ import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import dev.thecodepapaya.cardmaxxing.sms.card
 import dev.thecodepapaya.cardmaxxing.sms.spendTemplate
 import java.time.Instant
+import dev.thecodepapaya.cardmaxxing.sms.SmsWork
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -28,7 +42,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -113,4 +129,47 @@ class AppContainerTest {
         container.warmUp()
         assertEquals("with the default fee and GST", Paise(218_673) to RupeeSource.ESTIMATED, value())
     }
+
+    @Test
+    fun `other rules than the inbox was read by queue the import, and the same ones or no import yet do not`() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        // Its work is only queued here: a worker that never ends.
+        val idle = object : WorkerFactory() {
+            override fun createWorker(context: Context, name: String, params: WorkerParameters) = object : CoroutineWorker(context, params) {
+                override suspend fun doWork(): Result = awaitCancellation()
+            }
+        }
+        WorkManager.initialize(app, Configuration.Builder().setWorkerFactory(idle).build())
+        shadowOf(app).grantPermissions(Manifest.permission.READ_SMS)
+        ShadowContentResolver.registerProviderInternal("sms", EmptyInbox())
+        fun queued() = WorkManager.getInstance(app).getWorkInfosForUniqueWork(SmsWork.BACKFILL_WORK).get().size
+        container.warmUp()
+        assertEquals("onboarding starts the first import, not this", 0, queued())
+
+        val sms = container.sms!!
+        sms.runBackfill({ false }, {}, {}).let { assertEquals(true, it.finished) }
+        container.warmUp()
+        assertEquals("everything was read by these rules", 0, queued())
+
+        packs.switchTo(TestPacks.pack(4, TestPacks.parts(templates = listOf(template), banks = mapOf("nwb" to listOf("NWBALT", "NWBNEW")), shops = listOf("ACMEST"))))
+        container.warmUp()
+        assertEquals("the operators' list changes weekly and reads nothing again by itself", 0, queued())
+
+        packs.switchTo(TestPacks.pack(5, TestPacks.parts(templates = listOf(template, spendTemplate(id = "nwb-cc-spend-v10")))))
+        container.warmUp()
+        assertEquals(1, queued())
+        container.warmUp()
+        assertEquals("one job, however often it is asked for", 1, queued())
+    }
+}
+
+/** The phone's SMS provider with no message in it. */
+private class EmptyInbox : ContentProvider() {
+    override fun onCreate() = true
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor =
+        MatrixCursor(arrayOf("_id", "address", "body", "date", "date_sent"))
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 }

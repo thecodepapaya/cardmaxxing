@@ -98,6 +98,12 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) holdLaunchScreen()
     }
 
+    /** On screen, also after being away: a message the receiver missed shows up now and not at the next charge. */
+    override fun onStart() {
+        super.onStart()
+        appContainer.catchUpInbox()
+    }
+
     /** The activity is singleTop, so a notification tapped while the app is open arrives here and keeps its state. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

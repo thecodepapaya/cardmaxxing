@@ -585,7 +585,7 @@ class DefaultParsePipeline(
          * 6: one account under several endings is one, so a message that names none can find the bank's only account (P42).
          * 7: senders of the bank-sender list are known under their bank, so a message that names no card can find the bank's only one (D104).
          * 8: amounts in other currencies (P62).
-         * Parsed messages are not re-parsed for that alone; what waits in review is offered to the new version once (SmsBacklogProcessor).
+         * A higher number makes the app read every stored message and the whole inbox again, once (phone-data-model.md 8.1, P93).
          */
         const val PIPELINE_VERSION: Int = 8
 

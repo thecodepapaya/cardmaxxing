@@ -72,6 +72,16 @@ class StoreInstrumentResolver(
         }
     }
 
+    /**
+     * After every stored message was read again (P93): an instrument that was found in messages, that none of them is about
+     * any more and that the user said nothing about never was one. What the user added, named, moved or hid stays.
+     */
+    suspend fun removeUnused() = mutex.withLock {
+        for (i in store.all()) {
+            if (i.discoveredFrom != null && i.movedFrom.isEmpty() && !unannounced.containsKey(i.id)) store.deleteIfUnused(i.id)
+        }
+    }
+
     override suspend fun reportsNoCard(senderKey: String): Boolean = countsNowhere(senderKey)
 
     override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
