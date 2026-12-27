@@ -684,10 +684,10 @@ class RuleStructuralExtractor(private val guard: ExtractionGuard = LiteralExtrac
             """(?<![A-Za-z0-9._@-])[A-Za-z0-9][A-Za-z0-9._-]{0,255}@[A-Za-z][A-Za-z0-9]{1,63}(?![A-Za-z0-9@])(?!\.[A-Za-z0-9])""",
         )
 
-        /** A labelled reference with at least one digit. Group 1 is the label, group 2 the reference. */
+        /** A labelled reference with at least one digit; "UPI/919800000001@bank" is an address, and "BLOCK UPI 919800000001" a mobile number. Group 1 is the label, group 2 the reference. */
         private val REFERENCE = Regex(
-            """(?<![a-z0-9])(upi ref(?:erence)?|upi(?=[:/] ?[0-9]{6}| [0-9]{12}(?![0-9]))|ref(?:erence)?|rrn|utr|txn id|transaction id)""" +
-                """(?: ?(?:no|number|id))?\.?[ :/#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9])""",
+            """(?<![a-z0-9])(upi ref(?:erence)?|upi(?=[:/] ?[0-9]{6}| [0-9]{12}(?![0-9]))(?![:/]? ?91[6-9][0-9]{9}(?![0-9]))|ref(?:erence)?|rrn|utr|txn id|transaction id)""" +
+                """(?: ?(?:no|number|id))?\.?[ :/#\-]{0,3}(?=[a-z0-9]*[0-9])([a-z0-9]{4,40})(?![a-z0-9@])""",
         )
         private const val DOTTED = """(?<=(?<![0-9])(?:[0-9]{2}[\-/.][0-9]{2}(?:[\-/.][0-9]{2,4})?|[0-9]{2}[\- ]?[a-z]{3}(?:[\- ]?[0-9]{2,4})?) at )[0-9]{2}\.[0-9]{2}\.[0-9]{2}(?![0-9a-z])(?!\.[0-9])"""
         private val DOTTED_TIME = Regex(DOTTED)

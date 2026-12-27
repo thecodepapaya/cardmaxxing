@@ -318,7 +318,9 @@ Events are a sealed hierarchy. The rail (how money moved) is a property of the e
 | Card bill paid | `PaymentReceived` | as the SMS says, else `OTHER` | `CREDIT_CARD` |
 | Salary or transfer in | `PaymentReceived` | `BANK_TRANSFER` or `UPI` | `BANK_ACCOUNT` |
 
-Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup`, `cross currency`, `forex` or `foreign currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. `occurredAt` is `txn_date` at `txn_time`, or at the end of that day (23:59:59) when no time is given, in India time, and never later than the message's arrival; without a date it is the arrival (P92). So a message that gives only today's date stands where it arrived, one that arrives a day late stands at the end of the day it names, and a misread date in the future cannot make a reading the newest for years. What an amount in another currency becomes is section 8.8: the event keeps its own currency in `foreign`, and `amount` holds rupees or zero. `voucher_code` is never copied out of the raw SMS.
+Money moved to a card or account of the user's own is told by two messages, a `Spend` on the account and a `PaymentReceived` on the other side. Which debits those are is worked out from the ledger, never stored: `CountedEvents` gives such a debit as an `OwnTransfer` (8.2).
+
+Template field to event property, for the `EventFactory`: `amount` → `amount`; `merchant` → `merchantRaw` (and `merchantKey`, `category` through `MerchantNormaliser`); `upi_ref` → `upiRef`; the same `upi_ref`, else `txn_ref`, else the 12 digits printed right after "UPI" when they are one number, and no mobile number (91 and 6 to 9) or UPI address → `reference` on `Spend` and `PaymentReceived`; `available_balance` → `balanceAfter` of kind `AVAILABLE_BALANCE`, `available_limit` → `AVAILABLE_CREDIT_LIMIT`, `total_outstanding` → `OUTSTANDING` (on a `balance_update` message, the first present of those three, in that order, becomes `BalanceUpdate.reading`); `total_due`, `minimum_due`, `due_date`, `statement_date` → the same-named properties; `emi_tenure_months` → `tenureMonths`; `points`, `points_balance` → `points`, `balanceAfter`; `voucher_count` → `count`; `effective_date` → `effectiveFrom`. `fee_description` maps to `FeeKind` by case-insensitive keyword: `annual` or `renewal` → `ANNUAL`, `joining` → `JOINING`, `late` → `LATE_PAYMENT`, `interest` or `finance charge` → `INTEREST`, `markup`, `cross currency`, `forex` or `foreign currency` → `FOREX_MARKUP`, `gst` or `tax` → `TAX`, else `OTHER`. `occurredAt` is `txn_date` at `txn_time`, or at the end of that day (23:59:59) when no time is given, in India time, and never later than the message's arrival; without a date it is the arrival (P92). So a message that gives only today's date stands where it arrived, one that arrives a day late stands at the end of the day it names, and a misread date in the future cannot make a reading the newest for years. What an amount in another currency becomes is section 8.8: the event keeps its own currency in `foreign`, and `amount` holds rupees or zero. `voucher_code` is never copied out of the raw SMS.
 
 `Event.kt`:
 
@@ -579,6 +581,8 @@ data class Spend(
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
     /** The amount is foreign, or the message says the transaction is international (8.8). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
+    /** The reference the message prints, of any kind (UPI, NEFT, a bank's own); tells an own transfer (8.2). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
 ) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
@@ -625,7 +629,26 @@ data class PaymentReceived(
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val step: PaymentStep? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
 ) : MoneyEvent
+
+/**
+ * Money the user moved from a bank account to a card or another account of their own (8.2, P94): out of the account like a
+ * [Spend], but in no spend total. OwnTransfers makes it from a [Spend], with its id, whenever the ledger is read; it is never stored.
+ */
+@Serializable
+@SerialName("own_transfer")
+data class OwnTransfer(
+    override val id: EventId,
+    @SerialName("instrument_id") override val instrumentId: InstrumentId,
+    @SerialName("occurred_at") override val occurredAt: Instant,
+    override val source: EventSource,
+    val amount: Paise,
+    val rail: Rail,
+    @SerialName("balance_after") val balanceAfter: BalanceReading?,
+    /** The card or account the money went to. */
+    @SerialName("to_instrument_id") val to: InstrumentId,
+) : Event
 
 @Serializable
 @SerialName("statement_generated")
@@ -1939,7 +1962,7 @@ interface BillingCycleEstimator {
 }
 
 data class DedupResult(
-    /** Input order preserved, duplicates removed. */
+    /** Input order preserved, duplicates removed. From CountedEvents, a debit that is an own transfer is an OwnTransfer (8.2). */
     val kept: List<Event>,
     /** Removed event id to the kept event id it duplicates. */
     val duplicateOf: Map<EventId, EventId>,
@@ -2109,6 +2132,7 @@ For each (instrument, kind):
 | Event | `AVAILABLE_BALANCE` | `AVAILABLE_CREDIT_LIMIT` | `OUTSTANDING` |
 |---|---|---|---|
 | `Spend` | − amount | − amount | + amount |
+| `OwnTransfer` (only on a bank account) | − amount | − amount | + amount |
 | `Refund` | + amount | + amount | − amount |
 | `PaymentReceived` | + amount | + amount | − amount |
 | `FeeCharged` | − amount | − amount | + amount |
@@ -2127,6 +2151,19 @@ For each (instrument, kind):
 - A `CREDITED` payment is the same as a `RECEIVED` one on the same `CREDIT_CARD` instrument, of the same rupee amount, that arrived before it and at most 4 days earlier (a weekend and a bank holiday). Each joins at most one other, the earliest first, so two equal payments told in two messages each stay two.
 - Two payments with the same word, or with none, always stay two: equal instalments are common, and leaving one out hides money the user paid. Bank accounts are left alone: there both words are used for separate credits.
 - The `RECEIVED` one is kept, because the money moved then; a reading on the other is re-emitted as in `UpiDeduplicator`.
+
+**Money moved between the user's own cards and accounts** (`OwnTransfers`, the last step of `CountedEvents`; P94). A card bill paid from an account, or money sent to one's other account, is no spending. The debit is given as an `OwnTransfer` with the id, time, amount and reading of its `Spend`, and `to`, where the money went.
+
+- *Sides.* The debit is a `Spend` on a `BANK_ACCOUNT`, never on a card. The credit is a `PaymentReceived` on another `BANK_ACCOUNT` or on a `CREDIT_CARD`. Both are in rupees with no foreign amount, of the same amount, from a message, and on instruments that are not hidden ("Not my card").
+- *Money back is never a side.* A `Refund` is not looked at, and on a card only a payment with a `step` counts: banks tell a shop's refund and cashback as "credited to your card" too.
+- *A payment to someone else has no credit side.* Their bank writes to them, and the sender's own confirmation ("your NEFT … has been credited to the A/c XX4321 of TEST USER") is no money received (8.6, P90), so its reference, the same as the debit's, joins nothing.
+- *The same `reference`* on both (case and spaces aside) joins them, however far apart they arrived. This is looked at first.
+- *Without one, a card's payment* is joined when its message arrived from 10 minutes before the debit's to 1 day after it, at most one of the two messages prints a reference, and the debit is neither a cash withdrawal nor a payment to a shop with a known category. Two references that differ are two payments.
+- *Without one, two accounts are never joined.* Friends send each other equal amounts on one day, and nothing in the messages tells that from a transfer of one's own. Such a transfer stays a spend.
+- *Each is the other's only match*, else none is joined: a friend paid the same amount on the day of the bill leaves both debits as spends.
+- *What it cannot tell:* a friend is paid from the account, and within a day the card gets the same amount from somewhere the phone does not see. No payee's name settles this, because bills are paid through apps under many names. A real spend is then left out.
+- *Effect.* The debit stays in the account's balance and list. It is in no spend total, category, spend gate, cap or milestone, because those read `Spend` only. The credit is unchanged. Nothing is stored, so after the messages are read again (8.1, P93) the same debits are transfers.
+- *Place.* After `OwnReports`, so each side is its own bank's word; after the three steps that leave each payment once, because a payment told twice would look like two candidates; after `ForeignSettlement`, so the rupee posting of a purchase abroad is known as one.
 
 ### 8.3 BillingCycleEstimator rules
 
@@ -2306,7 +2343,7 @@ It returns claims with their raw substrings (`LlmExtraction`); `ExtractionGuard`
 | `funding_source` | "credit card" wording, or a limit, outstanding, statement or due figure → `credit_card`. An account word, "debit card", "savings", "current", or an available balance → `bank_account`. Both → null, except that a balance label alone does not outweigh "credit card" before the masked ending: some banks call what is left of the limit a balance, and it is not read. A credit card that a payment went to ("towards credit card XX1234", "for credit card bill") does not count so: there the balance is an account's, and the answer is null. Neither, with a bare card tail ("card XX4321") → `credit_card`, or `bank_account` when the main clause is a cash withdrawal at an ATM; the resolver files it under the same bank's card of the other kind when there is one (8.7, step 2). A bare card tail with nothing but a balance → null. |
 | `rail` | For spend, refund and payment received: "upi", a VPA or a UPI reference → `upi`; neft, imps or rtgs → `bank_transfer`; atm, "cash withdrawal" → `atm` (spend from a bank account only); a card tail → `card`; else `other`. Null for the other types. |
 | `merchant` | Spend and refund: the text after "at", "@", "to", "towards" or "for" (payment received: after "from" or "by") up to an offer after the payment, or the next of " on ", " ref", " upi", " avl", " bal", " not you", a sentence end, or the end; trimmed; left out when empty, over 120 code points or all digits. Optional. |
-| `vpa`, `upi_ref`, `txn_ref` | A VPA by the 7.1 shape. A reference after "ref", "ref no", "rrn", "utr" or "txn id": `upi_ref` when the rail is `upi`, else `txn_ref`. Optional. |
+| `vpa`, `upi_ref`, `txn_ref` | A VPA by the 7.1 shape. A reference after "ref", "ref no", "rrn", "utr" or "txn id", or a payment's number right after "UPI" (after "UPI/" or "UPI:", or 12 digits after a space), which is never a mobile number (91, then 6 to 9: "BLOCK UPI 919800000001") or the start of a UPI address: `upi_ref` when the rail is `upi`, else `txn_ref`. Optional. |
 | `txn_date`, `txn_time` | The one date and time in the main clause, tried against the formats of template-format.md 7.2 and 7.3 in a fixed list (`dd-MM-yy`, `dd-MM-yyyy`, `dd/MM/yy`, `dd/MM/yyyy`, `dd-MMM-yy`, `dd-MMM-yyyy`, `dd MMM yyyy`, `dd MMM yy`, `ddMMMyy`, `ddMMMyyyy`, `yyyy-MM-dd`, `dd.MM.yy`, `dd.MM.yyyy`, `dd MMM`, `dd-MMM`; `HH:mm:ss`, `HH:mm`, `hh:mm a`, `hh:mm:ss a`, `HH.mm.ss`). Three pairs of digits with dots after a date and "at" are a time, not a date. More than one candidate date → both left out. Optional. |
 | Balances | `available_balance`, `available_limit`, `total_outstanding` by their labels, each at most once; the card or account and an "as on" date may stand between label and figure ("Avl Bal in A/c XX5566 as on 05-Nov-26 is Rs 2,400", "as on yesterday:04-NOV-26"). In a `balance_update` that date is `txn_date`, and the reading counts from the end of that day. Beside a payment, a balance as on a day before it is not read, and nor is an account's balance with "Dr" (overdrawn). None is read when the message names a holding ("Wallet bal Rs 200"). Optional; a `balance_update` needs one. |
 | Bills | `total_due`, `minimum_due` by their labels ("total amt" is one when a minimum stands beside it). What follows "to avoid" or "to view" in a sentence is advice and decides nothing. A figure with no label is `total_due` when its sentence gives the due date and says it is what is due on the credit card ("Rs 2,400 is due on … for your Credit Card XX4321", "payment of", "bill of"); not when it is due for something else (a subscription, a premium), when the card is what to pay it with, or beside a labelled total. `due_date` after "due", "payable" or "pay" with "on", "by" or "before", or after "due date" or "last date"; `statement_date` after "statement dated" or "statement date". `statement_generated` needs `total_due`; `due_reminder` needs `due_date`. |
@@ -2458,7 +2495,7 @@ A card used abroad or on a foreign site is billed in rupees, but its alert often
 
 **What an estimate does.** It counts as its rupees do in every total, bill cycle, expected bill, balance and limit, spend gate and earn cap, and the UI marks it (ui-design.md "Other currencies"). A gate says how much of its spending is estimated (`GateProgress.estimated_paise`), so that a benefit whose figure moves when the bank posts was announced as one that may. Money compared to find duplicates is the exception: an estimate is never equal to an amount a bank stated.
 
-**The bank's posting** (`ForeignSettlement`, the last step of `CountedEvents`) replaces an estimate or a typed value, so the payment is counted once, with the bank's rupees. It is on the same card, of the same event type, arrived after the alert and at most 10 days after it (later: below), and either
+**The bank's posting** (`ForeignSettlement`, a step of `CountedEvents`, before `OwnTransfers`) replaces an estimate or a typed value, so the payment is counted once, with the bank's rupees. It is on the same card, of the same event type, arrived after the alert and at most 10 days after it (later: below), and either
 
 - (a) states the same foreign figure in rupees and does not name another merchant; or
 - (b) is in rupees only, names the same merchant key by the same rail, and at least two of three signs speak for it: its message calls it international; it is of the same India date; its rupees are 94 to 105% of the value the alert has. Rupees outside that range rule it out, whatever else agrees. And the two are each other's only match; or several alerts of one foreign figure and at most as many postings all fit each other, and then it does not matter which is whose.

@@ -12,6 +12,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
@@ -110,7 +111,8 @@ class PrivateInboxTest {
 
             val rows = inbox.map { row(phone.sms.senders.filter, it, raws, review, eventOf) }
             File(out, "messages.jsonl").writeText(rows.joinToString("") { it.json() + "\n" })
-            File(out, "events.jsonl").writeText(all.joinToString("") { event(it, counted.kept.mapTo(HashSet()) { k -> k.id }, counted.duplicateOf[it.id]) + "\n" })
+            val transfers = counted.kept.filterIsInstance<OwnTransfer>().associateBy { it.id }
+            File(out, "events.jsonl").writeText(all.joinToString("") { event(it, counted.kept.mapTo(HashSet()) { k -> k.id }, counted.duplicateOf[it.id], transfers[it.id]) + "\n" })
 
             line("${inbox.size} received messages, ${inbox.first().sms.receivedAt} to ${inbox.last().sms.receivedAt}")
             line()
@@ -125,6 +127,9 @@ class PrivateInboxTest {
                 val net = money.sumOf { (it as? Spend)?.amount?.value ?: -((it as? Refund)?.amount?.value ?: 0L) }
                 line("  $month  ${of.size} / ${of.count { it.gate }} / ${of.count { it.outcome == "parsed" }} / ${of.count { it.outcome.startsWith("review") }} / ${money.count { it is Spend }} / ${rupees(net)}")
             }
+            line()
+            line("OWN TRANSFERS (debits that are no spend)")
+            transfers.values.groupingBy { "${it.instrumentId.value} to ${it.to.value}" }.eachCount().toSortedMap().forEach { (k, n) -> line("  $n  $k") }
             line()
             line("SENDERS (messages: outcomes)")
             for ((key, of) in rows.groupBy { it.key to it.standing }.entries.sortedByDescending { it.value.size }) {
@@ -191,10 +196,10 @@ class PrivateInboxTest {
         )
     }
 
-    private fun event(e: Event, counted: Set<EventId>, duplicateOf: EventId?): String = buildJsonObject {
+    private fun event(e: Event, counted: Set<EventId>, duplicateOf: EventId?, transfer: OwnTransfer?): String = buildJsonObject {
         fun JsonObjectBuilder.merchant(raw: String?, category: String?, ref: String?) { put("merchant", raw); put("category", category); put("upi_ref", ref) }
         put("id", e.id.value); put("raw", (e.source as? EventSource.Sms)?.rawSmsId?.value); put("type", e::class.simpleName); put("instrument", e.instrumentId.value)
-        put("at", e.occurredAt.atZone(INDIA).toLocalDateTime().toString()); put("counted", e.id in counted); put("duplicate_of", duplicateOf?.value)
+        put("at", e.occurredAt.atZone(INDIA).toLocalDateTime().toString()); put("counted", e.id in counted); put("duplicate_of", duplicateOf?.value); put("own_transfer_to", transfer?.to?.value)
         (e as? MoneyEvent)?.let { put("paise", it.amount.value); put("foreign", it.foreign?.toString()) }
         (e as? Spend)?.let { put("rail", it.rail.name); merchant(it.merchantRaw, it.category, it.upiRef) }
         (e as? Refund)?.let { put("rail", it.rail.name); merchant(it.merchantRaw, it.category, it.upiRef) }

@@ -46,6 +46,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
@@ -203,7 +204,7 @@ data class TxnRow(
     val amount: String,
     val credit: Boolean,
     val key: String = title + subtitle + amount,
-    /** A payment towards the bill: drawn with an icon, not with initials as if it were a shop. */
+    /** A payment towards the bill, or money moved to the user's own card or account: drawn with an icon, not with initials as if it were a shop. */
     val payment: Boolean = false,
 )
 
@@ -654,10 +655,17 @@ object CardDetailPresenter {
             is Spend -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
             is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Cancelled payment" else "Refund", paidBy(e.rail, whenText), Format.money(e.amount), true, key)
             is PaymentReceived -> TxnRow("Payment received", paidBy(e.rail, whenText), Format.money(e.amount), true, key, payment = true)
+            is OwnTransfer -> TxnRow(ownTransfer(e, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true)
             is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
             else -> null
         }
+    }
+
+    /** "To your Northwind card"; "To your own account" when the bank is not known. */
+    private fun ownTransfer(e: OwnTransfer, names: Names): String {
+        val to = names.instrument(e.to)
+        return "To your ${to?.let(names::bankName) ?: "own"} ${if (to?.isCard == true) "card" else "account"}"
     }
 
     private fun MoneyEvent.withoutForeign(): Event = when (this) {

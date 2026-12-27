@@ -505,7 +505,7 @@ interface BillingCycleEstimator {
 }
 
 data class DedupResult(
-    /** Input order preserved, duplicates removed. */
+    /** Input order preserved, duplicates removed. From CountedEvents, a debit that is an own transfer is an OwnTransfer (8.2). */
     val kept: List<Event>,
     /** Removed event id to the kept event id it duplicates. */
     val duplicateOf: Map<EventId, EventId>,

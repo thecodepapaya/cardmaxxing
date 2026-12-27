@@ -46,6 +46,13 @@ class CardDetailScreenshotTest : ScreenshotTest() {
 
     @Test fun debit() = shot("debit", 1400, CardDetailSamples.debit)
     @Test fun account() = shot("account", 900, CardDetailSamples.account)
+
+    /** Money moved to an own card whose bank has a long name, in the narrow window with large text. */
+    @Test fun tightAccount() = captureTight("carddetail_account", heightDp = 1400) {
+        val account = CardDetailSamples.account
+        val recent = account.recent.map { if (it.payment) it.copy(title = it.title.replace("Northwind", "Northwind Tidewater Small Finance Bank")) else it }
+        CardDetailScreen(account.copy(recent = recent), onBack = {})
+    }
     @Test fun unmapped() = shot("unmapped", 1000, CardDetailSamples.unmapped)
     @Test fun loading() = shot("loading", 800, CardDetailSamples.loading)
     @Test fun error() = shot("error", 800, CardDetailSamples.error)

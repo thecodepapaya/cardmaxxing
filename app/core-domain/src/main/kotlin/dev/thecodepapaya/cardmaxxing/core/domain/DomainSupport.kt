@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceUpdate
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
@@ -31,6 +32,7 @@ internal val Event.reading: BalanceReading?
         is Spend -> balanceAfter
         is Refund -> balanceAfter
         is PaymentReceived -> balanceAfter
+        is OwnTransfer -> balanceAfter
         else -> null
     }
 

@@ -45,10 +45,13 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ManualEntry
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentStep
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -374,6 +377,19 @@ class RepositoryUiSourceTest {
         assertEquals(listOf(onCard.id), s.events.first().map { it.id })
         val savings = s.balances.first().single { it.anchor.instrumentId == FakeData.SAVINGS }
         assertEquals(Paise(1_234_500), savings.amount)
+    }
+
+    /** 8.2: a card bill paid from an account leaves the account and is in no spend total, unless the user says the card is not theirs. */
+    @Test fun aCardBillPaidFromAnOwnAccountIsNotSpent() = runTest(UnconfinedTestDispatcher()) {
+        val paid = Spend(EventId("sms:t1:0"), FakeData.SAVINGS, at("2026-12-22T10:00:00Z"), src(31), Paise(77_700), Rail.UPI, "TEST BILLS", "test bills", null, "611100000001", null)
+        val got = PaymentReceived(EventId("sms:t2:0"), FakeData.HARBOR, at("2026-12-22T10:00:05Z"), src(32), Paise(77_700), Rail.OTHER, null, step = PaymentStep.RECEIVED)
+        val sms = listOf(message(31, "AD-MRBANK-S", "MRBANK", "2026-12-22T10:00:00Z"), message(32, "AD-LSBANK-S", "LSBANK", "2026-12-22T10:00:05Z"))
+        val s = source(FakeUiStore(FakeData.instruments, listOf(paid, got), sms = sms), FakeHooks(), backgroundScope)
+        suspend fun spent() = Ledger.totals(s.events.first(), null, Ledger.month(LocalDate.of(2026, 12, 23)), LocalDate.of(2026, 12, 23)).net
+        assertEquals(FakeData.HARBOR, s.events.first().filterIsInstance<OwnTransfer>().single().to)
+        assertEquals(Paise.ZERO, spent())
+        s.archiveInstrument(FakeData.HARBOR, true)
+        assertEquals("a card that is not the user's", Paise(77_700), spent())
     }
 
     @Test fun aPaymentAlsoSeenOnAHiddenCardStillCountsOnce() = runTest(UnconfinedTestDispatcher()) {

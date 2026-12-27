@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-25 (payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2026-12-27 (money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -54,6 +54,7 @@ or can get, it does not belong on a main screen.
 | a foreign payment with no rate either | "Not in rupees yet"; beside a total "+ USD 25.00 not in rupees yet". Never "unconverted", "forex" or "pending" (the bank has not said that) |
 | rupee value the user typed | "Amount in rupees", "Set by you" |
 | rail | "How you paid", "Any payment" |
+| a card bill paid from an account, money sent to one's other account | "To your Northwind card", "To your Meridian account"; "To your own card" or "account" when its bank is not known. Never "self transfer" or "internal" |
 | no category | "Other" |
 | catalog | never named ("the list" means nothing to someone who has not seen one); in Settings "Update card info" |
 | sync | "Update card info", "Checked 2 hours ago"; a failure is "Couldn't check. Tap to try again."; offline, "You're offline. We'll check when you're connected." |
@@ -840,7 +841,8 @@ way, with one more line under that sentence: "Its spending and bills are tracked
 missing and never asks for anything.
 
 **Card detail** (`ui/carddetail`). Besides the bill card: what was spent since the last bill, the billing cycle, limit or
-balances, benefits, and recent activity (dates without times). While a credit card's bill date is unknown, "Set bill date"
+balances, benefits, and recent activity (dates without times). Money moved to a card or account of the user's own (phone-data-model.md 8.2)
+is a row there that says where it went, "To your Northwind card", with the `Send` icon in a neutral tile instead of initials and the amount in ink; it is in no spend figure. While a credit card's bill date is unknown, "Set bill date"
 opens the same sheet as Settings (`StatementDaySheet`). A benefit that follows the card year has no action, because
 nothing can set a card year yet (decisions.md Q9). The benefits section is always there for a card: for one with no
 benefits on the list it is one line, "We don't have benefits for this card yet.", and, when the card is not
@@ -910,7 +912,7 @@ cards found. Filmstrips: `motion_home_breakdown_expand`, `motion_home_loading_to
 **Spend layout** (`ui/spend/SpendScreen.kt`). The total for the period and its dates; filter chips in the order clear,
 period, category, payment, card (category and payment only once picked); "Where it went", one breakdown with a Category /
 Card / Payment switch, five rows then "See all"; "All payments" by day; a footnote on what is left out (card bill
-payments, bank fees). A payment in another currency is an estimate until the bank says its rupees, or "Not in rupees yet" ("Other currencies").
+payments, transfers to the user's own accounts, bank fees). A payment in another currency is an estimate until the bank says its rupees, or "Not in rupees yet" ("Other currencies").
 Tapping either opens the same sheet as any payment, which then starts with
 "Amount in rupees": one number field with `₹`, "Save", and "Type it from your card bill. It then counts instead of our estimate." ("It then counts in your totals." when
 there is none). Above it stands how the estimate was made. Removing a typed value says "Removed. Streambox.com counts as our estimate again". A value typed

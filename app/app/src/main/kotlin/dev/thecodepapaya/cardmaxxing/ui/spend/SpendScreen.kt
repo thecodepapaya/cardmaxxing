@@ -416,7 +416,7 @@ private fun SpendEmpty(smsOff: Boolean, onTurnOnSms: () -> Unit, onAddCard: () -
 private fun LazyListScope.footnote() {
     item(key = "footnote", contentType = "note") {
         Text(
-            "Refunds are taken off. Card bill payments and bank fees aren't\u00A0counted.",
+            "Refunds are taken off. Card bill payments, transfers to your own accounts and bank fees aren't\u00A0counted.",
             reflowItem().fillMaxWidth().padding(horizontal = Spacing.xxl).padding(top = Spacing.xl),
             style = MaterialTheme.typography.bodySmall,
             color = CcTheme.colors.inkFaint,

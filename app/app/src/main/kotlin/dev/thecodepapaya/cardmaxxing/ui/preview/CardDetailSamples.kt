@@ -8,6 +8,10 @@ import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailUiState
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
+import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import java.time.Instant
 import java.time.LocalDate
 
 /**
@@ -49,8 +53,11 @@ object CardDetailSamples {
     /** Debit card: month spend, a lounge visit unlocked by last month's spend. */
     val debit: CardDetailUiState get() = build(FakeData.COMPASS)
 
-    /** Bank account: estimated balance, no benefits section. */
-    val account: CardDetailUiState get() = build(FakeData.SAVINGS)
+    /** Bank account: estimated balance, no benefits section, a card bill paid from it. */
+    val account: CardDetailUiState get() = build(FakeData.SAVINGS, events = FakeData.events + OwnTransfer(
+        EventId("sms:u2:0"), FakeData.SAVINGS, Instant.parse("2026-12-18T03:59:00Z"), FakeData.events.first().source,
+        Paise(1_000_000), Rail.BANK_TRANSFER, null, to = FakeData.AURORA,
+    ))
 
     /** A newly found card: product not chosen, statement day unknown, no activity yet. */
     val unmapped: CardDetailUiState get() = build(FakeData.NEW_CARD)

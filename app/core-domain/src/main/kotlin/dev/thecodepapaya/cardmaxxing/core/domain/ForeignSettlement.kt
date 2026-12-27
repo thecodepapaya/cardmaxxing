@@ -29,7 +29,7 @@ import java.time.LocalDate
 
 /**
  * Joins a payment told in another currency only with the bank's later message that posts it in rupees
- * (phone-data-model.md 8.8), so it is counted once and in rupees. The last step of [CountedEvents].
+ * (phone-data-model.md 8.8), so it is counted once and in rupees. A step of [CountedEvents].
  *
  * An alert is a spend, refund or payment received whose rupees the bank has not said: the phone estimated them, the user
  * typed them, or there are none. Its posting is on the same instrument, of the same type, arrived after it and within

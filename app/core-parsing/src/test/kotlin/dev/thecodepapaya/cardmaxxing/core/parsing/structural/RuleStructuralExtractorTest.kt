@@ -227,6 +227,18 @@ class RuleStructuralExtractorTest {
     }
 
     @Test
+    fun `a UPI address is no reference, its number is the same in every payment`() {
+        val address = answered("Rs 500.00 debited from A/c XX1234 on 21-10-2026 to UPI/919800000001@okzz")
+        assertEquals("919800000001@okzz", address.value("vpa"))
+        assertNull(address.value("upi_ref"))
+        assertEquals("700000000001", answered("Rs 500.00 debited from A/c XX1234 on 21-10-2026 by UPI/700000000001/TEST PAYEE").value("upi_ref"))
+        assertEquals("700000000001", answered("Rs 500.00 debited from A/c XX1234 on 21-10-2026 (UPI 700000000001).").value("upi_ref"))
+        // The bank's own number, in every message it sends.
+        for (block in listOf("BLOCK UPI 919800000001", "UPI: 919800000001"))
+            assertNull(answered("Rs 500.00 debited from A/c XX1234 on 21-10-2026. Not you? SMS $block").value("upi_ref"))
+    }
+
+    @Test
     fun `statement generated needs a total due`() {
         val x = answered("Your credit card XX4321 statement dated 16-10-26 is generated. Total due Rs.2,400, minimum due Rs.125, pay by 05-11-26.")
         assertEquals(EventType.STATEMENT_GENERATED, x.eventType)

@@ -105,7 +105,8 @@ object OwnReports {
  * (RepositoryUiSource): [OwnReports] first, so a message that is nobody's report can never stand in for the bank's own;
  * then one UPI payment reported twice (D35); then one payment reported by two senders (P34); then one card payment told
  * as received and again as credited (P92, [CreditedPayments]); then one payment told in another currency first and posted in
- * rupees later (P62, [ForeignSettlement]).
+ * rupees later (P62, [ForeignSettlement]). What is left is each payment once, so the user's money between their own cards and
+ * accounts can be told by one debit and one credit (P94, [OwnTransfers]): the debit stays, as an OwnTransfer, which is no spend.
  */
 class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: CrossSenderDeduplicator? = null) {
     private val foreign = ForeignSettlement()
@@ -125,7 +126,8 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
         val copies: (EventId) -> EventOrigin? = if (onMoved.isEmpty()) originOf else { id -> originOf(id)?.let { if (id in onMoved) it.copy(listed = false) else it } }
         val cross = crossSender?.dedupe(once.kept, copies)?.let { then(once, it) } ?: once
         val credited = then(cross, CreditedPayments.join(cross.kept, instruments, originOf))
-        return then(credited, foreign.settle(credited.kept, originOf))
+        val settled = then(credited, foreign.settle(credited.kept, originOf))
+        return settled.copy(kept = OwnTransfers.mark(settled.kept, instruments, originOf))
     }
 
     private fun then(before: DedupResult, after: DedupResult) = DedupResult(

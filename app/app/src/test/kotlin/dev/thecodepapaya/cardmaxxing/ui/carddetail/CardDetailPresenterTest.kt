@@ -10,10 +10,13 @@ import dev.thecodepapaya.cardmaxxing.ui.source.UiSource
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.EntitlementStatus
 import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
+import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Network
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
@@ -47,6 +50,22 @@ class CardDetailPresenterTest {
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
+
+    @Test fun moneyMovedToAnOwnCardSaysWhereItWent() {
+        val row = CardDetailSamples.account.recent.single { it.title.startsWith("To your") }
+        assertEquals("To your Northwind card", row.title)
+        assertEquals("₹10,000", row.amount)
+        assertFalse(row.credit)
+        assertTrue("an icon, no initials", row.payment)
+        assertEquals("only the other payment is spent", "₹250", CardDetailSamples.account.monthSpend)
+        fun titleFor(to: Instrument) = CardDetailPresenter.txnRow(
+            OwnTransfer(row.key.let(::EventId), FakeData.SAVINGS, FakeData.events.first().occurredAt, FakeData.events.first().source, Paise(100), Rail.UPI, null, to.id),
+            Names(FakeData.catalog, listOf(to)) { null }, FakeData.TODAY,
+        )!!.title
+        val account = FakeData.instruments.single { it.id == FakeData.SAVINGS }
+        assertEquals("To your Meridian account", titleFor(account))
+        assertEquals("To your own account", titleFor(account.copy(issuerId = "sender:ZZTEST")))
+    }
 
     @Test fun statedBillDueTodayWithMinimumPaid() {
         val s = CardDetailSamples.credit

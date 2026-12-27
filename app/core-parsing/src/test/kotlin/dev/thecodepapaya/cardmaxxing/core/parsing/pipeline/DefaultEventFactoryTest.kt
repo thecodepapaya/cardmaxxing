@@ -17,6 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.LoungeVoucherIssued
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
@@ -63,6 +64,25 @@ class DefaultEventFactoryTest {
         assertEquals("dining", e.category)
         assertEquals(Instant.parse("2026-12-14T03:35:07Z"), e.occurredAt)
         assertEquals(BalanceReading(BalanceKind.AVAILABLE_CREDIT_LIMIT, Paise(2500000)), e.balanceAfter)
+    }
+
+    @Test
+    fun `a spend and a payment received keep the reference the message prints, of either kind`() {
+        fun fields(upi: String?, txn: String?) = ParsedFields(amount = Paise(100), upiRef = upi, txnRef = txn)
+        fun spend(f: ParsedFields) = factory.build(sms(), ext(EventType.SPEND, f), card, version).single() as Spend
+        fun payment(f: ParsedFields) = factory.build(sms(), ext(EventType.PAYMENT_RECEIVED, f), card, version).single() as PaymentReceived
+        assertEquals("700000000001", spend(fields("700000000001", null)).reference)
+        assertEquals("ZZTB0000012", spend(fields(null, "ZZTB0000012")).reference)
+        assertEquals(null, spend(fields(null, "ZZTB0000012")).upiRef)
+        assertEquals("700000000001", payment(fields("700000000001", null)).reference)
+        assertEquals("ZZTB0000012", payment(fields(null, "ZZTB0000012")).reference)
+
+        fun printed(body: String) = (factory.build(sms(body), ext(EventType.PAYMENT_RECEIVED, fields(null, null)), card, version).single() as PaymentReceived).reference
+        assertEquals("700000000001", printed("Rs.1.00 credited from VPA test@example (UPI 700000000001)"))
+        assertEquals(null, printed("Rs.1.00 credited. Not you? SMS BLOCK UPI to 7000000000"))
+        assertEquals(null, printed("Rs.1.00 credited, UPI 700000000001, UPI 700000000002"))
+        assertEquals(null, printed("Rs.1.00 credited. Not you? BLOCK UPI 919800000001"), "the bank's phone number is in all its messages")
+        assertEquals(null, printed("Rs.1.00 credited by UPI/700000000001@okzz"), "an address, not a payment's number")
     }
 
     private fun spentOn(date: LocalDate?, time: LocalTime? = null) =

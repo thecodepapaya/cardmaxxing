@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.FeeCharged
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
@@ -68,6 +69,7 @@ class DefaultBalanceTracker : BalanceTracker {
     private fun delta(e: Event, kind: BalanceKind): Long? {
         val outflow: Long = when (e) {
             is Spend -> e.amount.value
+            is OwnTransfer -> e.amount.value
             is FeeCharged -> e.amount.value
             is Refund -> -e.amount.value
             is PaymentReceived -> -e.amount.value

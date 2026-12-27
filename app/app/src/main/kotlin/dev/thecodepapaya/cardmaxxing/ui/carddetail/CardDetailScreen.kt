@@ -445,9 +445,10 @@ private fun LazyListScope.content(
                 // "PR" would read as a shop.
                 ListRow(
                     t.title,
+                    headlineMaxLines = 4,
                     supporting = t.subtitle,
-                    leading = { IconTile(CcIcons.Check, tone = Tone.Positive) },
-                    trailing = { MoneyText(t.amount, tone = AmountTone.Credit) },
+                    leading = { if (t.credit) IconTile(CcIcons.Check, tone = Tone.Positive) else IconTile(CcIcons.Send) },
+                    trailing = { MoneyText(t.amount, tone = if (t.credit) AmountTone.Credit else AmountTone.Default) },
                 )
             } else {
                 TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit)

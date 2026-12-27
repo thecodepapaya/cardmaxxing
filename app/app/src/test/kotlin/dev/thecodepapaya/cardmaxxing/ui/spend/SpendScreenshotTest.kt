@@ -53,6 +53,12 @@ class SpendScreenshotTest : ScreenshotTest() {
         SpendScreen(build(SpendFilters(instrumentId = FakeData.HARBOR, rail = Rail.UPI)))
     }
 
+    /** The whole screen of a short list, down to what is left out of the total. */
+    @Config(qualifiers = "w360dp-h1800dp-xhdpi")
+    @Test fun footnote() = captureVariants("spend_footnote", heightDp = 1800) {
+        SpendScreen(build(SpendFilters(rail = Rail.UPI, instrumentId = FakeData.HARBOR)))
+    }
+
     @Test fun loading() = captureVariants("spend_loading") { SpendScreen(SpendUiState()) }
 
     @Test fun error() = captureVariants("spend_error") { SpendScreen(SpendUiState(loading = false, error = true)) }

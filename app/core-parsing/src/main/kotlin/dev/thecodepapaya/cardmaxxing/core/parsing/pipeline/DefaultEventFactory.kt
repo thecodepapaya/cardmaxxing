@@ -48,6 +48,7 @@ import java.time.ZonedDateTime
  * - The currency of an amount is read from the message at that amount, for every parser ([StatedMoney.amount], 8.8): an event's
  *   `amount` is rupees or zero, and an amount in another currency is in `foreign`. No rate is applied here.
  * - Balances and dues that stand only in another currency are left out; an EMI in one yields no event.
+ * - `reference` is the parsed `upi_ref`, else `txn_ref`, else the 12 digits the message prints right after "UPI", if they are one number.
  * - `voucher_code` is never copied out of the SMS.
  *
  * [merchants] is read on every call, so the app can swap in a normaliser for a newly installed catalog.
@@ -70,10 +71,11 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
         val at = occurredAt(f, sms.receivedAt)
         val iid = instrument.id
         val rail = extraction.rail ?: Rail.OTHER
+        val reference = f.upiRef ?: f.txnRef ?: upiNumber(sms.body)
         val event: Event? = when (extraction.eventType) {
             EventType.SPEND -> money?.let {
                 val (key, category) = merchant(f)
-                Spend(id, iid, at, source, it.rupees, rail, f.merchant, key, category, f.upiRef, balance, foreign, international)
+                Spend(id, iid, at, source, it.rupees, rail, f.merchant, key, category, f.upiRef, balance, foreign, international, reference)
             }
             EventType.REFUND -> money?.let {
                 val (key, category) = merchant(f)
@@ -86,7 +88,7 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
                     international = international,
                 )
             }
-            EventType.PAYMENT_RECEIVED -> money?.let { PaymentReceived(id, iid, at, source, it.rupees, rail, balance, foreign) }
+            EventType.PAYMENT_RECEIVED -> money?.let { PaymentReceived(id, iid, at, source, it.rupees, rail, balance, foreign, reference = reference) }
             EventType.STATEMENT_GENERATED -> StatementGenerated(id, iid, at, source, f.statementDate, rupees(f.totalDue), rupees(f.minimumDue), f.dueDate)
             EventType.DUE_REMINDER -> DueReminder(id, iid, at, source, f.dueDate, rupees(f.totalDue), rupees(f.minimumDue))
             EventType.BALANCE_UPDATE -> balance?.let { BalanceUpdate(id, iid, at, source, it) }
@@ -109,6 +111,14 @@ class DefaultEventFactory(private val merchants: () -> MerchantNormaliser) : Eve
     }
 
     companion object {
+        /**
+         * "(UPI 700000000001)": the payment's number, with no word such as "ref" before it. Never a mobile number with its 91
+         * ("BLOCK UPI 919800000001") or an address ("UPI/919800000001@bank"): those are the same in message after message.
+         */
+        private val UPI_NUMBER = Regex("""\bUPI[\s:/-]*(?!91[6-9])(\d{12})(?![\d@])""", RegexOption.IGNORE_CASE)
+
+        private fun upiNumber(body: String): String? = UPI_NUMBER.findAll(body).map { it.groupValues[1] }.distinct().singleOrNull()
+
         private val END_OF_DAY: LocalTime = LocalTime.of(23, 59, 59)
 
         fun occurredAt(f: ParsedFields, receivedAt: Instant): Instant {

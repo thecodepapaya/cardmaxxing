@@ -256,6 +256,8 @@ data class Spend(
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
     /** The amount is foreign, or the message says the transaction is international (8.8). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val international: Boolean = false,
+    /** The reference the message prints, of any kind (UPI, NEFT, a bank's own); tells an own transfer (8.2). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
 ) : MoneyEvent
 
 /** Money back: a refund, or a reversal of a failed transaction. */
@@ -302,7 +304,26 @@ data class PaymentReceived(
     @SerialName("balance_after") val balanceAfter: BalanceReading?,
     @EncodeDefault(EncodeDefault.Mode.NEVER) override val foreign: ForeignAmount? = null,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val step: PaymentStep? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reference: String? = null,
 ) : MoneyEvent
+
+/**
+ * Money the user moved from a bank account to a card or another account of their own (8.2, P94): out of the account like a
+ * [Spend], but in no spend total. OwnTransfers makes it from a [Spend], with its id, whenever the ledger is read; it is never stored.
+ */
+@Serializable
+@SerialName("own_transfer")
+data class OwnTransfer(
+    override val id: EventId,
+    @SerialName("instrument_id") override val instrumentId: InstrumentId,
+    @SerialName("occurred_at") override val occurredAt: Instant,
+    override val source: EventSource,
+    val amount: Paise,
+    val rail: Rail,
+    @SerialName("balance_after") val balanceAfter: BalanceReading?,
+    /** The card or account the money went to. */
+    @SerialName("to_instrument_id") val to: InstrumentId,
+) : Event
 
 @Serializable
 @SerialName("statement_generated")
