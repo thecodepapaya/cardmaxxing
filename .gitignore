@@ -58,3 +58,8 @@ __pycache__/
 # Local secrets, never committed
 /temp_scraping_bee_key.txt
 *_key.txt
+
+# SMS backups from a real phone: personal data, never committed
+/sms-*.csv
+/sms-*.xml
+/private-inbox/
