@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import java.time.Instant
 import java.time.LocalDate
 
@@ -54,10 +55,20 @@ object CardDetailSamples {
     val debit: CardDetailUiState get() = build(FakeData.COMPASS)
 
     /** Bank account: estimated balance, no benefits section, a card bill paid from it. */
-    val account: CardDetailUiState get() = build(FakeData.SAVINGS, events = FakeData.events + OwnTransfer(
+    val account: CardDetailUiState get() = build(FakeData.SAVINGS, events = FakeData.events + billPaid)
+
+    /** A payment from [account] of which the card got the same amount: an own transfer, wrongly joined, as the payee shows. */
+    val billPaid = OwnTransfer(
         EventId("sms:u2:0"), FakeData.SAVINGS, Instant.parse("2026-12-18T03:59:00Z"), FakeData.events.first().source,
-        Paise(1_000_000), Rail.BANK_TRANSFER, null, to = FakeData.AURORA,
-    ))
+        Paise(1_000_000), Rail.BANK_TRANSFER, null, to = FakeData.AURORA, paidTo = "SAMPLE PAINTERS",
+    )
+
+    /** The same payment once the user said that it was a spend. */
+    val saidSpend = Spend(
+        billPaid.id, billPaid.instrumentId, billPaid.occurredAt, billPaid.source, billPaid.amount, billPaid.rail,
+        "SAMPLE PAINTERS", "sample painters", null, null, null, saidNotTo = billPaid.to,
+    )
+    val accountSaidSpend: CardDetailUiState get() = build(FakeData.SAVINGS, events = FakeData.events + saidSpend)
 
     /** A newly found card: product not chosen, statement day unknown, no activity yet. */
     val unmapped: CardDetailUiState get() = build(FakeData.NEW_CARD)

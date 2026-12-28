@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_SLOTS
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.domain.EVENT_ORDER
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
@@ -105,7 +106,12 @@ data class SpendTxn(
     val note: String = "",
     /** Set when the user may type the rupee value: what the sheet's "Amount in rupees" starts with. */
     val rupees: RupeeEntry? = null,
-)
+    /** Set when the user said that this was a spend and no money moved to their own: the sheet offers the way back. */
+    val move: OwnMove? = null,
+) {
+    /** A tap has something to offer. */
+    val opens: Boolean get() = canRecategorise || rupees != null || move != null
+}
 
 /**
  * The rupee value of a payment in another currency, as typed: [value] is empty until the user has given one ("2104.55").
@@ -175,8 +181,12 @@ data class SpendUiState(
     val error: Boolean = false,
     /** One-off message for a snackbar (category corrected, or failed). */
     val message: String? = null,
+    /** Tells two messages with the same words apart. */
+    val messageId: Int = 0,
     /** [message] reports a refused or failed action (reject haptic) rather than a success (confirm haptic). */
     val messageIsError: Boolean = false,
+    /** The payment [message] is about, as it was before the user's answer, for its "Undo". */
+    val undoMove: OwnMove? = null,
 ) {
     val filtered: Boolean get() = filters.instrumentId != null || filters.rail != null || filters.category != null
 
@@ -378,6 +388,7 @@ object SpendPresenter {
                 detailName = if (filters.instrumentId == null) tightParts(names, e.instrumentId).first else at,
                 detailDigits = if (filters.instrumentId == null) tightParts(names, e.instrumentId).second else "",
                 rail = rail,
+                move = OwnMove.of(e, names),
                 note = when {
                     foreign == null -> ""
                     e.isUnconverted -> Format.NOT_IN_RUPEES

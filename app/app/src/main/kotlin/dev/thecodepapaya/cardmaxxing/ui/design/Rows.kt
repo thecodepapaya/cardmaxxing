@@ -167,6 +167,7 @@ fun TransactionRow(
     modifier: Modifier = Modifier,
     credit: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
 ) {
     ListRow(
         headline = title,
@@ -175,6 +176,7 @@ fun TransactionRow(
         leading = { Monogram(title) },
         trailing = { MoneyText(amount, tone = if (credit) AmountTone.Credit else AmountTone.Default) },
         onClick = onClick,
+        onClickLabel = onClickLabel,
         showChevron = false,
     )
 }

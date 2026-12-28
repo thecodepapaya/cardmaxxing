@@ -195,9 +195,9 @@ class RepositoryUiSource(
 
     private val counted = CountedEvents(deduplicator, crossSenderDeduplicator)
 
-    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments, listedSenders) { all, inst, listed ->
+    private val ledger: Flow<DedupedLedger> = combine(store.observeEvents(), instruments, listedSenders, store.observeSaidSpends()) { all, inst, listed, said ->
         val originOf = originsOf(all, listed)
-        val result = counted.of(all, inst, originOf)
+        val result = counted.of(all, inst, said, originOf)
         DedupedLedger(result.kept, result.kept + result.readingsFromRemoved, OwnReports.reporters(all, inst, originOf))
     }.shared(scope)
 
@@ -283,6 +283,9 @@ class RepositoryUiSource(
         require(amount == null || amount.value > 0) { "a rupee value is above zero" }
         return store.setRupees(eventId, amount, clock.instant()).also { if (it) refreshStoredViews() }
     }
+
+    // Nothing stored depends on it (DerivedViewsRefresher), so there is nothing to refresh.
+    override suspend fun setSaidSpend(eventId: EventId, said: Boolean): Boolean = store.setSaidSpend(eventId, said, clock.instant())
 
     override val setupProgress: Flow<SetupProgress> = hooks.setupProgress
     override val onboardingDone: Flow<Boolean> = hooks.onboardingDone

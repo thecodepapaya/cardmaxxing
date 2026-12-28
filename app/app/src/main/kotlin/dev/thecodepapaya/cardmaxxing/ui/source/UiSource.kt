@@ -330,4 +330,12 @@ interface UiSource {
      */
     suspend fun setRupeeAmount(eventId: EventId, amount: Paise?): Boolean =
         throw UnsupportedOperationException("rupee amounts are not available from this source")
+
+    /**
+     * Keeps the user's word that payment [eventId] was a spend, although money of the same amount reached a card, account or wallet
+     * of theirs, or forgets it when [said] is false (phone-data-model.md 8.2, P98). Stored on the phone only; [events] and every
+     * derived view follow. Returns false, changing nothing, when the payment is not found.
+     */
+    suspend fun setSaidSpend(eventId: EventId, said: Boolean): Boolean =
+        throw UnsupportedOperationException("answers about transfers are not available from this source")
 }

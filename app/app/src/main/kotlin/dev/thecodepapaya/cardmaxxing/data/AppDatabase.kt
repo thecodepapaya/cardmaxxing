@@ -26,8 +26,9 @@ import androidx.room3.RoomDatabase
         LearnedSenderEntity::class,
         RupeeAmountEntity::class,
         RupeeEstimateEntity::class,
+        SaidSpendEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -45,6 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun learnedSenderDao(): LearnedSenderDao
     abstract fun rupeeAmountDao(): RupeeAmountDao
     abstract fun rupeeEstimateDao(): RupeeEstimateDao
+    abstract fun saidSpendDao(): SaidSpendDao
 
     companion object {
         const val FILE_NAME = "cardmaxxing.db"

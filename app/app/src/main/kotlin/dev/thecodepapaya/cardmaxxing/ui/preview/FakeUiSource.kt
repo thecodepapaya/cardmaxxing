@@ -32,6 +32,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.domain.CardReporter
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
+import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
@@ -316,6 +317,24 @@ class FakeUiSource(
         }
         val open = foreign.estimate?.let(plain::estimated) ?: plain
         events.update { list -> list.map { if (it.id != eventId) it else if (amount == null) open else open.withRupees(amount, RupeeSource.USER) } }
+        return true
+    }
+
+    /** Turns the row between a transfer and a spend, like the real source. */
+    override suspend fun setSaidSpend(eventId: EventId, said: Boolean): Boolean {
+        writeError?.let { throw it }
+        val e = events.value.firstOrNull { it.id == eventId }
+        val accounts = instruments.value.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.map { it.id }
+        val next = when {
+            said && e is OwnTransfer -> Spend(e.id, e.instrumentId, e.occurredAt, e.source, e.amount, e.rail, e.paidTo, e.paidTo?.lowercase(), null, null, e.balanceAfter, e.foreign, saidNotTo = e.to)
+            said && e is Spend && e.loadedTo != null -> e.copy(loadedTo = null, saidNotTo = e.loadedTo)
+            !said && e is Spend && e.saidNotTo != null ->
+                if (e.instrumentId !in accounts) e.copy(loadedTo = e.saidNotTo, saidNotTo = null)
+                else OwnTransfer(e.id, e.instrumentId, e.occurredAt, e.source, e.amount, e.rail, e.balanceAfter, e.saidNotTo!!, e.foreign, e.merchantRaw)
+            else -> return false
+        }
+        actions += "spend ${eventId.value} $said"
+        events.update { list -> list.map { if (it.id == eventId) next else it } }
         return true
     }
 

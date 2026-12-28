@@ -107,7 +107,7 @@ class PrivateInboxTest {
             val instruments = phone.data.instruments.getAll()
             val listed = phone.data.syncState.listedSenders()
             val origin: (EventId) -> EventOrigin? = { id -> raws[RawSmsId(id.value.split(':')[1])]?.let { EventOrigin(it.senderKey, it.senderKey in listed, it.receivedAt) } }
-            val counted = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(all, instruments, origin)
+            val counted = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(all, instruments, originOf = origin)
             val shown = phone.ui.events.first()
             assertEquals("the screens count the same events", counted.kept.map { it.id }.toSet(), shown.map { it.id }.toSet())
             val eventOf = all.groupBy { (it.source as EventSource.Sms).rawSmsId }

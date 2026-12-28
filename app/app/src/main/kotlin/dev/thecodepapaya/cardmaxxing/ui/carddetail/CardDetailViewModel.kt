@@ -2,6 +2,7 @@ package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import androidx.lifecycle.ViewModel
@@ -111,7 +112,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         val passing = st.id != shown.value || (st.notFound && writes > 0)
         val held = lastShown?.takeIf { passing } ?: st
         if (!st.loading && !st.error && !st.notFound) lastShown = st
-        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, undo = m?.undo, loggingUse = busy)
+        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, undo = m?.undo, undoMove = m?.undoMove, loggingUse = busy)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardDetailUiState(id = instrumentId))
 
@@ -170,6 +171,15 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     /** "Count" or "Stop counting" beside a sender that reports on this card. */
     fun countSender(senderKey: String, counted: Boolean) = save { s.setSenderCounted(current, senderKey, counted) }
 
+    /** The other answer about a payment that looks like money moved to the user's own: a spend, or a transfer after all (P98). */
+    fun sayMove(move: OwnMove) = save {
+        check(s.setSaidSpend(move.id, !move.saidSpend)) { "the payment is gone" }
+        say(move.done, undoMove = move)
+    }
+
+    /** "Undo" on that message: back to what [move] was. */
+    fun undoMove(move: OwnMove) = save { check(s.setSaidSpend(move.id, move.saidSpend)) { "the payment is gone" } }
+
     /** "Not my card": it moves to the hidden cards. */
     fun hide() = save { s.archiveInstrument(current, true) }
 
@@ -191,11 +201,11 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     fun messageShown() { message.value = null }
 
     /** Each message has its own id, so the same words twice in a row are shown twice. */
-    private fun say(text: String, failed: Boolean = false, undo: EventId? = null) {
-        message.value = Message(++messageCount, text, failed, undo)
+    private fun say(text: String, failed: Boolean = false, undo: EventId? = null, undoMove: OwnMove? = null) {
+        message.value = Message(++messageCount, text, failed, undo, undoMove)
     }
 
-    private data class Message(val id: Int, val text: String, val failed: Boolean, val undo: EventId?)
+    private data class Message(val id: Int, val text: String, val failed: Boolean, val undo: EventId?, val undoMove: OwnMove?)
 
     private companion object {
         const val TAP_GUARD_MS = 1_000L

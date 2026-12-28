@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import androidx.lifecycle.SavedStateHandle
@@ -193,5 +194,32 @@ class SpendViewModelTest {
         vm.setRupees(row("f01"), Paise(210_000))
         assertEquals("Couldn't save the amount. Try again", vm.state.value.message)
         assertTrue(vm.state.value.messageIsError)
+    }
+
+    @Test fun aPaymentSaidToBeASpendCanGoBackToATransfer() = runTest(dispatcher) {
+        source = FakeUiSource(events = FakeData.events + CardDetailSamples.saidSpend.copy(merchantRaw = null, merchantKey = null))
+        val vm = SpendViewModel(UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC)), saved = SavedStateHandle())
+        collect(vm.state)
+        fun row() = vm.state.value.transactions.firstOrNull { it.id == CardDetailSamples.saidSpend.id.value }
+        assertEquals("₹19,898", vm.state.value.total)
+        assertTrue("with no shop to correct it still opens", row()!!.opens && !row()!!.canRecategorise)
+
+        vm.sayMove(row()!!.move!!)
+        assertEquals(null, row())
+        assertEquals("₹9,898", vm.state.value.total)
+        assertEquals("No longer in your total spending", vm.state.value.message)
+
+        val first = vm.state.value
+        vm.undoMove(first.undoMove!!)
+        assertEquals("₹19,898", vm.state.value.total)
+        vm.sayMove(row()!!.move!!)
+        assertEquals(first.message, vm.state.value.message)
+        assertTrue("the same words again are a new message, with an Undo of its own", vm.state.value.messageId != first.messageId)
+        vm.undoMove(vm.state.value.undoMove!!)
+
+        source.writeError = IllegalStateException("disk full")
+        vm.sayMove(row()!!.move!!)
+        assertTrue(vm.state.value.messageIsError)
+        assertEquals("₹19,898", vm.state.value.total)
     }
 }

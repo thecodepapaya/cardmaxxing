@@ -1,0 +1,29 @@
+package dev.thecodepapaya.cardmaxxing.ui.carddetail
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
+import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
+import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
+import dev.thecodepapaya.cardmaxxing.ui.design.Monogram
+import dev.thecodepapaya.cardmaxxing.ui.design.SecondaryButton
+import dev.thecodepapaya.cardmaxxing.ui.design.SheetContent
+import dev.thecodepapaya.cardmaxxing.ui.design.SheetSubject
+
+/**
+ * One payment that looks like money moved to the user's own card, account or wallet (ui-design.md "Card detail", P98): what it is,
+ * why it counts as it does, and the other answer as the one button. A quiet button: most of these are right.
+ */
+@Composable
+internal fun OwnMoveSheet(row: TxnRow, move: OwnMove, onSay: () -> Unit, modifier: Modifier = Modifier) {
+    SheetContent(
+        title = row.title,
+        supporting = move.why,
+        modifier = modifier,
+        actions = { SecondaryButton(move.action, onSay, Modifier.fillMaxWidth()) },
+    ) {
+        SheetSubject(row.amount, row.subtitle, payee = move.payee) { if (row.payment) IconTile(CcIcons.Send, container = MaterialTheme.colorScheme.surfaceContainerHigh) else Monogram(row.title) }
+    }
+}

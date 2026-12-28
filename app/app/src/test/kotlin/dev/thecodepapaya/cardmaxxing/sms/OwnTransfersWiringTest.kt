@@ -26,6 +26,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
 import dev.thecodepapaya.cardmaxxing.data.DataModule
 import dev.thecodepapaya.cardmaxxing.data.TestDatabase
 import dev.thecodepapaya.cardmaxxing.pack.TestPacks
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,7 +75,7 @@ class OwnTransfersWiringTest {
         val listed = data.syncState.listedSenders()
         val events = data.events.getAll()
         val source = events.associate { it.id to (it.source as EventSource.Sms).rawSmsId }
-        return CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(events, data.instruments.getAll()) { id ->
+        return CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(events, data.instruments.getAll(), data.events.observeSaidSpends().first()) { id ->
             raws.getValue(source.getValue(id)).let { EventOrigin(it.senderKey, it.senderKey in listed, it.receivedAt) }
         }.kept
     }
@@ -170,5 +171,24 @@ class OwnTransfersWiringTest {
     private companion object {
         const val TIDEWATER = "AD-TDWTRB-S"
         const val NORTHWIND = "AD-NWNDBK-S"
+    }
+
+    @Test
+    fun `a payment the user said was a spend stays one after everything is read again`() = runBlocking {
+        import(
+            TIDEWATER to "Rs 70.00 debited from A/c XX5566 on 20-12-26 by UPI/700000000001/TEST USER.",
+            NORTHWIND to "Payment of Rs 70.00 received on your Credit Card XX4321 on 20-12-26.",
+        )
+        val transfer = counted().filterIsInstance<OwnTransfer>().single()
+        assertTrue(data.events.setSaidSpend(transfer.id, true, T0))
+        assertEquals(emptyList<Any>(), moved())
+        assertEquals(listOf("5566" to 70L), spent())
+
+        assertTrue(phone(DefaultParsePipeline.PIPELINE_VERSION + 1).runBackfill({ false }, onProgress = {}, onBatch = {}).finished)
+        assertEquals(transfer.to, counted().filterIsInstance<Spend>().single().saidNotTo)
+
+        assertTrue(data.events.setSaidSpend(transfer.id, false, T0))
+        assertEquals(listOf(Triple("5566", 70L, "4321")), moved())
+        assertEquals(emptyList<Any>(), spent())
     }
 }

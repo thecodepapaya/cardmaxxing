@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.ui.common.Bills
 import dev.thecodepapaya.cardmaxxing.ui.common.GateRow
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.common.balanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
@@ -207,6 +208,8 @@ data class TxnRow(
     val key: String = title + subtitle + amount,
     /** A payment towards the bill, or money moved to the user's own card or account: drawn with an icon, not with initials as if it were a shop. */
     val payment: Boolean = false,
+    /** Set when the money went, or would have gone, to something of the user's own: the row then opens what they can say about it. */
+    val move: OwnMove? = null,
 )
 
 /** One sender that reports payments on the card: whether its messages count, and what the user can change about that. */
@@ -268,6 +271,8 @@ data class CardDetailUiState(
     val message: String? = null,
     /** The marked use [message] is about, for its "Undo". */
     val undo: EventId? = null,
+    /** The payment [message] is about, as it was before the user's answer, for its "Undo". */
+    val undoMove: OwnMove? = null,
     /** Tells two messages with the same words apart. */
     val messageId: Int = 0,
     /** [message] reports a failure: the screen plays the reject haptic instead of confirm. */
@@ -654,8 +659,8 @@ object CardDetailPresenter {
             }
         }
         return when (e) {
-            is Spend -> if (e.loadedTo != null) TxnRow(toOwn(e.loadedTo!!, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true)
-            else TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key)
+            is Spend -> if (e.loadedTo != null) TxnRow(toOwn(e.loadedTo!!, names), paidBy(e.rail, whenText), Format.money(e.amount), false, key, payment = true, move = OwnMove.of(e, names))
+            else TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.rail == Rail.ATM) "Cash withdrawal" else "Purchase", paidBy(e.rail, whenText), Format.money(e.amount), false, key, move = OwnMove.of(e, names))
             is Refund -> TxnRow(e.merchantRaw?.let(Format::merchant) ?: if (e.isReversal) "Cancelled payment" else "Refund", paidBy(e.rail, whenText), Format.money(e.amount), true, key)
             is PaymentReceived -> if (names.isWallet(e.instrumentId)) TxnRow(
                 if (e.promotional) "Cashback" else "Added", paidBy(e.rail, whenText) + e.expiresOn?.let { " · " + expiry(it, today) }.orEmpty(), Format.money(e.amount), true, key, payment = true,
@@ -664,7 +669,7 @@ object CardDetailPresenter {
                 // Moved in another currency (8.8): the rupees may be an estimate, and then say so.
                 val abroad = e.foreign?.let { " · " + Format.money(it) }.orEmpty()
                 val amount = if (e.foreign?.rupees == RupeeSource.ESTIMATED) Format.estimated(e.amount) else Format.money(e.amount)
-                TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText) + abroad, amount, false, key, payment = true)
+                TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText) + abroad, amount, false, key, payment = true, move = OwnMove.of(e, names))
             }
             is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
@@ -677,11 +682,7 @@ object CardDetailPresenter {
         (if (on < today) "expired " else "expires ") + Format.date(on, today).replace(' ', '\u00A0')
 
     /** "To your Northwind card", "To your Harbour Pay wallet"; "To your own account" when the bank is not known. */
-    private fun toOwn(id: InstrumentId, names: Names): String {
-        val to = names.instrument(id)
-        if (to?.isWallet == true) return "To your ${names.full(to).removeSuffix(" wallet").removeSuffix(" Wallet")} wallet"
-        return "To your ${to?.let(names::bankName) ?: "own"} ${if (to?.isCard == true) "card" else "account"}"
-    }
+    private fun toOwn(id: InstrumentId, names: Names): String = "To your " + OwnMove.place(id, names)
 
     private fun MoneyEvent.withoutForeign(): Event = when (this) {
         is Spend -> copy(foreign = null)

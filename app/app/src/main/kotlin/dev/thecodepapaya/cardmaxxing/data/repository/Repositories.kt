@@ -7,6 +7,7 @@ import dev.thecodepapaya.cardmaxxing.data.PackPartEntity
 import dev.thecodepapaya.cardmaxxing.data.EventEntity
 import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
 import dev.thecodepapaya.cardmaxxing.data.RupeeAmountEntity
+import dev.thecodepapaya.cardmaxxing.data.SaidSpendEntity
 import dev.thecodepapaya.cardmaxxing.data.RupeeEstimateEntity
 import dev.thecodepapaya.cardmaxxing.data.SyncStateEntity
 import dev.thecodepapaya.cardmaxxing.data.dbName
@@ -171,6 +172,7 @@ class EventRepository(private val db: AppDatabase) {
     private val manual = db.manualEntryDao()
     private val rupees = db.rupeeAmountDao()
     private val estimates = db.rupeeEstimateDao()
+    private val saidSpends = db.saidSpendDao()
 
     fun observeAll(): Flow<List<Event>> =
         combine(
@@ -206,6 +208,17 @@ class EventRepository(private val db: AppDatabase) {
             if (amount == null) rupees.delete(id.value) else rupees.upsert(RupeeAmountEntity(id.value, amount.value, now.toEpochMilli()))
             true
         }
+    }
+
+    /** The payments the user said are spends and no transfers of their own (8.2, P98). */
+    fun observeSaidSpends(): Flow<Set<EventId>> =
+        saidSpends.observeIds().distinctUntilChanged().map { ids -> ids.mapTo(HashSet()) { EventId(it) } }
+
+    /** Keeps that payment [id] was a spend, or forgets it when [said] is false. False, and nothing is kept, when there is no such spend. */
+    suspend fun setSaidSpend(id: EventId, said: Boolean, now: Instant): Boolean = db.withWriteTransaction {
+        if (events.get(id.value)?.toModel() !is Spend) return@withWriteTransaction false
+        if (said) saidSpends.upsert(SaidSpendEntity(id.value, now.toEpochMilli())) else saidSpends.delete(id.value)
+        true
     }
 
     /** Events not marked as UPI duplicates. Only tests use it: the screens deduplicate [observeAll] themselves. */

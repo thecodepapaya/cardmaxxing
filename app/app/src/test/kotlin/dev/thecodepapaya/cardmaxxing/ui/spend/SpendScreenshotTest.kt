@@ -5,8 +5,10 @@ import android.app.Application
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
+import dev.thecodepapaya.cardmaxxing.ui.preview.CardDetailSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.SpendFakeData
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -188,4 +190,14 @@ class SpendScreenshotTest : ScreenshotTest() {
         val (row, choices) = abroadRow("f03")
         SheetPreview { CategorySheet(row, choices) {} }
     }
+
+    /** A payment the user said was a spend (P98): the way back, then its category. */
+    private fun saidSpend() = build(events = FakeData.events + CardDetailSamples.saidSpend)
+
+    @Composable
+    private fun SaidSpendSheet(s: SpendUiState) = SheetPreview { CategorySheet(s.transactions.first { it.move != null }, s.categoryChoices) {} }
+
+    @Test fun saidSpendSheet() = captureVariants("spend_sheet_said_spend", heightDp = 720) { SaidSpendSheet(saidSpend()) }
+
+    @Test fun saidSpendSheetTight() = captureTight("spend_sheet_said_spend") { SaidSpendSheet(saidSpend()) }
 }

@@ -267,6 +267,11 @@ data class Spend(
      */
     @Transient val loadedTo: InstrumentId? = null,
     /**
+     * The own card, account or wallet this would have gone to, had the user not said that it was a spend (8.2, P98). It counts like
+     * any spend; the screens offer the way back by it. Worked out like [loadedTo]; never in JSON.
+     */
+    @Transient val saidNotTo: InstrumentId? = null,
+    /**
      * The message tells again of money that left: a bank says that the user's transfer reached somebody, or a wallet's shop that
      * the order paid with it is confirmed. Most say it after the payment's own message (8.2).
      */
@@ -343,6 +348,8 @@ data class OwnTransfer(
     @SerialName("to_instrument_id") val to: InstrumentId,
     /** The debit's, when it is in another currency: [amount] is then its rupee value (8.8). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val foreign: ForeignAmount? = null,
+    /** Who the debit's message says was paid ([Spend.merchantRaw]), so a wrong join can be seen (P98). Taken from the debit; never stored, never in JSON. */
+    @Transient val paidTo: String? = null,
 ) : Event
 
 @Serializable

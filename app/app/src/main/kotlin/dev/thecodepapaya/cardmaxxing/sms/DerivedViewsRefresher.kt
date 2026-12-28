@@ -47,7 +47,8 @@ interface DerivedStore {
  * the payments a second sender also reported), and the balance anchors (D46, D47). The last two are caches, recomputable from
  * events at any time, so this simply recomputes them in full. The screens apply the same steps to the same events
  * (RepositoryUiSource), so what is stored and what is shown agree. An event that is nobody's own report has no mark:
- * it is not a duplicate of anything.
+ * it is not a duplicate of anything. What the user said is a spend and no transfer (P98) is not asked for here: it changes neither
+ * a duplicate mark nor a balance.
  *
  * [listedSenders] are the sender keys a catalog lists or once listed (EventOrigin.listed). With [crossSender] null
  * payments reported by two senders are both kept.
@@ -70,7 +71,7 @@ class DerivedViewsRefresher(
         if (estimated.isNotEmpty()) store.keepEstimates(estimated)
         val byId = estimated.associateBy { it.id }
         val events = stored.map { byId[it.id] ?: it }
-        val result = counted.of(events, instruments, origins(events))
+        val result = counted.of(events, instruments, originOf = origins(events))
         store.markDuplicates(result.duplicateOf)
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).
         store.replaceAnchors(balances.estimateAll(instruments, result.kept + result.readingsFromRemoved).map { it.anchor })

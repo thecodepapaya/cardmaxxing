@@ -618,6 +618,11 @@ data class Spend(
      */
     @Transient val loadedTo: InstrumentId? = null,
     /**
+     * The own card, account or wallet this would have gone to, had the user not said that it was a spend (8.2, P98). It counts like
+     * any spend; the screens offer the way back by it. Worked out like [loadedTo]; never in JSON.
+     */
+    @Transient val saidNotTo: InstrumentId? = null,
+    /**
      * The message tells again of money that left: a bank says that the user's transfer reached somebody, or a wallet's shop that
      * the order paid with it is confirmed. Most say it after the payment's own message (8.2).
      */
@@ -694,6 +699,8 @@ data class OwnTransfer(
     @SerialName("to_instrument_id") val to: InstrumentId,
     /** The debit's, when it is in another currency: [amount] is then its rupee value (8.8). */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val foreign: ForeignAmount? = null,
+    /** Who the debit's message says was paid ([Spend.merchantRaw]), so a wrong join can be seen (P98). Taken from the debit; never stored, never in JSON. */
+    @Transient val paidTo: String? = null,
 ) : Event
 
 @Serializable
@@ -2253,6 +2260,14 @@ For each (instrument, kind):
   - the first payment a wallet tells turns its earlier loads into transfers, so a past month's total can go down;
   - money sent from a wallet to the user's own account, or a card bill paid from it, is still a spend of the wallet;
   - when a card takes a marked load back, the refund still lowers the totals the load was never in.
+- *The user has the last word* (P98). "This was a spend" on such a row keeps the debit's event id in `said_spends` (section 10), and `CountedEvents` takes those ids:
+  - the debit is left out of every join above, by reference, for a wallet or by amount within a day. It stays a plain `Spend`, in every total, milestone, category and cap, and its credit is free for the debit it does belong to. A credit that prints the same reference as such a debit is free only for
+    another debit with that reference: by payee, or by amount within a day, it joins nothing, so an answer about one payment never takes another one out of the totals;
+  - `Spend.saidNotTo` names where the money would have gone were only that answer taken back. It is worked out, never stored, and null when nothing would be joined; the screens offer the way back only when it is set;
+  - an answer given on an event that has since become a duplicate holds for the one that is counted, and taking it back forgets both;
+  - a card payment into a wallet that is said to be a spend is in the totals over all cards, and so is what the wallet pays: the user has said that they are two things. The sheet says before the tap that the wallet's payments count instead;
+  - `OwnTransfer.paidTo` is the debit's `merchantRaw`, for the screens only, so that a wrong join is easy to see. It is worked out with the transfer, never stored and never sent;
+  - no balance and no duplicate mark depends on it, and it is never sent. Event ids follow from the message, so it holds after everything is read again (8.1).
 - *Place.* After `OwnReports`, so each side is its own bank's word; after the four steps that leave each payment once, because a payment told twice would look like two candidates; after `ForeignSettlement`, so the rupee posting of a purchase abroad is known as one.
 
 ### 8.3 BillingCycleEstimator rules
@@ -2715,9 +2730,10 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. |
 | `rupee_amounts` | What the user typed as the rupee value of a payment in another currency (8.8), by event id | User data. Never rebuilt, never sent. |
 | `rupee_estimates` | What the phone estimated a payment in another currency with (8.8): currency, rate, its day and the fee, by event id | Kept when events are rebuilt, so a message read again gives the same estimate. Never sent. |
+| `said_spends` | Payments the user said were spends, not money moved to their own card, account or wallet (8.2, P98), by event id | User data. Never rebuilt, never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 6 (`provider_name`, P95), made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 7 (`said_spends`, P98), made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -2984,6 +3000,16 @@ data class RupeeAmountEntity(
     @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
     /** Paise, above zero. */
     val amount: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
+ * USER DATA. A payment that looked like money moved to the user's own card, account or wallet, and that the user said was a
+ * spend (8.2, P98). Survives a rebuild: event ids follow from the message.
+ */
+@Entity(tableName = "said_spends")
+data class SaidSpendEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
 ```

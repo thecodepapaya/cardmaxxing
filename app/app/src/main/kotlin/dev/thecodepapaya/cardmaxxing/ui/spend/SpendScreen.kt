@@ -107,6 +107,9 @@ import dev.thecodepapaya.cardmaxxing.ui.design.CcCard
 import dev.thecodepapaya.cardmaxxing.ui.design.Hairline
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.LocalSheetClose
+import dev.thecodepapaya.cardmaxxing.ui.design.SheetSubject
+import dev.thecodepapaya.cardmaxxing.ui.design.showUsed
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.design.rowClick
 import dev.thecodepapaya.cardmaxxing.ui.design.SectionTitle
 import dev.thecodepapaya.cardmaxxing.ui.design.reflowItem
@@ -133,13 +136,15 @@ fun SpendRoute(onAddCard: (() -> Unit)? = null) {
     val sms = rememberSmsAccess(vm::smsAllowed)
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
-    LaunchedEffect(state.message) {
+    LaunchedEffect(state.messageId, state.message) {
         // Clear the message only after the snackbar is gone: clearing it first restarts this effect, which cancels
         // the snackbar before anyone can read it.
         state.message?.let {
             if (state.messageIsError) haptics.reject() else haptics.confirm()
-            snackbar.showSnackbar(it)
+            val undoMove = state.undoMove
+            val undone = snackbar.showUsed(it, undoMove != null)
             vm.messageShown()
+            if (undone) undoMove?.let(vm::undoMove)
         }
     }
     SpendScreen(
@@ -152,6 +157,7 @@ fun SpendRoute(onAddCard: (() -> Unit)? = null) {
         onRetry = vm::retry,
         onSetCategory = vm::setCategory,
         onSetRupees = vm::setRupees,
+        onSayMove = vm::sayMove,
         snackbarHostState = snackbar,
         smsOff = sms.off,
         onTurnOnSms = sms.turnOn,
@@ -194,6 +200,8 @@ fun SpendScreen(
     onTurnOnSms: () -> Unit = {},
     onAddCard: () -> Unit = {},
     onSetRupees: (SpendTxn, Paise?) -> Unit = { _, _ -> },
+    /** The way back from "This was a spend" (P98). */
+    onSayMove: (OwnMove) -> Unit = {},
 ) {
     var sheet by rememberSaveable { mutableStateOf<SpendSheet?>(null) }
     var categoryTxnId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -266,7 +274,7 @@ fun SpendScreen(
                 CcBottomSheet(dismiss) {
                     val close = LocalSheetClose.current ?: dismiss
                     LaunchedEffect(gone) { if (gone) close() }
-                    CategorySheet(txn, state.categoryChoices, onRupees = { onSetRupees(txn, it); close() }) { picked ->
+                    CategorySheet(txn, state.categoryChoices, onRupees = { onSetRupees(txn, it); close() }, onMove = { onSayMove(it); close() }) { picked ->
                         if (picked != txn.categoryId) onSetCategory(txn, picked)
                         close()
                     }
@@ -373,7 +381,7 @@ private fun LazyListScope.populated(
         // One lazy item per transaction, keyed by id: a filter change slides the survivors into place and fades the
         // rest out; a category correction keeps the row and swaps only its label.
         items(day.transactions, key = { "txn-" + it.id }, contentType = { "txn" }) { t ->
-            TxnRow(t, onClick = if (t.canRecategorise || t.rupees != null) ({ openCategory(t) }) else null, modifier = reflowItem())
+            TxnRow(t, onClick = if (t.opens) ({ openCategory(t) }) else null, modifier = reflowItem())
         }
     }
     if (state.hiddenCount > 0) {
@@ -588,7 +596,11 @@ private fun TxnRow(t: SpendTxn, onClick: (() -> Unit)?, modifier: Modifier = Mod
             .fillMaxWidth()
             .padding(horizontal = Spacing.gutter - Spacing.sm)
             .clip(RoundedCornerShape(Radii.md))
-            .rowClick(onClick, if (t.rupees != null) "Enter the rupee amount" else "Change category")
+            .rowClick(onClick, when {
+                t.rupees != null -> "Enter the rupee amount"
+                t.canRecategorise -> "Change category"
+                else -> OwnMove.CLICK_LABEL
+            })
             .semantics(mergeDescendants = true) {}
             .heightIn(min = Sizes.rowTwoLine)
             .padding(horizontal = Spacing.sm, vertical = Spacing.md),
@@ -683,10 +695,11 @@ private fun railHint(r: Rail): String = when (r) {
  * current category is selected. A pick moves the selection first, holds it for [PICK_HOLD_MS] so the change reads,
  * then hands it on and the sheet closes; the row's label then cross-fades and a snackbar (with a confirm haptic)
  * says it stuck. Picking the current category just closes. For a payment in another currency "Amount in rupees" comes first
- * ([onRupees]); one with no merchant to correct has only that.
+ * ([onRupees]); one with no merchant to correct has only that. One the user said was a spend (P98) has the way back under its
+ * tile ([onMove]).
  */
 @Composable
-internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupees: (Paise?) -> Unit = {}, onPick: (String?) -> Unit) {
+internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupees: (Paise?) -> Unit = {}, onMove: (OwnMove) -> Unit = {}, onPick: (String?) -> Unit) {
     // Saved, so a rotation during the hold still hands the pick on.
     var picked by rememberSaveable(txn.id) { mutableStateOf(txn.categoryId) }
     var done by rememberSaveable(txn.id) { mutableStateOf(false) }
@@ -706,11 +719,12 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupee
     val about = "Pick a category for all your ${txn.title} spends, past and\u00A0future."
     PickerSheetContent(
         title = txn.title,
-        supporting = about.takeIf { txn.rupees == null },
+        supporting = about.takeIf { txn.rupees == null && txn.canRecategorise },
         // Not the header, which never scrolls: with large text the rupee field and its button would leave the screen.
         about = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 CategorySheetHeader(txn)
+                txn.move?.let { OwnMoveNote(it, onMove) }
                 txn.rupees?.let { RupeeAmountEntry(txn.id, it, onRupees) }
             }
         },
@@ -738,6 +752,16 @@ internal fun CategorySheet(txn: SpendTxn, choices: List<CategoryChoice>, onRupee
         item(key = "none", contentType = "choice") {
             ChoiceRow(Format.NO_CATEGORY, selected = picked == null, onClick = { choose(null) }, supporting = "If nothing here fits")
         }
+    }
+}
+
+/** Why a payment that looks like money moved to the user's own counts as it does, and the other answer. */
+@Composable
+private fun OwnMoveNote(move: OwnMove, onMove: (OwnMove) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        Text(move.why, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The button's own inner padding is pulled back so its label lines up with the text.
+        TextAction(move.action, { onMove(move) }, Modifier.offset(x = -Spacing.md))
     }
 }
 
@@ -784,24 +808,8 @@ internal const val RUPEES_TAG = "rupee-amount"
 
 /** The transaction being corrected, on a surface-2 tile: monogram, amount, and where and how it was paid. */
 @Composable
-private fun CategorySheetHeader(txn: SpendTxn) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Monogram(txn.title, seriesIndex = txn.categorySeries)
-        Spacer(Modifier.width(Spacing.md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            MoneyText(txn.amount, tone = if (txn.refund) AmountTone.Credit else AmountTone.Default)
-            Text(
-                txn.caption,
-                style = MaterialTheme.typography.bodySmall,
-                color = CcTheme.colors.inkFaint,
-            )
-        }
-    }
-}
+private fun CategorySheetHeader(txn: SpendTxn) =
+    SheetSubject(txn.amount, txn.caption, credit = txn.refund) { Monogram(txn.title, seriesIndex = txn.categorySeries) }
 
 // ----- Loading --------------------------------------------------------------------------------------------------------
 

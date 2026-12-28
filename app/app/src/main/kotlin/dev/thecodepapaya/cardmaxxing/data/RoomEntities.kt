@@ -260,3 +260,13 @@ data class RupeeAmountEntity(
     val amount: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
+
+/**
+ * USER DATA. A payment that looked like money moved to the user's own card, account or wallet, and that the user said was a
+ * spend (8.2, P98). Survives a rebuild: event ids follow from the message.
+ */
+@Entity(tableName = "said_spends")
+data class SaidSpendEntity(
+    @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)

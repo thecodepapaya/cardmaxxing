@@ -414,6 +414,19 @@ interface RupeeEstimateDao {
 }
 
 @Dao
+interface SaidSpendDao {
+    @Query("SELECT event_id FROM said_spends ORDER BY event_id")
+    fun observeIds(): Flow<List<String>>
+
+    @Upsert
+    suspend fun upsert(entity: SaidSpendEntity)
+
+    /** With the answers given on events that have since been marked as duplicates of [eventId]: they hold for it (8.2). */
+    @Query("DELETE FROM said_spends WHERE event_id = :eventId OR event_id IN (SELECT id FROM events WHERE duplicate_of = :eventId)")
+    suspend fun delete(eventId: String): Int
+}
+
+@Dao
 interface LearnedSenderDao {
     @Query("SELECT `key` FROM learned_senders ORDER BY `key`")
     suspend fun keys(): List<String>

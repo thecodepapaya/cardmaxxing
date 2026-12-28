@@ -689,12 +689,12 @@ fun SwitchRow(
     }
 }
 
-/** Rounded-square tile holding a glyph, the leading element of rows and empty states. */
+/** Rounded-square tile holding a glyph, the leading element of rows and empty states. [container] is for one that sits on a surface-2 tile, where the neutral colour would not show. */
 @Composable
-fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, tone: Tone = Tone.Neutral, size: androidx.compose.ui.unit.Dp = Sizes.leading) {
+fun IconTile(icon: ImageVector, modifier: Modifier = Modifier, tone: Tone = Tone.Neutral, size: androidx.compose.ui.unit.Dp = Sizes.leading, container: Color = tone.colors().container) {
     val c = tone.colors()
     Box(
-        modifier.size(size).clip(TileShape).background(c.container),
+        modifier.size(size).clip(TileShape).background(container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, Modifier.size(size * 0.5f), tint = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurface else c.content)

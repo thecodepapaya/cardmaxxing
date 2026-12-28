@@ -92,6 +92,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.SkeletonLine
 import dev.thecodepapaya.cardmaxxing.ui.design.StatusChip
 import dev.thecodepapaya.cardmaxxing.ui.design.TextAction
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
@@ -134,7 +135,11 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
             val undo = state.undo
-            if (snackbar.showUsed(it, undo != null)) undo?.let(vm::removeUse)
+            val undoMove = state.undoMove
+            if (snackbar.showUsed(it, undo != null || undoMove != null)) {
+                undo?.let(vm::removeUse)
+                undoMove?.let(vm::undoMove)
+            }
             vm.messageShown()
         }
     }
@@ -152,6 +157,7 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
         onSetPayBy = vm::setPayBy,
         onSaveDetails = vm::saveDetails,
         onCountSender = vm::countSender,
+        onSayMove = vm::sayMove,
         snackbarHostState = snackbar,
         askAgain = askAgain,
         onAskedAgain = vm::askedAgain,
@@ -188,6 +194,8 @@ fun CardDetailScreen(
     onSaveDetails: (CardDetails) -> Unit = {},
     /** "Count" or "Stop counting" beside a sender. */
     onCountSender: (senderKey: String, counted: Boolean) -> Unit = { _, _ -> },
+    /** "This was a spend", or that it went to the user's own card, account or wallet after all. */
+    onSayMove: (OwnMove) -> Unit = {},
     /** An answer that was not saved because it makes this card one with another nobody had asked about: asked now. */
     askAgain: CardAnswer? = null,
     onAskedAgain: () -> Unit = {},
@@ -208,6 +216,7 @@ fun CardDetailScreen(
     var settingBillDay by rememberSaveable { mutableStateOf(false) }
     var findingLounge by rememberSaveable { mutableStateOf(false) }
     var editingDetails by rememberSaveable { mutableStateOf(false) }
+    var movedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
     val settle by rememberUpdatedState {
         val answer = answered
@@ -252,7 +261,7 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, paymentDetailsOpen, expanded, onToggle)
+                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, { movedKey = it.key }, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
@@ -273,6 +282,14 @@ fun CardDetailScreen(
             settingBillDay = false
         }
         StatementDaySheet(row, onSave = save, onUseEstimate = { save(null) }, onPayBy = onSetPayBy)
+    }
+    CcBottomSheet(item = state.recent.firstOrNull { it.key == movedKey && it.move != null }, onDismiss = { movedKey = null }) { row ->
+        row.move?.let { move ->
+            OwnMoveSheet(row, move, onSay = {
+                onSayMove(move)
+                movedKey = null
+            })
+        }
     }
     CcBottomSheet(item = state.details?.takeIf { editingDetails }, onDismiss = { editingDetails = false }) { form ->
         CardDetailsSheet(
@@ -312,6 +329,7 @@ private fun LazyListScope.content(
     onSetBillDay: () -> Unit,
     onEditDetails: () -> Unit,
     onCountSender: (String, Boolean) -> Unit,
+    onOpenMove: (TxnRow) -> Unit,
     paymentDetailsOpen: Boolean,
     expanded: List<String>,
     onToggle: (String) -> Unit,
@@ -440,6 +458,7 @@ private fun LazyListScope.content(
         }
     } else {
         groupedItems(state.recent, key = { "txn-" + it.key }, contentType = "txn", dividerInset = TileRowInset) { t ->
+            val open = t.move?.let { { onOpenMove(t) } }
             if (t.payment) {
                 // "PR" would read as a shop.
                 ListRow(
@@ -448,10 +467,24 @@ private fun LazyListScope.content(
                     supporting = t.subtitle,
                     leading = { if (t.credit) IconTile(CcIcons.Check, tone = Tone.Positive) else IconTile(CcIcons.Send) },
                     trailing = { MoneyText(t.amount, tone = if (t.credit) AmountTone.Credit else AmountTone.Default) },
+                    onClick = open,
+                    onClickLabel = OwnMove.CLICK_LABEL,
+                    showChevron = false,
                 )
             } else {
-                TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit)
+                TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit, onClick = open, onClickLabel = OwnMove.CLICK_LABEL)
             }
+        }
+    }
+
+    if (state.recent.any { it.move?.saidSpend == false }) {
+        item(key = "recent-note", contentType = "note") {
+            Text(
+                OwnMove.HINT,
+                Modifier.animateItem().gutter().padding(top = Spacing.sm),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 

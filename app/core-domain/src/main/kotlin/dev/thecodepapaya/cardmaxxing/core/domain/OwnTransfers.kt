@@ -35,12 +35,38 @@ import java.time.Instant
  * make the money vanish from every total. From an account the debit becomes an [OwnTransfer]; from a card it stays the card's
  * [Spend], because the bill, the limit and the card's own conditions count it, and gets [Spend.loadedTo].
  *
+ * The user has the last word (P98): a debit they said is a spend is never a side of any join, so it stays a plain [Spend] and
+ * its credit is free for the debit it does belong to, but one that prints the same reference as that debit only for another debit
+ * with that reference: else the answer would join, or part, payments it is not about. [Spend.saidNotTo] says what it would be without that answer.
+ *
  * Pure; the result does not depend on the order of the input, which it preserves.
  */
 object OwnTransfers {
     private class Side<E : Event>(val event: E, val reference: String?, val arrived: Instant)
 
-    fun mark(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): List<Event> {
+    /** [saidSpends]: the debits the user said are spends. */
+    fun mark(events: List<Event>, instruments: List<Instrument>, saidSpends: Set<EventId>, originOf: (EventId) -> EventOrigin?): List<Event> {
+        val moved = destinations(events, instruments, saidSpends, originOf)
+        // One by one: each as if only that answer were taken back.
+        val refused = events.filter { it is Spend && it.id in saidSpends }
+            .mapNotNull { e -> destinations(events, instruments, saidSpends - e.id, originOf)[e.id]?.let { e.id to it } }.toMap()
+        if (moved.isEmpty() && refused.isEmpty()) return events
+        val accounts = instruments.filter { it.kind == InstrumentKind.BANK_ACCOUNT }.mapTo(HashSet()) { it.id }
+        return events.map { e ->
+            val to = moved[e.id]
+            when {
+                e !is Spend -> e
+                to == null -> refused[e.id]?.let { e.copy(saidNotTo = it) } ?: e
+                e.instrumentId in accounts -> OwnTransfer(e.id, e.instrumentId, e.occurredAt, e.source, e.amount, e.rail, e.balanceAfter, to = to, foreign = e.foreign, paidTo = e.merchantRaw)
+                else -> e.copy(loadedTo = to)
+            }
+        }
+    }
+
+    /** The debits that went to a card, account or wallet of the user's own, and to which. */
+    private fun destinations(
+        events: List<Event>, instruments: List<Instrument>, saidSpends: Set<EventId>, originOf: (EventId) -> EventOrigin?,
+    ): Map<EventId, InstrumentId> {
         val shown = instruments.filterNot { it.archived }.associateBy { it.id }
         fun kind(id: InstrumentId) = shown[id]?.kind
         fun <E : Event> side(event: E, reference: String?): Side<E>? =
@@ -48,7 +74,7 @@ object OwnTransfers {
 
         val spends = events.filterIsInstance<Spend>()
         // With no rupee value it is in no total yet, and the account's list says so.
-        val paid = spends.filter { it.foreign == null || it.foreign?.rupees != null }.mapNotNull { side(it, it.reference) }
+        val paid = spends.filter { it.id !in saidSpends && (it.foreign == null || it.foreign?.rupees != null) }.mapNotNull { side(it, it.reference) }
         val fromAccounts = paid.filter { kind(it.event.instrumentId) == InstrumentKind.BANK_ACCOUNT }
         val received = events.filterIsInstance<PaymentReceived>().mapNotNull { side(it, it.reference) }
         val credits = received.filter {
@@ -56,7 +82,10 @@ object OwnTransfers {
             on == InstrumentKind.BANK_ACCOUNT || on == InstrumentKind.CREDIT_CARD && it.event.step != null
         }.groupBy { sum(it.event) }
 
-        val marked = HashMap<EventId, Event>()
+        val spokenFor = spends.filter { it.id in saidSpends }.mapNotNullTo(HashSet()) { s -> side(s, s.reference)?.reference?.let { sum(s) to it } }
+        fun Side<PaymentReceived>.isFree() = reference == null || (sum(event) to reference) !in spokenFor
+
+        val marked = HashMap<EventId, InstrumentId>()
         val joined = HashSet<EventId>()
         fun join(debits: List<Side<Spend>>, credits: Map<Any, List<Side<PaymentReceived>>>, fits: (Side<Spend>, Side<PaymentReceived>) -> Boolean) {
             val pairs = debits.filter { it.event.id !in marked }.flatMap { d ->
@@ -67,9 +96,7 @@ object OwnTransfers {
             val ofDebit = pairs.groupingBy { it.first.id }.eachCount()
             val ofCredit = pairs.groupingBy { it.second.id }.eachCount()
             for ((debit, credit) in pairs) if (ofDebit[debit.id] == 1 && ofCredit[credit.id] == 1) {
-                marked[debit.id] = if (kind(debit.instrumentId) != InstrumentKind.BANK_ACCOUNT) debit.copy(loadedTo = credit.instrumentId) else OwnTransfer(
-                    debit.id, debit.instrumentId, debit.occurredAt, debit.source, debit.amount, debit.rail, debit.balanceAfter, to = credit.instrumentId, foreign = debit.foreign,
-                )
+                marked[debit.id] = credit.instrumentId
                 joined += credit.id
             }
         }
@@ -87,15 +114,15 @@ object OwnTransfers {
             val named = fromOutside.associate { d -> d.event.id to wallets.filter { names(d.event, it.providerName.orEmpty()) }.mapTo(HashSet()) { it.id } }
             join(fromOutside, loads) { debit, credit ->
                 val to = named.getValue(debit.event.id)
-                inTime(debit, credit) && if (to.isEmpty()) debit.event.category == WALLET_LOAD else credit.event.instrumentId in to
+                credit.isFree() && inTime(debit, credit) && if (to.isEmpty()) debit.event.category == WALLET_LOAD else credit.event.instrumentId in to
             }
         }
         join(fromAccounts, credits) { debit, credit ->
-            kind(credit.event.instrumentId) == InstrumentKind.CREDIT_CARD &&
+            kind(credit.event.instrumentId) == InstrumentKind.CREDIT_CARD && credit.isFree() &&
                 (debit.reference == null || credit.reference == null) &&
                 debit.event.rail != Rail.ATM && debit.event.category == null && inTime(debit, credit)
         }
-        return if (marked.isEmpty()) events else events.map { marked[it.id] ?: it }
+        return marked
     }
 
     /**

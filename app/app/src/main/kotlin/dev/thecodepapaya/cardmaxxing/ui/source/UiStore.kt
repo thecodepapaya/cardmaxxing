@@ -73,6 +73,12 @@ interface UiStore {
     /** Keeps or, with null, forgets the user's rupee value for an event in another currency. False when it has none to give (8.8). */
     suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean = false
 
+    /** The payments the user said are spends and no transfers of their own (8.2, P98). */
+    fun observeSaidSpends(): Flow<Set<EventId>> = flowOf(emptySet())
+
+    /** Keeps or forgets that payment [id] was a spend. False when there is no such payment. */
+    suspend fun setSaidSpend(id: EventId, said: Boolean, at: Instant): Boolean = false
+
     fun observeOpenReview(): Flow<List<ReviewItem>>
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
     suspend fun rawSms(id: RawSmsId): RawSms?
@@ -139,6 +145,8 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun saveManual(entry: ManualEntry) = data().events.saveManual(entry)
     override suspend fun deleteManual(id: EventId) { data().events.deleteManual(id) }
     override suspend fun setRupees(id: EventId, amount: Paise?, at: Instant): Boolean = data().events.setRupees(id, amount, at)
+    override fun observeSaidSpends(): Flow<Set<EventId>> = observe { it.events.observeSaidSpends() }
+    override suspend fun setSaidSpend(id: EventId, said: Boolean, at: Instant): Boolean = data().events.setSaidSpend(id, said, at)
 
     override fun observeOpenReview(): Flow<List<ReviewItem>> = observe { it.reviewQueue.observeOpen() }
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data().reviewQueue.get(id)

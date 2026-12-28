@@ -134,8 +134,11 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
     /**
      * [DedupResult.duplicateOf] names, for an event removed as a duplicate, the event that is still counted. An event
      * [OwnReports] leaves out is in neither [DedupResult.kept] nor there.
+     *
+     * [saidSpends] are the payments the user said are spends and no transfers of their own ([OwnTransfers], P98). An answer given
+     * on an event that has since become a duplicate holds for the one that is counted.
      */
-    fun of(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): DedupResult {
+    fun of(events: List<Event>, instruments: List<Instrument>, saidSpends: Set<EventId> = emptySet(), originOf: (EventId) -> EventOrigin?): DedupResult {
         val notCounted = OwnReports.notCounted(events, instruments, originOf)
         val own = if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }
         val told = RepeatedReports.join(own, instruments, originOf)
@@ -148,7 +151,8 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
         val cross = crossSender?.dedupe(once.kept, copies)?.let { then(once, it) } ?: once
         val credited = then(cross, CreditedPayments.join(cross.kept, instruments, originOf))
         val settled = then(credited, foreign.settle(credited.kept, originOf))
-        return settled.copy(kept = OwnTransfers.mark(settled.kept, instruments, originOf))
+        val said = saidSpends.mapTo(HashSet()) { settled.duplicateOf[it] ?: it }
+        return settled.copy(kept = OwnTransfers.mark(settled.kept, instruments, said, originOf))
     }
 
     private fun then(before: DedupResult, after: DedupResult) = DedupResult(

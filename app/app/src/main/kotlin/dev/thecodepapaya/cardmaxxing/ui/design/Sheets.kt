@@ -81,6 +81,7 @@ import dev.thecodepapaya.cardmaxxing.theme.LocalReduceMotion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.theme.TileShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -442,6 +443,27 @@ internal fun SheetTitle(title: String, supporting: String?) {
     LaunchedEffect(title, pane) { pane?.title = title }
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
     supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/**
+ * The payment a sheet is about, on a surface-2 tile: its [leading] tile, the amount, who was paid ([payee], when the title does not say it), and how and when.
+ */
+@Composable
+internal fun SheetSubject(amount: String, caption: String, credit: Boolean = false, payee: String? = null, leading: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(TileShape).background(MaterialTheme.colorScheme.surfaceContainer)
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Spacer(Modifier.width(Spacing.md))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            MoneyText(amount, tone = if (credit) AmountTone.Credit else AmountTone.Default)
+            payee?.let { Text("Paid to $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+        }
+    }
 }
 
 /** A placeholder in scrubbed text, such as `{AMT}` or `{AMT:2}`. Compiled once. */

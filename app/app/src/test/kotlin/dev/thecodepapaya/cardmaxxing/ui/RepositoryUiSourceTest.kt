@@ -151,6 +151,12 @@ private class FakeUiStore(
         writes += "rupees ${id.value} ${amount?.value} $at"
         return takesRupees
     }
+    val said = MutableStateFlow(emptySet<EventId>())
+    override fun observeSaidSpends(): Flow<Set<EventId>> = said
+    override suspend fun setSaidSpend(id: EventId, said: Boolean, at: Instant): Boolean {
+        this.said.update { if (said) it + id else it - id }
+        return events.value.any { it.id == id }
+    }
     override fun observeOpenReview(): Flow<List<ReviewItem>> = review
     override suspend fun reviewItem(id: RawSmsId) = review.value.firstOrNull { it.rawSmsId == id }
     override suspend fun rawSms(id: RawSmsId) = sms.firstOrNull { it.id == id }
@@ -388,6 +394,13 @@ class RepositoryUiSourceTest {
         suspend fun spent() = Ledger.totals(s.events.first(), null, Ledger.month(LocalDate.of(2026, 12, 23)), LocalDate.of(2026, 12, 23)).net
         assertEquals(FakeData.HARBOR, s.events.first().filterIsInstance<OwnTransfer>().single().to)
         assertEquals(Paise.ZERO, spent())
+        // The user's word comes before the match, and can be taken back.
+        assertTrue(s.setSaidSpend(paid.id, true))
+        assertEquals(paid.copy(saidNotTo = FakeData.HARBOR), s.events.first().single { it.id == paid.id })
+        assertEquals(Paise(77_700), spent())
+        assertTrue(s.setSaidSpend(paid.id, false))
+        assertEquals(Paise.ZERO, spent())
+        assertFalse(s.setSaidSpend(EventId("sms:none:0"), true))
         s.archiveInstrument(FakeData.HARBOR, true)
         assertEquals("a card that is not the user's", Paise(77_700), spent())
     }

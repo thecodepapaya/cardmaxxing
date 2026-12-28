@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.ui.spend
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
@@ -31,13 +32,18 @@ class SpendViewModel(
     private val filters = MutableStateFlow(restored(initial))
     private val message = MutableStateFlow<Msg?>(null)
 
-    private data class Msg(val text: String, val error: Boolean)
+    private var messageCount = 0
+
+    /** Each has its own id: the same words again, about another payment, are shown again, with that payment's "Undo". */
+    private inner class Msg(val text: String, val error: Boolean, val undoMove: OwnMove? = null) {
+        val id = ++messageCount
+    }
     private val attemptNo = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<SpendUiState> = attemptNo.flatMapLatest {
         combine(s.catalog, s.instruments, s.events, filters, message) { catalog, instruments, events, f, msg ->
-            SpendPresenter.build(catalog, instruments, events, f, env.today()).copy(message = msg?.text, messageIsError = msg?.error == true)
+            SpendPresenter.build(catalog, instruments, events, f, env.today()).copy(message = msg?.text, messageId = msg?.id ?: 0, messageIsError = msg?.error == true, undoMove = msg?.undoMove)
         }.catch { emit(SpendUiState(loading = false, filters = filters.value, error = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SpendUiState(filters = filters.value))
 
@@ -104,6 +110,19 @@ class SpendViewModel(
                 },
                 { Msg("Couldn't save the amount. Try again", true) },
             )
+        }
+    }
+
+    /** The other answer about a payment that looks like money moved to the user's own (phone-data-model.md 8.2, P98). */
+    fun sayMove(move: OwnMove) = saveMove(move, said = !move.saidSpend, Msg(move.done, false, undoMove = move))
+
+    /** "Undo" on that message: back to what [move] was. */
+    fun undoMove(move: OwnMove) = saveMove(move, said = move.saidSpend, null)
+
+    private fun saveMove(move: OwnMove, said: Boolean, done: Msg?) {
+        viewModelScope.launch {
+            val saved = attempt { s.setSaidSpend(move.id, said) }.getOrDefault(false)
+            if (!saved) message.value = Msg("Couldn't save that. Please try again.", true) else if (done != null) message.value = done
         }
     }
 

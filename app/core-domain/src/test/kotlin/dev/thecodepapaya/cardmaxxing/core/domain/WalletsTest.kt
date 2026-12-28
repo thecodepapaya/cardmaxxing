@@ -250,4 +250,22 @@ class WalletsTest {
         val w = instruments.single { it.id == wallet }
         assertEquals(BillingCycleMethod.NONE, DefaultBillingCycleEstimator().estimate(w, listOf(walletSpend()), null, LocalDate.of(2026, 12, 20)).method)
     }
+
+    @Test
+    fun `an answer about one load leaves the other as it was`() {
+        val events = listOf(debit("d", ref = "1"), load("l", ref = "1"), debit("d2", time = "12:05"), load("l2", time = "12:06"), walletSpend())
+        val kept = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(events, instruments, setOf(EventId("d"))) { origins[it] }.kept
+        assertEquals(mapOf("d2" to wallet), kept.filterIsInstance<OwnTransfer>().associate { it.id.value to it.to })
+    }
+
+    @Test
+    fun `money the user said was spent loads no wallet, from an account or a card`() {
+        for (on in listOf(BANK, CARD, DEBIT)) for ((payee, ref) in listOf("harbour pay" to null, null to "R1")) {
+            val d = debit("d", on = on, payee = payee, ref = ref)
+            val events = listOf(d, load("l", ref = ref), walletSpend())
+            val kept = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(events, instruments, setOf(EventId("d"))) { origins[it] }.kept
+            assertEquals(d.copy(saidNotTo = wallet), kept.single { it.id.value == "d" })
+            assertEquals(joined, loads(*events.toTypedArray()), "without the answer")
+        }
+    }
 }

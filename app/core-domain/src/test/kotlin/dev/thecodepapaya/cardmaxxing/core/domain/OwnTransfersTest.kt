@@ -191,4 +191,95 @@ class OwnTransfersTest {
         assertEquals(none, transfers(debit, credit("c", amount = 42_000)))
         assertEquals(none, transfers(debit.copy(foreign = abroad(50_000, rupees = null)), got), "with no rupees it is in no total, and shown so")
     }
+
+    private fun counted(events: List<Event>, said: Set<String>): DedupResult =
+        CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(events, instruments, said.mapTo(HashSet()) { EventId(it) }) { origins[it] }
+
+    @Test
+    fun `a debit the user said is a spend is one, whatever would join it, and is a transfer again without the answer`() {
+        val cases = listOf(
+            "by time and amount" to listOf(debit("d"), credit("c")),
+            "by reference, to a card" to listOf(debit("d", ref = "R7"), credit("c", day = 14, ref = "R7")),
+            "by reference, to an account" to listOf(debit("d", ref = "R8"), credit("c", on = other, ref = "R8", step = null)),
+        )
+        for ((name, events) in cases) {
+            val to = (events[1] as PaymentReceived).instrumentId
+            for (list in listOf(events, events.reversed())) {
+                val said = counted(list, setOf("d"))
+                assertEquals((events[0] as Spend).copy(saidNotTo = to), said.kept.single { it.id.value == "d" }, name)
+                assertEquals(rupees(5_000), spent(said.kept), name)
+                val without = counted(list, emptySet())
+                assertEquals(to, (without.kept.single { it.id.value == "d" } as OwnTransfer).to, name)
+                assertEquals(rupees(0), spent(without.kept), name)
+            }
+        }
+    }
+
+    @Test
+    fun `the answer moves no balance`() {
+        val events = listOf(balance(BANK, "2026-12-01", BalanceKind.AVAILABLE_BALANCE, rupees(20_000)), debit("d"), credit("c"))
+        for (said in listOf(emptySet(), setOf("d"))) assertEquals(rupees(15_000), balanceOf(counted(events, said), BANK, BalanceKind.AVAILABLE_BALANCE))
+    }
+
+    @Test
+    fun `an answer frees the credit for the debit it belongs to`() {
+        val events = listOf(debit("friend", time = "09:00"), debit("bill"), credit("c"))
+        val kept = counted(events, setOf("friend")).kept
+        assertEquals(listOf("bill"), kept.filterIsInstance<OwnTransfer>().map { it.id.value })
+        // Without the answer neither would be joined, so there is nothing to go back to.
+        assertEquals(events[0], kept.single { it.id.value == "friend" })
+    }
+
+    @Test
+    fun `a transfer names who the debit says was paid`() {
+        val named = debit("d").copy(merchantRaw = "SAMPLE PAINTERS")
+        assertEquals("SAMPLE PAINTERS", counted(listOf(named, credit("c"))).kept.filterIsInstance<OwnTransfer>().single().paidTo)
+        assertEquals(null, counted(listOf(debit("d").copy(merchantRaw = null), credit("c"))).kept.filterIsInstance<OwnTransfer>().single().paidTo)
+    }
+
+    @Test
+    fun `an answer never makes a transfer of another payment that only has the same amount`() {
+        // The references say that the credit is the first debit's, whatever the user calls it.
+        val (paid, rent, got) = Triple(debit("paid", ref = "R7"), debit("rent", time = "12:05"), credit("c", ref = "R7"))
+        val without = counted(listOf(paid, rent, got), emptySet()).kept
+        assertEquals(listOf("paid"), without.filterIsInstance<OwnTransfer>().map { it.id.value })
+        val said = counted(listOf(paid, rent, got), setOf("paid")).kept
+        assertEquals(emptyList<Event>(), said.filterIsInstance<OwnTransfer>())
+        assertEquals(CARD, said.filterIsInstance<Spend>().single { it.id.value == "paid" }.saidNotTo)
+        // Another debit with that very reference may still be the one.
+        val twin = debit("twin", time = "15:00", ref = "R7")
+        assertEquals(listOf("twin"), counted(listOf(paid, rent, got, twin), setOf("paid")).kept.filterIsInstance<OwnTransfer>().map { it.id.value })
+    }
+
+    @Test
+    fun `an answer never parts another payment from its own credit`() {
+        val events = listOf(debit("d1", ref = "R1"), credit("c1", ref = "R1"), debit("d2", time = "12:05"), credit("c2", time = "12:06"))
+        for (said in listOf(emptySet(), setOf("d1"))) {
+            assertEquals(CARD, counted(events, said).kept.filterIsInstance<OwnTransfer>().single { it.id.value == "d2" }.to)
+        }
+    }
+
+    @Test
+    fun `an answer holds for a transfer in another currency`() {
+        val usd = ForeignAmount(5_000, "USD", RupeeSource.ESTIMATED)
+        val paid = debit("d").copy(foreign = usd)
+        val events = listOf(paid, credit("c").copy(foreign = usd))
+        assertEquals(usd, counted(events, emptySet()).kept.filterIsInstance<OwnTransfer>().single().foreign)
+        assertEquals(paid.copy(saidNotTo = CARD), counted(events, setOf("d")).kept.single { it.id.value == "d" })
+    }
+
+    @Test
+    fun `an answer about a payment nothing would join changes nothing`() {
+        val events = listOf(debit("d"), debit("shop", day = 20, amount = 70))
+        assertEquals(events, counted(events, setOf("d", "gone")).kept)
+    }
+
+    @Test
+    fun `an answer on a message that became a duplicate holds for the one that counts`() {
+        val first = debit("d1").copy(upiRef = "700000000009")
+        val second = debit("d2", time = "12:02").copy(upiRef = "700000000009")
+        val result = counted(listOf(first, second, credit("c")), setOf("d2"))
+        assertEquals(mapOf(EventId("d2") to EventId("d1")), result.duplicateOf)
+        assertEquals(CARD, (result.kept.single { it.id.value == "d1" } as Spend).saidNotTo)
+    }
 }

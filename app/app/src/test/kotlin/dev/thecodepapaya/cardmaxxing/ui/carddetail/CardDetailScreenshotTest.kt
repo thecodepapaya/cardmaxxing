@@ -10,7 +10,13 @@ import dev.thecodepapaya.cardmaxxing.ui.preview.MessyCatalogSamples
 import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
 import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
 import dev.thecodepapaya.cardmaxxing.ui.preview.WalletSamples
+import org.junit.Assert.assertEquals
 import org.junit.Test
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.onNodeWithText
+import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import org.junit.runner.RunWith
@@ -160,4 +166,34 @@ class CardDetailScreenshotTest : ScreenshotTest() {
 
     @Config(qualifiers = "w360dp-h6400dp-xhdpi")
     @Test fun tightPremium() = captureTight("carddetail_premium", heightDp = 6400) { CardDetailScreen(PremiumSamples.detail(), onBack = {}) }
+
+    // "This was a spend" (P98): the account after it, and the sheet with each answer.
+
+    @Test fun accountSaidSpend() = shot("account_said_spend", 900, CardDetailSamples.accountSaidSpend)
+
+    private fun moveSheet(name: String, state: CardDetailUiState) = captureVariants("carddetail_$name", heightDp = 420) { MoveSheet(state) }
+
+    @Composable
+    private fun MoveSheet(state: CardDetailUiState) {
+        val row = state.recent.first { it.move != null }
+        SheetPreview { OwnMoveSheet(row, row.move!!, onSay = {}) }
+    }
+
+    @Test fun ownMoveSheet() = moveSheet("own_move_sheet", CardDetailSamples.account)
+    @Test fun ownMoveSheetSaidSpend() = moveSheet("own_move_sheet_said_spend", CardDetailSamples.accountSaidSpend)
+    @Test fun ownMoveSheetWallet() = moveSheet("own_move_sheet_wallet", WalletSamples.detail(FakeData.AURORA))
+    @Test fun tightOwnMoveSheetPayee() = captureTight("carddetail_own_move_sheet", heightDp = 640) { MoveSheet(CardDetailSamples.account) }
+    @Test fun tightOwnMoveSheet() = captureTight("carddetail_own_move_sheet_wallet", heightDp = 640) { MoveSheet(WalletSamples.detail(FakeData.AURORA)) }
+
+    /** From the row to the answer: a tap opens the sheet, its button hands on the payment. */
+    @Test fun aTapOnTheRowOffersTheAnswer() {
+        var said: OwnMove? = null
+        composeRule.setContent { CardMaxxingTheme(reduceMotion = true) { CardDetailScreen(CardDetailSamples.account, onSayMove = { said = it }) } }
+        composeRule.onNodeWithText("To your Northwind card").performClick()
+        composeRule.onNodeWithText("Paid to Sample Painters").assertExists()
+        composeRule.onNodeWithText("This was a spend").performClick()
+        composeRule.waitForIdle()
+        assertEquals(CardDetailSamples.billPaid.id, said?.id)
+        composeRule.onAllNodesWithText("This was a spend").assertCountEquals(0)
+    }
 }

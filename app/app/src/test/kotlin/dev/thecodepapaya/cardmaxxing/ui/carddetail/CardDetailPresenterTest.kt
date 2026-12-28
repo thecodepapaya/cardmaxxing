@@ -42,6 +42,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import dev.thecodepapaya.cardmaxxing.ui.preview.PremiumSamples
+import dev.thecodepapaya.cardmaxxing.ui.preview.WalletSamples
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.core.model.BenefitType
 import org.junit.Test
 
@@ -516,5 +518,50 @@ class CardDetailPresenterTest {
         assertEquals(3, e.marks.size)
         assertEquals("manual:3", e.marks.first().id)
         assertTrue(PremiumSamples.detail().benefits.first { it.type == BenefitType.LOUNGE_GUEST_VISIT }.marks.isEmpty())
+    }
+
+    @Test fun aTransferCanBeSaidToBeASpendAndTakenBack() = runTest(dispatcher) {
+        val source = FakeUiSource(events = FakeData.events + CardDetailSamples.billPaid)
+        val vm = CardDetailViewModel(UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC), appScope = backgroundScope, work = dispatcher), FakeData.SAVINGS)
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        fun row() = vm.state.value.recent.single { it.key == CardDetailSamples.billPaid.id.value }
+
+        val transfer = row()
+        assertEquals("To your Northwind card", transfer.title)
+        assertEquals("This was a spend", transfer.move!!.action)
+        assertEquals("Sample Painters", transfer.move!!.payee)
+        assertEquals("₹250", vm.state.value.monthSpend)
+
+        vm.sayMove(transfer.move!!)
+        assertEquals("Bank transfers are spends like any other", "₹10,250", vm.state.value.monthSpend)
+        assertFalse("initials, like any payment", row().payment)
+        assertEquals("This went to my Northwind card", row().move!!.action)
+        assertNull("the title says it", row().move!!.payee)
+        assertEquals("Now counted in your spending", vm.state.value.message)
+
+        // "Undo" on the message, then the same by the row's own way back.
+        vm.undoMove(vm.state.value.undoMove!!)
+        assertEquals(transfer, row())
+        vm.sayMove(row().move!!)
+        vm.sayMove(row().move!!)
+        assertEquals(transfer, row())
+        assertEquals("No longer in your total spending", vm.state.value.message)
+        assertEquals("₹250", vm.state.value.monthSpend)
+
+        source.writeError = IllegalStateException("disk full")
+        vm.sayMove(row().move!!)
+        assertTrue(vm.state.value.messageFailed)
+        assertNull("nothing to undo", vm.state.value.undoMove)
+        assertEquals(transfer, row())
+    }
+
+    @Test fun onlyPaymentsThatReachedTheUsersOwnOpenAnything() {
+        assertEquals(listOf("sms:u2:0"), CardDetailSamples.account.recent.filter { it.move != null }.map { it.key })
+        assertTrue(CardDetailSamples.credit.recent.none { it.move != null })
+        val load = WalletSamples.detail(FakeData.AURORA).recent.single { it.move != null }
+        assertEquals("To your Harbour Pay wallet", load.title)
+        assertEquals("Harbour Pay", load.move!!.payee)
+        assertNull("a message that names nobody", OwnMove.of(CardDetailSamples.billPaid.copy(paidTo = null), Names(FakeData.catalog, FakeData.instruments) { null })!!.payee)
+        assertTrue(load.move!!.why.startsWith("Counted for this card, but not in your total spending"))
     }
 }
