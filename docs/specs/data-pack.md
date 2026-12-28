@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-27
 
-> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). The phone reads wallet messages by the part `wallets` (P95; section 16), and every message no template matches by the words of the eleventh, `parse_rules` (P97; section 17). The bundled pack comes from production (section 7), but for `parse_rules` until production has signed a pack with it.
+> **Built (D105 to D107):** everything here, the nightly parts of sections 14 and 15 included. No app release is protected yet, so the formats may still change in place (section 4, D117). The phone reads wallet messages by the part `wallets` (P95; section 16), and every message no template matches by the words of the eleventh, `parse_rules` (P97; section 17). The bundled pack comes from production (section 7).
 
 Everything the phone downloads for all users is one versioned set: the **data pack**. A signed **manifest** names eleven **parts** by SHA-256. The app ships a pack (the floor), and a newer one from the API replaces it as a whole.
 
@@ -377,7 +377,7 @@ Documents read before this is built give the fact when they are read again (`scr
 
 `mutations.json` beside it holds changed parts and whether each may be read. The scraper's check and the app's readers both run every case, so they cannot come to accept different files.
 
-`tools/spec-check` checks: the golden pack and the bundle against the schemas, hashes and sizes; the golden signature, and that the tampered one fails; the scrub rules against the regex dialect (as now); `example-manifest.json` equal to the golden manifest string; the catalog against its schema, and the rules across parts of section 2; and the personal-data scan over `data/pack/` (SHA-256 values left out, they contain runs that look like phone numbers). The catalog's cross-reference rules (catalog-schema.md section 3) are written once, in the scraper: `pack-bundle --check` and the scraper's tests run them on the bundle.
+`tools/spec-check` checks: the golden pack and the bundle against the schemas, hashes and sizes; the golden signature, and that the tampered one fails; the scrub rules against the regex dialect (as now); `example-manifest.json` equal to the golden manifest string; the catalog against its schema, and the rules across parts of section 2; and the personal-data scan over `data/pack/` (SHA-256 values left out, they contain runs that look like phone numbers). In `catalog.json` and `lounges.json` alone phone numbers are not reported (banks publish helplines and lounge desks on their own pages); card numbers and email addresses still are. The catalog's cross-reference rules (catalog-schema.md section 3) are written once, in the scraper: `pack-bundle --check` and the scraper's tests run them on the bundle.
 
 ## 12. Moving production
 

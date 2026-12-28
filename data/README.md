@@ -1,6 +1,6 @@
 # data
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
 
 `pack/` is the data pack the app ships: the floor a newer pack from the API replaces as a whole. The contract is [docs/specs/data-pack.md](../docs/specs/data-pack.md).
 
@@ -36,16 +36,16 @@ The app takes the pack from here at build time (`core-model` packages `data/pack
 
 ## Where the bundled parts the server makes come from
 
-`make pack-refresh` on 2026-12-27 took them from production's pack 1798359605 (made 2026-12-27T08:20:05Z, key `prod-2027-01`), and `production-pack.json` proves it:
+`make pack-refresh` on 2026-12-28 took them from production's pack 1798426128 (made 2026-12-28T02:48:48Z, key `prod-2027-01`), and `production-pack.json` proves it:
 
-- `catalog.json`: snapshot 6, 7 cards of 4 banks.
-- `lounges.json`: 86 lounges at 46 places and 9 lists.
+- `catalog.json`: snapshot 7, 332 cards of 31 banks.
+- `lounges.json`: 96 lounges at 49 places and 10 lists.
 - `templates.json`: 115 active templates, none withdrawn, every one hand-written in `db/seeds/`.
-- `sender_headers.bin`: 168,425 headers of the list as on 2026-12-27.
+- `sender_headers.bin`: 168,439 headers of the list as on 2026-12-28.
 - `bank_senders.json`: dated 2026-12-25, the day its content last changed.
 - `fx_rates.json`: as served.
 
-**`parse_rules.json` is not in that pack:** no pack with this eleventh part is signed yet, so every release build fails in `checkReleasePack` until the deploy and the refresh below. Debug builds, the tests and CI do not run that check.
+The pack also signs the hand-edited parts, `parse_rules.json` among them, as they are committed: `checkReleasePack` fails a release build when any bundled part is not the signed one. Debug builds, the tests and CI do not run that check.
 
 Before the next release: deploy, `make pack-refresh KEYS='keyId=base64'`, read the diff (git keeps it for good, so look for a name or number in a new template's pattern), commit. The two sender parts follow the server's nightly list, so take them this way and not from a run of `gen.py`, whose list may differ from the server's.
 

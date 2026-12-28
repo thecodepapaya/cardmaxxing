@@ -1,0 +1,3 @@
+- A payment shown as a transfer to your own account can be marked "This was a spend"
+- A refund that is only promised ("if the order is cancelled") no longer counts as money back
+- New bank message wordings now arrive with the daily update, without a new app version

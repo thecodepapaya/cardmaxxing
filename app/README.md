@@ -223,5 +223,5 @@ secrets.
 A release proves that the pack it ships came from production. `data/production-pack.json`, the manifest exactly as
 production served it, must verify with one of `ccCatalogKeys`, and its version and every part's hash must be those of
 `data/pack/manifest.json`. Without the file the release fails and says so. To make it: deploy, `make pack-refresh`, read the
-diff, commit, tag. The same order holds after a part is added or edited (now: `parse_rules`):
+diff, commit, tag. The same order holds after a part is added or edited:
 until production has signed a pack with it, the check fails. Debug builds and tests do not run this check.

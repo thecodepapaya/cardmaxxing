@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -153,6 +154,18 @@ var textExts = map[string]bool{".json": true, ".sql": true, ".csv": true, ".txt"
 // The data pack's hashes hold digit runs that look like phone numbers.
 var sha256Re = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
 
+// The two parts `scraper pack-refresh` takes from production that quote banks' own published
+// pages: a helpline or a lounge desk there is a published fact, so phone numbers alone are not
+// reported in these files. Every other finding still is.
+var publishedPhoneFiles = map[string]bool{
+	"data/pack/catalog.json": true,
+	"data/pack/lounges.json": true,
+}
+
+func isPhoneFinding(f string) bool {
+	return strings.HasPrefix(f, "phone number: ") || strings.HasPrefix(f, "international phone number: ")
+}
+
 // CheckPII scans fixture, seed and data pack directories.
 func CheckPII(rep *Report, root string) {
 	dirs := []string{templateFixtures, catalogFixtures, benefitsFixtures, scrubFixtures, seedsDir, packFixtureDir, "data"}
@@ -177,6 +190,9 @@ func CheckPII(rep *Report, root string) {
 				text = sha256Re.ReplaceAllString(text, "")
 			}
 			finds := ScanPII(text)
+			if publishedPhoneFiles[filepath.ToSlash(rel(root, p))] {
+				finds = slices.DeleteFunc(finds, isPhoneFinding)
+			}
 			for _, f := range finds {
 				rep.Fail("pii", rel(root, p), "%s", f)
 			}
