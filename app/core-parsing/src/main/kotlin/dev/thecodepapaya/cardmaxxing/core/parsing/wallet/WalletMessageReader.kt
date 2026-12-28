@@ -202,6 +202,8 @@ class WalletMessageReader(wording: Wording) {
             val asCredit = ADDED.replace(c, "credited")
             if (CONDITION.containsMatchIn(told) || PENDING.containsMatchIn(EXPIRES_SOON.replace(told, " "))) return false
             if (negativeRules.check(ADDED.replace(told, "credited")) != NegativeRules.Verdict.NONE) return false
+            // Read whole: what is a footer beside a payment ("in case of …", "if not …") may be a credit's condition.
+            if (kind != Kind.OUT && negativeRules.isConditional(ADDED.replace(s, "credited"))) return false
             // "Rs 150 added to <name> expires tomorrow" reminds of a credit told before; "… as it expired" is no payment.
             if (if (kind == Kind.OUT) EXPIRY_WORD.containsMatchIn(told) else tie.first > verb.first && RUNS_OUT_NOW.matchesAt(s, tie.last + 1)) return false
             if (lexicon.isOffer(asCredit) || lexicon.hasPromotionalWording(c)) return false

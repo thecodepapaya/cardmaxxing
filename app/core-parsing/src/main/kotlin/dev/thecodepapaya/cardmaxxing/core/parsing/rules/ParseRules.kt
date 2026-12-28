@@ -60,7 +60,12 @@ enum class WordList(val id: String, val kind: Kind = Kind.PHRASES, core: String 
             "dishonored, unpaid",
     ),
     NOT_COMPLETE("not_complete", Kind.GRAMMAR, core = "to be, can be, not, if, yet, must, should, please, convert, converted, eligible"),
-    CONDITIONS("conditions", Kind.GRAMMAR, core = "if, in case, once, when, unless"),
+    CONDITIONS(
+        "conditions", Kind.GRAMMAR,
+        core = "if, in case, once, when, unless, whenever, only after, provided that, in the event of, in the event that, in event of, " +
+            "should the, should your, should you, on cancellation, upon cancellation, subject to cancellation, subject to approval, " +
+            "subject to confirmation",
+    ),
     ASKED_FOR(
         "asked_for", Kind.GRAMMAR,
         core = "approve, authorise, authorize, confirm, complete, attempt, allow, decline, for, to, if, per, every, any, each, " +
@@ -284,6 +289,37 @@ internal object FixedWords {
     /** Where the part of a sentence that tells the payment ends ("…, if not done by you call …"). */
     val FOOTERS = ParseRules.oneOf(listOf("if", "in case", "not you", "not u", "not done by", "not by you"))
 
+    /**
+     * After "if" or "in case" and the like: what follows is about reaching the bank or about the message itself, and says nothing
+     * of whether the money came ("…, if not received contact us", "in case of queries call …").
+     */
+    val ADVICE = ParseRules.oneOf(
+        listOf(
+            "call", "contact", "sms", "visit", "report", "write", "email", "e-mail", "dial", "reply", "click", "ignore", "rate us",
+            "query", "queries", "question", "questions", "complaint", "complaints", "discrepancy", "assistance", "need help",
+            "not you", "not u", "if not received", "if not done", "not done by", "not initiated by", "not requested by", "not made by",
+            "not authorised by", "not authorized by", "did not do", "did not make", "did not request", "did not initiate",
+            "did not authorise", "did not authorize", "didn't do", "didn't make", "didn't request", "didn't initiate",
+            "didn't authorise", "didn't authorize", "reflect", "reflected", "reflecting", "unused", "not used", "expire", "expires",
+        ),
+    )
+
+    /**
+     * After a credit and "if", "once" and the like: what the money can hang on. Any other clause there ("when you next log in", "if not
+     * linked") is no condition of it. No pack's to change: one more word here could hide a credit that came.
+     */
+    val CONTINGENT = ParseRules.oneOf(
+        listOf(
+            "cancel", "cancelled", "canceled", "cancellation", "return is", "returned", "fails", "failed", "failure", "unsuccessful", "not successful",
+            "confirmed", "not confirmed", "confirmation", "delivered", "undelivered", "not delivered", "picked up", "approved", "approval", "accepted",
+            "rejected", "declined", "verified", "verification", "completed", "not completed", "not processed", "not available", "unavailable",
+            "debited", "deducted", "refunded", "eligible",
+        ),
+    )
+
+    /** The same, only right after "you": "if you spend Rs 1000". */
+    val CONTINGENT_ACTS = ParseRules.oneOf(listOf("spend", "buy", "book", "shop", "pay", "recharge", "refer", "order", "purchase", "return", "transact"))
+
     /** "Credit card bill": the card is what was paid for. */
     val BILL_NOUNS = ParseRules.oneOf(listOf("bill", "payment", "dues"))
 
@@ -384,6 +420,8 @@ class ParseRules private constructor(lists: Map<WordList, List<String>>) {
             // The wallet reader knows money back by the same nouns.
             bar(WordList.BACK_NOUNS, (DIRECTIONS.flatten() - WordList.BACK_NOUNS + WordList.TRANSFER_RAILS + DENIES + OTHER_FIGURES).flatMap { it.core } + NO_WAY)
             for (list in SETS_ASIDE) bar(list, DIRECTIONS.flatten().flatMap { it.core } + if (list == WordList.BALANCE_WORDS) COMMON else emptyList())
+            // As a condition, a word of the payment itself would hide every credit there is.
+            bar(WordList.CONDITIONS, (DIRECTIONS.flatten() + WordList.TRANSFER_RAILS + WordList.TXN_NOUNS).flatMap { it.core } + NO_WAY + listOf("amount", "rs", "inr"))
             // Taken out of a name, such a word would no longer say that the payment beside it was not made: "at Acme Store DECLINED".
             for (list in listOf(WordList.NAMING_WORDS, WordList.OUTCOME_WORDS)) {
                 val kept = if (list == WordList.OUTCOME_WORDS) listOf(WordList.OTP_NAMES, WordList.CODES_AND_REQUESTS) else DENIES + DIRECTIONS.flatten()
@@ -397,7 +435,7 @@ class ParseRules private constructor(lists: Map<WordList, List<String>>) {
          * alone, and `ParseRulesTest` proves that the shipped file has none.
          */
         internal fun isBarred(list: WordList, words: String): Boolean =
-            words !in list.core && BARRED[list]?.containsMatchIn(words) == true
+            words !in list.core && (BARRED[list]?.containsMatchIn(words) == true || (list == WordList.CONDITIONS && isCommon(words)))
 
         internal fun oneOf(words: Collection<String>): String =
             words.sortedWith(compareBy({ -it.length }, { it })).joinToString("|", "(?:", ")") { it.replace("'", "['\u2019]") }

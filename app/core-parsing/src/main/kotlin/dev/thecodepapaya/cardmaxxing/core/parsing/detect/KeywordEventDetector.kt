@@ -18,7 +18,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
  *    footer is still an event. Promotional wording: only when no strong money event matched (a money figure, a
  *    spent/debited/credited-style verb and card or account wording), so "To dispute click here" or "Win exciting
  *    rewards!" footers do not hide a real spend. A payment that failed is not an event; one that has not happened
- *    yet ("will be debited", a mandate set up) is none of the events that need a money figure, so it can still be a
+ *    yet ("will be debited", a mandate set up, "credited back if the order is cancelled") is none of the events that need a money figure, so it can still be a
  *    statement or a due reminder ([NegativeRules], phone-data-model.md 8.5). These apply to every sender. A message
  *    dropped here is never stored, so these rules lean towards keeping messages.
  *    Money moved in a wallet the pack does not list is none either ([dev.thecodepapaya.cardmaxxing.core.parsing.wallet.UnlistedWallet]).
@@ -52,7 +52,9 @@ class KeywordEventDetector(wording: Wording, private val knownSenderKeys: Set<St
         if (negative == NegativeRules.Verdict.FAILED) return NOT_EVENT
         val notYet = negative == NegativeRules.Verdict.NOT_YET
         if (notYet && negativeRules.isDebitToCome(t)) return NOT_EVENT
+        val unmade = negativeRules.isCreditUnmade(t)
         for (rule in RULES) {
+            if (unmade && (rule.type == EventType.REFUND || rule.type == EventType.PAYMENT_RECEIVED)) continue
             if (rule.needsMoney && (!hasMoney || notYet)) continue
             if (rule.matches(t)) return Detection(likelyEvent = true, type = rule.type, score = 1.0f)
         }

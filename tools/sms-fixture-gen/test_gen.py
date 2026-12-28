@@ -112,6 +112,11 @@ WALLET_MOVED = re.compile(r"\b(?:credited to|deposited in) your (?:[a-z]+ ){0,4}
 WALLET_NUMBER = re.compile(r"\bwallet (?:a/c )?[x*]+[0-9]+")
 
 
+# 8.5: money back told under a condition is not yet; money back that came overrides a failed marker.
+CONDITIONAL = re.compile(r"^(?:if|once|in case) .*\b(?:credited|refunded)\b|\b(?:credited|refunded)\b.* if the\b|\bis (?:credited|refunded)\b.* on cancellation\b")
+CAME_BACK = re.compile(r"(?<!be )\b(?:credited|refunded|reversed)\b")
+
+
 def reference_gate(body: str) -> bool:
     t = NAMES.sub("at a shop", body.lower())
     if any(p.search(t) for p in OTP_DELIVERY):
@@ -126,7 +131,8 @@ def reference_gate(body: str) -> bool:
         return False
     # A marker counts unless another money sentence states a completed payment.
     money = [re.split(r", if ", s)[0] for s in sentences(t) if MONEY.search(s)]
-    clean = [s for s in money if not FAILED.search(s) and not NOT_YET.search(s)]
+    came_back = any(CAME_BACK.search(s) and not CONDITIONAL.search(s) for s in sentences(t))
+    clean = [s for s in money if (came_back or not FAILED.search(s)) and not NOT_YET.search(s) and not CONDITIONAL.search(s)]
     if len(clean) < len(money) and not any(VERB.search(s) for s in clean):
         return False
     return bool(MONEY.search(t) and VERB.search(t) and masked_tails(t) and INSTRUMENT_WORD.search(t))
@@ -290,6 +296,7 @@ class Bodies(unittest.TestCase):
             "insufficient", "will be debited", "will be credited", "will be charged", "will be deducted",
             "will be processed", "will be auto-debited", "to be debited", "is scheduled", "scheduled for",
             "mandate created", "registered", "set up", "approved", "is received", "request raised", "initiated",
+            "if the order is cancelled", "in case of cancellation", "once the return", "if debited",
             "otp", "pre-approved",
         ):  # fmt: skip
             self.assertIn(marker, texts)

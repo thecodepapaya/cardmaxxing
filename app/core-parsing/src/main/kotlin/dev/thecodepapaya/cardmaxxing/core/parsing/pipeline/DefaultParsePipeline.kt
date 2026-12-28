@@ -451,7 +451,8 @@ class DefaultParsePipeline(
         if (model.extraction != null) {
             when (val verdict = attempt { guard.check(canonical, raw.receivedAt, inKnownCurrency(model.extraction, canonical, raw, sender)) }) {
                 is GuardVerdict.Accepted ->
-                    return finish(raw, sender, verdict.extraction, ParsedBy.ON_DEVICE_LLM, null, openItem)
+                    if (isUnmadeCredit(verdict.extraction, raw)) llmRejected = true
+                    else return finish(raw, sender, verdict.extraction, ParsedBy.ON_DEVICE_LLM, null, openItem)
                 is GuardVerdict.Rejected, null -> llmRejected = true
             }
         }
@@ -513,7 +514,7 @@ class DefaultParsePipeline(
         }
 
         // D43: the template must parse the original message, on the phone, before it is trusted.
-        val tested = attempt { templateEngine.test(template, raw.senderHeader, raw.body, raw.receivedAt) }
+        val tested = attempt { templateEngine.test(template, raw.senderHeader, raw.body, raw.receivedAt)?.takeUnless { isUnmadeCredit(it, raw) } }
             ?: return queue(raw, ReviewReason.TEMPLATE_TEST_FAILED, detection, openItem)
 
         when {
@@ -590,9 +591,18 @@ class DefaultParsePipeline(
         openItem: ReviewItem?,
     ): ParseOutcome? {
         val matched = templateEngine.match(raw.senderHeader, raw.body, raw.receivedAt, mode, templates) ?: return null
+        if (isUnmadeCredit(matched, raw)) return null
         templates.firstOrNull { it.template.id == matched.templateId }?.let { recordMatch(it.state, raw.receivedAt) }
         return finish(raw, sender, matched, ParsedBy.TEMPLATE, matched.templateId, openItem)
     }
+
+    /**
+     * A refund or a payment received that the message only promises or puts under a condition (8.5). A template or the model may still
+     * read one from it; it is no event, whoever read it.
+     */
+    private fun isUnmadeCredit(extraction: FieldExtraction, raw: RawSms): Boolean =
+        (extraction.eventType == EventType.REFUND || extraction.eventType == EventType.PAYMENT_RECEIVED) &&
+            wording().run { negativeRules.isCreditUnmade(ownWording.of(templateEngine.canonicalText(raw.body))) }
 
     private suspend fun recordMatch(state: TemplateLocalState, receivedAt: Instant) {
         val next = state.afterMatch(receivedAt)
@@ -697,9 +707,10 @@ class DefaultParsePipeline(
          * 11: cents with no digit before the point, a bank's book lines in any currency, more bills, refunds and card payments, a transfer's confirmation is marked (P96).
          * 12: messages of the wallets on the pack's list; money moved in any other wallet is not kept (P95).
          * 13: an amount or a balance with no currency mark is rupees where its place is certain (D118).
+         * 14: a refund or credit told under a condition is no event, whoever read it (P99).
          * A higher number makes the app read every stored message and the whole inbox again, once (phone-data-model.md 8.1, P93).
          */
-        const val PIPELINE_VERSION: Int = 13
+        const val PIPELINE_VERSION: Int = 14
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

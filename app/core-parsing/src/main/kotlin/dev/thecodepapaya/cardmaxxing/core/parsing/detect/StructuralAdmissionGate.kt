@@ -56,6 +56,8 @@ class StructuralAdmissionGate(wording: Wording) : AdmissionGate {
         // "Get a loan of Rs 5,00,000 credited to your A/c XX1234 instantly": the verb states no payment that happened.
         if (lexicon.sentences(t).map { t.substring(it) }.filter { lexicon.hasCompletedVerb(it) }.let { all -> all.isNotEmpty() && all.all(::statesOffer) }) return false
         if (negativeRules.check(t) != NegativeRules.Verdict.NONE) return false
+        // "Order value is Rs 500. The amount is refunded to your A/c XX1234 if …": the only verb says nothing happened.
+        if (negativeRules.isCreditUnmade(t) && lexicon.verbs(t).none { it.direction == Lexicon.Direction.OUT }) return false
         return lexicon.sentences(t).none { s ->
             // "Recharge of Rs 125 done. Payment received using credit card XX4321." has its figure in the other sentence.
             paymentSide.isOtherParty(t, s) || (money.any { it.range.first in s } && paymentSide.creditsHolding(t, s))

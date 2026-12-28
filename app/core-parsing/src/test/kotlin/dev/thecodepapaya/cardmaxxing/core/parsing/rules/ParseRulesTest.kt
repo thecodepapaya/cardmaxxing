@@ -126,6 +126,24 @@ class ParseRulesTest {
     }
 
     @Test
+    fun `no condition the pack adds hides a credit that came, and none it drops books one that did not`() {
+        val came = listOf(
+            "Rs 500.00 credited to A/c XX1234 on 24-12-26." to EventType.PAYMENT_RECEIVED,
+            "Rs 500.00 refunded to your Card XX4321 by ACME STORE." to EventType.REFUND,
+            "Dear Customer, payment of Rs 500.00 received on your Credit Card XX4321." to EventType.PAYMENT_RECEIVED,
+        )
+        val hostile = listOf("credited", "refunded", "received", "refund", "payment", "amount", "rs", "inr", "dear", "to your", "your card", "credited to", "of rs", "on")
+        for (word in hostile) for ((text, type) in came) {
+            assertEquals(type, wording { lists -> if (word !in lists.getValue("conditions")) lists.add(WordList.CONDITIONS, word) }.read(text)?.eventType, "$word: $text")
+        }
+        val promised = "Rs 500.00 credited back to Card XX4321 if the order is cancelled."
+        assertNull(wording { it.drop(WordList.CONDITIONS, *WordList.CONDITIONS.core.toTypedArray()) }.read(promised))
+        val worded = "As soon as the order is cancelled, Rs 500.00 is credited back to Card XX4321."
+        assertEquals(EventType.REFUND, wording().read(worded)?.eventType)
+        assertNull(wording { it.add(WordList.CONDITIONS, "as soon as") }.read(worded))
+    }
+
+    @Test
     fun `the words the app always has are in the file it ships, and none of that file is left out`() {
         val rules = wording().rules
         for (list in WordList.entries) {

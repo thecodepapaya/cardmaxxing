@@ -140,8 +140,8 @@ class RuleStructuralExtractor(wording: Wording, private val guard: ExtractionGua
     /** "Refund for your transaction of …", "Refund against txn of …". */
     private val REFUND_FOR = Regex("""\brefund (?:for|of|against|towards) (?:the |your |a )?(?:[a-z\-]+ ){0,2}?(?:${rules.any(WordList.TXN_NOUNS)}|purchase)\b""")
 
-    /** "If failed, the amount is credited back in 3 days": a rule, not what happened. */
-    private val PROMISED = Regex("""\b${rules.any(WordList.CONDITIONS)}\b|\b(?:in|within) [0-9]""")
+    /** "If failed, the amount is credited back in 3 days": a rule, not what happened. "On cancellation of your order" may be the reason ([NegativeRules]). */
+    private val PROMISED = Regex("""\b(?!(?:up)?on cancellation\b)${rules.any(WordList.CONDITIONS)}\b|\b(?:in|within) [0-9]""")
     private val PAYEE_CUE = Regex("""(?:(?<![a-z0-9])${rules.any(WordList.PAYEE_CUES)}|(?<= )@) """)
     private val PAYER_CUE = Regex("""(?<![a-z0-9])${rules.any(WordList.PAYER_CUES)} """)
     private val COMMON_STOPS = rules[WordList.PARTY_STOPS].map { " $it " } + rules[WordList.PARTY_STOP_STARTS].map { " $it" } +
@@ -244,7 +244,7 @@ class RuleStructuralExtractor(wording: Wording, private val guard: ExtractionGua
             // A shop's or a payment app's side of the payment: the direction would be read the wrong way round.
             if (!paymentSide.isOwnTransfer(t, main) && paymentSide.isOtherParty(t, main)) return null
             val own = userSide(main) ?: return null
-            val verbs = clauseVerbs(main, at.number.first)
+            val verbs = negativeRules.withoutPromise(sentence, clauseVerbs(main, at.number.first))
             if (verbs.none { it.completed }) return null
             val directions = own.direction?.let(::setOf) ?: verbs.map { it.direction }.toSet()
             val type = when {

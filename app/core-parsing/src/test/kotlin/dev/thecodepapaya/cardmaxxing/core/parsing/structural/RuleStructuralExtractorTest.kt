@@ -731,9 +731,9 @@ class RuleStructuralExtractorTest {
     @Test
     fun `a promise of money back is no refund`() {
         for (text in listOf(
-            "Rs.500 debited from A/c XX5566 for UPI txn. If failed, amount is credited back in 3 days.",
             "Rs.500 shall get credited back to Credit Card XX4321 within 7 days.",
         ).orBare()) assertNull(read(text), text)
+        assertEquals(EventType.SPEND, answered("Rs.500 debited from A/c XX5566 for UPI txn. If failed, amount is credited back in 3 days.").eventType)
         assertEquals(EventType.PAYMENT_RECEIVED, answered("Rs.500 credited to A/c XX5566. Refund processed in 7 days if not delivered.").eventType)
     }
 

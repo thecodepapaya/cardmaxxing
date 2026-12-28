@@ -174,6 +174,32 @@ class DefaultParsePipelineTest {
     }
 
     @Test
+    fun `a refund under a condition is none, whether a template or the model reads it`() = runTest {
+        val refund = spendExtraction("smpl-refund-v1", 50000).copy(eventType = EventType.REFUND)
+        engine.matcher = { _, _ -> refund }
+        val promised = sms.copy(body = "Rs.500 credited back to card 4821 if the order is cancelled.")
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT), pipeline().process(promised, ParseMode.ON_ARRIVAL))
+        assertTrue(store.raws.isEmpty())
+        // The same template on one that came.
+        val came = sms.copy(body = "Rs.500 credited back to card 4821 as the order was cancelled.")
+        assertEquals(ParsedBy.TEMPLATE, (pipeline().process(came, ParseMode.ON_ARRIVAL) as ParseOutcome.Parsed).by)
+
+        // The detector lets a payment through that has such a line beside it; the model must not book the line.
+        engine.matcher = { _, _ -> null }
+        llm.availability = LlmAvailability.AVAILABLE
+        llm.result = llmOutput
+        guard.verdict = { GuardVerdict.Accepted(refund, emptyList()) }
+        val beside = sms.copy(body = "Rs.500 spent on card 4821 at ACME STORE. The amount is credited back if the order is cancelled.")
+        assertTrue(pipeline().process(beside, ParseMode.ON_ARRIVAL) is ParseOutcome.Queued)
+        assertEquals(1, llm.extractCalls)
+        assertEquals(1, consent.previews.size, "like any message nothing could read, it is sent only after the user is asked")
+        // Nor is a template of a payment touched by it.
+        engine.matcher = { _, _ -> spendExtraction("smpl-spend-v1", 50000) }
+        val spend = pipeline().process(beside.copy(receivedAt = receivedAt.plusSeconds(60)), ParseMode.ON_ARRIVAL)
+        assertEquals(ParsedBy.TEMPLATE, (spend as ParseOutcome.Parsed).by)
+    }
+
+    @Test
     fun `rejected LLM output is discarded and the backend path runs`() = runTest {
         llm.availability = LlmAvailability.AVAILABLE
         llm.result = llmOutput.copy(fields = listOf(LlmField("amount", "9,999.00", "999900")))

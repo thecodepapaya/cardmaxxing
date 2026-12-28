@@ -39,7 +39,11 @@
       "dishonoured", "dishonored", "unpaid"
     ],
     "not_complete": ["to be", "can be", "not", "if", "yet", "must", "should", "please", "convert", "converted", "eligible"],
-    "conditions": ["if", "in case", "once", "when", "unless"],
+    "conditions": [
+      "if", "in case", "once", "when", "unless", "whenever", "only after", "provided that", "in the event of",
+      "in the event that", "in event of", "should the", "should your", "should you", "on cancellation", "upon cancellation",
+      "subject to cancellation", "subject to approval", "subject to confirmation"
+    ],
     "asked_for": [
       "approve", "authorise", "authorize", "confirm", "complete", "attempt", "allow", "decline", "for", "to", "if", "per",
       "every", "any", "each", "max", "maximum", "min", "minimum", "suspicious"

@@ -519,8 +519,8 @@ class AnySenderPipelineTest {
     }
 
     @Test
-    fun `the parser code version went up with the unmarked amounts it reads`() {
-        assertEquals(13, DefaultParsePipeline.PIPELINE_VERSION)
+    fun `the parser code version went up with the conditional credits it leaves out`() {
+        assertEquals(14, DefaultParsePipeline.PIPELINE_VERSION)
     }
 
     @Test
