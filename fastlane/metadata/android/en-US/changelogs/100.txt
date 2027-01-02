@@ -1,0 +1,3 @@
+- Review now asks "Is this your account?" when a message names an account the app has not seen before
+- Say yes and its messages are counted, say no and it is never asked again
+- The review screen is now called "Messages not counted yet"
