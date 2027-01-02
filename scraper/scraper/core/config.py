@@ -37,8 +37,6 @@ DEFAULT_LLM_MAX_COST_USD = 2.00
 DEFAULT_SCRAPINGBEE_BASE_URL = "https://app.scrapingbee.com/api/v1"
 DEFAULT_SCRAPINGBEE_MAX_CREDITS = 0  # no cap: until the account has none left
 DEFAULT_SCRAPINGBEE_PREMIUM = True
-# As date.weekday() counts them.
-WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 # The nightly look at the operators' list of SMS headers (decisions.md D111). Off unless the
 # deployment turns it on: a run on a developer's machine does not download 76 MB.
 DEFAULT_HEADER_LIST_REFRESH = False
@@ -96,7 +94,7 @@ class Settings:
     scrapingbee_base_url: str = DEFAULT_SCRAPINGBEE_BASE_URL
     scrapingbee_max_credits: int = DEFAULT_SCRAPINGBEE_MAX_CREDITS
     scrapingbee_premium: bool = DEFAULT_SCRAPINGBEE_PREMIUM
-    scrapingbee_weekday: int | None = None  # the one paid night, 0 = Monday; None: every night
+    scrapingbee_monthday: int | None = None  # the month's one paid night; None: every night
     header_list_refresh: bool = DEFAULT_HEADER_LIST_REFRESH
     header_list_url: str = DEFAULT_HEADER_LIST_URL
     header_list_tolerance_pct: int = DEFAULT_HEADER_LIST_TOLERANCE_PCT
@@ -130,7 +128,7 @@ class Settings:
             f"scrapingbee_base_url={self.scrapingbee_base_url!r}, "
             f"scrapingbee_max_credits={self.scrapingbee_max_credits}, "
             f"scrapingbee_premium={self.scrapingbee_premium}, "
-            f"scrapingbee_weekday={self.scrapingbee_weekday}, "
+            f"scrapingbee_monthday={self.scrapingbee_monthday}, "
             f"header_list_refresh={self.header_list_refresh}, "
             f"header_list_url={self.header_list_url!r}, "
             f"header_list_tolerance_pct={self.header_list_tolerance_pct})"
@@ -179,15 +177,14 @@ def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
     raise ConfigError(f"{name} must be true or false")
 
 
-def _weekday(env: Mapping[str, str], name: str) -> int | None:
-    """A day of the week by name, or None when unset. Not a number: 0 is Sunday to some."""
-    raw = (_get(env, name) or "").lower()
+def _monthday(env: Mapping[str, str], name: str) -> int | None:
+    """A day of the month that every month has, or None when unset."""
+    raw = _get(env, name) or ""
     if not raw:
         return None
-    for i, day in enumerate(WEEKDAYS):
-        if raw in (day[:3], day):
-            return i
-    raise ConfigError(f"{name} must be a day of the week by name, e.g. sun")
+    if raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 28:
+        return int(raw)
+    raise ConfigError(f"{name} must be a day of the month, 1 to 28")
 
 
 def _resolve_files(env: Mapping[str, str]) -> dict[str, str]:
@@ -318,7 +315,7 @@ def load_settings(env: Mapping[str, str] = os.environ, *, require_llm: bool = Tr
             env, "SCRAPINGBEE_MAX_CREDITS", DEFAULT_SCRAPINGBEE_MAX_CREDITS
         ),
         scrapingbee_premium=_bool(env, "SCRAPINGBEE_PREMIUM", DEFAULT_SCRAPINGBEE_PREMIUM),
-        scrapingbee_weekday=_weekday(env, "SCRAPINGBEE_WEEKDAY"),
+        scrapingbee_monthday=_monthday(env, "SCRAPINGBEE_MONTHDAY"),
         header_list_refresh=_bool(env, "HEADER_LIST_REFRESH", DEFAULT_HEADER_LIST_REFRESH),
         header_list_url=list_url,
         header_list_tolerance_pct=_int(

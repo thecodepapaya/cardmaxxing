@@ -21,10 +21,10 @@ With `SCRAPINGBEE_API_KEY`, a bank's page our own request does not bring is aske
 
 - A 404 or 410 never goes further. A script shell goes straight to the JavaScript step. A PDF never does.
 - No cap on credits unless `SCRAPINGBEE_MAX_CREDITS` is set. When the account has none left, the rest of the run goes on without it.
-- A new page climbs in order. The step that read it is saved: from then on the free request, then that step, with the cheaper paid ones tried again every 28 days. Two pages of a site that agree save it for the site's new pages.
-- Premium comes only after the cheaper steps failed, and never for a page that is only a script shell. `SCRAPINGBEE_PREMIUM=false` turns it off. Premium credits that brought nothing: 28 days' rest, `blocked` after the third time.
-- `SCRAPINGBEE_WEEKDAY=sun` keeps the paid steps to one night a week. On the others a page that needs one waits (`waits_paid`), which is no failure. `scraper fetch --paid` and `scraper run --paid` have them on any night; so has `--retry-failed`.
-- A page read this way is fetched at most once a week, with the free direct request first and then the step that last worked.
+- A new page climbs in order. The step that read it is saved: from then on the free request, then that step, with the cheaper paid ones tried again every 84 days (every third paid night). Two pages of a site that agree save it for the site's new pages.
+- Premium comes only after the cheaper steps failed, and never for a page that is only a script shell. `SCRAPINGBEE_PREMIUM=false` turns it off. Premium credits that brought nothing: rest until the next month's paid night, `blocked` after the third time.
+- `SCRAPINGBEE_MONTHDAY=1` keeps the paid steps to one night a month (a day 1 to 28). On the others a page that needs one waits (`waits_paid`), which is no failure. `scraper fetch --paid` and `scraper run --paid` have them on any night; so has `--retry-failed`.
+- A page read this way is fetched at most once a week and, on the paid night's schedule, once a month, with the free direct request first and then the step that last worked.
 - Tests use a fake account (`tests/fetch/test_stepped_fetch.py`). Never point a test at the real one: it spends credits.
 - `uv run scraper fetch --retry-failed` asks once, now, for every page that is `blocked`, `needs_render`, failing or waiting for a paid night. `--issuer ID` narrows it to one bank (repeatable), `--dry-run` only lists them. Run it after installing a key.
 
@@ -144,7 +144,7 @@ The rules are in server-interfaces.md 4.4.
 | `SCRAPINGBEE_BASE_URL` | | `https://app.scrapingbee.com/api/v1` |
 | `SCRAPINGBEE_MAX_CREDITS` | credits a night at most; `0` is no cap | `0` |
 | `SCRAPINGBEE_PREMIUM` | the premium proxy steps | `true` |
-| `SCRAPINGBEE_WEEKDAY` | the one night of the week with paid steps, by name | none: every night |
+| `SCRAPINGBEE_MONTHDAY` | the one night of the month with paid steps, 1 to 28 | none: every night |
 | `DATABASE_MAX_MB` | database size at which fetch and discover add nothing more | `800` |
 | `DISCOVER_MAX_CALLS` | model calls a night for listing pages | `30` |
 | `DISCOVER_MAX_SOURCES_PER_PRODUCT` | sources discover may add for one card | `6` |

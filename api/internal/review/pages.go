@@ -138,7 +138,7 @@ type runRow struct {
 	Failures                        []fetchFailure
 	Bee                             *beeUse // nil when the fetch had no ScrapingBee key
 	BeeNight                        int     // credits of the whole night, every pass
-	PaidLeft                        int     // pages waiting for the weekly night with ScrapingBee
+	PaidLeft                        int     // pages waiting for the monthly night with ScrapingBee
 	Headers                         *headersRun
 	Rates                           *rateUse // nil when the run did not ask for exchange rates
 }
@@ -193,7 +193,7 @@ type beeUse struct {
 }
 
 // fetchBee reads it from a run's stats, nil when there is none, and how many pages wait
-// for the weekly night that has the paid steps.
+// for the monthly night that has the paid steps.
 func fetchBee(stats []byte) (*beeUse, int) {
 	var s struct {
 		Fetch struct {

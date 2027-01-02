@@ -669,7 +669,7 @@ func TestRunsSignalsSnapshots(t *testing.T) {
 	contains(t, e.get("/runs"), "1 without JavaScript, 5 with JavaScript, 10 premium without JavaScript, 25 premium with JavaScript.",
 		"Pages it read, 1 premium with JavaScript.")
 	e.exec(`UPDATE pipeline_runs SET scrapingbee_credits = 0, stats = '{"fetch": {"scrapingbee": null, "paid_pages_left": 12}}' WHERE run_date = '2027-01-10'`)
-	contains(t, e.get("/runs"), "Waiting for the weekly ScrapingBee night: 12 pages.")
+	contains(t, e.get("/runs"), "Waiting for the monthly ScrapingBee night: 12 pages.")
 	e.exec(`UPDATE pipeline_runs SET scrapingbee_credits = 19, stats = '{}' WHERE run_date = '2027-01-10'`) // killed before it could report
 	contains(t, e.get("/runs"), "ScrapingBee: 19 credits this night. No report")
 

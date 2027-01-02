@@ -205,14 +205,14 @@ def test_scrapingbee_key_is_optional_and_never_shown(tmp_path):
     assert s.scrapingbee_api_key == "bee-secret-1" and "bee-secret-1" not in repr(s)
     assert s.scrapingbee_max_credits == 0  # no cap
     assert s.scrapingbee_base_url == "https://app.scrapingbee.com/api/v1"
-    assert s.scrapingbee_premium and s.scrapingbee_weekday is None  # every night
+    assert s.scrapingbee_premium and s.scrapingbee_monthday is None  # every night
     assert not load_settings({**BASE, "SCRAPINGBEE_PREMIUM": "false"}).scrapingbee_premium
-    days = {"mon": 0, "Sunday": 6, "sun": 6, " ": None}
+    days = {"1": 1, "28": 28, " ": None}
     for text, day in days.items():
-        assert load_settings({**BASE, "SCRAPINGBEE_WEEKDAY": text}).scrapingbee_weekday == day
-    for text in ("0", "someday"):  # a number is Monday to some and Sunday to others
-        with pytest.raises(ConfigError, match="SCRAPINGBEE_WEEKDAY"):
-            load_settings({**BASE, "SCRAPINGBEE_WEEKDAY": text})
+        assert load_settings({**BASE, "SCRAPINGBEE_MONTHDAY": text}).scrapingbee_monthday == day
+    for text in ("0", "29", "-1", "1.5", "first", "sun"):  # not every month has a 29th
+        with pytest.raises(ConfigError, match="SCRAPINGBEE_MONTHDAY"):
+            load_settings({**BASE, "SCRAPINGBEE_MONTHDAY": text})
     key.write_text("two\nlines")
     with pytest.raises(ConfigError, match="SCRAPINGBEE_API_KEY") as e:
         load_settings(env)

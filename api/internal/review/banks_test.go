@@ -40,13 +40,13 @@ func TestBanksPageCounts(t *testing.T) {
 	  SELECT 7, 1, c, length(c), encode(sha256(c), 'hex')
 	  FROM (SELECT convert_to('{"issuers":[{"id":"example-bank"},{"id":"tidewater"}],"products":[{"id":"example-gold","issuer_id":"example-bank"}]}', 'UTF8') c) x`)
 
-	// A page that waits for the weekly night with ScrapingBee says so.
+	// A page that waits for the monthly night with ScrapingBee says so.
 	e.exec(`INSERT INTO sources (url, tier, source_type, format, issuer_id, role) VALUES
 	  ('https://harbor.example/waits', 2, 'issuer_page', 'html', 'harbor', 'index')`)
 	e.exec(`INSERT INTO source_fetches (run_id, source_id, outcome, fetch_step)
 	  SELECT r.id, s.id, 'skipped', 'waits_paid' FROM pipeline_runs r, sources s
 	  WHERE r.run_date = '2027-01-10' AND s.url = 'https://harbor.example/waits'`)
-	contains(t, e.get("/banks"), "1 not fetched yet, 1 waiting for ScrapingBee", "1 waits for the weekly ScrapingBee night")
+	contains(t, e.get("/banks"), "1 not fetched yet, 1 waiting for ScrapingBee", "1 waits for the monthly ScrapingBee night")
 	e.exec(`DELETE FROM source_fetches WHERE fetch_step = 'waits_paid'`)
 	e.exec(`DELETE FROM sources WHERE url = 'https://harbor.example/waits'`)
 

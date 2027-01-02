@@ -181,7 +181,7 @@ services:
       SCRAPINGBEE_API_KEY_FILE: /run/secrets/scrapingbee_api_key
       SCRAPINGBEE_MAX_CREDITS: ${SCRAPINGBEE_MAX_CREDITS:-300}
       SCRAPINGBEE_PREMIUM: ${SCRAPINGBEE_PREMIUM:-true}
-      SCRAPINGBEE_WEEKDAY: ${SCRAPINGBEE_WEEKDAY-sun}   # one paid night a week; set but empty: every night
+      SCRAPINGBEE_MONTHDAY: ${SCRAPINGBEE_MONTHDAY-1}   # one paid night a month; set but empty: every night
       SNAPSHOT_KEY_ID: ${SNAPSHOT_KEY_ID}
       SCRAPER_USER_AGENT: ${SCRAPER_USER_AGENT:-cardmaxxing-scraper/1.0}
       SCRAPER_ENABLE_PLAYWRIGHT: ${SCRAPER_ENABLE_PLAYWRIGHT:-}   # no effect unless playwright is added to the image

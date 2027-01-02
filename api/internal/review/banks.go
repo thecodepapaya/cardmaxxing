@@ -21,7 +21,7 @@ const (
 	pageRead    = "read"    // discover has read it
 	pageUnread  = "unread"  // fetched, not read yet
 	pageNever   = "never"   // not requested yet
-	pageWaits   = "waits"   // never read; refused us, and waits for the weekly night with ScrapingBee
+	pageWaits   = "waits"   // never read; refused us, and waits for the monthly night with ScrapingBee
 	pageFailing = "failing" // the last request failed; tried again another night
 	pageRefused = "refused" // blocked after six failures in a row, or robots.txt
 	pageRender  = "render"  // the page is empty without a browser
@@ -29,7 +29,7 @@ const (
 )
 
 var pageStateLabels = map[string]string{pageRead: "read", pageUnread: "fetched, not read yet", pageNever: "not fetched yet",
-	pageWaits:   "waits for the weekly ScrapingBee night",
+	pageWaits:   "waits for the monthly ScrapingBee night",
 	pageFailing: "last fetch failed", pageRefused: "refuses us", pageRender: "needs a full browser", pageOff: "switched off"}
 
 type listingPage struct {
@@ -179,7 +179,7 @@ func (b *bankRow) WhyNoCards() string {
 		{pageRead, "Its page was read and no card was found on it."},
 		{pageUnread, "Its page was fetched but not read yet."},
 		{pageNever, "Its page was not fetched yet."},
-		{pageWaits, "Its page refused us and waits for the weekly ScrapingBee night."},
+		{pageWaits, "Its page refused us and waits for the monthly ScrapingBee night."},
 		{pageFailing, "The last fetch of its page failed. It is tried again."},
 		{pageRefused, "Its site refuses us."},
 		{pageRender, "Its page shows no cards without a full browser."},

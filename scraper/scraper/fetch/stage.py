@@ -65,14 +65,18 @@ HOLD_FOR = timedelta(days=7)
 # whatever its cadence, each time with the free direct request first; so is one whose
 # paid steps cost something and brought nothing.
 PAID_EVERY_DAYS = 7
-# The same after premium credits brought nothing (up to 41 for one page). Such a failure
-# counts as PREMIUM_WEIGHT, so three of them make the page 'blocked'.
-PREMIUM_AGAIN_DAYS = 28
+# And at least this often, whatever its cadence: with one paid night a month, 28 to 31 days
+# apart, every paid night buys it again, also after one that was up to 3 days late.
+PAID_MONTH_DAYS = 25
+# After premium credits brought nothing (up to 41 for one page) it waits this long: until
+# the next month's paid night. Such a failure counts as PREMIUM_WEIGHT, so three of them
+# make the page 'blocked'.
+PREMIUM_AGAIN_DAYS = PAID_MONTH_DAYS
 PREMIUM_WEIGHT = 2
 # A site that answers a paid step with one of these is broken, not closed to us.
 SITE_FAULT = {500, 502, 504}
 # How long a climb starts at the paid step that last worked before all are tried again.
-CHEAPER_EVERY = timedelta(days=28)
+CHEAPER_EVERY = timedelta(days=84)  # every third monthly paid night
 # So many read pages of a site must have needed the same step, and none another, for a new
 # page of it to go there at once.
 SITE_AGREES = 2
@@ -85,14 +89,12 @@ WAITING_ROOM = {"product": 0.75, "document": 0.5}
 # source_fetches.fetch_step of a source passed over because its host was left alone.
 HELD = "held"
 # source_fetches.fetch_step of a bank's page our own request did not bring on a night
-# without paid steps (SCRAPINGBEE_WEEKDAY), or on the weekly one past its cap or time: it
+# without paid steps (SCRAPINGBEE_MONTHDAY), or on the monthly one past its cap or time: it
 # stays due for one that has them, and has not failed. After HOLD_AFTER such nights within
-# a week, none of them older than its last answer, it is no longer asked for before.
+# WAITS_WITHIN, none of them older than its last answer, it is not asked for directly until
+# they are older: refusals cost requests, but a site that recovers is soon read again.
 WAITS = "waits_paid"
 WAITS_WITHIN = timedelta(days=7)
-# With one paid night a week, what waits a week for it is due a day early, so a night that
-# started late (the VM was off) does not cost the next one.
-WEEKLY_GRACE = timedelta(days=1)
 
 TEXT_CONTENT_TYPE = "text/plain; charset=utf-8"
 HTML_CONTENT_TYPE = "text/html; charset=utf-8"
@@ -116,12 +118,12 @@ def is_due(
     now: datetime,
     *,
     at_least_days: int = 0,
-    grace: timedelta = DUE_GRACE,
+    at_most_days: int = CADENCE_DAYS["monthly"],
 ) -> bool:
     if last_fetched_at is None:
         return True
-    days = max(CADENCE_DAYS[cadence], at_least_days)
-    return last_fetched_at <= now - timedelta(days=days) + grace
+    days = max(min(CADENCE_DAYS[cadence], at_most_days), at_least_days)
+    return last_fetched_at <= now - timedelta(days=days) + DUE_GRACE
 
 
 @dataclass(frozen=True)
@@ -130,27 +132,25 @@ class PaidSteps:
 
     exist: bool
     tonight: bool
-    weekly: bool  # only one night a week has them
-
-    @property
-    def grace(self) -> timedelta:
-        return WEEKLY_GRACE if self.weekly else DUE_GRACE
+    monthly: bool  # only one night a month has them
 
 
 def _paid_steps(
     conn: Any, run: Run, limits: Settings | type[Settings], client: bool, asked: bool
 ) -> PaidSteps:
-    """`asked`: by hand (--paid, --retry-failed), whatever the weekday."""
+    """`asked`: by hand (--paid, --retry-failed), whatever the day."""
     exist = client and bool(limits.scrapingbee_api_key)
-    day = limits.scrapingbee_weekday
+    day = limits.scrapingbee_monthday
     tonight = exist and (asked or day is None or _paid_night(conn, run, day))
-    return PaidSteps(exist, tonight, weekly=exist and day is not None)
+    return PaidSteps(exist, tonight, monthly=exist and day is not None)
 
 
 def _paid_night(conn: Any, run: Run, day: int) -> bool:
-    """Whether the run's date is the paid weekday, or the first night with a fetch since a
-    paid one that had none (the VM was off). Never the very first run of a database."""
-    since = run.run_date - timedelta(days=(run.run_date.weekday() - day) % 7)
+    """Whether the run's date is the paid day of the month, or the first night with a fetch
+    since a paid one that had none (the VM was off). Not the very first run of a database."""
+    since = run.run_date.replace(day=day)
+    if since > run.run_date:  # this month's is to come: the last one was a month before
+        since = (run.run_date.replace(day=1) - timedelta(days=1)).replace(day=day)
     if since == run.run_date:
         return True
     row = conn.execute(
@@ -166,7 +166,8 @@ def _paid_night(conn: Any, run: Run, day: int) -> bool:
 
 def _due(src: Any, now: datetime, steps: PaidSteps) -> bool:
     """Whether the source is on, not held, and its cadence says tonight. A page that
-    costs credits waits a week, and for a night that has the paid steps."""
+    costs credits waits for a night that has the paid steps, at least a week after it was
+    bought and, whatever its cadence, no longer than a month."""
     held = src["next_fetch_after"] is not None and src["next_fetch_after"] > now
     paid = steps.exist and src["fetch_step"] != DIRECT
     if paid and src["waiting"] and src["last_sha256"] is not None:
@@ -181,7 +182,7 @@ def _due(src: Any, now: datetime, steps: PaidSteps) -> bool:
             src["cadence"],
             now,
             at_least_days=PAID_EVERY_DAYS if paid else 0,
-            grace=steps.grace if paid else DUE_GRACE,
+            at_most_days=PAID_MONTH_DAYS if paid else CADENCE_DAYS["monthly"],
         )
     )
 
@@ -665,7 +666,7 @@ def fetch_sources(
     WAITING_PAID_PER_ISSUER a night for one bank, and once for each page; the others that
     want a paid step stay due and are no failure.
 
-    With SCRAPINGBEE_WEEKDAY only that night of the week (the run's date), or the first
+    With SCRAPINGBEE_MONTHDAY only that night of the month (the run's date), or the first
     after it when it had no run, has the paid steps, unless `paid` or `retry_failed` asks
     for them. On the others a bank's page that needs one is left for it (WAITS): it stays
     due and no failure is counted.
@@ -944,12 +945,12 @@ def fetch_sources(
                     if climb.credits:
                         # At once: outcomes are written at the end, and a run killed before
                         # that must not leave the page to be bought again tomorrow.
-                        _hold(conn, sid, now, climb, steps.grace)
+                        _hold(conn, sid, now, climb)
                         conn.commit()
                 if found is None:
-                    # Next week's credits may do, or an account that has premium. Not once
+                    # Next month's credits may do, or an account that has premium. Not once
                     # something was paid: that must count, or it is paid for ever.
-                    wait = climb.no_premium or (climb.later and steps.weekly)
+                    wait = climb.no_premium or (climb.later and steps.monthly)
                     if wait and not climb.credits and not src["waiting"] and not retry_failed:
                         del climbs[sid]
                         raise _WaitsForPaid from exc
@@ -1095,10 +1096,9 @@ def fetch_sources(
                 _block(conn, sid, count)
                 blocked += 1
             elif count >= HOLD_AFTER:
-                weekly_page = steps.weekly and sid in climbs
                 conn.execute(
                     "UPDATE sources SET next_fetch_after = greatest(next_fetch_after, %s) WHERE id = %s",
-                    (now + HOLD_FOR - (WEEKLY_GRACE if weekly_page else timedelta(0)), sid),
+                    (now + HOLD_FOR, sid),
                 )
                 backed_off += 1
         for src, doc in docs:
@@ -1149,7 +1149,7 @@ def fetch_sources(
                     (now, doc.text_sha256, sid),
                 )
                 unchanged += 1
-        _record_steps(conn, run.id, now, climbs, {src["id"] for src, _ in docs}, steps.grace)
+        _record_steps(conn, run.id, now, climbs, {src["id"] for src, _ in docs})
         for sid in [*(src["id"] for src, _ in docs), *(s for s, _ in [*thin, *failures])]:
             if sid not in climbs:
                 conn.execute(
@@ -1211,13 +1211,13 @@ def _block(conn: Any, sid: int, count: int) -> None:
     conn.execute("UPDATE sources SET fetch_state = 'blocked', active = false WHERE id = %s", (sid,))
 
 
-def _hold(conn: Any, sid: int, now: datetime, climb: Climb, grace: timedelta) -> None:
-    """A page some of whose steps were paid for is not asked for again before a week, four
-    weeks when premium was among them, also when the climb was cut short."""
+def _hold(conn: Any, sid: int, now: datetime, climb: Climb) -> None:
+    """A page some of whose steps were paid for is not asked for again before a week,
+    PREMIUM_AGAIN_DAYS when premium was among them, also when the climb was cut short."""
     days = PREMIUM_AGAIN_DAYS if climb.premium_credits else PAID_EVERY_DAYS
     conn.execute(
         "UPDATE sources SET next_fetch_after = greatest(next_fetch_after, %s) WHERE id = %s",
-        (now + timedelta(days=days) - grace, sid),
+        (now + timedelta(days=days) - DUE_GRACE, sid),
     )
 
 
@@ -1227,7 +1227,6 @@ def _record_steps(
     now: datetime,
     climbs: dict[int, Climb],
     read: set[int],
-    grace: timedelta,
 ) -> None:
     """How far tonight's climbs got and where the next ones start. Runs after the
     outcomes are written, in their transaction."""
@@ -1250,7 +1249,7 @@ def _record_steps(
         if climb.step != DIRECT:
             conn.execute("UPDATE sources SET cheaper_tried_at = NULL WHERE id = %s", (sid,))
         if climb.credits:
-            _hold(conn, sid, now, climb, grace)
+            _hold(conn, sid, now, climb)
 
 
 def _document_exists(conn: Any, sha256: str | None) -> bool:

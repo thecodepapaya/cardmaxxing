@@ -249,7 +249,7 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   | `FETCH_HOST_DELAY_S` | 5 | seconds between two requests to one host |
   | `FETCH_OBEY_ROBOTS` | false | `true` enforces the sites' `robots.txt` rules; `false` requests every source regardless (below) |
   | `SCRAPINGBEE_MAX_CREDITS` | 300 | ScrapingBee credits a night; 0 is no cap (below). A `deploy/.env` that still says 0 has no cap |
-  | `SCRAPINGBEE_WEEKDAY` | sun | the one night of the week that may spend credits; set but empty is every night |
+  | `SCRAPINGBEE_MONTHDAY` | 1 | the one night of the month (1 to 28) that may spend credits; set but empty is every night |
   | `SCRAPINGBEE_PREMIUM` | true | `false` leaves out the premium proxy, 10 and 25 credits a page |
   | `FETCH_MAX_STORE_MB` | 100 | MB of new documents stored a night, counted as downloaded (the database compresses them) |
   | `DATABASE_MAX_MB` | 800 | size of the whole database at which fetch and discover add nothing more |
@@ -279,9 +279,9 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
   ```
 
   - `make secrets` is needed: the scraper is not root in its container and cannot read a file of mode 600.
-  - The last command gives every `blocked`, script-only, failing or waiting page one try, premium included, on any day and whatever its hold. Without it a page on hold waits up to 7 days and a `blocked` one for ever. It refuses to start while another scraper run is going, and a nightly run that starts while it is going fails for that night, so keep clear of the nightly hour. What it read is used by the next nightly run.
-  - **One paid night a week.** The nightly run spends credits only on the night of `SCRAPINGBEE_WEEKDAY` (Sunday, 03:00 IST). On the others a page that needs ScrapingBee waits, which is no failure; `/runs` says how many. When the VM was off that night, the next nightly run is the paid one. By hand, on any day: `fetch --retry-failed` as above, or `fetch --paid` (`run --paid` for all stages) for what is due.
-  - **Credits.** `SCRAPINGBEE_MAX_CREDITS` in `deploy/.env` caps one night, runs by hand on the same date included; 0 is no cap, 300 the default. When the account is empty the scraper goes on without it. A page is bought at most once a week. For one run with another cap (0: none), leaving `deploy/.env` as it is:
+  - The last command gives every `blocked`, script-only, failing or waiting page one try, premium included, on any day and whatever its hold. Without it a page waits for the next paid night and a `blocked` one for ever. It refuses to start while another scraper run is going, and a nightly run that starts while it is going fails for that night, so keep clear of the nightly hour. What it read is used by the next nightly run.
+  - **One paid night a month.** The nightly run spends credits only on the night of `SCRAPINGBEE_MONTHDAY` (the 1st, 03:00 IST). On the others a page that needs ScrapingBee waits, which is no failure; `/runs` says how many. When the VM was off that night, the next nightly run is the paid one. By hand, on any day: `fetch --retry-failed` as above, or `fetch --paid` (`run --paid` for all stages) for what is due. A `SCRAPINGBEE_WEEKDAY` line left in `deploy/.env` is ignored; remove it.
+  - **Credits.** `SCRAPINGBEE_MAX_CREDITS` in `deploy/.env` caps one night, runs by hand on the same date included; 0 is no cap, 300 the default. When the account is empty the scraper goes on without it. A page is bought at most once a week, and by the nightly run once a month. For one run with another cap (0: none), leaving `deploy/.env` as it is:
 
     ```sh
     docker compose --profile jobs run --rm -e SCRAPINGBEE_MAX_CREDITS=500 scraper fetch --retry-failed
@@ -307,8 +307,8 @@ Not set up: Cloudflare Authenticated Origin Pulls (mTLS), which also shuts out o
     | **together** | | **5,580** |
 
     Pages and documents of confirmed cards at those banks come on top, 41 or 11 each. Without premium (6 a page) the same night is 855. Without a cap, one such night can empty a small account.
-  - **The cap decides.** With 300 the worst paid night is 300: 7 pages for which every step is billed, 30 that premium reads after free refusals, or 300 that need the first step. No page is begun that the cap could cut short; what it leaves out waits for the next paid night. The trial of 1,000 credits ends on 2027-01-09 and has two paid Sundays left, 27 December and 3 January: 600 credits at most.
-  - **A page nobody can read stops costing.** After premium credits brought nothing it rests 4 weeks, and after the third time it is `blocked` until you retry it by hand.
+  - **The cap decides.** With 300 the worst paid night is 300: 7 pages for which every step is billed, 30 that premium reads after free refusals, or 300 that need the first step. No page is begun that the cap could cut short; what it leaves out waits for the next paid night, a month later. So 300 is also the most the nightly runs spend in a month.
+  - **A page nobody can read stops costing.** After premium credits brought nothing it rests until the next month's paid night, and after the third time it is `blocked` until you retry it by hand.
   - `/runs` shows requests, credits, pages read and credits left; `/banks` marks a listing page that is read "through ScrapingBee".
   - New key: replace the file, then `make secrets`. Stop using it: delete the file, then `make secrets`.
 - **When the database is full.** Stored documents are never deleted, so the database only grows. At `DATABASE_MAX_MB` the run ends `partial` with that name in `pipeline_runs.error`; extract, publish and snapshot still work on what is there. Look first: `df -h /`, and `docker compose exec db psql -U app -d catalog -c "SELECT pg_size_pretty(pg_database_size(current_database()))"`. Then raise `DATABASE_MAX_MB` in `deploy/.env` (no restart needed). Leave room for the dumps: documents hardly compress, so one dump is about as large as the database, and with `BACKUP_MAX_MB` (1024) below two dumps' worth only the newest is kept. If the disk is short, turn off sources you do not need instead (`UPDATE sources SET active = false WHERE id = ...`).

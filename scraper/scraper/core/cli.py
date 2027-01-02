@@ -10,7 +10,7 @@ Commands (server-interfaces.md 4.3):
   fetch --retry-failed [--issuer ID ...] [--dry-run]
                        ask once, now, for every page whose last fetch failed,
                        through ScrapingBee when the direct request fails again
-  run | fetch --paid   with the paid fetch steps whatever SCRAPINGBEE_WEEKDAY says
+  run | fetch --paid   with the paid fetch steps whatever SCRAPINGBEE_MONTHDAY says
                        (--retry-failed always has them)
   headers --accept     take a header list that was refused for differing too much
                        from the last one (the reason is on the Runs page)
@@ -89,7 +89,7 @@ EXIT_PARTIAL = 3
 DISCOVER_COST = "discover_cost_usd"
 # StageContext.extras key: fetch asks only for the sources whose last fetch failed.
 RETRY_FAILED = "retry_failed"
-# StageContext.extras key: fetch may use the paid steps whatever the weekday.
+# StageContext.extras key: fetch may use the paid steps whatever the day.
 PAID = "paid"
 # StageContext.extras key: with RETRY_FAILED, only the pages of these issuers.
 ISSUERS = "issuers"
@@ -364,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
     paid = argparse.ArgumentParser(add_help=False)
     paid.add_argument(
         "--paid", action="store_true",
-        help="use the paid fetch steps (ScrapingBee) whatever SCRAPINGBEE_WEEKDAY says",
+        help="use the paid fetch steps (ScrapingBee) whatever SCRAPINGBEE_MONTHDAY says",
     )  # fmt: skip
     sub.add_parser(
         "run", aliases=["nightly"], help="run every stage in order for tonight", parents=[paid]
