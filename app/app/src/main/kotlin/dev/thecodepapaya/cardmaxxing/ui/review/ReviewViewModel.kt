@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import dev.thecodepapaya.cardmaxxing.ui.common.attempt
 import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,6 +34,9 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
         val messageId: Int = 0,
         /** Messages being skipped right now: a second tap on one is ignored. */
         val skipping: Set<RawSmsId> = emptySet(),
+        val asking: AccountQuestion? = null,
+        val answering: Set<UnprovenAccount> = emptySet(),
+        val undo: UnprovenAccount? = null,
     )
 
     private var declining = false
@@ -41,7 +46,8 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<ReviewUiState> = reload.flatMapLatest {
-        combine(s.reviewQueue, local) { q, l ->
+        combine(s.reviewQueue, s.notMyAccounts, s.instruments, s.catalog, local) { q, notMine, instruments, catalog, l ->
+            val names = Names(catalog, instruments)
             ReviewUiState(
                 loading = false,
                 items = ReviewPresenter.build(q, env.today()),
@@ -53,6 +59,11 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
                 messageFailed = l.messageFailed,
                 messageId = l.messageId,
                 skippingIds = l.skipping,
+                questions = ReviewPresenter.questions(q, notMine, instruments, names, env.today()),
+                notMine = ReviewPresenter.notMine(notMine, instruments, names),
+                asking = l.asking,
+                answering = l.answering,
+                undo = l.undo,
             )
         }.catch { emit(ReviewUiState(loading = false, loadFailed = true)) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewUiState())
@@ -62,7 +73,8 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) { runCatching { CurrentPack.shared.pack.scrubRules } }
     }
 
-    private fun say(text: String, failed: Boolean) = local.update { it.copy(message = text, messageFailed = failed, messageId = it.messageId + 1) }
+    private fun say(text: String, failed: Boolean, undo: UnprovenAccount? = null) =
+        local.update { it.copy(message = text, messageFailed = failed, messageId = it.messageId + 1, undo = undo) }
 
     /** Reads the queue again after it failed to load. */
     fun retry() { reload.value++ }
@@ -126,19 +138,53 @@ class ReviewViewModel(private val env: UiEnv) : ViewModel() {
         }
     }
 
-    fun dismiss(id: RawSmsId) {
-        if (id in local.value.skipping) return
-        local.update { it.copy(skipping = it.skipping + id) }
+    fun dismiss(id: RawSmsId) = dismiss(listOf(id))
+
+    /** "Skip" on an account question: every message that waits for it. The account is asked about again when a new one comes. */
+    fun skip(question: AccountQuestion) = dismiss(question.ids)
+
+    private fun dismiss(ids: List<RawSmsId>) {
+        if (ids.any { it in local.value.skipping }) return
+        local.update { it.copy(skipping = it.skipping + ids) }
         viewModelScope.launch {
-            attempt { s.dismissReview(id) }
+            attempt { ids.forEach { s.dismissReview(it) } }
                 .onSuccess {
-                    local.update { if (it.preview?.id == id) it.copy(preview = null, outcome = null) else it }
-                    say("Skipped. This message won't be counted.", failed = false)
+                    local.update { if (it.preview?.id in ids) it.copy(preview = null, outcome = null) else it }
+                    say(if (ids.size == 1) "Skipped. This message won't be counted." else "Skipped. These messages won't be counted.", failed = false)
                 }
-                .onFailure { say("Couldn't skip this message. Try again.", failed = true) }
-            local.update { it.copy(skipping = it.skipping - id) }
+                .onFailure { say(if (ids.size == 1) "Couldn't skip this message. Try again." else "Couldn't skip these messages. Try again.", failed = true) }
+            local.update { it.copy(skipping = it.skipping - ids.toSet()) }
         }
     }
 
-    fun messageShown() { local.update { it.copy(message = null, messageFailed = false) } }
+    /** Opens "Is this your account?". */
+    fun ask(question: AccountQuestion) { local.update { it.copy(asking = question) } }
+
+    fun closeQuestion() { local.update { it.copy(asking = null) } }
+
+    /** The sheet closes at once; the question's card shows that the answer is being saved, until it leaves. */
+    fun answer(question: AccountQuestion, mine: Boolean) {
+        closeQuestion()
+        set(question.account, mine, failed = "Couldn't save that. Try again.") {
+            when {
+                !mine -> say("Got it. We won't ask about this account again.", failed = false, undo = question.account)
+                question.existing != null -> say("Added to your ${question.existing}.", failed = false)
+                else -> say("Added your ${if (question.bank == null) question.title.replaceFirstChar(Char::lowercase) else question.title}.", failed = false, undo = question.account.takeIf { question.canUndoYes })
+            }
+        }
+    }
+
+    /** "Undo", and "Ask again" on an account the user said is not theirs. */
+    fun takeBack(account: UnprovenAccount) = set(account, null, failed = "Couldn't undo that. Try again.") {}
+
+    private fun set(account: UnprovenAccount, mine: Boolean?, failed: String, done: () -> Unit) {
+        if (account in local.value.answering) return
+        local.update { it.copy(answering = it.answering + account) }
+        viewModelScope.launch {
+            attempt { s.answerAccount(account, mine) }.onSuccess { done() }.onFailure { say(failed, failed = true) }
+            local.update { it.copy(answering = it.answering - account) }
+        }
+    }
+
+    fun messageShown() { local.update { it.copy(message = null, messageFailed = false, undo = null) } }
 }

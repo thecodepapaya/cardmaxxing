@@ -33,7 +33,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
+import dev.thecodepapaya.cardmaxxing.core.ports.AccountAnswers
+import dev.thecodepapaya.cardmaxxing.data.AccountAnswerEntity
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
@@ -394,6 +398,37 @@ class TemplateRepository(private val db: AppDatabase) {
     private companion object {
         /** sync_state, one row per directly fetched template: the sender keys it was fetched for and no sync has named yet. */
         const val KEY_ASKED_BY = "template_asked_by:"
+    }
+}
+
+/** What the user answered to "Is this your account?" (phone-data-model.md 8.7, P105). Never sent, and no rebuild touches it. */
+class AccountAnswerRepository(private val db: AppDatabase) : AccountAnswers {
+    private val dao = db.accountAnswerDao()
+
+    /** Every answer, newest first: true for the user's own. */
+    fun observeAll(): Flow<Map<UnprovenAccount, Boolean>> =
+        dao.observeAll().map { rows -> rows.associate { UnprovenAccount(it.issuerId, it.ending) to it.mine } }.distinctUntilChanged()
+
+    /** Under the sender's own key too: it may have had no bank the phone knew when the user answered. */
+    override suspend fun isMine(senderKey: String, issuerId: String, ending: String): Boolean =
+        (dao.get(issuerId, ending) ?: dao.get(IssuerKeys.forSender(senderKey), ending))?.mine == true
+
+    /** Keeps the answer, or forgets it when [mine] is null. Returns the answer there was. */
+    suspend fun set(account: UnprovenAccount, mine: Boolean?, now: Instant): Boolean? = db.withWriteTransaction {
+        val before = dao.get(account.issuerId, account.ending)?.mine
+        if (mine == null) dao.delete(account.issuerId, account.ending)
+        else dao.upsert(AccountAnswerEntity(account.issuerId, account.ending, mine, now.toEpochMilli()))
+        before
+    }
+
+    /** The senders in [issuers] (header to issuer id) have a bank now: answers and open questions under their own keys go under it. An answer it has stands. */
+    suspend fun follow(issuers: Map<String, String>) = db.withWriteTransaction {
+        for (key in dao.issuerKeys()) {
+            val issuer = IssuerKeys.senderOf(key)?.let(issuers::get) ?: continue
+            dao.moveAnswers(key, issuer)
+            dao.deleteOf(key)
+            dao.moveQuestions(key, issuer)
+        }
     }
 }
 

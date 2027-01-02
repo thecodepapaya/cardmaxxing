@@ -387,7 +387,7 @@ private fun MessagesCard(
             Hairline(Modifier.padding(start = TileRowInset, end = Spacing.lg))
         }
         ListRow(
-            headline = "Messages we couldn't read",
+            headline = "Messages not counted yet",
             supporting = reviewSupporting(reviewCount),
             leading = { IconTile(CcIcons.Review) },
             showChevron = true,

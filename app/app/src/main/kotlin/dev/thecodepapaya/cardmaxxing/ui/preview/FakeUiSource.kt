@@ -39,6 +39,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
@@ -255,6 +256,20 @@ class FakeUiSource(
 
     private fun resolve(id: RawSmsId, resolution: ReviewResolution?) = reviewQueue.update { q ->
         q.map { if (it.item.rawSmsId == id && resolution != null) it.copy(item = it.item.copy(resolvedAt = FakeData.NOW, resolution = resolution)) else it }
+    }
+
+    override val notMyAccounts = MutableStateFlow(emptyList<UnprovenAccount>())
+    private val yes = mutableMapOf<UnprovenAccount, List<ReviewEntry>>()
+    private val no = mutableMapOf<UnprovenAccount, List<ReviewEntry>>()
+
+    /** Like the real source: an answer takes the messages that wait for [account] out of the queue, and taking it back returns them. */
+    override suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?) {
+        writeError?.let { throw it }
+        actions += "account ${account.issuerId} ${account.ending} $mine"
+        notMyAccounts.update { (if (mine == false) listOf(account) else emptyList()) + (it - account) }
+        val waiting = reviewQueue.value.filter { it.item.account == account } + yes.remove(account).orEmpty() + no.remove(account).orEmpty()
+        if (mine != null) (if (mine) yes else no)[account] = waiting
+        reviewQueue.update { q -> q.filterNot { it.item.account == account } + if (mine == null) waiting else emptyList() }
     }
 
     /** What approveUpload reports; set it in tests. Throws [approveError] instead when that is set. */

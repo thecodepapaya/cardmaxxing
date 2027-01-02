@@ -1,11 +1,24 @@
 package dev.thecodepapaya.cardmaxxing.ui.review
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.onAllNodesWithText
+import dev.thecodepapaya.cardmaxxing.theme.CardMaxxingTheme
+import dev.thecodepapaya.cardmaxxing.ui.source.LocalUiEnv
+import dev.thecodepapaya.cardmaxxing.ui.source.UiEnv
+import dev.thecodepapaya.cardmaxxing.ui.preview.FakeUiSource
+import java.time.Clock
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.design.PHONE_QUALIFIERS
 import dev.thecodepapaya.cardmaxxing.ui.design.ScreenshotTest
 import dev.thecodepapaya.cardmaxxing.ui.design.SheetPreview
@@ -83,6 +96,70 @@ class ReviewScreenScreenshotTest : ScreenshotTest() {
         val row = full.first { it.id == RawSmsId("r3") }
         SheetOver(ScrubPreview(row.id, row.body, ReviewFakeData.SCRUBBED_UNSAFE, 4, unsafe = true))
     }
+
+    // ----- "Is this your account?" (P105) -----
+
+    private val names = Names(FakeData.catalog, FakeData.instruments)
+    private val questions = ReviewPresenter.questions(ReviewFakeData.accounts, emptyList(), emptyList(), names, FakeData.TODAY)
+    private val notMine = listOf(NotMyAccount(UnprovenAccount("nwb", "8842"), "Northwind bank account ending 8842"), NotMyAccount(UnprovenAccount("sender:TDWTRB", "3105"), "Bank account ending 3105"))
+
+    /** The questions come first, what the user said is not theirs last. */
+    @Config(qualifiers = "w360dp-h1900dp-xhdpi")
+    @Test fun accounts() = captureVariants("review_accounts", heightDp = 1900) { AccountsScreen() }
+
+    @Config(qualifiers = "w320dp-h3000dp-xhdpi")
+    @Test fun accountsTight() = captureTight("review_accounts", heightDp = 3000) { AccountsScreen() }
+
+    /** Nothing waits, and two answers can still be changed. */
+    @Test fun accountsAnswered() = captureVariants("review_accounts_answered") { ReviewScreen(ReviewUiState(loading = false, notMine = notMine), onBack = {}) }
+
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun accountSheet() = captureVariants("review_account_sheet", heightDp = 1000) { AccountSheetOver(questions[0], null) }
+
+    @Config(qualifiers = "w360dp-h1000dp-xhdpi")
+    @Test fun accountSheetPicked() = captureVariants("review_account_sheet_yes", heightDp = 1000) {
+        AccountSheetOver(questions[0].copy(canUndoYes = false, title = "Northwind bank account ending 667314", existing = "Northwind bank account ending 7314", row = questions[0].row.let { it.copy(body = it.body.replace("XX7314", "XX667314")) }), true)
+    }
+
+    @Config(qualifiers = "w320dp-h1000dp-xhdpi")
+    @Test fun accountSheetTight() = captureTight("review_account_sheet", heightDp = 1000) { AccountSheetOver(questions[0], false) }
+
+    /** The whole way: "Answer", a choice, "Save" and "Undo", for a yes and for a no. */
+    @Config(qualifiers = "w360dp-h1900dp-xhdpi")
+    @Test fun anAnswerIsTakenBackWithUndo() {
+        val account = UnprovenAccount("nwb", "7314")
+        val source = FakeUiSource(review = ReviewFakeData.accounts.take(3))
+        composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            val env = remember { UiEnv(source, Clock.fixed(FakeData.NOW, ZoneOffset.UTC), appScope = scope) }
+            CardMaxxingTheme(reduceMotion = true) { CompositionLocalProvider(LocalUiEnv provides env) { ReviewRoute() } }
+        }
+        fun tap(text: String) {
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithText(text).performClick()
+        }
+        for ((choice, mine) in listOf("Yes, it's my Northwind bank account" to true, "No, it's not mine" to false)) {
+            source.actions.clear()
+            tap("Answer")
+            tap(choice)
+            tap("Save")
+            composeRule.waitUntil(5_000) { source.reviewQueue.value.isEmpty() }
+            tap("Undo")
+            composeRule.waitUntil(5_000) { source.reviewQueue.value.size == 3 }
+            assertEquals(listOf("account ${account.issuerId} ${account.ending} $mine", "account ${account.issuerId} ${account.ending} null"), source.actions)
+        }
+    }
+
+    @Composable
+    private fun AccountsScreen() = ReviewScreen(
+        ReviewUiState(loading = false, items = short.take(1), questions = questions, notMine = notMine, answering = setOf(questions[1].account)), onBack = {},
+    )
+
+    @Composable
+    private fun AccountSheetOver(question: AccountQuestion, answer: Boolean?) =
+        SheetPreview(behind = { ReviewScreen(ReviewUiState(loading = false, questions = questions), onBack = {}) }) {
+            AccountQuestionSheet(question, onAnswer = {}, initialAnswer = answer)
+        }
 
     // ----- Filmstrips ---------------------------------------------------------------------------------------------
 

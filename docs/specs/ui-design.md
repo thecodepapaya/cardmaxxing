@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2027-01-02 ("Other countries" and hiding from a card's own page, P104; before that the same day: "All activity", P100; before that, 2026-12-27: "This was a spend", P98; before that the same day: wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2027-01-02 ("Is this your account?" in Review, P105; before that the same day: "Other countries" and hiding from a card's own page, P104; before that the same day: "All activity", P100; before that, 2026-12-27: "This was a spend", P98; before that the same day: wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -20,7 +20,7 @@ or can get, it does not belong on a main screen.
    the app may not have seen the payment; no "nothing ever leaves your phone", because an approved copy does.
 6. Real and expected amounts are never added into one figure. A total that may be short says so nearby.
 7. An estimate is called "Expected" (a bill), "Estimated" (a balance, a date) or "About" (cashback, points), never "Predicted".
-8. Messages the app could not read are "Messages we couldn't read". They are optional and never a task or a warning.
+8. Messages that are in no total yet, unread or about an account we don't know is the user's, are "Messages not counted yet". They are optional and never a task or a warning.
 9. A notification says what was found and what a tap does. No amounts in it. The one exception is the notice Android
    requires while past messages are being read: it says how far that is, in counts only (see "Reading past messages" in section 8).
 
@@ -65,7 +65,8 @@ or can get, it does not belong on a main screen.
 | statement-day override | "Set by you" |
 | inbox backfill | "Finding your spending", "past spending" |
 | import progress | "Read 1,240 of 3,800 messages", the same words in the app and in the notification |
-| review queue | "Messages we couldn't read" |
+| review queue | "Messages not counted yet" |
+| an account no message has proven to be the user's | "Is this your account?", "Yes, it's my Northwind bank account", "No, it's not mine"; never "unproven", "unverified" or "confirm" |
 | scrubbed copy | "a copy with your personal details removed" |
 | placeholder | a tinted word where the detail was ("amount", "card number", "date"); the exact copy is one tap away, "See the exact text" |
 | upload consent | "Send copy"; in onboarding "Nothing is shared unless you say so" |
@@ -401,7 +402,7 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 - None: rows (`ListRow` and the rows built on it), clickable cards, `TextAction`, `IconAction`, `PickerChip`,
   bottom-bar tabs, opening a sheet.
 - `confirm()` / `reject()` report how something the user did ended. They accompany the snackbar on Spend, Benefits,
-  Cards, Card detail, "Messages we couldn't read" and Settings (the end of an update check, a date that could not be
+  Cards, Card detail, "Messages not counted yet" and Settings (the end of an update check, a date that could not be
   saved, being offline). They also fire without a snackbar when a card is added or identified, a bill date is
   saved, a copy is sent or fails (none when the message was already sorted elsewhere), and on onboarding's outcomes. Home has none.
 
@@ -410,7 +411,7 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Where | Transition |
 |---|---|
 | Between navigation-bar destinations | Fade-through: out 100ms accelerate; in 250ms fade + scale 0.97 → 1 (400ms) after 80ms; the new screen's items rise in through its entrance |
-| Into a screen that is not a tab (card detail, its "All activity", Settings, "Messages we couldn't read") | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
+| Into a screen that is not a tab (card detail, its "All activity", Settings, "Messages not counted yet") | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
 | Back from one of those, and predictive back | The detail recedes to 94% scale, slides right and fades (250ms); Navigation Compose drives it from the back gesture, so it follows the finger |
 | Navigation bar on those screens | Slides down out of view (250ms), back in on a `gentle` spring |
 | Navigation bar selection | A slanted surface-3 block (the brand lean) slides to the selected tab on `snappy` and stretches with its speed (draw phase); icon and label tint cross-fade; no haptic (it is navigation). A press has exactly one effect, a tint in that slanted outline: the icon does not sink and the rest of the tab's cell stays still |
@@ -472,10 +473,10 @@ the keyboard.
 **Navigation bar** (shell, `AppNavigationBar`). Four tabs: Home, Spend, Benefits, Cards (P11). Canvas colour, 68dp, a 16dp
 fade above it instead of a line. Selected: a slanted surface-3 block (60x34dp, the brand lean) behind the bold glyph that slides between tabs,
 ink icon and label; others faint. Each tab is one target (role Tab) with one press effect, a tint inside the block's outline. Tapping the current tab scrolls its screen to the top.
-Settings, "Messages we couldn't read", card detail and its "All activity" are not tabs: they slide in, hide the bar and have a back button.
+Settings, "Messages not counted yet", card detail and its "All activity" are not tabs: they slide in, hide the bar and have a back button.
 Settings opens from the icon in Home's top bar; the messages screen opens from Settings. An 8dp accent dot on the
-Settings icon means there are messages the app couldn't read (ones the user chose not to send are not counted);
-TalkBack hears "Settings, 2 bank messages we couldn't read". The dot sits in `IconAction`'s `badge` slot, so it sinks
+Settings icon means there are messages not counted yet (ones the user chose not to send are not counted);
+TalkBack hears "Settings, 2 bank messages not counted yet". The dot sits in `IconAction`'s `badge` slot, so it sinks
 with the icon. A tapped new-card notification opens the Cards list (7.3).
 
 **Section header** (`SectionTitle`, or `sectionHeader(key, title)` in a list). An iris `SlantTick` (10dp), then the
@@ -927,7 +928,7 @@ give you.
 1. Hero: "Spent this month", the same total Spend opens with, on the canvas. One caption: more or less than by this time
    last month (only when the phone has messages from before last month began), else the dates covered, or that messages are
    still being read (with the reading progress, below). "See where it went" opens Spend. Beside it, "2 messages not counted" when this
-   month has unread messages, declined ones included; it opens "Messages we couldn't read".
+   month has unread messages, declined ones included; it opens "Messages not counted yet".
 2. SMS access off: a `Banner` with "Turn on SMS access". It asks Android; if Android no longer asks, it opens the app's
    page in system settings.
 3. "Bills to pay" (only with a credit card): bills the bank has texted, soonest first, three then "See all". A bill the
@@ -982,7 +983,7 @@ Theme.
 
 **Settings** (the layout of the Settings screen). Opened from Home, with a back button. Only what a cardholder would
 change, one card per group, in this order: Your messages (SMS access as it stands, opening Android's settings;
-"Messages we couldn't read" with a quiet count; when past messages were given up, a plain row that is not a button, "2 past messages
+"Messages not counted yet" with a quiet count; when past messages were given up, a plain row that is not a button, "2 past messages
 are missing", "We couldn't read them, so some spending may be missing."; "Your messages stay on this phone"), Bill dates (each credit
 card's date in words with "Estimated" or "Set by you"; tap opens the bill date sheet, "What day does this bill arrive?"; with no credit card, "Your
 credit cards show here once you add them or we find them in your bank SMS."), Notifications (on or off,
@@ -1001,15 +1002,29 @@ In debug builds only, seven taps on the version row (snackbar "Diagnostics on"; 
 billing-cycle confidence (nowhere else, D23), "Data version" (the data pack's version and date, and how many SMS formats it has) and the on-device model. `AnimatedReveal` springs it open and
 the entrance burst reopens. Items below the reveal follow its height through the scaffold's `ListFold`.
 
-**Review** (screen title "Messages we couldn't read"; opened from Settings or from Home's "not counted" note, with a back
+**Review** (screen title "Messages not counted yet"; opened from Settings or from Home's "not counted" note, with a back
 button). It is optional and says so: "It's fine to leave them." No hero count, no stage or number of tries, and no reason,
 with two exceptions: "We couldn't tell which card or account this is for." and, for a message the phone itself has not
-tried yet, "Your phone is still getting ready to read this one." (P30). The second sits under "We'll keep trying", with
-"Skip" only: a copy is not offered before the phone has tried. Order: the privacy line, "You can help with these" (messages
+tried yet, "Your phone is still getting ready to read this one." (P30). The latter sits under "We'll keep trying", with
+"Skip" only: a copy is not offered before the phone has tried. Order: the privacy line, "Is this your account?", "You can help with these" (messages
 where a copy could help), "We'll keep trying" (the rest), "You chose not to send" ("Send after all"). A card shows the
 sender, what the message looks like ("Looks like a refund"), the time, the message, and "Skip" beside "Help us read it". A
 long message scrolls inside its card (at most 220dp tall). "Help us read it" only opens the copy; it sends nothing. The
 send sheet cannot be dismissed while it is sending.
+
+**"Is this your account?"** (P105; phone-data-model.md 8.7). The first section of Review. One card per account, with the
+newest message about it: the bank's monogram, "Northwind bank account ending 7314" ("Bank account ending 7314" when the
+bank is not known; the whole ending when another account there ends in the same four digits), the message, "2 more messages
+are about this account.", and "Skip" beside "Answer". Skip skips all of them. Answer opens a sheet with the message and two
+`ChoiceRow`s, saved with "Save" and never on first tap, as in "Which card is this?":
+
+- "Yes, it's my Northwind bank account", or "… ending 4082" when the ending can only be that known account, printed with
+  more digits. A hidden one says that it stays hidden. A yes that cannot be undone says "You can't undo this." under it.
+- "No, it's not mine": "We won't ask about it again."
+
+No digits are ever typed. The sheet closes at once and "Answer" shows its spinner until the card leaves. The message that
+follows has "Undo", except when the yes joined an account that was there already. Accounts answered with no are listed last
+under "Not your accounts", also below "All caught up", each with "Ask again". Home and Settings do not count their messages.
 
 **Banner** (`Banner`). Tinted container (8dp corners), glyph (top-aligned with the first line of text, not centred on
 the block), optional title, body, one text action: beside the text, centred, while that costs the text no extra line;
@@ -1066,7 +1081,7 @@ Three forms:
 |---|---|---|
 | `CcBottomSheet(onDismiss, busy, content)` | composed | Spend's period, card, way of paying, category and category filter sheets |
 | `CcBottomSheet(visible, onDismiss, busy, content)` | `visible` | "Add a card", "Find a lounge", Settings' licences |
-| `CcBottomSheet(item, onDismiss, busy, content)` | `item` is not null | "Which card is this?" (Cards and Card detail), Review's send sheet, the bill date (Settings and Card detail) |
+| `CcBottomSheet(item, onDismiss, busy, content)` | `item` is not null | "Which card is this?" (Cards and Card detail), Review's send sheet and "Is this your account?", the bill date (Settings and Card detail) |
 
 - With `visible` or `item`, the sheet must stay composed (never inside an `if` or `?.let`): when it closes it keeps its
   last content and slides away.

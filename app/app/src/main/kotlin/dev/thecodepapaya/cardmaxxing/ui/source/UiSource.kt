@@ -13,6 +13,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
@@ -295,6 +296,16 @@ interface UiSource {
     suspend fun approveUpload(id: RawSmsId, previewedText: String): UploadResult
     suspend fun declineUpload(id: RawSmsId)
     suspend fun dismissReview(id: RawSmsId)
+
+    /** The accounts the user said are not theirs (phone-data-model.md 8.7, P105), newest first. What waits for them is not in [reviewQueue]. */
+    val notMyAccounts: Flow<List<UnprovenAccount>> get() = flowOf(emptyList())
+
+    /**
+     * The answer to "Is this your account?" about [account]: true makes it the user's account and reads what waits for it, false ends
+     * the question, null takes the answer back. Stored on the phone only. It finishes also when the caller is gone.
+     */
+    suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?): Unit =
+        throw UnsupportedOperationException("answers about accounts are not available from this source")
 
     // ---------------------------------------------------------------- sync and onboarding
     fun startFirstLaunchSync()

@@ -1014,6 +1014,15 @@ data class ReviewItem(
     val attempts: Int,
     @SerialName("resolved_at") val resolvedAt: Instant?,
     val resolution: ReviewResolution?,
+    /** With INSTRUMENT_UNKNOWN only: the account Review asks about (8.7, P105). Null when there is nothing the user can be asked. */
+    val account: UnprovenAccount? = null,
+)
+
+/** A bank account that waiting messages print and none has proven to be the user's (8.7, P105). The ending is as printed, 3 to 6 digits. */
+@Serializable
+data class UnprovenAccount(
+    @SerialName("issuer_id") val issuerId: String,
+    val ending: String,
 )
 
 /** A manual entry; the source of truth for every Event with source Manual. */
@@ -1941,6 +1950,11 @@ enum class EndingProof {
     OTHERS,
 }
 
+/** What the user answered to "Is this your account?" (8.7, P105). True makes an UNPROVEN message about that account count as OWN. */
+fun interface AccountAnswers {
+    suspend fun isMine(senderKey: String, issuerId: String, ending: String): Boolean
+}
+
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
  * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
@@ -2632,9 +2646,15 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 - **The name beside the ending beats the header,** in both directions: "to Northwind Bank A/c X", "from Northwind Bank A/c X", "A/c X of Northwind Bank", "A/c X (Northwind Bank)". Names are those of `KnownBanks` (the catalog and the bank-sender list). The sender's own names are no other bank's: its name as listed, its initials ("Punjab National Bank" for PNB), and "Tidewater" for "Tidewater Card". "Indian Bank" is another bank for Indian Overseas Bank. After X a name without "bank" counts only when it stands alone: "(Unity)", not "(Unity Motors)".
 - **Cards** had the same hole only where a bank that paid a card's bill writes "credited to Card X": that is `UNPROVEN` unless the message says "your", "received", or knows a limit or dues. Money paid to a card is `OTHERS`, and towards or for one `UNPROVEN`. Everything else a bank writes of a card proves it.
 - **No word of a pack can prove anything:** the words above are in the app (`FixedWords`, `EndingOwner`); those of a pack's `parse_rules` can only take proof away. Only the names of banks come from a pack.
-- **Refused messages.** They wait in review with `INSTRUMENT_UNKNOWN`, where the user can only skip them, and are never filed on "the bank's only account" of step 5. A sender that counts on no card asks nobody: its `UNPROVEN` message waits `PENDING`, at most 45 days (8.5), and its `OTHERS` one is not kept.
+- **Refused messages.** They wait in review with `INSTRUMENT_UNKNOWN`, and are never filed on "the bank's only account" of step 5. A sender that counts on no card asks nobody: its `UNPROVEN` message waits `PENDING`, at most 45 days (8.5), and its `OTHERS` one is not kept.
+- **"Is this your account?"** (P105). Review asks this about an `UNPROVEN` message that waits, once per issuer key and printed ending for all its messages (`ReviewItem.account`, set by the pipeline). The answer is kept in `account_answers` (section 10) under that key and ending:
+  - *Yes.* Every `UNPROVEN` reading with exactly that ending, under that issuer key or the sender's own `sender:` key, counts as `OWN`, so steps 1 to 4 run as for a message that proves it: the account is made, or a known shorter ending grows. The waiting messages are read again at once. A rebuild gives the same, because the answer is asked for at each reading.
+  - *No.* Nothing is filed and nothing is asked again. The messages keep their open review item, but no screen shows or counts them. If a message proves the account later, the bank's word wins and they are booked.
+  - *Taken back.* The answer is deleted. After a "no" the question is back. After a "yes" the messages on that account are read again (`Rebuild.again`); those that prove nothing wait again, and the account goes if nothing else speaks of it. Endings it had kept apart are settled again. A yes that gave a known account more digits, or that may have joined one whose bank was not known, is not offered for undo: that cannot be taken apart, and the sheet says so before the answer is saved.
+  - *The sender gets a bank.* When a pack names the issuer of a sender, the answers and questions under its `sender:` key move to that issuer with its accounts ("Merge"); an answer there already stands.
+  - *Not asked:* an `OTHERS` message, ever, and a yes does not change it; a card; an ending the message does not print; an account beside something called a bank that the phone does not know; a message of a sender that counts on no card. A debit that prints only the account it paid (P90) is not read by the rules, and which account paid is not asked.
 - **The order of messages does not matter.** When an account is founded, its ending grows, or the first message about a card the user added by hand is read, the waiting messages that print it are read again.
-- **Limits.** Another bank is not recognised by a transfer code ("NWBKN…") nor by a name no list has, and the name test is not asked for a sender whose own bank is unknown. An account only ever told of as "credited to A/c X", with no "your", no balance, no bank's name and no payer's UPI address, is not found until a message proves it: a payee's alert can read the same, word for word.
+- **Limits.** Another bank is not recognised by a transfer code ("NWBKN…") nor by a name no list has, and the name test is not asked for a sender whose own bank is unknown. An account only ever told of as "credited to A/c X", with no "your", no balance, no bank's name and no payer's UPI address, is not found until a message proves it or the user says so (P105): a payee's alert can read the same, word for word.
 
 **One account, several endings** (`MaskedEndings` in `core-domain`, P42). A bank prints one account as `XXXX4082` in one message and `XX774082` in the next. Mask characters and separators are never part of an ending; only its digits are.
 
@@ -2869,10 +2889,11 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `category_overrides` | The user's spend-category corrections (core-merchant `CategoryOverride`), by merchant key | User data. Never rebuilt. |
 | `rupee_amounts` | What the user typed as the rupee value of a payment in another currency (8.8), by event id | User data. Never rebuilt, never sent. |
 | `rupee_estimates` | What the phone estimated a payment in another currency with (8.8): currency, rate, its day and the fee, by event id | Kept when events are rebuilt, so a message read again gives the same estimate. Never sent. |
+| `account_answers` | The answers to "Is this your account?" (8.7, P105), by issuer key and printed ending | User data. Never rebuilt, never sent. |
 | `said_spends` | Payments the user said were spends, not money moved to their own card, account or wallet (8.2, P98), by event id | User data. Never rebuilt, never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 9 (`instruments.account_kind`, P101; `abroad`, P104), made as a whole. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 10 (`instruments.account_kind`, P101; `abroad`, P104; `account_answers` and `review_queue.account_*`, P105), made as a whole. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 **Another version starts clean (P102).** There are no migrations. Any change to a table raises `AppDatabase.VERSION`. When the file on the phone has another version, older or newer, `DatabaseFactory` deletes it before opening and empties `sms_backfill` (10a) just before that; of an import that was ever started only that fact stays, so `sms.backfill` is queued at that same app start and reads the whole inbox (8.1, P93). A file whose first page the phone's key does not decrypt is treated the same; any other failure to open deletes nothing and is tried again. The bundled pack is active until the next daily sync. Kept: `onboarding_done`, `theme_mode`, the database key, scheduled jobs and the SMS permission. Lost for good: what only the user said (which card an ending is, cards added by hand, hidden cards, manual entries, categories, rupee amounts, "This was a spend", answers in Review) and messages no longer in the inbox. Learned senders and templates written for this phone are found again or fetched again.
 
@@ -3056,6 +3077,9 @@ data class ReviewItemEntity(
     val attempts: Int,
     @ColumnInfo(name = "resolved_at") val resolvedAt: Long?,
     val resolution: String?,
+    /** ReviewItem.account, both or neither. */
+    @ColumnInfo(name = "account_issuer_id") val accountIssuerId: String?,
+    @ColumnInfo(name = "account_ending") val accountEnding: String?,
 )
 
 /** DERIVED CACHE. BalanceAnchor per (instrument, kind). */
@@ -3155,6 +3179,15 @@ data class RupeeAmountEntity(
 @Entity(tableName = "said_spends")
 data class SaidSpendEntity(
     @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/** USER DATA. The answer to "Is this your account?" (8.7, P105): [mine] makes a message that proves nothing count as proof. */
+@Entity(tableName = "account_answers", primaryKeys = ["issuer_id", "ending"])
+data class AccountAnswerEntity(
+    @ColumnInfo(name = "issuer_id") val issuerId: String,
+    val ending: String,
+    val mine: Boolean,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
 ```

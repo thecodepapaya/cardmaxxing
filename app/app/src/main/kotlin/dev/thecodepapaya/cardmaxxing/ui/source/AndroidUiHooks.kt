@@ -26,6 +26,7 @@ import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.benefits.DefaultBenefitsEngine
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.ports.LlmAvailability
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -126,6 +128,12 @@ class AndroidUiHooks(
         val module = sms() ?: throw IllegalStateException("SMS processing is not set up yet")
         return module.retryWithConsent(id, previewedText)
     }
+
+    /** In the app's scope: messages are read again also when the screen is left meanwhile. */
+    override suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?) = scope.async {
+        val module = sms() ?: throw IllegalStateException("SMS processing is not set up yet")
+        module.answerAccount(account, mine)
+    }.await()
 
     /** The stored duplicate marks and balance anchors, recomputed from the events as after any parse. */
     override suspend fun refreshDerivedViews() {

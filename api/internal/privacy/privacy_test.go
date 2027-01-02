@@ -69,7 +69,7 @@ func TestPageNeedsNoToken(t *testing.T) {
 	if head.ContentLength != int64(len(body)) {
 		t.Errorf("HEAD Content-Length = %d, want %d", head.ContentLength, len(body))
 	}
-	for _, want := range []string{"CardMaxxing", "dev.thecodepapaya.cardmaxxing", "thecodepapaya", "27 December 2026",
+	for _, want := range []string{"CardMaxxing", "dev.thecodepapaya.cardmaxxing", "thecodepapaya", "2 January 2027",
 		"READ_SMS", "RECEIVE_SMS", "https://github.com/thecodepapaya/cardmaxxing/issues"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page does not mention %q", want)

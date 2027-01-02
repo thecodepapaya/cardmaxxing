@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -56,6 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.ui.design.ChoiceRow
+import dev.thecodepapaya.cardmaxxing.ui.design.showUsed
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.theme.CcTheme
 import dev.thecodepapaya.cardmaxxing.theme.Motion
@@ -112,6 +117,11 @@ fun ReviewRoute() {
         onMessageShown = vm::messageShown,
         onRetry = vm::retry,
         onBack = nav.back,
+        onAsk = vm::ask,
+        onSkipQuestion = vm::skip,
+        onAnswer = vm::answer,
+        onCloseQuestion = vm::closeQuestion,
+        onTakeBack = vm::takeBack,
     )
 }
 
@@ -119,7 +129,8 @@ fun ReviewRoute() {
  * Messages the app couldn't read (ui-design.md "Review", D42). Nothing here is a task: the screen says the messages are
  * not counted yet, shows each one, and offers two choices, "Skip" or "Help us read it". Helping prepares a copy on the
  * phone with personal details hidden and opens a sheet with that copy; tapping "Send copy" there is the consent (D80:
- * one action, no extra confirmation). Messages the user chose not to send sit last and do not ask again. Why a message could not be read is never explained.
+ * one action, no extra confirmation). First come messages about an account the phone has no proof is the user's (P105):
+ * "Is this your account?", answered in a sheet. Messages the user chose not to send sit last and do not ask again. Why a message could not be read is never explained.
  */
 @Composable
 fun ReviewScreen(
@@ -133,13 +144,19 @@ fun ReviewScreen(
     onRetry: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onAsk: (AccountQuestion) -> Unit = {},
+    onSkipQuestion: (AccountQuestion) -> Unit = {},
+    onAnswer: (AccountQuestion, Boolean) -> Unit = { _, _ -> },
+    onCloseQuestion: () -> Unit = {},
+    onTakeBack: (UnprovenAccount) -> Unit = {},
 ) {
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberHaptics()
     LaunchedEffect(state.messageId, state.message) {
         state.message?.let {
             if (state.messageFailed) haptics.reject() else haptics.confirm()
-            snackbar.showSnackbar(it)
+            val undo = state.undo
+            if (snackbar.showUsed(it, undo != null)) undo?.let(onTakeBack)
             onMessageShown()
         }
     }
@@ -148,8 +165,8 @@ fun ReviewScreen(
     val declined = remember(state.items) { state.declined }
 
     ScreenScaffold(
-        title = "Messages we couldn't read",
-        subtitle = "They aren't in your spend or bills yet. It's fine to leave them.".takeIf { state.items.isNotEmpty() },
+        title = "Messages not counted yet",
+        subtitle = "They aren't in your spend or bills yet. It's fine to leave them.".takeIf { !state.caughtUp },
         onBack = onBack,
         snackbarHostState = snackbar,
         modifier = modifier,
@@ -164,7 +181,7 @@ fun ReviewScreen(
                     modifier = Modifier.animateItem().padding(top = Spacing.xxl),
                 )
             }
-            state.items.isEmpty() -> item(key = "empty", contentType = "empty") {
+            state.caughtUp -> item(key = "empty", contentType = "empty") {
                 // A list emptied by the user's last action is a fresh moment: reopen the burst so the glyph pops in.
                 rememberReopenedEntrance(Unit)
                 EmptyState(
@@ -176,6 +193,7 @@ fun ReviewScreen(
             }
             else -> {
                 item(key = "promise", contentType = "note") { PrivacyNote(Modifier.animateItem().gutter()) }
+                questionSection(state.questions, state.skippingIds, state.answering, onAsk, onSkipQuestion)
                 reviewSection(
                     "ready", "You can help with these",
                     "Send us a copy with your personal details hidden, and the app can learn to read messages like it.",
@@ -193,6 +211,11 @@ fun ReviewScreen(
                 )
             }
         }
+        if (!state.loading && !state.loadFailed) notMineSection(state.notMine, state.answering, onTakeBack)
+    }
+
+    CcBottomSheet(item = state.asking, onDismiss = onCloseQuestion) { question ->
+        AccountQuestionSheet(question, onAnswer = { onAnswer(question, it) })
     }
 
     SendSheet(state, onApprove, onDecline, onClosePreview)
@@ -233,14 +256,7 @@ private fun LazyListScope.reviewSection(
 ) {
     if (rows.isEmpty()) return
     sectionHeader(key, title)
-    item(key = "intro-$key", contentType = "section-intro") {
-        Text(
-            intro,
-            Modifier.animateItem().gutter().padding(bottom = Spacing.md),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    item(key = "intro-$key", contentType = "section-intro") { SectionIntro(intro, Modifier.animateItem()) }
     items(rows, key = { it.id.value }, contentType = { "review-card" }) { row ->
         ReviewCard(
             row = row,
@@ -252,6 +268,91 @@ private fun LazyListScope.reviewSection(
                 .gutter().padding(bottom = Spacing.md),
         )
     }
+}
+
+/** "Is this your account?": one card per account, with the newest message about it. */
+private fun LazyListScope.questionSection(
+    questions: List<AccountQuestion>,
+    skippingIds: Set<RawSmsId>,
+    answering: Set<UnprovenAccount>,
+    onAsk: (AccountQuestion) -> Unit,
+    onSkip: (AccountQuestion) -> Unit,
+) {
+    if (questions.isEmpty()) return
+    sectionHeader("accounts", if (questions.size == 1) "Is this your account?" else "Are these your accounts?")
+    item(key = "intro-accounts", contentType = "section-intro") {
+        SectionIntro(
+            if (questions.size == 1) "We haven't seen you use this account. Tell us if it's yours, and we'll keep track of it."
+            else "We haven't seen you use these accounts. Tell us which are yours, and we'll keep track of them.",
+            Modifier.animateItem(),
+        )
+    }
+    items(questions, key = { "account-${it.account.issuerId}-${it.account.ending}" }, contentType = { "account-card" }) { q ->
+        val busy = q.account in answering
+        val skipping = q.ids.any { it in skippingIds }
+        MessageCard(
+            monogram = q.bank ?: q.row.senderName, title = q.title, meta = q.row.meta, body = q.row.body, note = q.note,
+            modifier = Modifier.animateItem(fadeInSpec = ArriveFade, placementSpec = ClosePlacement, fadeOutSpec = LeaveFade)
+                .gutter().padding(bottom = Spacing.md),
+        ) {
+            CardActions(onSkip = { onSkip(q) }, skipEnabled = !busy && !skipping) {
+                SecondaryButton("Answer", { onAsk(q) }, enabled = !skipping, loading = busy)
+            }
+        }
+    }
+}
+
+/** What the user said is not theirs, so that an answer can be changed long after its "Undo" has gone. */
+private fun LazyListScope.notMineSection(rows: List<NotMyAccount>, answering: Set<UnprovenAccount>, onAskAgain: (UnprovenAccount) -> Unit) {
+    if (rows.isEmpty()) return
+    sectionHeader("not-mine", "Not your accounts")
+    item(key = "intro-not-mine", contentType = "section-intro") {
+        SectionIntro("You told us these aren't yours, so we leave their messages out.", Modifier.animateItem())
+    }
+    items(rows, key = { "not-mine-${it.account.issuerId}-${it.account.ending}" }, contentType = { "not-mine" }) { row ->
+        Row(
+            Modifier.animateItem(fadeInSpec = ArriveFade, placementSpec = ClosePlacement, fadeOutSpec = LeaveFade).gutter().fillMaxWidth().heightIn(min = Sizes.touch).padding(vertical = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(Names.keepEnding(row.title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(Spacing.sm))
+            TextAction(
+                "Ask again", { onAskAgain(row.account) }, Modifier.pullEnd(Spacing.md).semantics { contentDescription = "Ask again about ${row.title}" },
+                tone = Tone.Neutral, loading = row.account in answering,
+            )
+        }
+    }
+}
+
+/**
+ * "Is this your account?" (P105): the newest message, then the two answers. As in "Which card is this?", an answer is
+ * saved with the button, never on first tap.
+ */
+@Composable
+internal fun AccountQuestionSheet(question: AccountQuestion, onAnswer: (Boolean) -> Unit, initialAnswer: Boolean? = null) {
+    var mine by rememberSaveable(question.account.issuerId, question.account.ending) { mutableStateOf(initialAnswer) }
+    SheetContent(
+        title = "Is this your account?",
+        supporting = Names.keepEnding(question.title),
+        actions = { PrimaryButton("Save", { mine?.let(onAnswer) }, Modifier.fillMaxWidth(), enabled = mine != null) },
+    ) {
+        MessageText(question.row.body)
+        question.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            ChoiceRow(Names.keepEnding(question.yes), selected = mine == true, onClick = { mine = true }, supporting = question.yesMeans)
+            ChoiceRow("No, it's not mine", selected = mine == false, onClick = { mine = false }, supporting = "We won't ask about it again.")
+        }
+    }
+}
+
+@Composable
+private fun SectionIntro(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.gutter().padding(bottom = Spacing.md),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** The promise that frames everything below it. */
@@ -282,38 +383,50 @@ internal fun ReviewCard(
     modifier: Modifier = Modifier,
     skipping: Boolean = false,
 ) {
+    MessageCard(row.senderName, row.headline, row.meta, row.body, row.note, modifier) {
+        CardActions(
+            onDismiss, skipEnabled = !preparing && !skipping,
+            end = if (!row.canSend) null else {
+                {
+                    if (row.declined) TextAction("Send after all", onPreview, Modifier.pullEnd(Spacing.md), enabled = !skipping, tone = Tone.Neutral, loading = preparing)
+                    else SecondaryButton("Help us read it", onPreview, enabled = !skipping, loading = preparing)
+                }
+            },
+        )
+    }
+}
+
+/** The card every message here sits on: who sent it, [title], when, the message, one plain line, then [actions]. */
+@Composable
+private fun MessageCard(monogram: String, title: String, meta: String, body: String, note: String?, modifier: Modifier = Modifier, actions: @Composable () -> Unit) {
     CcCard(modifier, spacing = Spacing.md) {
         Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }, verticalAlignment = Alignment.CenterVertically) {
-            Monogram(row.senderName)
+            Monogram(monogram)
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                Text(row.headline, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(row.meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
+                Text(Names.keepEnding(title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(meta, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
             }
         }
-        MessageText(row.body)
-        row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        CardActions(row, preparing, skipping, onPreview, onDismiss)
+        MessageText(body)
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        actions()
     }
 }
 
 /**
- * "Skip" pulled into the card padding so its label lines up with the text above, the send button at the end. When
+ * "Skip" pulled into the card padding so its label lines up with the text above, the other action ([end]) at the end. When
  * both cannot share a line (font scale 1.3 with the spinner showing) the button takes its own full-width line
  * and "Skip" sits under it, so no label is ever cut.
  */
 @Composable
-private fun CardActions(row: ReviewRow, preparing: Boolean, skipping: Boolean, onPreview: () -> Unit, onDismiss: () -> Unit) {
-    val dismiss = @Composable { TextAction("Skip", onDismiss, Modifier.pullStart(Spacing.md), enabled = !preparing && !skipping, tone = Tone.Neutral) }
-    if (!row.canSend) {
+private fun CardActions(onSkip: () -> Unit, skipEnabled: Boolean, end: (@Composable () -> Unit)?) {
+    val dismiss = @Composable { TextAction("Skip", onSkip, Modifier.pullStart(Spacing.md), enabled = skipEnabled, tone = Tone.Neutral) }
+    if (end == null) {
         Box(Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { dismiss() }
         return
     }
-    val send = @Composable {
-        if (row.declined) TextAction("Send after all", onPreview, Modifier.pullEnd(Spacing.md), enabled = !skipping, tone = Tone.Neutral, loading = preparing)
-        else SecondaryButton("Help us read it", onPreview, enabled = !skipping, loading = preparing)
-    }
-    Layout(contents = listOf(dismiss, send), modifier = Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { (d, b), c ->
+    Layout(contents = listOf(dismiss, end), modifier = Modifier.fillMaxWidth().padding(top = Spacing.xxs)) { (d, b), c ->
         val dm = d.first()
         val bm = b.first()
         val gap = Spacing.sm.roundToPx()

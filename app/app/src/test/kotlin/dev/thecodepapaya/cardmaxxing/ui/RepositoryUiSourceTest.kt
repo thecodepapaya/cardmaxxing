@@ -58,6 +58,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.StatementGenerated
@@ -159,6 +160,8 @@ private class FakeUiStore(
         return events.value.any { it.id == id }
     }
     override fun observeOpenReview(): Flow<List<ReviewItem>> = review
+    val answers = MutableStateFlow(emptyMap<UnprovenAccount, Boolean>())
+    override fun observeAccountAnswers(): Flow<Map<UnprovenAccount, Boolean>> = answers
     override suspend fun reviewItem(id: RawSmsId) = review.value.firstOrNull { it.rawSmsId == id }
     override suspend fun rawSms(id: RawSmsId) = sms.firstOrNull { it.id == id }
     override suspend fun rawSms(ids: List<RawSmsId>) = sms.filter { it.id in ids }
@@ -558,6 +561,28 @@ class RepositoryUiSourceTest {
         val preview = s.scrubPreview(a)!!
         assertTrue(!preview.scrubbedText.contains("0000"))
         assertNull(s.scrubPreview(gone))
+    }
+
+    /** P105: also what the user answered while the phone had no bank for the sender. */
+    @Test fun messagesAboutAnAccountThatIsNotTheUsersLeaveTheQueue() = runTest(UnconfinedTestDispatcher()) {
+        val ids = listOf("7314", "2207").associateWith { RawSmsId("r-$it") }
+        val at = at("2026-12-22T08:00:00Z")
+        val store = FakeUiStore(
+            FakeData.instruments, emptyList(),
+            ids.map { (ending, id) -> ReviewItem(id, ReviewReason.INSTRUMENT_UNKNOWN, null, at, 1, null, null, UnprovenAccount("nwb", ending)) },
+            ids.map { (ending, id) -> RawSms(id, "AD-NWBANK-S", "NWBANK", at, "INR 10.00 credited to A/c XX$ending", ParseStatus.IN_REVIEW, null, null, null, null) },
+        )
+        val s = source(store, FakeHooks(), backgroundScope)
+        suspend fun waiting() = s.reviewQueue.first().map { it.item.account?.ending }
+        assertEquals(listOf("7314", "2207"), waiting())
+        for (issuer in listOf("nwb", "sender:NWBANK")) {
+            store.answers.value = mapOf(UnprovenAccount(issuer, "7314") to false)
+            assertEquals(listOf("2207"), waiting())
+            assertEquals(listOf(UnprovenAccount(issuer, "7314")), s.notMyAccounts.first())
+        }
+        store.answers.value = mapOf(UnprovenAccount("nwb", "7314") to true)
+        assertEquals(listOf("7314", "2207"), waiting())
+        assertEquals(emptyList<UnprovenAccount>(), s.notMyAccounts.first())
     }
 
     @Test fun declineChangesOnlyTheReasonAndDismissUsesTheClock() = runTest(UnconfinedTestDispatcher()) {

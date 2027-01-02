@@ -173,6 +173,9 @@ data class ReviewItemEntity(
     val attempts: Int,
     @ColumnInfo(name = "resolved_at") val resolvedAt: Long?,
     val resolution: String?,
+    /** ReviewItem.account, both or neither. */
+    @ColumnInfo(name = "account_issuer_id") val accountIssuerId: String?,
+    @ColumnInfo(name = "account_ending") val accountEnding: String?,
 )
 
 /** DERIVED CACHE. BalanceAnchor per (instrument, kind). */
@@ -272,5 +275,17 @@ data class RupeeAmountEntity(
 @Entity(tableName = "said_spends")
 data class SaidSpendEntity(
     @PrimaryKey @ColumnInfo(name = "event_id") val eventId: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+/**
+ * USER DATA. The answer to "Is this your account?" (8.7, P105), by issuer key and the ending as printed: [mine] makes a message that
+ * proves nothing count as proof, false ends the question. Survives a rebuild.
+ */
+@Entity(tableName = "account_answers", primaryKeys = ["issuer_id", "ending"])
+data class AccountAnswerEntity(
+    @ColumnInfo(name = "issuer_id") val issuerId: String,
+    val ending: String,
+    val mine: Boolean,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )

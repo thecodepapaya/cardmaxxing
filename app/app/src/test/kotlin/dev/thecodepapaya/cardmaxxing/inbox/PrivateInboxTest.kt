@@ -153,7 +153,7 @@ class PrivateInboxTest {
                     .forEach { (m, s) -> line("    $m: ${s.size} spends, ${rupees(s.sumOf { (it as Spend).amount.value })}") }
             }
             File(out, "report.txt").writeText(text.toString())
-            println("private inbox: ${inbox.size} messages, ${all.size} events, ${instruments.size} instruments, ${instruments.count { it.accountKind != null }} accounts with a kind, ${instruments.count { it.isAbroad && it.isAccount }} accounts and ${instruments.count { it.isAbroad && it.isCard }} cards of other countries; report in $out")
+            println("private inbox: ${inbox.size} messages, ${all.size} events, ${instruments.size} instruments, ${instruments.count { it.accountKind != null }} accounts with a kind, ${instruments.count { it.isAbroad && it.isAccount }} accounts and ${instruments.count { it.isAbroad && it.isCard }} cards of other countries, ${review.values.count { it.account != null }} of ${review.size} messages in review ask about ${review.values.mapNotNull { it.account }.distinct().size} accounts; report in $out")
         }
     }
 

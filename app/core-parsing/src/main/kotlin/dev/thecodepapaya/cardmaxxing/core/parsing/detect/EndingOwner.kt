@@ -23,11 +23,27 @@ class EndingOwner(private val lexicon: Lexicon, private val ownWording: OwnWordi
         val kind = instrumentKindOf(extraction.fundingSource, extraction.fields) ?: return EndingProof.UNPROVEN
         val account = kind == InstrumentKind.BANK_ACCOUNT
         val digits = (if (account) extraction.fields.accountSuffix else extraction.fields.cardLast4) ?: return EndingProof.UNPROVEN
-        val message = Message(Lexicon.fold(canonical), ownWording.of(canonical), extraction.eventType, account)
+        val message = message(canonical, extraction, account)
         // The best of what its places in the message say, but a place that names another bank settles it.
         val said = message.places(digits).map { tail -> message.judge(tail, banks, issuerId) ?: return EndingProof.OTHERS }
         return said.minByOrNull { it.ordinal } ?: EndingProof.UNPROVEN
     }
+
+    /**
+     * The ending of the bank account the user can be asked about (8.7, "Is this your account?", P105) when [of] gave
+     * [EndingProof.UNPROVEN]: null for a card, for an ending the message does not print, and for an account with something called a
+     * bank beside it that the phone does not know, which may well be elsewhere.
+     */
+    fun toAskAbout(canonical: String, extraction: FieldExtraction, issuerId: String, banks: BankNames): String? {
+        if (instrumentKindOf(extraction.fundingSource, extraction.fields) != InstrumentKind.BANK_ACCOUNT) return null
+        val digits = extraction.fields.accountSuffix ?: return null
+        val message = message(canonical, extraction, account = true)
+        val places = message.places(digits)
+        return digits.takeIf { places.isNotEmpty() && places.none { message.beside(it, banks, issuerId) == BankNames.Beside.UNKNOWN } }
+    }
+
+    private fun message(canonical: String, extraction: FieldExtraction, account: Boolean) =
+        Message(Lexicon.fold(canonical), ownWording.of(canonical), extraction.eventType, account)
 
     /** [raw] and [t] have the same length; in [t] the words of the other party's name decide nothing. */
     private inner class Message(private val raw: String, private val t: String, private val type: EventType, private val account: Boolean) {
@@ -49,14 +65,25 @@ class EndingOwner(private val lexicon: Lexicon, private val ownWording: OwnWordi
                 runs.filter { run -> words.any { it.range.last < run.range.first && run.range.first - it.range.last <= NEAR } }.ifEmpty { runs }
             }
 
+        private fun sentenceOf(tail: Lexicon.MaskedTail): IntRange = Lexicon.sentenceAt(sentences, tail.range.first) ?: t.indices
+
+        /** Where what is said of [tail] alone begins: after an earlier ending of its sentence. */
+        private fun from(tail: Lexicon.MaskedTail, sentence: IntRange): Int =
+            tails.lastOrNull { it.digits.last < tail.range.first && it.digits.first >= sentence.first }?.let { it.digits.last + 1 } ?: sentence.first
+
+        /** Where the word the ending follows begins ("A/c XX1234"), not one of an earlier ending; the ending's own start when there is none. */
+        private fun start(tail: Lexicon.MaskedTail, from: Int): Int =
+            words.lastOrNull { it.range.first >= from && it.range.last < tail.digits.first && tail.range.first - it.range.last <= NEAR }?.range?.first ?: tail.range.first
+
+        fun beside(tail: Lexicon.MaskedTail, banks: BankNames, issuerId: String): BankNames.Beside =
+            banks.beside(raw, start(tail, from(tail, sentenceOf(tail))), tail.digits.last + 1, issuerId)
+
         /** Null when another bank is named beside an account. */
         fun judge(tail: Lexicon.MaskedTail, banks: BankNames, issuerId: String): EndingProof? {
-            val sentence = Lexicon.sentenceAt(sentences, tail.range.first) ?: t.indices
-            // The word the ending follows, not one of an earlier ending.
-            val from = tails.lastOrNull { it.digits.last < tail.range.first && it.digits.first >= sentence.first }?.let { it.digits.last + 1 } ?: sentence.first
-            val named = words.lastOrNull { it.range.first >= from && it.range.last < tail.digits.first && tail.range.first - it.range.last <= NEAR }
-            val start = named?.range?.first ?: tail.range.first
-            val beside = banks.beside(raw, start, tail.digits.last + 1, issuerId)
+            val sentence = sentenceOf(tail)
+            val from = from(tail, sentence)
+            val start = start(tail, from)
+            val beside = beside(tail, banks, issuerId)
             if (account && beside == BankNames.Beside.ANOTHER) return null
             val elsewhere = beside == BankNames.Beside.ANOTHER || beside == BankNames.Beside.UNKNOWN
 

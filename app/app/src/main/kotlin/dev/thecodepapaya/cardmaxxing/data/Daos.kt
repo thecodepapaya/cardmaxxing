@@ -439,6 +439,34 @@ interface SaidSpendDao {
 }
 
 @Dao
+interface AccountAnswerDao {
+    @Query("SELECT * FROM account_answers ORDER BY updated_at DESC, issuer_id, ending")
+    fun observeAll(): Flow<List<AccountAnswerEntity>>
+
+    @Query("SELECT * FROM account_answers WHERE issuer_id = :issuerId AND ending = :ending")
+    suspend fun get(issuerId: String, ending: String): AccountAnswerEntity?
+
+    @Upsert
+    suspend fun upsert(entity: AccountAnswerEntity)
+
+    @Query("DELETE FROM account_answers WHERE issuer_id = :issuerId AND ending = :ending")
+    suspend fun delete(issuerId: String, ending: String): Int
+
+    /** Of answers and of open or settled questions. */
+    @Query("SELECT issuer_id FROM account_answers UNION SELECT account_issuer_id FROM review_queue WHERE account_issuer_id IS NOT NULL")
+    suspend fun issuerKeys(): List<String>
+
+    @Query("INSERT OR IGNORE INTO account_answers (issuer_id, ending, mine, updated_at) SELECT :to, ending, mine, updated_at FROM account_answers WHERE issuer_id = :from")
+    suspend fun moveAnswers(from: String, to: String)
+
+    @Query("DELETE FROM account_answers WHERE issuer_id = :issuerId")
+    suspend fun deleteOf(issuerId: String): Int
+
+    @Query("UPDATE review_queue SET account_issuer_id = :to WHERE account_issuer_id = :from")
+    suspend fun moveQuestions(from: String, to: String): Int
+}
+
+@Dao
 interface LearnedSenderDao {
     @Query("SELECT `key` FROM learned_senders ORDER BY `key`")
     suspend fun keys(): List<String>

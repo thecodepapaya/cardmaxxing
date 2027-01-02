@@ -208,8 +208,8 @@ fun HomeScreen(
 private fun SettingsAction(unread: Int, onOpenSettings: () -> Unit) {
     val description = when {
         unread <= 0 -> "Settings"
-        unread == 1 -> "Settings, 1 bank message we couldn't read"
-        else -> "Settings, $unread bank messages we couldn't read"
+        unread == 1 -> "Settings, 1 bank message not counted yet"
+        else -> "Settings, $unread bank messages not counted yet"
     }
     IconAction(
         CcIcons.Settings,

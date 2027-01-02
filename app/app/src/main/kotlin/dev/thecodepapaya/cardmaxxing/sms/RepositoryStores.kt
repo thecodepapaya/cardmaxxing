@@ -202,6 +202,7 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
  * `sender:<KEY>` takes that issuer, merging with the card that already has that identity. So does any other card with
  * a local issuer key (another sender of the same bank) that messages from listed senders of
  * exactly one issuer have reached: it is that bank's card, and does not wait for the next message to say so.
+ * What the user answered about an account of such a sender, and the question itself, move to the issuer too (P105).
  * It also remembers which senders were ever listed, so that a later catalog without one does not take what it reported out
  * of the totals ("Own reports"). True when any card changed, or that set did.
  *
@@ -222,6 +223,7 @@ suspend fun rekeyForCatalog(
         val before = data.syncState.listedSenders()
         val everListed = before + issuers.keys
         if (everListed != before) data.syncState.setListedSenders(everListed)
+        data.accountAnswers.follow(issuers)
         var changed = everListed != before
         if (correctBanks(data, catalog, bankList)) changed = true
         // Longest endings first: an ending that could be two accounts' must find both there, not join the first (8.7).

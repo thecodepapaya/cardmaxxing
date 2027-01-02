@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
@@ -80,6 +81,9 @@ interface UiStore {
     suspend fun setSaidSpend(id: EventId, said: Boolean, at: Instant): Boolean = false
 
     fun observeOpenReview(): Flow<List<ReviewItem>>
+
+    /** What the user answered to "Is this your account?" (8.7, P105), newest first: true for their own. */
+    fun observeAccountAnswers(): Flow<Map<UnprovenAccount, Boolean>> = flowOf(emptyMap())
     suspend fun reviewItem(id: RawSmsId): ReviewItem?
     suspend fun rawSms(id: RawSmsId): RawSms?
     suspend fun rawSms(ids: List<RawSmsId>): List<RawSms>
@@ -149,6 +153,7 @@ class RepositoryUiStore(private val data: suspend () -> DataModule) : UiStore {
     override suspend fun setSaidSpend(id: EventId, said: Boolean, at: Instant): Boolean = data().events.setSaidSpend(id, said, at)
 
     override fun observeOpenReview(): Flow<List<ReviewItem>> = observe { it.reviewQueue.observeOpen() }
+    override fun observeAccountAnswers(): Flow<Map<UnprovenAccount, Boolean>> = observe { it.accountAnswers.observeAll() }
     override suspend fun reviewItem(id: RawSmsId): ReviewItem? = data().reviewQueue.get(id)
     override suspend fun rawSms(id: RawSmsId): RawSms? = data().rawSms.get(id)
     override suspend fun rawSms(ids: List<RawSmsId>): List<RawSms> = data().rawSms.getMany(ids)

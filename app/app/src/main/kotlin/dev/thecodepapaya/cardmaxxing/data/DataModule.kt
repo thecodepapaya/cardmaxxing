@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.data
 
 import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
+import dev.thecodepapaya.cardmaxxing.data.repository.AccountAnswerRepository
 import dev.thecodepapaya.cardmaxxing.data.repository.DerivedCacheRepository
 import dev.thecodepapaya.cardmaxxing.data.repository.EventRepository
 import dev.thecodepapaya.cardmaxxing.data.repository.InstrumentMerger
@@ -22,6 +23,7 @@ class DataModule(val database: AppDatabase, wording: () -> Wording = { CurrentPa
     val events = EventRepository(database)
     val templates = TemplateRepository(database)
     val reviewQueue = ReviewQueueRepository(database)
+    val accountAnswers = AccountAnswerRepository(database)
     val derivedCaches = DerivedCacheRepository(database)
     val packs = PackRepository(database)
     val syncState = SyncStateRepository(database)

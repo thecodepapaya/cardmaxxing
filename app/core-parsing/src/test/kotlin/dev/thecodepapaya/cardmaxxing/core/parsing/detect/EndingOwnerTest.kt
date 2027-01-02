@@ -30,14 +30,12 @@ class EndingOwnerTest {
     )
 
     private fun proof(text: String, type: EventType, ending: String = "7314", issuer: String = "tidewater", card: Boolean = false): EndingProof =
-        bundledWording.endingOwner.of(
-            text,
-            FieldExtraction(
-                null, null, type, null, if (card) FundingSource.CREDIT_CARD else FundingSource.BANK_ACCOUNT,
-                ParsedFields(amount = Paise(50_000), cardLast4 = ending.takeIf { card }, accountSuffix = ending.takeUnless { card }),
-            ),
-            issuer, banks,
-        )
+        bundledWording.endingOwner.of(text, read(type, ending, card), issuer, banks)
+
+    private fun read(type: EventType, ending: String, card: Boolean) = FieldExtraction(
+        null, null, type, null, if (card) FundingSource.CREDIT_CARD else FundingSource.BANK_ACCOUNT,
+        ParsedFields(amount = Paise(50_000), cardLast4 = ending.takeIf { card }, accountSuffix = ending.takeUnless { card }),
+    )
 
     private fun check(expected: EndingProof, type: EventType, vararg texts: String) =
         assertEquals(texts.associateWith { expected }, texts.associateWith { proof(it, type) })
@@ -222,6 +220,16 @@ class EndingOwnerTest {
         assertEquals(OWN, proof("Rs 500.00 debited from A/c XX7314 (Foxtail Motors).", out))
         assertEquals(OTHERS, proof("Rs 500.00 debited from A/c XX7314 (Foxtail).", out))
         assertEquals(OWN, proof("Rs 500.00 paid to Northwind Stores from A/c XX7314.", out))
+    }
+
+    @Test
+    fun `the user can be asked about a printed account only, and not about one at a bank the phone does not know`() {
+        fun asked(text: String, card: Boolean = false) = bundledWording.endingOwner.toAskAbout(text, read(into, "7314", card), "tidewater", banks)
+        assertEquals("7314", asked("Rs 500.00 credited to A/c XX7314 by NEFT on 20-12-26."))
+        assertEquals("7314", asked("Rs 500.00 credited to Tidewater Bank A/c XX7314 by NEFT on 20-12-26."))
+        assertEquals(null, asked("Rs 500.00 credited to Harbourmist Bank A/c XX7314 by NEFT on 20-12-26."))
+        assertEquals(null, asked("Rs 500.00 credited to A/c XX9999 by NEFT on 20-12-26."))
+        assertEquals(null, asked("Rs 500.00 credited to Card XX7314 on 20-12-26.", card = true))
     }
 
     @Test

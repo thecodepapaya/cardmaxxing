@@ -240,7 +240,7 @@ fun BenefitsPage() = Page {
 
 @Composable
 fun FeedbackPage() = Page {
-    Banner("Have a look and decide what to do with each one.", Modifier.gutter(), title = "3 messages we couldn't read", actionLabel = "Open", onAction = {})
+    Banner("Have a look and decide what to do with each one.", Modifier.gutter(), title = "3 messages not counted yet", actionLabel = "Open", onAction = {})
     Banner("We found a card ending 7720. Choose which card it is to see what it gets you.", Modifier.gutter(), tone = Tone.Warning)
     Banner("Couldn't check for updates. We'll try again tomorrow.", Modifier.gutter(), tone = Tone.Negative, actionLabel = "Retry", onAction = {})
     Banner("Two of your cards have new benefits.", Modifier.gutter(), tone = Tone.Positive)
@@ -269,7 +269,7 @@ fun ControlsPage() = Page {
     CardGroup(listOf(0, 1, 2), Modifier.gutter()) { i ->
         when (i) {
             0 -> SwitchRow("Advanced settings", adv, { adv = it }, supporting = "Bill dates and updates")
-            1 -> ListRow("Messages we couldn't read", supporting = "3 waiting", leading = { IconTile(CcIcons.Review) }, onClick = {})
+            1 -> ListRow("Messages not counted yet", supporting = "3 waiting", leading = { IconTile(CcIcons.Review) }, onClick = {})
             else -> ListRow("Privacy", supporting = "What stays on this phone", leading = { IconTile(CcIcons.Shield, tone = Tone.Positive) }, onClick = {})
         }
     }
@@ -328,7 +328,7 @@ fun LoadingPage() = Page {
 /** A Home-like screen built only from design components, as a reference for screen agents. */
 @Composable
 fun SampleScreen() {
-    ScreenScaffold(title = "Home", subtitle = "Wednesday, 23 December", actions = { IconAction(CcIcons.Review, "Messages we couldn't read", {}) }) {
+    ScreenScaffold(title = "Home", subtitle = "Wednesday, 23 December", actions = { IconAction(CcIcons.Review, "Messages not counted yet", {}) }) {
         item(key = "hero") {
             MoneyHeadline("Spent this month", "₹48,215", Modifier.gutter(), caption = "41 transactions across 3 cards")
         }

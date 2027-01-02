@@ -16,6 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.serialization.CoreJson
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
@@ -270,6 +271,7 @@ class AnyCardPhone(
         override fun syncNow() = Unit
         override suspend fun completeOnboarding() = Unit
         override suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry = sms.retryWithConsent(id, previewedText)
+        override suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?) = sms.answerAccount(account, mine)
         override suspend fun refreshDerivedViews() = sms.derived.refresh()
     }
 

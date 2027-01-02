@@ -60,11 +60,20 @@ class Rebuild(
      * False when it was stopped, or every message failed (storage is down): then it has to run again. One run at a time:
      * [store] holds the one message being read, and a job Android stopped may still be ending when the next one starts.
      */
-    suspend fun run(shouldStop: () -> Boolean = { false }): Boolean = oneRun.withLock { all(shouldStop) }
-
-    private suspend fun all(shouldStop: () -> Boolean): Boolean {
+    suspend fun run(shouldStop: () -> Boolean = { false }): Boolean = oneRun.withLock {
         val now = version()
-        val parsed = queries.rawWithStatus(ParseStatus.PARSED).filter { it.parserVersion != now && it.parsedBy != ParsedBy.MANUAL }
+        all(shouldStop, now, queries.rawWithStatus(ParseStatus.PARSED).filter { it.parserVersion != now && it.parsedBy != ParsedBy.MANUAL }) { queries.openReviewItems() }
+    }
+
+    /**
+     * The same for the parsed [messages] alone, after the user took back what made them readable (8.7, P105). Of what waits in review,
+     * only messages that wait for a card or account: the others would go to the phone's model, one by one, for nothing. False as in [run].
+     */
+    suspend fun again(messages: List<RawSms>): Boolean = oneRun.withLock {
+        all({ false }, version(), messages.filter { it.status == ParseStatus.PARSED && it.parsedBy != ParsedBy.MANUAL }) { queries.openReviewItems(ReviewReason.INSTRUMENT_UNKNOWN) }
+    }
+
+    private suspend fun all(shouldStop: () -> Boolean, now: ParserVersion, parsed: List<RawSms>, inReview: suspend () -> List<ReviewItem>): Boolean {
         var failed = 0
         /** False when stopped. A message that is taken is waited for: a batch may only be trying it against the templates. */
         suspend fun <T> each(items: List<T>, id: (T) -> RawSmsId, read: suspend (T) -> Unit): Boolean {
@@ -87,7 +96,7 @@ class Rebuild(
         try {
             if (!each(parsed, { it.id }) { readAgain(it, now) }) return false
             removeUnused()
-            val waiting = queries.openReviewItems()
+            val waiting = inReview()
             if (!each(waiting, { it.rawSmsId }) { pipeline.reparse(listOf(it.rawSmsId)) }) return false
             return failed == 0 || failed < parsed.size + waiting.size
         } finally {

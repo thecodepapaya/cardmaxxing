@@ -120,6 +120,16 @@ enum class ReviewResolution {
     @SerialName("dismissed") DISMISSED,
 }
 
+/**
+ * A bank account that waiting messages print and none has proven to be the user's (phone-data-model.md 8.7, "Is this your
+ * account?", P105). [issuerId] is the sender's issuer key, [ending] the digits as printed, 3 to 6.
+ */
+@Serializable
+data class UnprovenAccount(
+    @SerialName("issuer_id") val issuerId: String,
+    val ending: String,
+)
+
 /** The manual review queue, the last step of the parse order (D19). */
 @Serializable
 data class ReviewItem(
@@ -131,6 +141,8 @@ data class ReviewItem(
     val attempts: Int,
     @SerialName("resolved_at") val resolvedAt: Instant?,
     val resolution: ReviewResolution?,
+    /** With [ReviewReason.INSTRUMENT_UNKNOWN] only: the account Review asks about. Null when there is nothing the user can be asked. */
+    val account: UnprovenAccount? = null,
 )
 
 /** A manual entry; the source of truth for every Event with source Manual. */

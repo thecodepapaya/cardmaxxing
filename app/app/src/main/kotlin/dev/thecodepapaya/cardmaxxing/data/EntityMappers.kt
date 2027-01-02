@@ -28,6 +28,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
@@ -269,6 +270,8 @@ fun ReviewItem.toEntity(): ReviewItemEntity = ReviewItemEntity(
     attempts = attempts,
     resolvedAt = resolvedAt?.toDb(),
     resolution = resolution?.let { ReviewResolution.serializer().dbName(it) },
+    accountIssuerId = account?.issuerId,
+    accountEnding = account?.ending,
 )
 
 fun ReviewItemEntity.toModel(): ReviewItem = ReviewItem(
@@ -279,6 +282,7 @@ fun ReviewItemEntity.toModel(): ReviewItem = ReviewItem(
     attempts = attempts,
     resolvedAt = resolvedAt?.toInstant(),
     resolution = resolution?.let { ReviewResolution.serializer().fromDb(it) },
+    account = accountIssuerId?.let { issuer -> accountEnding?.let { UnprovenAccount(issuer, it) } },
 )
 
 // ------------------------------------------------------------------ caches

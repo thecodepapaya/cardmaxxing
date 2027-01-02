@@ -77,6 +77,9 @@ class Names(
     fun bankName(i: Instrument): String? =
         if (i.isWallet) null else issuer(i.issuerId)?.shortName ?: i.issuerId?.let(bundledBankName) ?: i.away?.name
 
+    /** The same for an issuer key with no card or account yet: null for a sender the app has no bank for. */
+    fun bankName(issuerId: String): String? = issuer(issuerId)?.shortName ?: bundledBankName(issuerId)
+
     /** [bankName], under the name the screens have always asked for it by. */
     fun issuerName(i: Instrument): String? = bankName(i)
 

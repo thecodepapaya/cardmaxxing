@@ -6,8 +6,14 @@ import dev.thecodepapaya.cardmaxxing.core.domain.DefaultBalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultCrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.DefaultUpiDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.domain.ForeignEstimator
+import dev.thecodepapaya.cardmaxxing.core.domain.MaskedEndings
+import dev.thecodepapaya.cardmaxxing.core.model.EventSource
+import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
+import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.template.SmsTemplate
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline
@@ -53,7 +59,7 @@ class SmsModule(
     factory: EventFactory,
     /** The active data pack: senders, header classes, scrub rules, exchange rates and the cards' foreign currency fees. */
     private val pack: () -> Pack,
-    clock: Clock = Clock.systemUTC(),
+    private val clock: Clock = Clock.systemUTC(),
     /**
      * D54 on the direct path: a template the backend wrote for one message was stored. The app wiring enqueues the
      * same re-parse of unparsed and queued messages that a new pack's templates start.
@@ -134,6 +140,7 @@ class SmsModule(
         wording = { pack().wording },
         wallets = senders::wallets,
         bankNames = { pack().bankNames },
+        accountAnswers = data.accountAnswers,
     ) }
     private val stored = RepositoryRawSmsStore(data)
     val corePipeline = pipelineOver(stored, resolver)
@@ -315,6 +322,48 @@ class SmsModule(
     suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry {
         prepare()
         return ingestion.retryWithConsent(id, previewedText)
+    }
+
+    /**
+     * "Is this your account?" in Review (8.7, P105). [mine] true: every message that waits for [account] is read again, and the
+     * first one makes the account as a message that proves it would. False: the answer is kept and nobody is asked again; the
+     * messages stay as they are, and count once a message proves the account. Null takes the answer back, and with a yes what it made.
+     */
+    suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?) {
+        prepare()
+        val before = data.accountAnswers.set(account, mine, clock.instant())
+        when {
+            mine == true -> {
+                val waiting = queries.openReviewItems(ReviewReason.INSTRUMENT_UNKNOWN).filter { it.account?.ending == account.ending && it.account?.issuerId == account.issuerId }
+                try {
+                    for (item in waiting) {
+                        inFlight.acquire(item.rawSmsId) { false }
+                        try {
+                            // The first one may have brought the others along.
+                            if (queries.raw(item.rawSmsId)?.status == ParseStatus.IN_REVIEW) pipeline.reparse(listOf(item.rawSmsId))
+                        } finally {
+                            inFlight.release(item.rawSmsId)
+                        }
+                    }
+                } finally {
+                    derived.refresh()
+                }
+                // Only the phone's model could read them, and it is not there now: the answer holds, and the question stays to be tried again.
+                check(waiting.isEmpty() || waiting.any { queries.raw(it.rawSmsId)?.status != ParseStatus.IN_REVIEW }) { "nothing that waits for the account could be read" }
+            }
+            mine == null && before == true -> {
+                check(rebuild.again(messagesOn(account))) { "no message could be read again" }
+                // The account may have stood between an ending and the account it is: they are one again (MaskedEndings).
+                if (data.instrumentMerger.settleEndings()) derived.refresh()
+            }
+        }
+    }
+
+    /** The messages filed on the account the user had said [account] is. */
+    private suspend fun messagesOn(account: UnprovenAccount): List<RawSms> {
+        val ids = data.instruments.getAll()
+            .filter { it.isAccount && it.answersTo(account.issuerId) && MaskedEndings.agree(it.last4, account.ending) }.mapTo(HashSet()) { it.id }
+        return data.events.getAll().filter { it.instrumentId in ids }.mapNotNull { (it.source as? EventSource.Sms)?.rawSmsId }.distinct().mapNotNull { queries.raw(it) }
     }
 
     private companion object {

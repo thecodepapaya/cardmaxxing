@@ -5,7 +5,12 @@ import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.ui.source.ReviewEntry
 import dev.thecodepapaya.cardmaxxing.ui.source.UploadResult
+import dev.thecodepapaya.cardmaxxing.core.domain.MaskedEndings
 import dev.thecodepapaya.cardmaxxing.core.model.EventType
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
+import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
@@ -89,6 +94,47 @@ data class ScrubPreview(
 @Immutable
 data class SendOutcome(val title: String, val body: String, val tone: Tone, val sent: Boolean, val settled: Boolean = false)
 
+/**
+ * "Is this your account?": one account of the user's or of somebody else, and the messages that wait to know (phone-data-model.md
+ * 8.7, P105). One question for all of them, shown with the newest.
+ */
+@Immutable
+data class AccountQuestion(
+    val account: UnprovenAccount,
+    /** "Tidewater bank account ending 7314", or "Bank account ending 7314" from a sender the app has no bank for. */
+    val title: String,
+    /** The newest message. */
+    val row: ReviewRow,
+    /** Every message that waits for the answer. */
+    val ids: List<RawSmsId>,
+    /** The bank, as the "yes" names it. */
+    val bank: String? = null,
+    /** The user's account this ending can only be, printed with more digits than it is known by: "Tidewater bank account ending 7314". */
+    val existing: String? = null,
+    /** The user hid [existing]. */
+    val existingHidden: Boolean = false,
+    /** False when a yes joins an account that is there already, which cannot be taken apart again. */
+    val canUndoYes: Boolean = true,
+) {
+    val yes: String get() = "Yes, it's my " + (existing ?: bank?.let { "$it bank account" } ?: "bank account")
+
+    val yesMeans: String get() = when {
+        existingHidden -> "You've hidden this account. It will stay hidden."
+        ids.size == 1 -> "We'll add this message to it."
+        else -> "We'll add these ${ids.size} messages to it."
+    } + if (canUndoYes) "" else " You can't undo this."
+
+    val note: String? get() = when (ids.size) {
+        1 -> null
+        2 -> "1 more message is about this account."
+        else -> "${ids.size - 1} more messages are about this account."
+    }
+}
+
+/** An account the user said is not theirs. */
+@Immutable
+data class NotMyAccount(val account: UnprovenAccount, val title: String)
+
 @Immutable
 data class ReviewUiState(
     val loading: Boolean = true,
@@ -109,7 +155,20 @@ data class ReviewUiState(
     val messageId: Int = 0,
     /** Messages being skipped right now; their actions are disabled. */
     val skippingIds: Set<RawSmsId> = emptySet(),
+    /** "Is this your account?", newest first. */
+    val questions: List<AccountQuestion> = emptyList(),
+    /** What the user answered "no" to, last answer first. */
+    val notMine: List<NotMyAccount> = emptyList(),
+    /** The question whose sheet is open. */
+    val asking: AccountQuestion? = null,
+    /** Accounts whose answer is being saved or taken back. */
+    val answering: Set<UnprovenAccount> = emptySet(),
+    /** What "Undo" beside [message] takes back. */
+    val undo: UnprovenAccount? = null,
 ) {
+    /** Nothing waits for the user. */
+    val caughtUp: Boolean get() = items.isEmpty() && questions.isEmpty()
+
     /** Messages where sending a copy could help and the user has not answered yet, first in the list. */
     val sendable: List<ReviewRow> get() = items.filter { it.canSend && !it.declined }
 
@@ -255,20 +314,65 @@ object ReviewPresenter {
         Tone.Negative, sent = false,
     )
 
-    fun build(entries: List<ReviewEntry>, today: LocalDate): List<ReviewRow> =
-        entries.filter { it.item.resolvedAt == null }
-            .sortedByDescending { it.sms.receivedAt }
-            .map { (item, sms) ->
-                ReviewRow(
-                    id = sms.id,
-                    sender = sms.senderHeader,
-                    received = Format.dateTime(sms.receivedAt, today),
-                    headline = headline(item.detectedType),
-                    body = sms.body,
-                    canSend = item.reason in sendable,
-                    senderName = sms.senderKey.ifBlank { sms.senderHeader },
-                    note = note(item.reason),
-                    declined = item.reason == ReviewReason.UPLOAD_DECLINED,
-                )
+    private fun title(account: UnprovenAccount, ending: String, names: Names) =
+        (names.bankName(account.issuerId)?.let { "$it bank account" } ?: "Bank account") + " " + Format.last4(ending)
+
+    /** The last four digits, as everywhere ([Names.ending]), or all there are when another account here ends the same. */
+    private fun shown(account: UnprovenAccount, others: List<String>): String {
+        val short = account.ending.takeLast(4)
+        return if (others.any { it != account.ending && it.takeLast(4) == short }) account.ending else short
+    }
+
+    /** One question per account the messages in [entries] wait for. */
+    fun questions(entries: List<ReviewEntry>, notMine: List<UnprovenAccount>, instruments: List<Instrument>, names: Names, today: LocalDate): List<AccountQuestion> {
+        val waiting = entries.filter { it.item.resolvedAt == null && it.item.account != null }.sortedByDescending { it.sms.receivedAt }.groupBy { it.item.account!! }
+        return waiting.map { (account, its) ->
+            val accounts = instruments.filter { it.isAccount }
+            val here = accounts.filter { it.issuerId == account.issuerId }
+            val existing = when (val m = MaskedEndings.match(here, account.ending)) {
+                is MaskedEndings.Match.Same -> m.instrument
+                is MaskedEndings.Match.Longer -> m.instrument
+                MaskedEndings.Match.None -> null
             }
+            val sameBank = (waiting.keys + notMine).filter { it.issuerId == account.issuerId }.map { it.ending } + here.map { it.last4 }
+            AccountQuestion(
+                account = account,
+                title = title(account, shown(account, sameBank), names),
+                row = row(its.first(), today),
+                ids = its.map { it.sms.id },
+                bank = names.bankName(account.issuerId),
+                existing = existing?.let(names::withEnding),
+                existingHidden = existing?.archived == true,
+                // Also one whose bank is not known: a yes can make that one the account.
+                canUndoYes = accounts.none {
+                    MaskedEndings.agree(it.last4, account.ending) &&
+                        (it.issuerId == account.issuerId || IssuerKeys.isLocal(account.issuerId) || it.issuerId?.let(IssuerKeys::isLocal) != false)
+                },
+            )
+        }
+    }
+
+    /** The accounts the user said are not theirs, without one a message has since proven to be. */
+    fun notMine(answers: List<UnprovenAccount>, instruments: List<Instrument>, names: Names): List<NotMyAccount> =
+        answers.filter { a -> instruments.none { it.isAccount && it.answersTo(a.issuerId) && it.last4.endsWith(a.ending) } }.map { a ->
+            NotMyAccount(a, title(a, shown(a, answers.filter { it.issuerId == a.issuerId }.map { it.ending }), names))
+        }
+
+    /** Every waiting message but those an account question is about ([questions]). */
+    fun build(entries: List<ReviewEntry>, today: LocalDate): List<ReviewRow> =
+        entries.filter { it.item.resolvedAt == null && it.item.account == null }.sortedByDescending { it.sms.receivedAt }.map { row(it, today) }
+
+    private fun row(entry: ReviewEntry, today: LocalDate): ReviewRow = entry.let { (item, sms) ->
+        ReviewRow(
+            id = sms.id,
+            sender = sms.senderHeader,
+            received = Format.dateTime(sms.receivedAt, today),
+            headline = headline(item.detectedType),
+            body = sms.body,
+            canSend = item.reason in sendable,
+            senderName = sms.senderKey.ifBlank { sms.senderHeader },
+            note = note(item.reason),
+            declined = item.reason == ReviewReason.UPLOAD_DECLINED,
+        )
+    }
 }

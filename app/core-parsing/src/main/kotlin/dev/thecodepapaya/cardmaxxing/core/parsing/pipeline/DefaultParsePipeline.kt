@@ -11,6 +11,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankNames
@@ -19,6 +20,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedEnding
 import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.Wallets
+import dev.thecodepapaya.cardmaxxing.core.ports.AccountAnswers
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
@@ -119,6 +121,7 @@ import kotlinx.coroutines.withContext
  * @param structural step 5; null skips it.
  * @param wallets the active pack's wallets and which of them the user hid, asked for at each message.
  * @param bankNames the active pack's names of banks, for an account printed beside another bank's ([EndingOwner][dev.thecodepapaya.cardmaxxing.core.parsing.detect.EndingOwner]).
+ * @param accountAnswers what the user said of accounts no message had proven (8.7, P105): a yes counts as proof.
  * @param scrubRules the active pack's rules, asked for at each upload check. When they cannot be read the text fails the check.
  */
 class DefaultParsePipeline(
@@ -143,6 +146,7 @@ class DefaultParsePipeline(
     private val wording: () -> Wording,
     private val wallets: () -> Wallets = { Wallets.NONE },
     private val bankNames: () -> BankNames = { BankNames.NONE },
+    private val accountAnswers: AccountAnswers = AccountAnswers { _, _, _ -> false },
 ) : ParsePipeline {
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         // 1. Sender admission. Nothing is read from the store, and nothing written, for a sender that is not admitted.
@@ -479,7 +483,8 @@ class DefaultParsePipeline(
         // 8 (REPARSE): never calls the backend; the message keeps its place in the queue.
         if (mode == ParseMode.REPARSE) {
             val reason = open?.reason ?: if (model.missed) ReviewReason.WAITING_FOR_PHONE_MODEL else fallbackReason
-            return queue(raw, reason, detection, openItem, countAttempt = reason != ReviewReason.WAITING_FOR_PHONE_MODEL)
+            // Read by the phone's model before, which may not be there now: what it found to ask about stands.
+            return queue(raw, reason, detection.type, openItem, countAttempt = reason != ReviewReason.WAITING_FOR_PHONE_MODEL, account = open?.account)
         }
 
         // Local first: a message the phone's model has yet to try goes no further.
@@ -632,11 +637,16 @@ class DefaultParsePipeline(
         // The user skipped the message while this run was working on it: that decision stands. Checked before the
         // resolver, which may add a card, and again by the save.
         if (RawSmsStore.settledByUser(store.find(raw.id), readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
-        val proof = wording().endingOwner.of(templateEngine.canonicalText(raw.body), extraction, sender.issuerKey, bankNames())
+        val text = templateEngine.canonicalText(raw.body)
+        val said = wording().endingOwner.of(text, extraction, sender.issuerKey, bankNames())
+        val unproven = if (said != EndingProof.UNPROVEN) null else wording().endingOwner.toAskAbout(text, extraction, sender.issuerKey, bankNames())
+        val proof = if (unproven != null && accountAnswers.isMine(raw.senderKey, sender.issuerKey, unproven)) EndingProof.OWN else said
         val instrument = instrumentResolver.resolve(sender.issuerKey, extraction, raw.receivedAt, raw.id, proof)
         if (instrument == null) {
             val printed = instrumentKindOf(extraction.fundingSource, extraction.fields) != null
-            if (!printed || !countsNowhere(sender, raw)) return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem)
+            if (!printed || !countsNowhere(sender, raw)) {
+                return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem, account = unproven?.let { UnprovenAccount(sender.issuerKey, it) })
+            }
             // A sender that counts on no card told of an account nobody knows: nobody's to ask about, as what cannot be read of it. It
             // waits unasked for a message that shows whose the account is, no longer than a held one does (HeldMessages).
             if (proof == EndingProof.OTHERS || (openItem != null && openItem.resolvedAt == null)) {
@@ -695,6 +705,7 @@ class DefaultParsePipeline(
         detected: EventType?,
         previous: ReviewItem?,
         countAttempt: Boolean = true,
+        account: UnprovenAccount? = null,
     ): ParseOutcome {
         val open = previous?.takeIf { it.resolvedAt == null }
         val item = ReviewItem(
@@ -705,6 +716,7 @@ class DefaultParsePipeline(
             attempts = (open?.attempts ?: 0) + if (countAttempt) 1 else 0,
             resolvedAt = null,
             resolution = null,
+            account = account,
         )
         // Still waiting for the phone's model: nothing to write.
         if (item == open && raw.status == ParseStatus.IN_REVIEW) return ParseOutcome.Queued(raw.id, item)

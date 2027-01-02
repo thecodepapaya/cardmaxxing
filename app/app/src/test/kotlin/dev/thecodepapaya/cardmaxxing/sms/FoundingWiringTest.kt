@@ -18,6 +18,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.Sender
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SenderKind
 import dev.thecodepapaya.cardmaxxing.pack.PackPart
@@ -50,6 +51,7 @@ import dev.thecodepapaya.cardmaxxing.pack.PackStore
 import dev.thecodepapaya.cardmaxxing.pack.TestPacks
 import java.time.Clock
 import java.time.Instant
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -81,8 +83,8 @@ class FoundingWiringTest {
     @After
     fun close() = database.close()
 
-    private fun phone(version: Int = dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline.PIPELINE_VERSION) = SmsModule(
-        context = app, data = data, engine = DefaultTemplateEngine(), detector = pack.wording.detector,
+    private fun phone(version: Int = dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.DefaultParsePipeline.PIPELINE_VERSION, on: DataModule = data) = SmsModule(
+        context = app, data = on, engine = DefaultTemplateEngine(), detector = pack.wording.detector,
         llm = object : OnDeviceLlm {
             override suspend fun availability() = if (model == null) LlmAvailability.UNAVAILABLE else LlmAvailability.AVAILABLE
             override suspend fun extract(canonicalText: String, hint: EventType?) = model
@@ -288,6 +290,242 @@ class FoundingWiringTest {
         assertEquals(late, joined())
         assertEquals(events, data.events.getAll().map { it.id }.toSet())
     }
+
+    // ----- "Is this your account?" (P105) -----
+
+    private val tidewater7314 = UnprovenAccount("tidewater", "7314")
+    private fun credit(rupees: Int, ending: String = "7314") = "Rs $rupees.00 credited to A/c XX$ending by NEFT on 20-12-26."
+    private suspend fun asked(): List<UnprovenAccount?> = data.reviewQueue.open().map { it.account }
+
+    @Test
+    fun `a yes makes the account and books everything that waited, as a message that proves it would`() = runBlocking {
+        val phone = phone()
+        phone.arrive(credit(500))
+        phone.arrive(credit(600))
+        phone.arrive(credit(700, ending = "2207"))
+        phone.arrive(credit(800), NORTHWIND)
+        assertEquals(setOf(tidewater7314, UnprovenAccount("tidewater", "2207"), UnprovenAccount("northwind", "7314")), asked().toSet())
+
+        phone.answerAccount(tidewater7314, true)
+        assertEquals("one bank's account only", listOf("tidewater:7314"), accounts())
+        assertEquals(listOf(500L, 600L), rupeesOn("7314"))
+        assertEquals(listOf(UnprovenAccount("tidewater", "2207"), UnprovenAccount("northwind", "7314")).toSet(), asked().toSet())
+        phone.arrive(credit(900))
+        assertEquals("the next one is not asked about", listOf(500L, 600L, 900L), rupeesOn("7314"))
+    }
+
+    @Test
+    fun `the events after a yes are those a proving message gives`() = runBlocking {
+        suspend fun run(on: DataModule, tell: suspend (SmsModule) -> Unit): Set<Event> {
+            minute = 0
+            val phone = phone(on = on)
+            for (rupees in listOf(500, 250)) phone.arrive(credit(rupees))
+            tell(phone)
+            return on.events.getAll().toSet()
+        }
+        val answered = run(data) { it.answerAccount(tidewater7314, true) }
+        val other = TestDatabase.open(app)
+        val proven = try {
+            run(DataModule(other)) { it.arrive("Rs 90.00 debited from A/c XX7314 on 20-12-26.") }
+        } finally {
+            other.close()
+        }
+        assertEquals(2, answered.size)
+        assertEquals(answered, proven.filterNot { it is MoneyEvent && it.amount.value == 9_000L }.toSet())
+    }
+
+    @Test
+    fun `a yes survives a new parser version, which finds the account again`() = runBlocking {
+        val phone = phone(version = 14)
+        phone.arrive(credit(500))
+        phone.arrive(credit(600))
+        phone.answerAccount(tidewater7314, true)
+        val before = data.events.getAll().map { it.id }.toSet()
+        assertEquals(2, before.size)
+
+        phone(version = 15).runBackfill({ false }, {}, {})
+        assertEquals(listOf("tidewater:7314"), accounts())
+        assertEquals(before, data.events.getAll().map { it.id }.toSet())
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `a yes taken back takes the account away, and the messages wait again`() = runBlocking {
+        val phone = phone()
+        phone.arrive("Rs 90.00 debited from A/c XX2207 on 20-12-26.")
+        phone.arrive(credit(500))
+        phone.arrive(credit(600))
+        phone.answerAccount(tidewater7314, true)
+        phone.answerAccount(tidewater7314, null)
+        assertEquals(listOf("tidewater:2207"), accounts())
+        assertEquals(listOf(90L), rupeesOn("2207"))
+        assertEquals(listOf(tidewater7314, tidewater7314), asked())
+    }
+
+    @Test
+    fun `a yes taken back leaves an account a message has proven since`() = runBlocking {
+        val phone = phone()
+        phone.arrive(credit(500))
+        phone.answerAccount(tidewater7314, true)
+        phone.arrive("Rs 90.00 debited from A/c XX7314 on 20-12-26.")
+        phone.answerAccount(tidewater7314, null)
+        assertEquals(listOf(90L, 500L), rupeesOn("7314"))
+        assertEquals(0, waiting())
+    }
+
+    @Test
+    fun `a yes to a longer ending is the account known by the shorter one`() = runBlocking {
+        val phone = phone()
+        phone.arrive("Rs 90.00 debited from A/c XX7314 on 20-12-26.")
+        phone.arrive(credit(500, ending = "667314"))
+        phone.answerAccount(UnprovenAccount("tidewater", "667314"), true)
+        assertEquals(listOf("tidewater:667314"), accounts())
+        assertEquals(listOf(90L, 500L), rupeesOn("667314"))
+    }
+
+    @Test
+    fun `a no makes nothing, is kept over a rebuild, and can be taken back`() = runBlocking {
+        val phone = phone(version = 14)
+        phone.arrive(credit(500))
+        phone.answerAccount(tidewater7314, false)
+        phone.arrive(credit(600))
+        phone(version = 15).runBackfill({ false }, {}, {})
+        assertEquals(emptyList<String>(), accounts())
+        assertEquals("they wait for a message that proves it", listOf(tidewater7314, tidewater7314), asked())
+        assertEquals(mapOf(tidewater7314 to false), data.accountAnswers.observeAll().first())
+
+        phone.answerAccount(tidewater7314, null)
+        assertEquals(emptyMap<UnprovenAccount, Boolean>(), data.accountAnswers.observeAll().first())
+    }
+
+    @Test
+    fun `the bank's own word beats a no`() = runBlocking {
+        val phone = phone()
+        phone.arrive(credit(500))
+        phone.answerAccount(tidewater7314, false)
+        phone.arrive("Rs 90.00 debited from A/c XX7314 on 20-12-26.")
+        assertEquals(listOf(90L, 500L), rupeesOn("7314"))
+    }
+
+    @Test
+    fun `nobody is asked about a stranger's account, a card, or an account beside a bank the phone does not know`() = runBlocking {
+        val phone = phone()
+        phone.arrive("Rs 90.00 debited from A/c XX2207 on 20-12-26.")
+        val others = STRANGERS.filterNot { "has been credited" in it || it.startsWith("INR") }
+        assertEquals(4, others.size)
+        for (body in others) phone.arrive(body)
+        phone.arrive("Rs 700.00 credited to Credit Card XX4321 through IMPS on 20-12-26.")
+        phone.arrive("Rs 700.00 credited to Harbourmist Bank A/c XX8842 by NEFT on 20-12-26.")
+        assertEquals(others.size + 2, asked().size)
+        assertEquals(emptyList<UnprovenAccount>(), asked().filterNotNull())
+        // Nor would a yes, had there been one, make it the user's.
+        phone.answerAccount(tidewater7314, true)
+        assertEquals(listOf("tidewater:2207"), accounts())
+        assertEquals(listOf(90L), rupeesOn("2207"))
+    }
+
+    @Test
+    fun `a sender that counts on no card is not asked about`() = runBlocking {
+        val phone = phone()
+        phone.arrive(credit(500), "AD-CRNRBK-S")
+        phone.arrive(credit(600), "AD-CRNRBK-S")
+        assertEquals(emptyList<UnprovenAccount?>(), asked())
+        assertEquals(emptyList<String>(), accounts())
+    }
+
+    @Test
+    fun `what the phone's model read is asked about too, and is booked after a yes though the model is gone`() = runBlocking {
+        model = LlmExtraction(
+            EventType.PAYMENT_RECEIVED, Rail.BANK_TRANSFER, FundingSource.BANK_ACCOUNT, listOf(LlmField("amount", "500.00", "50000"), LlmField("account_suffix", "7314", "7314")),
+        )
+        val phone = phone()
+        val out = phone.arrive("Dear Customer, Rs 500.00 received through IMPS, A/c XX7314 updated")
+        val asked = asked()
+        assertTrue("$out", asked.isNotEmpty())
+        model = null
+        phone.answerAccount(tidewater7314, true)
+        assertEquals(listOf(tidewater7314), asked)
+        assertEquals(listOf(500L), rupeesOn("7314"))
+    }
+
+    @Test
+    fun `a yes taken back brings together the endings its account had set apart`() = runBlocking {
+        val phone = phone()
+        phone.arrive("Rs 90.00 debited from A/c XX557314 on 20-12-26.")
+        phone.arrive("Rs 50.00 debited from A/c XX7314 on 20-12-26.")
+        assertEquals(listOf(50L, 90L), rupeesOn("557314"))
+        phone.arrive(credit(500, ending = "667314"))
+        phone.answerAccount(UnprovenAccount("tidewater", "667314"), true)
+        assertEquals("the short ending could be either", listOf("tidewater:557314", "tidewater:667314", "tidewater:7314"), accounts())
+        phone.answerAccount(UnprovenAccount("tidewater", "667314"), null)
+        assertEquals(listOf("tidewater:557314"), accounts())
+        assertEquals(listOf(50L, 90L), rupeesOn("557314"))
+    }
+
+    @Test
+    fun `whichever comes first, a yes and the bank's own messages end in the same accounts`() = runBlocking {
+        val bodies = listOf(credit(500), "Rs 90.00 debited from A/c XX557314 on 20-12-26.", "Rs 80.00 debited from A/c XX667314 on 20-12-26.")
+        val ends = listOf(listOf(0, 1, 2), listOf(1, 0, 2), listOf(2, 1, 0)).map { order ->
+            val other = TestDatabase.open(app)
+            try {
+                val on = DataModule(other)
+                val phone = phone(on = on)
+                on.accountAnswers.set(tidewater7314, true, T0)
+                for (i in order) phone.onArrival(listOf(incoming(bodies[i], TIDEWATER, T0.plusSeconds(60L * i))))
+                val endings = on.instruments.getAll().associate { it.id to it.last4 }
+                on.events.getAll().filterIsInstance<MoneyEvent>().map { "${endings[it.instrumentId]} ${it.amount.value / 100}" }.sorted()
+            } finally {
+                other.close()
+            }
+        }
+        assertEquals(List(3) { listOf("557314 90", "667314 80", "7314 500") }, ends)
+    }
+
+    @Test
+    fun `taking a yes back asks the model nothing about the messages it has nothing to do with`() = runBlocking {
+        val phone = phone()
+        phone.arrive(UNREAD)
+        val other = data.reviewQueue.open().single()
+        assertTrue("${other.reason}", other.reason != ReviewReason.INSTRUMENT_UNKNOWN)
+        phone.arrive(credit(500))
+        phone.answerAccount(tidewater7314, true)
+        phone.answerAccount(tidewater7314, null)
+        assertEquals(other, data.reviewQueue.open().single { it.rawSmsId == other.rawSmsId })
+    }
+
+    @Test
+    fun `a yes that could read nothing says so, and holds`() = runBlocking {
+        model = LlmExtraction(
+            EventType.PAYMENT_RECEIVED, Rail.BANK_TRANSFER, FundingSource.BANK_ACCOUNT, listOf(LlmField("amount", "40.00", "4000"), LlmField("account_suffix", "7314", "7314")),
+        )
+        val phone = phone()
+        phone.arrive(UNREAD)
+        assertEquals(listOf(tidewater7314), asked())
+        val read = model
+        model = null
+        assertTrue(runCatching { phone.answerAccount(tidewater7314, true) }.isFailure)
+        assertEquals("the question stays", listOf(tidewater7314), asked())
+        model = read
+        phone.answerAccount(tidewater7314, true)
+        assertEquals(listOf(40L), rupeesOn("7314"))
+    }
+
+    @Test
+    fun `an answer moves to the bank its sender turns out to be, and so does the question`() = runBlocking {
+        val own = UnprovenAccount("sender:TDWTRB", "7314")
+        val phone = phone()
+        phone.arrive(credit(500))
+        database.accountAnswerDao().moveQuestions("tidewater", own.issuerId)
+        data.accountAnswers.set(own, false, T0)
+        data.accountAnswers.set(own.copy(ending = "2207"), false, T0)
+        data.accountAnswers.set(UnprovenAccount("tidewater", "2207"), true, T0)
+        rekeyForCatalog(data, senders)
+        assertEquals(listOf(tidewater7314), asked())
+        assertEquals("an answer under the bank stands", mapOf(tidewater7314 to false, UnprovenAccount("tidewater", "2207") to true), data.accountAnswers.observeAll().first())
+    }
+
+    /** One that only the phone's model can read. */
+    private val UNREAD = "Txn alert: Rs 40.00 credited, NEFT inward, 7314 is the A/c, 9921 the branch"
 
     private fun template(id: String, pattern: String) = SmsTemplate(
         formatVersion = 1, id = id, version = 1, senders = listOf("TDWTRB"), eventType = EventType.SPEND, rail = Rail.BANK_TRANSFER,

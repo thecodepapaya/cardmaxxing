@@ -11,7 +11,7 @@ class TopLevelDestinationTest {
     )
 
     @Test fun settingsAndReviewAreNotTabs() = assertEquals(
-        listOf("Messages we couldn't read", "Settings"),
+        listOf("Messages not counted yet", "Settings"),
         TopLevelDestination.entries.filterNot { it.inBottomBar }.map { it.label },
     )
 }

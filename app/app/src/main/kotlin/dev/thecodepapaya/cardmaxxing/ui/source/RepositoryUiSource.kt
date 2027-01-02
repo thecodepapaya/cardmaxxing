@@ -23,6 +23,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParsedBy
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.model.UnprovenAccount
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
@@ -94,6 +95,9 @@ interface UiHooks {
      * locally (D43). Any other text is refused at the point of sending.
      */
     suspend fun retryWithConsent(id: RawSmsId, previewedText: String): ConsentRetry
+
+    /** [UiSource.answerAccount]. */
+    suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?): Unit = throw UnsupportedOperationException("SMS processing is not set up")
 
     /**
      * Two cards have just become one: recompute what the app stores from the events (duplicate marks, balance
@@ -243,10 +247,18 @@ class RepositoryUiSource(
             benefitsEngine.evaluate(cat, inst, statementDays(inst, cycles), ev, day)
         }.shared(scope)
 
-    override val reviewQueue: Flow<List<ReviewEntry>> = store.observeOpenReview().map { items ->
+    override val reviewQueue: Flow<List<ReviewEntry>> = combine(store.observeOpenReview(), store.observeAccountAnswers()) { items, answers ->
         val sms = store.rawSms(items.map { it.rawSmsId }).associateBy { it.id }
-        items.mapNotNull { item -> sms[item.rawSmsId]?.let { ReviewEntry(item, it) } }
+        items.mapNotNull { item -> sms[item.rawSmsId]?.let { ReviewEntry(item, it) } }.filterNot { (item, sms) ->
+            // The user said whose it is not. It may have been under the sender's own key then.
+            item.account?.let { answers[it] ?: answers[it.copy(issuerId = IssuerKeys.forSender(sms.senderKey))] } == false
+        }
     }
+
+    override val notMyAccounts: Flow<List<UnprovenAccount>> =
+        store.observeAccountAnswers().map { answers -> answers.filterValues { !it }.keys.toList() }.distinctUntilChanged()
+
+    override suspend fun answerAccount(account: UnprovenAccount, mine: Boolean?) = hooks.answerAccount(account, mine)
 
     /**
      * Bumped after anything here that can store a template (an approved upload). Templates otherwise change only

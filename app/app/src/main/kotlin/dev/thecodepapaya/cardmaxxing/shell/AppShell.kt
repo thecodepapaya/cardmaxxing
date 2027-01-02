@@ -133,7 +133,7 @@ enum class TopLevelDestination(
     SPEND(SpendRoute, "Spend", CcIcons.Spend, "How much you spent and where it went.", selectedIcon = CcIcons.SpendSelected),
     BENEFITS(BenefitsRoute, "Benefits", CcIcons.Benefits, "What your cards give you.", selectedIcon = CcIcons.BenefitsSelected),
     CARDS(CardsRoute, "Cards", CcIcons.Cards, "Your cards and bank accounts.", selectedIcon = CcIcons.CardsSelected),
-    REVIEW(ReviewRoute, "Messages we couldn't read", CcIcons.Review, "Have a look and decide what to do with each one.", inBottomBar = false),
+    REVIEW(ReviewRoute, "Messages not counted yet", CcIcons.Review, "Have a look and decide what to do with each one.", inBottomBar = false),
     SETTINGS(SettingsRoute, "Settings", CcIcons.Settings, "Your choices for this app.", inBottomBar = false, selectedIcon = CcIcons.SettingsSelected),
 }
 

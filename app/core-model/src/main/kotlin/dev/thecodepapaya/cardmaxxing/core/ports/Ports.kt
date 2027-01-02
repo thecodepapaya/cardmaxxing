@@ -374,6 +374,15 @@ enum class EndingProof {
     OTHERS,
 }
 
+/** What the user answered to "Is this your account?" (8.7, P105). */
+fun interface AccountAnswers {
+    /**
+     * True when the user said that the account printed as [ending] in messages of [senderKey], under issuer key [issuerId], is theirs:
+     * then an [EndingProof.UNPROVEN] message about it counts as [EndingProof.OWN].
+     */
+    suspend fun isMine(senderKey: String, issuerId: String, ending: String): Boolean
+}
+
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
  * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
