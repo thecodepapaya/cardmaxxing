@@ -1,0 +1,2 @@
+- PPF, Sukanya Samriddhi, recurring and fixed deposit accounts are now labelled
+- "See all" on a card shows every payment by month
