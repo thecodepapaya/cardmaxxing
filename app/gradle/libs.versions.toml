@@ -27,7 +27,7 @@ uiautomator = "2.4.1"
 mockwebserver = "5.5.1"
 mlkit-genai-prompt = "1.0.0"
 # JVM screenshot rendering (ui-design.md section 10): Roborazzi on Robolectric native graphics.
-roborazzi = "1.82.0"
+roborazzi = "1.84.0"
 robolectric = "4.18.1"
 # android-all jar Robolectric 4.18.1 runs for SDK 37 (targetSdk); resolved by Gradle so Robolectric runs offline.
 robolectric-android-all = "17-robolectric-16653203-i7"
