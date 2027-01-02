@@ -12,7 +12,6 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Refund
-import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardActivityPresenter
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardActivityUiState
@@ -47,18 +46,18 @@ object AbroadSamples {
     val instruments: List<Instrument> = FakeData.instruments + all
 
     private val source = FakeData.events.first().source
-    private fun spend(n: Int, on: InstrumentId, day: String, currency: String, hundredths: Long, rupees: Long, shop: String) = Spend(
-        EventId("sms:x$n:0"), on, at(day), source, Paise(rupees), Rail.CARD, shop, shop.lowercase(), "groceries", null, null,
-        foreign = ForeignAmount(hundredths, currency, RupeeSource.USER),
+    private fun spend(n: Int, on: InstrumentId, day: String, currency: String, hundredths: Long, shop: String) = Spend(
+        EventId("sms:x$n:0"), on, at(day), source, Paise.ZERO, Rail.CARD, shop, shop.lowercase(), "groceries", null, null,
+        foreign = ForeignAmount(hundredths, currency),
     )
 
-    /** Rupees as the user typed them, so that what counting one in adds is exact. */
+    /** As the ledger gives them: in the currency each message printed. */
     val abroadEvents: List<Event> = listOf(
-        spend(1, ACCOUNT, "2021-03-09T08:00:00Z", "AED", 20_000, 460_000, "CORNICHE GROCER"),
-        spend(2, CREDIT, "2026-12-20T08:00:00Z", "AED", 11_850, 280_000, "DUNE MART"),
-        spend(3, CREDIT, "2026-12-18T08:00:00Z", "USD", 1_000, 90_000, "PIXEL STREAM"),
-        Refund(EventId("sms:x4:0"), CREDIT, at("2026-12-22T08:00:00Z"), source, Paise(47_000), Rail.CARD, "DUNE MART", "dune mart", "groceries", null, null, false, null, foreign = ForeignAmount(2_000, "AED", RupeeSource.USER)),
-        spend(5, DEBIT, "2026-12-11T08:00:00Z", "AED", 4_500, 105_000, "PALM CAFE"),
+        spend(1, ACCOUNT, "2021-03-09T08:00:00Z", "AED", 20_000, "CORNICHE GROCER"),
+        spend(2, CREDIT, "2026-12-20T08:00:00Z", "AED", 11_850, "DUNE MART"),
+        spend(3, CREDIT, "2026-12-18T08:00:00Z", "USD", 1_000, "PIXEL STREAM"),
+        Refund(EventId("sms:x4:0"), CREDIT, at("2026-12-22T08:00:00Z"), source, Paise.ZERO, Rail.CARD, "DUNE MART", "dune mart", "groceries", null, null, false, null, foreign = ForeignAmount(2_000, "AED")),
+        spend(5, DEBIT, "2026-12-11T08:00:00Z", "AED", 4_500, "PALM CAFE"),
     )
     val events: List<Event> = FakeData.events + abroadEvents
 

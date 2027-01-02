@@ -6,9 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
-import dev.thecodepapaya.cardmaxxing.core.model.estimated
-import dev.thecodepapaya.cardmaxxing.core.model.isEstimated
-import dev.thecodepapaya.cardmaxxing.core.model.withRupees
+import dev.thecodepapaya.cardmaxxing.core.model.withoutRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
@@ -148,7 +146,8 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
      */
     fun of(events: List<Event>, instruments: List<Instrument>, saidSpends: Set<EventId> = emptySet(), originOf: (EventId) -> EventOrigin?): DedupResult {
         val notCounted = OwnReports.notCounted(events, instruments, originOf)
-        val own = noFeeAtHome(if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }, instruments)
+        val away = instruments.filter { it.isAbroad }.mapTo(HashSet()) { it.id }
+        val own = inOwnCurrency(if (notCounted.isEmpty()) events else events.filter { it.id !in notCounted }, away)
         val told = RepeatedReports.join(own, instruments, originOf)
         val once = then(told, upi.dedupe(told.kept, instruments))
         // Listed senders are never copies of one another, because they are one bank's. Not so on a card the user moved to
@@ -158,27 +157,18 @@ class CountedEvents(private val upi: UpiDeduplicator, private val crossSender: C
         val copies: (EventId) -> EventOrigin? = if (onMoved.isEmpty()) originOf else { id -> originOf(id)?.let { if (id in onMoved) it.copy(listed = false) else it } }
         val cross = crossSender?.dedupe(once.kept, copies)?.let { then(once, it) } ?: once
         val credited = then(cross, CreditedPayments.join(cross.kept, instruments, originOf))
-        val settled = then(credited, foreign.settle(credited.kept, originOf))
+        val settled = then(credited, foreign.settle(credited.kept, away, originOf))
         val said = saidSpends.mapTo(HashSet()) { settled.duplicateOf[it] ?: it }
         return settled.copy(kept = OwnTransfers.mark(settled.kept, instruments, said, originOf))
     }
 
     /**
-     * What a card or account of another country pays in its own currency is no payment in a foreign one, so its estimate has no
-     * fee (8.8, P104). Worked out here each time and not stored: which country it is of can change with its next message.
+     * What is on a card or account of another country stays in the currency its message printed (8.7, P104): no estimate, and no
+     * rupees the user typed while it stood among the others. Worked out here each time, because which country it is of can change
+     * with its next message; what is stored stays.
      */
-    private fun noFeeAtHome(events: List<Event>, instruments: List<Instrument>): List<Event> {
-        val home = instruments.mapNotNull { i -> i.away?.let { i.id to it.currency } }.toMap()
-        if (home.isEmpty()) return events
-        return events.map { e ->
-            val foreign = (e as? MoneyEvent)?.foreign
-            val estimate = foreign?.estimate
-            if (estimate == null || foreign.currency != home[e.instrumentId]) return@map e
-            val without = e.estimated(estimate.copy(markupBp = 0, markupAssumed = false))
-            // Rupees the bank or the user said stay.
-            if (e.isEstimated) without else foreign.rupees?.let { without.withRupees(e.amount, it) } ?: e
-        }
-    }
+    private fun inOwnCurrency(events: List<Event>, away: Set<InstrumentId>): List<Event> =
+        if (away.isEmpty()) events else events.map { if (it is MoneyEvent && it.instrumentId in away) it.withoutRupees() else it }
 
     private fun then(before: DedupResult, after: DedupResult) = DedupResult(
         kept = after.kept,

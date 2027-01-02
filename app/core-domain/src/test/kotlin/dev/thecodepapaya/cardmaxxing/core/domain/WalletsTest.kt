@@ -211,9 +211,13 @@ class WalletsTest {
     }
 
     @Test
-    fun `a hidden wallet's loads stay spends, and its sender is not refused`() {
+    fun `what a hidden wallet told before still shows its loads, a later load is spend, and its sender is not refused`() {
         val hidden = instruments.map { if (it.id == wallet) it.copy(archived = true) else it }
-        assertEquals(none, loads(debit("d"), load("l"), walletSpend(), cards = hidden))
+        assertEquals(joined, loads(debit("d"), load("l"), walletSpend(), cards = hidden))
+        assertEquals(joined, loads(debit("d", on = CARD), load("l"), walletSpend(), cards = hidden))
+        // Its messages are no longer read: nothing tells of the load of the 20th, and it is not another wallet's either.
+        assertEquals(joined, loads(debit("d"), load("l"), debit("late", day = 20, category = "wallet_load"), walletSpend(), cards = hidden))
+        assertEquals(none, loads(debit("late", category = "wallet_load"), load("l2", on = second), walletSpend(), walletSpend("used2", on = second), cards = hidden))
         assertEquals(emptySet<String>(), OwnReports.refused(listOf(load("l"), walletSpend()), hidden) { origins[it] })
     }
 

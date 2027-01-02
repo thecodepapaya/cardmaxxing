@@ -41,8 +41,8 @@ or can get, it does not belong on a main screen.
 | two cards that become one | "Make these one card?" |
 | a card or bank the list has since gained | "We now list Northwind cards. Is yours one of them?" |
 | sender admission, learned sender, structural extractor, issuer key | never shown. A card from a bank nobody listed simply appears, like any other |
-| archive, restore | "Hide this card" ("account", "wallet"), in the "Which card is this?" sheet "Not my card, hide it"; "Show again". What it does: "Not counted in your spending or benefits." |
-| a card or account of a bank in another country | "Other countries"; "Count in my spending", with "Left out of your totals" or "Added to your totals in rupees". Never "foreign", "abroad", "non-INR" or "excluded" |
+| archive, restore | "Hide this card" ("account", "wallet"), the same words in the "Which card is this?" sheet; "Show again". Never "Not my card": hiding says nothing about whose it is. What it does: "Not counted in your spending or benefits." |
+| a card or account of a bank in another country | "Other countries". Never "foreign", "abroad", "non-INR" or "excluded" |
 | a card or account long silent | "No activity since March 2021" |
 | masked digits | "ending 4401"; "Aurora ··4401" where space is tight (see "Card names" in section 8); asked for as "Last 4 digits" |
 | quota, entitlement | "of 2 visits left this quarter" |
@@ -748,14 +748,12 @@ we'll find them.", "Add a card".
 balance" or "Available limit" with the amount in its own currency ("AED 1,240.50"), and "Updated 3 days ago". After 6 months with nothing heard that line is "No activity since
 March 2021". With no balance known the second line is "AED 45.00 spent this month", or that one; the bare code ("AED") is a caption only
 where no amount shows it, as on a hidden row. The name is made from the sender, as its messages write it ("Coralis AE credit card"), else the sender's code as it is ("DUNEBK credit card"), in place of the bank. Its own page and "All
-activity" are in its own currency whatever the user chose: balance, "Spent this month" (another currency beside it: "+ USD 10.00") and every row, with no rupees,
-no `≈`, no bill, no bill date and no benefits section. Below the figures one tile holds the switch "Count in my spending", off at first, under it "Left out of your totals" or
-"Added to your totals in rupees". On, its payments are on Home and Spend like any payment in another currency ("Other currencies"). Off, no figure, list, choice or bill there
-knows of it. A hidden one has no switch.
+activity" are in the currency each message printed: balance, "Spent this month" (another currency beside it: "+ USD 10.00") and every row, a transfer too, with no rupees worked out,
+no `≈`, no "Not in rupees yet", no question what a payment was in rupees, no bill, no bill date and no benefits section. No figure, list, choice or bill on Home and Spend knows of it, and nothing adds it there.
 
 **Hiding** (P104). The last action on every card's, account's and wallet's own page is "Hide this card" ("account", "wallet"), a neutral text action. It applies at once, with the message
 "Hidden. You can bring it back from Cards." and "Undo"; the action is then "Show again", over "Not counted in your spending or benefits." The one place that lists what is hidden is "Hidden · 2" at the end of
-Cards, where "Show again" does the same. There is one meaning of hidden, whichever way it was done. Money moved to a hidden account of the user's own stays a transfer and does not become spending.
+Cards, where "Show again" does the same. There is one meaning of hidden, whichever way it was done. Money paid to something hidden is spending, unless the messages show that it went to a card or account the app knows, hidden or not (phone-data-model.md 8.2): then it stays "To your Northwind card". "This was a spend" on that row changes it, as always.
 
 **Kind of account** (P101; `accountKindLabel`, phone-data-model.md 8.7). An account whose bank calls it one is captioned "PPF", "Sukanya Samriddhi",
 "Recurring deposit" or "Fixed deposit": muted text, no colour, no chip, never part of the name, so a nickname does not hide it. It stands under the name on Cards (hidden accounts too) and in
@@ -824,7 +822,7 @@ Credit or debit is what the messages say. Where that is only the phone's own rea
 `CardEvidence.kindGuessed`), a folded row "Debit cards" (or "Credit cards") after the last choice shows that bank's cards of
 the other kind, with a last choice of its own; a search then looks through both.
 
-"Not my card, hide it" is on the first step, whichever that is; hiding is for a card that is not the user's, never
+"Hide this card" is on the first step, whichever that is; hiding is for a card the user does not want here, never
 the way out for one that is not here. Hiding also stops the phone reading the sender the card came from; "Show
 again" on the hidden card takes that back (phone-data-model.md 8.5, "Refused senders"). A user who does not find the bank
 closes the sheet: the card stays tracked under "New card found".
@@ -877,7 +875,7 @@ balances, benefits, and recent activity (dates without times). Money moved to a 
 is a row there that says where it went, "To your Northwind card", with the `Send` icon in a neutral tile instead of initials and the amount in ink; it is in no spend figure. A card payment into the user's own wallet reads the same way ("To your Harbour Pay wallet"), but stays in that card's own figures, as it is on its bill.
 A tap on such a row opens a sheet (`OwnMoveSheet`, P98): the row's title, why it counts as it does ("Not in your spending, because your Northwind card received the
 same amount."), the payment on a tile (`SheetSubject`: its icon on surface 3, the amount, "Paid to Sample Painters" when the message names somebody, and how and when) and one `SecondaryButton`, "This was a spend". It applies at once: the sheet closes, the row becomes a
-payment like any other, and the message "Now counted in your spending" has "Undo" (the other way: "No longer in your total spending"). The same tap then offers "This went to my Northwind card". Spend's sheet for that payment has it too, as a text
+payment like any other, and the message "Now counted in your spending" has "Undo" (the other way: "No longer in your total spending"). On an account that is in no total (hidden, or of another country) the words leave "your spending" out: "Not counted as a spend, because …", "Now counted as a spend", "No longer counted as a spend". The same tap then offers "This went to my Northwind card". Spend's sheet for that payment has it too, as a text
 action under the tile. The rows have no chevron, like Spend's payments, because it takes room from the title at large text; one quiet line under the list says it: "Money to your own cards,
 accounts and wallets isn't in your total spending. Tap one if it was a spend." TalkBack hears "Change how it counts". Words: `OwnMove`.
 "Recent activity" has the 20 newest rows. When there are more, its header has "See all", which opens "All activity" (below).
@@ -959,7 +957,7 @@ there is none). Above it stands how the estimate was made. Removing a typed valu
 earlier is there to change, marked "Set by you for USD 25.00", with "Remove". A payment whose rupees the bank stated has no such field.
 Every breakdown row is tappable, ends in a chevron and narrows the screen to that one; a picked
 category adds a chip that opens the category sheet ("What you spent on"). A transaction's tile takes its category's
-colour. Hidden cards, and those of other countries not counted in, are left out of every total, list and choice; a UPI payment reported by both a hidden card and a visible account still counts once, on the visible one.
+colour. Hidden cards, and those of other countries, are left out of every total, list and choice; a UPI payment reported by both a hidden card and a visible account still counts once, on the visible one.
 
 **Disclosure** (`DisclosureRow`). Detail that most visits do not need (a bill's statement total, minimum and payments;
 the Cards list's "Hidden · 2" header)

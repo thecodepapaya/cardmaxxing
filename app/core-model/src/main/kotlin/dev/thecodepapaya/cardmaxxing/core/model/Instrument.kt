@@ -126,8 +126,6 @@ data class Instrument(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("account_kind") val accountKind: AccountKind? = null,
     /** Derived from the stored messages (8.7, "Other countries") and written by `DerivedViewsRefresher` alone. Read it through [away]. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val abroad: Abroad? = null,
-    /** The user wants the spending of this card or account from another country in the rupee totals. Says nothing on any other. */
-    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("counts_in_spend") val countsInSpend: Boolean = false,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -159,8 +157,8 @@ data class Instrument(
     /** Of a bank in another country (P104): listed apart, its money shown in its own currency. */
     val isAbroad: Boolean get() = away != null
 
-    /** In no rupee total: hidden by the user, or of another country and not counted in by them. */
-    val leftOut: Boolean get() = archived || (isAbroad && !countsInSpend)
+    /** In no rupee total: hidden by the user, or of another country, whose money is never turned into rupees. */
+    val leftOut: Boolean get() = archived || isAbroad
 
     /** A credit or debit card. Not the opposite of [isAccount]: a wallet is neither. */
     val isCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD || kind == InstrumentKind.DEBIT_CARD

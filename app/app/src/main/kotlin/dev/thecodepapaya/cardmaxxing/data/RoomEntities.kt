@@ -43,8 +43,6 @@ data class InstrumentEntity(
     @ColumnInfo(name = "account_kind") val accountKind: String? = null,
     /** JSON (CoreJson) of Abroad, or null. Derived from the messages (P104). */
     val abroad: String? = null,
-    /** The user's choice (P104). */
-    @ColumnInfo(name = "counts_in_spend", defaultValue = "0") val countsInSpend: Boolean = false,
 )
 
 /** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */

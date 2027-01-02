@@ -1,8 +1,5 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
-import dev.thecodepapaya.cardmaxxing.ui.design.SwitchRow
-import dev.thecodepapaya.cardmaxxing.ui.design.GroupPosition
-import dev.thecodepapaya.cardmaxxing.ui.design.GroupSlice
 import dev.thecodepapaya.cardmaxxing.ui.cards.HIDDEN_NOTE
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.ui.common.accountKindLabel
@@ -159,7 +156,6 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
         onAnswer = vm::answer,
         onHide = vm::hide,
         onShow = vm::show,
-        onCountInSpend = vm::countInSpend,
         onSetBillDay = vm::setBillDay,
         onSetPayBy = vm::setPayBy,
         onSaveDetails = vm::saveDetails,
@@ -197,8 +193,6 @@ fun CardDetailScreen(
     onHide: () -> Unit = {},
     /** "Show again" on a hidden one. */
     onShow: () -> Unit = {},
-    /** "Count in my spending", on a card or account of another country. */
-    onCountInSpend: (Boolean) -> Unit = {},
     /** The user said which day of the month the bill comes; null goes back to the estimate. */
     onSetBillDay: (Int?) -> Unit = {},
     /** "Pay by" from the bill date sheet: the day of the month the bill is paid by; null clears it. */
@@ -276,7 +270,7 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, { movedKey = it.key }, onSeeAll, paymentDetailsOpen, expanded, onToggle, onHide, onShow, onCountInSpend)
+                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, { movedKey = it.key }, onSeeAll, paymentDetailsOpen, expanded, onToggle, onHide, onShow)
             }
         }
     }
@@ -344,7 +338,6 @@ private fun LazyListScope.content(
     onToggle: (String) -> Unit,
     onHide: () -> Unit,
     onShow: () -> Unit,
-    onCountInSpend: (Boolean) -> Unit,
 ) {
     notices(state, onPick, onSetBillDay)
 
@@ -409,19 +402,6 @@ private fun LazyListScope.content(
             },
         )
         item(key = "balances", contentType = "balances") { Balances(otherBalances, state.creditLimit, Modifier.animateItem().gutter()) }
-    }
-
-    state.countsInSpend?.let { counts ->
-        item(key = "count-in-spend", contentType = "switch") {
-            GroupSlice(GroupPosition.Only, Modifier.animateItem().gutter().padding(top = Spacing.xl)) {
-                SwitchRow(
-                    "Count in my spending",
-                    counts,
-                    onCountInSpend,
-                    supporting = if (counts) "Added to your totals in\u00A0rupees" else "Left out of your totals",
-                )
-            }
-        }
     }
 
     // Always there for a card, except while something at the top already stands in for it: the notice asking which

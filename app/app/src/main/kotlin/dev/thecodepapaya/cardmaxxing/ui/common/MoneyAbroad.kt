@@ -14,8 +14,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * The money of a card or account of another country as its own pages show it (ui-design.md "Other countries"): in its own currency,
- * whatever it is worth in rupees and whether or not it is counted in.
+ * The money of a card or account of another country as its own pages show it (ui-design.md "Other countries"): in the currency each
+ * message printed, never turned into rupees.
  */
 object MoneyAbroad {
     /** After this long with nothing heard, its row says since when instead of how fresh the balance is. */

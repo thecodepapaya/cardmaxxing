@@ -319,8 +319,6 @@ data class CardDetailUiState(
     val senders: SendersSection? = null,
     /** The user has hidden it: the last action on the page brings it back instead. */
     val hidden: Boolean = false,
-    /** "Count in my spending", for a card or account of another country (P104); null for every other, and for a hidden one. */
-    val countsInSpend: Boolean? = null,
     /** Of another country: no bill and no benefits are known of it, and its money is in its own currency. */
     val abroad: Boolean = false,
     /** [message] says the card was hidden, or is back: whether it was hidden before, for its "Undo". */
@@ -687,7 +685,7 @@ object CardDetailPresenter {
             // The rupees, estimated or known, and the foreign amount beside the date; its own currency when there are none.
             val row = txnRow((e as MoneyEvent).withoutForeign(), names, today) ?: return null
             return when {
-                // On its own page a card of another country has its own money, counted in or not.
+                // On its own page a card of another country has its own money.
                 names.instrument(e.instrumentId)?.isAbroad == true -> row.copy(amount = MoneyAbroad.figure(e))
                 e.isUnconverted -> row.copy(amount = Format.money(foreign), subtitle = row.subtitle + " · " + Format.NOT_IN_RUPEES)
                 e.isEstimated -> row.copy(amount = Format.estimated(e.amount), subtitle = row.subtitle + " · " + Format.money(foreign))
@@ -702,9 +700,10 @@ object CardDetailPresenter {
                 if (e.promotional) "Cashback" else "Added", paidBy(e.rail, whenText) + e.expiresOn?.let { " · " + expiry(it, today) }.orEmpty(), Format.money(e.amount), true, key, payment = true,
             ) else TxnRow("Payment received", paidBy(e.rail, whenText), Format.money(e.amount), true, key, payment = true)
             is OwnTransfer -> {
-                // Moved in another currency (8.8): the rupees may be an estimate, and then say so.
-                val abroad = e.foreign?.let { " · " + Format.money(it) }.orEmpty()
-                val amount = if (e.foreign?.rupees == RupeeSource.ESTIMATED) Format.estimated(e.amount) else Format.money(e.amount)
+                // Moved in another currency (8.8): the rupees may be an estimate, and then say so. From an account of another country there are none.
+                val own = e.foreign?.takeIf { it.rupees == null }
+                val abroad = e.foreign?.takeIf { own == null }?.let { " · " + Format.money(it) }.orEmpty()
+                val amount = own?.let(Format::money) ?: if (e.foreign?.rupees == RupeeSource.ESTIMATED) Format.estimated(e.amount) else Format.money(e.amount)
                 TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText) + abroad, amount, false, key, payment = true, move = OwnMove.of(e, names), toAccount = names.instrument(e.to)?.accountKind)
             }
             is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
@@ -921,7 +920,6 @@ object CardDetailPresenter {
             // Every sender of a wallet is its provider's.
             senders = if (i.isWallet) null else senders(reporters),
             hidden = i.archived,
-            countsInSpend = i.countsInSpend.takeIf { away != null && !i.archived },
             abroad = away != null,
             perks = CardPerks(catalog, today),
             billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),

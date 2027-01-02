@@ -17,6 +17,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.FeeKind
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
@@ -211,20 +212,29 @@ class ForeignSettlementTest {
     }
 
     @Test
-    fun `what a card of another country pays in its own currency has no foreign currency fee`() {
-        fun on(currency: String?, event: Spend, issuer: String = "sender:CORALISAE"): Spend {
-            val card = instrument(CARD).copy(issuerId = issuer, abroad = currency?.let { Abroad(it, "Coralis") })
+    fun `what is on a card of another country has no rupees, whoever said them`() {
+        fun on(abroad: Boolean, event: Spend, issuer: String = "sender:CORALISAE"): Spend {
+            val card = instrument(CARD).copy(issuerId = issuer, abroad = Abroad("AED", "Coralis").takeIf { abroad })
             return CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(event), listOf(card)) { origins[it] }.kept.single() as Spend
         }
         val told = estimated()
-        assertEquals(rupees(2100), on("USD", told).amount)
-        assertEquals(0 to false, on("USD", told).foreign!!.estimate!!.let { it.markupBp to it.markupAssumed })
-        assertEquals(told, on("AED", told), "another currency is foreign there too")
-        assertEquals(told, on(null, told), "a card of this country")
-        assertEquals(told, on("USD", told, issuer = "northwind"), "its bank has been named")
-        val typed = told.withRupees(rupees(1_999), RupeeSource.USER) as Spend
-        assertEquals(rupees(1_999) to RupeeSource.USER, on("USD", typed).let { it.amount to it.foreign!!.rupees })
-        assertEquals(0, on("USD", typed).foreign!!.estimate!!.markupBp)
+        val plain = told.copy(amount = Paise.ZERO, foreign = told.foreign!!.copy(rupees = null, estimate = null))
+        assertEquals(plain, on(true, told))
+        assertEquals(plain, on(true, told.withRupees(rupees(1_999), RupeeSource.USER) as Spend))
+        assertEquals(plain, on(true, told.withRupees(rupees(1_999), RupeeSource.STATED) as Spend))
+        val here = told.copy(foreign = null)
+        assertEquals(here, on(true, here), "a payment in rupees is in the currency its message printed")
+        assertEquals(told, on(false, told), "a card of this country")
+        assertEquals(told, on(true, told, issuer = "northwind"), "its bank has been named")
+    }
+
+    @Test
+    fun `a payment in rupees on a card of another country is never the posting of another one`() {
+        val (a, p) = alert() to spend(CARD, "2026-12-05", rupees(2104), merchantKey = "acme").copy(international = true).arrived("2026-12-06", "18:00")
+        val card = instrument(CARD).copy(issuerId = "sender:CORALISAE", abroad = Abroad("AED", "Coralis"))
+        fun of(i: Instrument) = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(a, p), listOf(i)) { origins[it] }
+        assertEquals(mapOf(a.id to p.id), of(card.copy(abroad = null)).duplicateOf)
+        assertEquals(listOf<Event>(a, p), of(card).kept)
     }
 
     @Test

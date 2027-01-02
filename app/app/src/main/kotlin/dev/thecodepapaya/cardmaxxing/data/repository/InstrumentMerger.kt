@@ -240,7 +240,6 @@ class InstrumentMerger(private val db: AppDatabase, private val wording: () -> W
             declinedProductIds = (survivor.declinedProductIds + other.declinedProductIds).distinct(),
             countedSenders = if (nobodyChosen) emptyList() else (countedBy(survivor) + countedBy(other)).distinct(),
             movedFrom = (survivor.movedFrom + other.movedFrom + left).distinct() - issuerId,
-            countsInSpend = survivor.countsInSpend || other.countsInSpend,
         )
     }
 

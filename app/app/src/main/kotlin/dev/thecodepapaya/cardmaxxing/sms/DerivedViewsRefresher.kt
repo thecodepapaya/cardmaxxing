@@ -56,7 +56,7 @@ interface DerivedStore {
 }
 
 /**
- * After the ledger changes: what kind each bank account is ([AccountKinds]), which cards and accounts are of another country ([AccountsAbroad]), an estimate for each payment in another currency that has no rupee value and whose rate is
+ * After the ledger changes: what kind each bank account is ([AccountKinds]), which cards and accounts are of another country ([AccountsAbroad]), an estimate for each payment in another currency on any other, when it has no rupee value and its rate is
  * known ([ForeignEstimator]; kept, not a cache), which events count ([CountedEvents]: the card's own bank only, D35's UPI duplicates, then
  * the payments a second sender also reported), and the balance anchors (D46, D47). The last two are caches, recomputable from
  * events at any time, so this simply recomputes them in full. The screens apply the same steps to the same events
@@ -89,13 +89,13 @@ class DerivedViewsRefresher(
     suspend fun refresh(): Unit = mutex.withLock {
         val known = store.instruments()
         val stored = store.allEvents()
-        val estimated = estimator?.estimate(stored, known).orEmpty()
+        val originOf = origins(stored)
+        // Before the estimates, which nothing of another country gets, and the duplicates: which copy is kept depends on what is in the totals.
+        val instruments = if (lexicon == null) known else abroadOf(known, stored, originOf, lexicon.invoke())
+        val estimated = estimator?.estimate(stored, instruments).orEmpty()
         if (estimated.isNotEmpty()) store.keepEstimates(estimated)
         val byId = estimated.associateBy { it.id }
         val events = stored.map { byId[it.id] ?: it }
-        val originOf = origins(events)
-        // Before the duplicates: which copy of a payment is kept depends on what is in the totals.
-        val instruments = if (lexicon == null) known else abroadOf(known, events, originOf, lexicon.invoke())
         val result = counted.of(events, instruments, originOf = originOf)
         store.markDuplicates(result.duplicateOf)
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).

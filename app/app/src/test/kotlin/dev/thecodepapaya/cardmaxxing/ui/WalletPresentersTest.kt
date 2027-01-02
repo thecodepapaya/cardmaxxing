@@ -1,5 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
@@ -54,6 +56,11 @@ class WalletPresentersTest {
         assertEquals(listOf("Brindle Money"), s.wallets.map { it.name })
         assertTrue(s.archived.any { it.id == w.HARBOUR })
         assertTrue(Ledger.counted(w.events, hidden).none { it.instrumentId == w.HARBOUR })
+        // What it pays counts nowhere, so the card's load does not say that it does.
+        val load = w.events.first { it is Spend && it.loadedTo == w.HARBOUR }
+        fun why(instruments: List<Instrument>) = OwnMove.of(load, Names(FakeData.catalog, instruments))!!.why
+        assertTrue(why(w.instruments), why(w.instruments).endsWith("counts\u00A0instead."))
+        assertTrue(why(hidden), why(hidden).endsWith("wallet received the same\u00A0amount."))
     }
 
     @Test fun whatAWalletPaysCountsAndWhatACardPutInItDoesNot() {

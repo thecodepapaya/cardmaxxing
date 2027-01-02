@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui
 
+import dev.thecodepapaya.cardmaxxing.core.model.Abroad
 import dev.thecodepapaya.cardmaxxing.ui.source.MergeNotAgreed
 import androidx.room3.useReaderConnection
 import dev.thecodepapaya.cardmaxxing.ui.preview.FakeData
@@ -385,7 +386,7 @@ class RepositoryUiSourceTest {
         assertEquals(Paise(1_234_500), savings.amount)
     }
 
-    /** 8.2: a card bill paid from an account leaves the account and is in no spend total, unless the user says the card is not theirs. */
+    /** 8.2: a card bill paid from an account leaves the account and is in no spend total, unless the user says it was a spend. Hiding the card changes nothing: the messages still say so. */
     @Test fun aCardBillPaidFromAnOwnAccountIsNotSpent() = runTest(UnconfinedTestDispatcher()) {
         val paid = Spend(EventId("sms:t1:0"), FakeData.SAVINGS, at("2026-12-22T10:00:00Z"), src(31), Paise(77_700), Rail.UPI, "TEST BILLS", "test bills", null, "611100000001", null)
         val got = PaymentReceived(EventId("sms:t2:0"), FakeData.HARBOR, at("2026-12-22T10:00:05Z"), src(32), Paise(77_700), Rail.OTHER, null, step = PaymentStep.RECEIVED)
@@ -402,7 +403,10 @@ class RepositoryUiSourceTest {
         assertEquals(Paise.ZERO, spent())
         assertFalse(s.setSaidSpend(EventId("sms:none:0"), true))
         s.archiveInstrument(FakeData.HARBOR, true)
-        assertEquals("a card that is not the user's", Paise(77_700), spent())
+        assertEquals(FakeData.HARBOR, s.events.first().filterIsInstance<OwnTransfer>().single().to)
+        assertEquals(Paise.ZERO, spent())
+        assertTrue(s.setSaidSpend(paid.id, true))
+        assertEquals(Paise(77_700), spent())
     }
 
     @Test fun aPaymentAlsoSeenOnAHiddenCardStillCountsOnce() = runTest(UnconfinedTestDispatcher()) {
@@ -965,6 +969,23 @@ class RepositoryUiSourceCardsTest {
         settled(s.instruments) { list -> list.map { it.id } == listOf(card.id) }
         settled(s.events) { list -> list.size == 2 && list.all { it.instrumentId == card.id } }
         Unit
+    }
+
+    /** P104: from then on its payments are foreign ones of a card here, so they are estimated at once, whichever way the bank was named. */
+    @Test fun namingTheBankOfACardOfAnotherCountryWorksOutWhatIsStoredAgain() = run {
+        val abroad = Abroad("AED", "Coralis AE")
+        val ways: List<suspend (Instrument) -> Unit> = listOf(
+            { s.addCard(AddCardSpec.Unlisted("tidewater-bank", InstrumentKind.CREDIT_CARD, it.last4)) },
+            { s.markUnlisted(it.id, "tidewater-bank") },
+            { s.chooseProduct(it.id, "nwb-aurora-credit") },
+        )
+        ways.forEachIndexed { n, name ->
+            val card = fromMessages("cc:$tidewaterSender:432$n", tidewaterSender, "432$n")
+            data.instruments.update(card.id) { it.copy(abroad = abroad) }
+            name(data.instruments.get(card.id)!!)
+            assertFalse(data.instruments.get(card.id)!!.isAbroad)
+            assertEquals(n + 1, hooks.refreshes)
+        }
     }
 
     @Test fun mappingClearsNotListedAndRekeysInPlaceWhenNoOtherCardIsThere() = run {

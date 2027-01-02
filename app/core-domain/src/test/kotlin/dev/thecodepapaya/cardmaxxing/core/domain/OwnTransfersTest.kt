@@ -153,7 +153,7 @@ class OwnTransfersTest {
     }
 
     @Test
-    fun `never - a debit on a card, another amount, the same account, money back, another currency, a hidden card`() {
+    fun `never - a debit on a card, another amount, the same account, money back, another currency`() {
         val none = emptyMap<String, InstrumentId>()
         assertEquals(none, transfers(debit("d", on = CARD2, ref = "1"), credit("c", ref = "1")))
         assertEquals(none, transfers(debit("d", ref = "1"), credit("c", amount = 5_001, ref = "1")))
@@ -163,27 +163,73 @@ class OwnTransfersTest {
         val dollars = ForeignAmount(6_000, "USD", RupeeSource.STATED)
         assertEquals(none, transfers(debit("d").copy(foreign = dollars), credit("c")))
         assertEquals(none, transfers(debit("d"), credit("c").copy(foreign = dollars)))
-        assertEquals(none, transfers(debit("d"), credit("c"), cards = instruments.map { if (it.id == CARD) it.copy(archived = true) else it }))
     }
 
+    private fun hiding(id: InstrumentId) = instruments.map { if (it.id == id) it.copy(archived = true) else it }
+
     @Test
-    fun `money sent to an account stays a transfer when the account is hidden`() {
-        fun hiding(id: InstrumentId) = instruments.map { if (it.id == id) it.copy(archived = true) else it }
+    fun `money paid to a hidden card or account is a transfer by the same evidence as to any other, and else a spend`() {
+        val none = emptyMap<String, InstrumentId>()
+        // An account: the same reference, never the amount alone.
         val (debit, credit) = debit("d", ref = "ZZTB0000012") to credit("c", on = other, ref = "ZZTB0000012", step = null)
         assertEquals(mapOf("d" to other), transfers(debit, credit, cards = hiding(other)))
-        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit("d"), credit("c", on = other, step = null), cards = hiding(other)), "still never by amount alone")
-        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit, credit, cards = hiding(BANK)), "its own debits are not looked at")
-        assertEquals(mapOf("d" to CARD), transfers(debit("d"), debit("same", on = other), credit("c"), cards = hiding(other)), "nor do they make another's bill uncertain")
+        assertEquals(none, transfers(debit("d"), credit("c", on = other, step = null), cards = hiding(other)), "never by amount alone")
+        assertEquals(none, transfers(debit, cards = hiding(other)), "nothing told on the other side")
+        // A card: the same reference, or its bank's message within the day.
+        assertEquals(mapOf("d" to CARD), transfers(debit("d", ref = "R7"), credit("c", day = 14, ref = "R7"), cards = hiding(CARD)))
+        assertEquals(mapOf("d" to CARD), transfers(debit("d"), credit("c"), cards = hiding(CARD)))
+        assertEquals(none, transfers(debit("d"), cards = hiding(CARD)))
+        assertEquals(none, transfers(debit("d"), credit("c", day = 12), cards = hiding(CARD)), "too late")
+        assertEquals(none, transfers(debit("d", ref = "1"), credit("c", ref = "2"), cards = hiding(CARD)))
+        assertEquals(none, transfers(debit("d"), credit("cashback", step = null), cards = hiding(CARD)))
+        assertEquals(none, transfers(debit("d"), credit("c1"), credit("c2", time = "12:05", on = CARD2), cards = hiding(CARD)), "either card's, so neither's")
     }
 
     @Test
-    fun `money moved to an account of another country is a transfer, counted in or not`() {
-        fun away(counts: Boolean) = instruments.map {
-            if (it.id == other) it.copy(issuerId = "sender:CORALISAE", abroad = Abroad("AED", "Coralis AE"), countsInSpend = counts) else it
-        }
-        for (counts in listOf(false, true)) {
-            assertEquals(mapOf("d" to other), transfers(debit("d", ref = "ZZTB0000012"), credit("c", on = other, ref = "ZZTB0000012", step = null), cards = away(counts)))
-        }
+    fun `a bill a hidden account paid is not taken for an equal payment of another account`() {
+        assertEquals(mapOf("paid" to CARD), transfers(debit("paid", on = other), credit("c"), cards = hiding(other)))
+        val byReference = arrayOf<Event>(debit("d"), debit("paid", on = other, ref = "R7"), credit("c", ref = "R7"))
+        assertEquals(mapOf("paid" to CARD), transfers(*byReference, cards = hiding(other)))
+        assertEquals(rupees(5_000), spent(counted(byReference.toList(), hiding(other)).kept), "what the shown account paid is spend")
+        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit("d"), debit("same", on = other), credit("c"), cards = hiding(other)), "either's, so neither's")
+    }
+
+    @Test
+    fun `hiding changes no match`() {
+        val events = arrayOf<Event>(
+            debit("bill"), credit("got"), debit("move", amount = 900, ref = "R1"), credit("moved", amount = 900, on = other, ref = "R1", step = null),
+            debit("back", amount = 700, on = other, ref = "R2"), credit("came", amount = 700, on = BANK, ref = "R2", step = null),
+        )
+        val shown = transfers(*events)
+        assertEquals(mapOf("bill" to CARD, "move" to other, "back" to BANK), shown)
+        for (i in instruments) assertEquals(shown, transfers(*events, cards = hiding(i.id)), i.id.value)
+    }
+
+    @Test
+    fun `a debit in rupees is never joined to the same figure in another currency`() {
+        val away = instruments.map { if (it.id == CARD) it.copy(issuerId = "sender:CORALISAE", abroad = Abroad("AED", "Coralis AE")) else it }
+        val dirhams = credit("c").copy(amount = Paise.ZERO, foreign = ForeignAmount(rupees(5_000).value, "AED"))
+        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit("d"), dirhams, cards = away))
+        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit("d", ref = "R7"), dirhams.copy(reference = "R7"), cards = away))
+    }
+
+    @Test
+    fun `a payment to a hidden card the user said is a spend is one`() {
+        fun of(said: Set<EventId>) = CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(debit("d"), credit("c")), hiding(CARD), said) { origins[it] }.kept
+        val said = of(setOf(EventId("d")))
+        assertEquals(rupees(5_000), spent(said))
+        assertEquals(CARD, said.filterIsInstance<Spend>().single().saidNotTo)
+        assertEquals(CARD, of(emptySet()).filterIsInstance<OwnTransfer>().single().to)
+    }
+
+    @Test
+    fun `money moved to or from an account of another country is a transfer by the same evidence, and has no rupees from there`() {
+        fun away(ids: Set<InstrumentId>) = instruments.map { if (it.id in ids) it.copy(issuerId = "sender:CORALISAE", abroad = Abroad("AED", "Coralis AE")) else it }
+        assertEquals(mapOf("d" to other), transfers(debit("d", ref = "ZZTB0000012"), credit("c", on = other, ref = "ZZTB0000012", step = null), cards = away(setOf(other))))
+        val dirhams = ForeignAmount(5_000, "AED", RupeeSource.ESTIMATED)
+        val list = listOf(debit("d").copy(foreign = dirhams), credit("c").copy(foreign = dirhams))
+        val moved = counted(list, away(setOf(BANK, CARD))).kept.filterIsInstance<OwnTransfer>().single()
+        assertEquals(rupees(0) to ForeignAmount(5_000, "AED"), moved.amount to moved.foreign)
     }
 
     @Test

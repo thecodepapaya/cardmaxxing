@@ -269,7 +269,7 @@ class AddCardFlowTest {
         compose.onNodeWithText("First seen in an SMS on", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("TDWTRB", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("This is my card").assertCountEquals(0)
-        compose.onNodeWithText("Not my card, hide it").assertIsDisplayed()
+        compose.onNodeWithText("Hide this card").assertIsDisplayed()
         // The bank is not known, so it is asked first; the bank alone is then the answer.
         compose.onNodeWithText("Which bank is it from?").assertIsDisplayed()
         tap("Tidewater")
@@ -317,7 +317,7 @@ class AddCardFlowTest {
         compose.onNodeWithText("Sends this card's messages").assertIsDisplayed()
         val top = { name: String -> compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top }
         assertTrue(top("Northwind") < top("Lakeshore"))
-        compose.onAllNodesWithText("Not my card, hide it").assertCountEquals(0)
+        compose.onAllNodesWithText("Hide this card").assertCountEquals(0)
         // Back leaves things as they were.
         tap("Back")
         compose.onNodeWithText("Show all banks").assertIsDisplayed()
@@ -340,7 +340,7 @@ class AddCardFlowTest {
 
     @Test fun theSheetCanBeLeftWithoutAnAnswer() {
         val a = ask(CardsPreviewStates.cardFromMessages)
-        tap("Not my card, hide it")
+        tap("Hide this card")
         assertEquals(1, a.hidden)
         assertEquals(1, a.closed)
         assertTrue(a.said.isEmpty())

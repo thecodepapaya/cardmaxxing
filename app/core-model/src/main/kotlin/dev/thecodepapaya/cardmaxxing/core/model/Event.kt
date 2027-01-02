@@ -235,6 +235,17 @@ fun MoneyEvent.estimated(estimate: RupeeEstimate): MoneyEvent {
     return open.withRupees(estimate.rupeesFor(known.hundredths), RupeeSource.ESTIMATED)
 }
 
+/** This event in its own currency alone, whoever said what it is in rupees; unchanged when it is in rupees. */
+fun MoneyEvent.withoutRupees(): MoneyEvent {
+    val alone = foreign?.copy(rupees = null, estimate = null) ?: return this
+    return when (this) {
+        is Spend -> copy(amount = Paise.ZERO, foreign = alone)
+        is Refund -> copy(amount = Paise.ZERO, foreign = alone)
+        is PaymentReceived -> copy(amount = Paise.ZERO, foreign = alone)
+        is FeeCharged -> copy(amount = Paise.ZERO, foreign = alone)
+    }
+}
+
 /** Money out of the instrument for a purchase or transfer. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable

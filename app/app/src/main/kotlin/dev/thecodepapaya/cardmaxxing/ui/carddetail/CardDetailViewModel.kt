@@ -180,7 +180,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     /** "Undo" on that message: back to what [move] was. */
     fun undoMove(move: OwnMove) = save { check(s.setSaidSpend(move.id, move.saidSpend)) { "the payment is gone" } }
 
-    /** "Hide this card", and "Not my card": it moves to the hidden ones on Cards, and its money out of the totals. */
+    /** "Hide this card": it moves to the hidden ones on Cards, and its money out of the totals. */
     fun hide() = setHidden(true)
 
     /** "Show again". */
@@ -193,9 +193,6 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
 
     /** "Undo" on that message: back to what it was before. */
     fun undoHide(before: Boolean) = save { s.archiveInstrument(current, before) }
-
-    /** "Count in my spending", on a card or account of another country. */
-    fun countInSpend(counts: Boolean) = save { s.setCountsInSpend(current, counts) }
 
     /** Points the screen at [id], the card as it is called after a write that may have merged it into another. */
     private fun follow(id: InstrumentId) { shown.value = id }

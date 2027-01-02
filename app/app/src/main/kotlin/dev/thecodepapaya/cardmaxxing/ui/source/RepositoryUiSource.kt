@@ -294,7 +294,7 @@ class RepositoryUiSource(
 
     override suspend fun addCard(spec: AddCardSpec): AddCardResult {
         val checked = checkCard(spec, hooks.catalog.first(), bankSenders)
-        var merged = false
+        var refresh = false
         val result = store.transaction {
             val existing = findExistingCard(store.instruments(), checked.issuerKey, checked.kind, checked.last4)?.card
             if (existing == null) {
@@ -304,16 +304,16 @@ class RepositoryUiSource(
             }
             // 8.7 step 3: the listed bank the user names becomes the bank of a card that had none the list knows.
             val takesBank = !IssuerKeys.isLocal(checked.issuerKey) && existing.issuerId != checked.issuerKey
-            val id = if (takesBank) store.rekey(existing.id, checked.issuerKey).also { merged = merged || it is RekeyResult.Merged }.id ?: existing.id else existing.id
+            val id = if (takesBank) store.rekey(existing.id, checked.issuerKey).also { refresh = existing.isAbroad || it is RekeyResult.Merged }.id ?: existing.id else existing.id
             val after = store.updateInstrument(id) { it.filledFrom(checked) } ?: existing
             if (countsAsAdded(existing, after)) AddCardResult.Added(id) else AddCardResult.AlreadyAdded(after)
         }
-        if (merged) refreshStoredViews()
+        if (refresh) refreshStoredViews()
         return result
     }
 
     /**
-     * After two cards became one, a rupee value was typed, or a sender or a card of another country was counted or left out. The change is stored and stands whatever happens here: what this recomputes are
+     * After two cards became one, a rupee value was typed, a sender was counted or left out, or a card of another country got a bank here. The change is stored and stands whatever happens here: what this recomputes are
      * caches, which the next parse recomputes anyway, so a failure is not the user's failed save.
      */
     private suspend fun refreshStoredViews() {
@@ -377,28 +377,28 @@ class RepositoryUiSource(
     override suspend fun chooseProduct(id: InstrumentId, productId: String, mergeWith: InstrumentId?): InstrumentId {
         val list = hooks.catalog.first()
         val product = requireNotNull(list.products.firstOrNull { it.id == productId }) { "unknown product" }
-        var merged = false
+        var refresh = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
             require(card.isCard) { "bank accounts map to no product" }
             val (at, one) = takeBank(card, product.issuerId, product.instrumentKind(), list, mergeWith)
-            merged = one
+            refresh = one || card.isAbroad
             store.setProduct(at, productId)
             at
         }
-        if (merged) refreshStoredViews()
+        if (refresh) refreshStoredViews()
         return now
     }
 
     override suspend fun markUnlisted(id: InstrumentId, issuerId: String, kind: InstrumentKind?, mergeWith: InstrumentId?): InstrumentId {
         val list = hooks.catalog.first()
         requireKnownBank(issuerId, list, bankSenders)
-        var merged = false
+        var refresh = false
         val now = store.transaction {
             val card = store.instrument(id) ?: return@transaction id
             require(card.isCard) { "only a card can be not listed" }
             val (at, one) = takeBank(card, issuerId, kind ?: card.kind, list, mergeWith)
-            merged = one
+            refresh = one || card.isAbroad
             store.updateInstrument(at) {
                 // The card it has just become one with may have a product the user chose earlier: that answer stands.
                 if (one && it.productId != null) it
@@ -406,7 +406,7 @@ class RepositoryUiSource(
             }
             at
         }
-        if (merged) refreshStoredViews()
+        if (refresh) refreshStoredViews()
         return now
     }
 
@@ -432,11 +432,6 @@ class RepositoryUiSource(
     }
 
     override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) = store.setArchived(id, archived)
-
-    override suspend fun setCountsInSpend(id: InstrumentId, counts: Boolean) {
-        // Which of two copies of a payment counts depends on it.
-        if (store.updateInstrument(id) { it.copy(countsInSpend = counts) } != null) refreshStoredViews()
-    }
 
     override suspend fun logBenefitUse(id: InstrumentId, series: String, type: BenefitType, at: Instant): EventId {
         val entry = manualUse(id, series, type, at, UUID.randomUUID().toString())

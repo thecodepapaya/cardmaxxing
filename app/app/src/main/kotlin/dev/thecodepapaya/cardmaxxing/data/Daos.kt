@@ -63,7 +63,7 @@ interface InstrumentDao {
         "DELETE FROM instruments WHERE id = :id AND product_id IS NULL AND nickname IS NULL AND card_since IS NULL " +
             "AND statement_day_override IS NULL AND archived = 0 " +
             "AND card_name IS NULL AND network IS NULL AND unlisted = 0 AND credit_limit IS NULL " +
-            "AND due_day_override IS NULL AND declined_product_ids = '[]' AND counts_in_spend = 0 " +
+            "AND due_day_override IS NULL AND declined_product_ids = '[]' " +
             "AND NOT EXISTS (SELECT 1 FROM events WHERE instrument_id = :id)",
     )
     suspend fun deleteIfUnused(id: String): Int

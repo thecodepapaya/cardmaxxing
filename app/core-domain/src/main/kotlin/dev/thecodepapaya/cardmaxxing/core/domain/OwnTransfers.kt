@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
+import dev.thecodepapaya.cardmaxxing.core.model.isUnconverted
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import java.time.Duration
 import java.time.Instant
@@ -25,8 +26,9 @@ import java.time.Instant
  * - the card's message arrived from [EARLY] before to [WINDOW] after the debit's, no two references disagree, and the debit
  *   is neither a cash withdrawal nor a purchase from a shop with a known category.
  *
- * A hidden card is "not my card" and never a side. A hidden account is still the user's own, so money sent to it does not turn into spend
- * when they hide it; its own debits are in no total and are not looked at.
+ * Hiding changes nothing here (P104): a hidden card, account or wallet is still a known one, as either side. So money that went there by this
+ * evidence does not turn into spend when it is hidden, and a bill a hidden account paid is not taken for an equal payment of another one.
+ * What a hidden wallet is sent after it was hidden is spend, because its messages are no longer read.
  *
  * And each is the other's only match, else neither is joined. Time and amount alone never join two accounts: friends send
  * each other equal amounts, and nothing in the messages tells that from a transfer of one's own. On a card only a message
@@ -70,20 +72,19 @@ object OwnTransfers {
     private fun destinations(
         events: List<Event>, instruments: List<Instrument>, saidSpends: Set<EventId>, originOf: (EventId) -> EventOrigin?,
     ): Map<EventId, InstrumentId> {
-        val shown = instruments.filterNot { it.archived }.associateBy { it.id }
-        fun kind(id: InstrumentId) = shown[id]?.kind
+        val known = instruments.associateBy { it.id }
+        fun kind(id: InstrumentId) = known[id]?.kind
         fun <E : Event> side(event: E, reference: String?): Side<E>? =
             originOf(event.id)?.let { Side(event, reference?.trim()?.uppercase()?.ifEmpty { null }, it.receivedAt) }
 
         val spends = events.filterIsInstance<Spend>()
-        // With no rupee value it is in no total yet, and the account's list says so.
-        val paid = spends.filter { it.id !in saidSpends && (it.foreign == null || it.foreign?.rupees != null) }.mapNotNull { side(it, it.reference) }
+        // With no rupee value it is in no total yet, and the account's list says so. One of another country never has one.
+        val paid = spends.filter { it.id !in saidSpends && (!it.isUnconverted || known[it.instrumentId]?.isAbroad == true) }.mapNotNull { side(it, it.reference) }
         val fromAccounts = paid.filter { kind(it.event.instrumentId) == InstrumentKind.BANK_ACCOUNT }
         val received = events.filterIsInstance<PaymentReceived>().mapNotNull { side(it, it.reference) }
-        val accounts = instruments.filter { it.isAccount }.mapTo(HashSet()) { it.id }
         val credits = received.filter {
-            val on = kind(it.event.instrumentId)
-            it.event.instrumentId in accounts || on == InstrumentKind.CREDIT_CARD && it.event.step != null
+            val on = it.event.instrumentId
+            kind(on) == InstrumentKind.BANK_ACCOUNT || kind(on) == InstrumentKind.CREDIT_CARD && it.event.step != null
         }.groupBy { sum(it.event) }
 
         val spokenFor = spends.filter { it.id in saidSpends }.mapNotNullTo(HashSet()) { s -> side(s, s.reference)?.reference?.let { sum(s) to it } }
@@ -114,7 +115,7 @@ object OwnTransfers {
             val loads = received.filter { it.event.instrumentId in spending && it.event.foreign == null && !it.event.promotional }.groupBy { sum(it.event) }
             join(fromOutside, loads) { debit, credit -> inTime(debit, credit) && debit.reference != null && debit.reference == credit.reference }
             // A payee that is one of the user's wallets is that wallet, whatever its category; the category speaks for a debit that names none.
-            val wallets = shown.values.filter { it.isWallet }
+            val wallets = instruments.filter { it.isWallet }
             val named = fromOutside.associate { d -> d.event.id to wallets.filter { names(d.event, it.providerName.orEmpty()) }.mapTo(HashSet()) { it.id } }
             join(fromOutside, loads) { debit, credit ->
                 val to = named.getValue(debit.event.id)

@@ -341,7 +341,7 @@ object SpendPresenter {
         val cardSlots = cardSlots(instruments.map { it.id })
         val active = instruments.filterNot { it.leftOut }
 
-        // Hidden cards, and those of another country not counted in, are left out of every figure, list and choice here, as on Home.
+        // Hidden cards, and those of another country, are left out of every figure, list and choice here, as on Home.
         val spendLike = Ledger.counted(events, instruments).filter { it is Spend || it is Refund }
         val anyCategory = spendLike.filter { e ->
             Ledger.inWindow(e, filters.instrumentId, w, today) &&

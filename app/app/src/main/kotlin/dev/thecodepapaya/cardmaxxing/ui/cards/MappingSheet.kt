@@ -64,7 +64,7 @@ import androidx.compose.foundation.layout.PaddingValues
  * different Northwind credit card", so there is an answer with no cards to pick from.
  * A card found in a known bank's messages opens with that bank suggested ([SuggestedBank], P76) and the only card that
  * fits already picked. An answer that would make this card one with another is asked about first ([MergeStep]).
- * "Not my card" hides it instead: that is for a card that is not the user's, never the way out for one that is not here.
+ * "Hide this card" hides it instead: that is for a card the user does not want in the app, never the way out for one that is not here.
  *
  * [onAnswer] and [onHide] record the outcome; the caller applies it in [onDismiss] (which every way of closing ends in),
  * so the card moves into its section after the sheet has gone, in view. Compose it always: it is open while [row] is not

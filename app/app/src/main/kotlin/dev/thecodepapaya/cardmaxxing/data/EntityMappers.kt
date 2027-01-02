@@ -93,7 +93,6 @@ fun Instrument.toEntity(): InstrumentEntity = InstrumentEntity(
     providerName = providerName,
     accountKind = accountKind?.let { AccountKind.serializer().dbName(it) },
     abroad = abroad?.let { CoreJson.encodeToString(Abroad.serializer(), it) },
-    countsInSpend = countsInSpend,
 )
 
 fun InstrumentEntity.toModel(): Instrument = Instrument(
@@ -119,7 +118,6 @@ fun InstrumentEntity.toModel(): Instrument = Instrument(
     providerName = providerName,
     accountKind = accountKind?.let { AccountKind.serializer().fromDb(it) },
     abroad = abroad?.let { CoreJson.decodeFromString(Abroad.serializer(), it) },
-    countsInSpend = countsInSpend,
 )
 
 /** The declined_product_ids, counted_senders and moved_from columns: a JSON array of strings. */

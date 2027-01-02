@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** "Other countries" (ui-design.md, P104): the section, a card's and an account's own page, the choice, and what is hidden. */
+/** "Other countries" (ui-design.md, P104): the section, a card's and an account's own page, and what is hidden. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = PHONE_QUALIFIERS, application = Application::class)
@@ -32,7 +32,7 @@ class AbroadScreenshotTest : ScreenshotTest() {
 
     @Config(qualifiers = "w360dp-h1200dp-xhdpi")
     @Test fun card() = captureVariants("abroad_card", heightDp = 1200) {
-        CardDetailScreen(AbroadSamples.detail(AbroadSamples.CREDIT, AbroadSamples.instruments.map { if (it.isAbroad) it.copy(countsInSpend = true) else it }), onBack = {})
+        CardDetailScreen(AbroadSamples.detail(AbroadSamples.CREDIT), onBack = {})
     }
 
     @Config(qualifiers = "w360dp-h1200dp-xhdpi")

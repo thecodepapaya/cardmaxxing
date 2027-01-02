@@ -5,6 +5,7 @@ import dev.thecodepapaya.cardmaxxing.core.domain.TestData.instrument
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.refund
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.rupees
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.spend
+import dev.thecodepapaya.cardmaxxing.core.model.Abroad
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.ForeignAmount
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
@@ -74,6 +75,13 @@ class ForeignEstimatorTest {
         val back = estimate(refund(CARD, "2026-12-07", Paise.ZERO, foreign = ForeignAmount(2500, "USD")))!!
         assertEquals(Paise(221_276), back.amount)
         assertEquals(Paise.ZERO, estimatedNet(listOf(estimate(abroad())!!, back)))
+    }
+
+    @Test
+    fun `nothing on a card of another country is estimated`() = runTest {
+        val away = card.copy(productId = null, issuerId = "sender:CORALISAE", abroad = Abroad("AED", "Coralis AE"))
+        assertTrue(ForeignEstimator({ rates }, { error("not needed") }).estimate(listOf(abroad()), listOf(away)).isEmpty())
+        assertEquals(Paise(221_276), ForeignEstimator({ rates }, { emptyMap() }).estimate(listOf(abroad()), listOf(away.copy(abroad = null))).single().amount)
     }
 
     @Test

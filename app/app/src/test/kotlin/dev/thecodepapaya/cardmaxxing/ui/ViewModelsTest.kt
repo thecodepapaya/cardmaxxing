@@ -160,17 +160,6 @@ class ViewModelsTest {
         assertNull(vm.state.value.undoHide)
     }
 
-    @Test fun anAccountOfAnotherCountryIsCountedInAndOut() = runTest(dispatcher) {
-        source.instruments.value = dev.thecodepapaya.cardmaxxing.ui.preview.AbroadSamples.instruments
-        val vm = CardDetailViewModel(env, dev.thecodepapaya.cardmaxxing.ui.preview.AbroadSamples.ACCOUNT)
-        collect(vm.state)
-        assertEquals(false, vm.state.value.countsInSpend)
-        vm.countInSpend(true)
-        assertEquals(true, vm.state.value.countsInSpend)
-        vm.countInSpend(false)
-        assertEquals(false, vm.state.value.countsInSpend)
-    }
-
     @Test fun cardDetailLogsAVisitAtTheClockTime() = runTest(dispatcher) {
         val vm = CardDetailViewModel(env, FakeData.AURORA)
         collect(vm.state)

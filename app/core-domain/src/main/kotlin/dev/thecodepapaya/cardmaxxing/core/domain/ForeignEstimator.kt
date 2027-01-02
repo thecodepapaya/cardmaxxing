@@ -17,9 +17,10 @@ import dev.thecodepapaya.cardmaxxing.core.ports.FxRates
  * product id; it is asked only when there is something to estimate.
  */
 class ForeignEstimator(private val rates: () -> FxRates, private val markups: suspend () -> Map<String, Int>) {
-    /** Those of [events] with no rupee value whose currency has a rate, each with its estimate. */
+    /** Those of [events] with no rupee value whose currency has a rate, each with its estimate. None on a card or account of another country (P104). */
     suspend fun estimate(events: List<Event>, instruments: List<Instrument>): List<MoneyEvent> {
-        val open = events.filterIsInstance<MoneyEvent>().filter { it.isUnconverted && it.foreign!!.hundredths <= MAX_HUNDREDTHS }
+        val away = instruments.filter { it.isAbroad }.mapTo(HashSet()) { it.id }
+        val open = events.filterIsInstance<MoneyEvent>().filter { it.isUnconverted && it.instrumentId !in away && it.foreign!!.hundredths <= MAX_HUNDREDTHS }
         if (open.isEmpty()) return emptyList()
         val table = rates()
         val priced = open.mapNotNull { e -> table.latest(e.foreign!!.currency, e.date)?.let { e to it } }

@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.ui.common
 import androidx.compose.runtime.Immutable
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
+import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
@@ -23,12 +24,17 @@ data class OwnMove(
     val why: String,
     /** Who the message says was paid, "Sample Painters", so a wrong match is easy to see. Null when it names nobody, or the row's title says it already. */
     val payee: String? = null,
+    /** It is paid from something that is in no total ([Instrument.leftOut]: hidden, or of another country), so no answer puts it in "your spending". */
+    val leftOut: Boolean = false,
 ) {
     /** What the button says: the other answer than the one that holds now. */
     val action: String get() = if (saidSpend) "This went to my $place" else "This was a spend"
 
     /** What the message says once [action] is saved. */
-    val done: String get() = if (saidSpend) "No longer in your total spending" else "Now counted in your spending"
+    val done: String get() = when {
+        leftOut -> if (saidSpend) "No longer counted as a spend" else "Now counted as a spend"
+        else -> if (saidSpend) "No longer in your total spending" else "Now counted in your spending"
+    }
 
     companion object {
         /** What TalkBack says a tap on such a row does. */
@@ -38,12 +44,16 @@ data class OwnMove(
         const val HINT = "Money to your own cards, accounts and wallets isn't in your total spending. Tap one if it was a\u00A0spend."
 
         /** Null for a payment nothing of the user's own received. */
-        fun of(e: Event, names: Names): OwnMove? = when {
-            e is OwnTransfer -> place(e.to, names).let { OwnMove(e.id, it, false, "Not in your spending, because your $it received the same\u00A0amount.", payee(e.paidTo)) }
+        fun of(e: Event, names: Names): OwnMove? = says(e, names, names.instrument(e.instrumentId)?.leftOut == true)
+
+        private fun says(e: Event, names: Names, leftOut: Boolean): OwnMove? = when {
+            e is OwnTransfer -> place(e.to, names).let { OwnMove(e.id, it, false, (if (leftOut) "Not counted as a spend" else "Not in your spending") + ", because your $it received the same\u00A0amount.", payee(e.paidTo), leftOut) }
             e is Spend && e.loadedTo != null -> place(e.loadedTo!!, names).let {
-                OwnMove(e.id, it, false, "Counted for this card, but not in your total spending, because what you pay from your $it counts\u00A0instead.", payee(e.merchantRaw))
+                // What a hidden wallet pays counts nowhere.
+                val because = if (names.instrument(e.loadedTo!!)?.leftOut == true) "your $it received the same\u00A0amount." else "what you pay from your $it counts\u00A0instead."
+                OwnMove(e.id, it, false, "Counted for this card, but not in your total spending, because $because", payee(e.merchantRaw), leftOut)
             }
-            e is Spend && e.saidNotTo != null -> OwnMove(e.id, place(e.saidNotTo!!, names), true, SAID)
+            e is Spend && e.saidNotTo != null -> OwnMove(e.id, place(e.saidNotTo!!, names), true, if (leftOut) "You said this was a\u00A0spend." else SAID, leftOut = leftOut)
             else -> null
         }
 

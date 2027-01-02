@@ -124,8 +124,6 @@ class AccountsAbroadTest {
         val away = account.copy(abroad = Abroad("AED", "Coralis AE"))
         assertEquals(true, away.isAbroad && away.leftOut)
         assertEquals(false, away.copy(issuerId = "tidewater").let { it.isAbroad || it.leftOut })
-        assertEquals(false, away.copy(countsInSpend = true).leftOut)
-        assertEquals(true, away.copy(countsInSpend = true, archived = true).leftOut)
     }
 
     @Test

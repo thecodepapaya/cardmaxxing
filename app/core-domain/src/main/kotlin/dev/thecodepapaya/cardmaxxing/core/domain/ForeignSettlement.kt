@@ -66,9 +66,10 @@ class ForeignSettlement {
 
     private data class Place(val instrument: InstrumentId, val type: String, val merchant: String, val rail: Rail?)
 
-    fun settle(events: List<Event>, originOf: (EventId) -> EventOrigin?): DedupResult {
+    /** [away]: the cards and accounts of other countries (P104). What they paid in rupees is a payment of its own, never a posting. */
+    fun settle(events: List<Event>, away: Set<InstrumentId>, originOf: (EventId) -> EventOrigin?): DedupResult {
         if (events.none { (it as? MoneyEvent)?.foreign != null }) return DedupResult(events, emptyMap(), emptyList())
-        val told = events.filter { it is Spend || it is Refund || it is PaymentReceived }
+        val told = events.filter { (it is Spend || it is Refund || it is PaymentReceived) && it.instrumentId !in away }
             .mapNotNull { e -> originOf(e.id)?.let { Told(e as MoneyEvent, it.receivedAt) } }
             .sortedWith(compareBy({ it.arrived }, { it.event.id.value }))
         val postingOf = LinkedHashMap<EventId, Told>()

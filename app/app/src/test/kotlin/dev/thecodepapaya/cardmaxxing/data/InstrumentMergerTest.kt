@@ -389,7 +389,7 @@ class InstrumentMergerTest {
 
     @Test
     fun messagesASecondAccountMakesAmbiguousGetAnAccountOfTheirOwn() = run {
-        val one = account("one", "774082").copy(archived = true, countsInSpend = true, nickname = "Salary")
+        val one = account("one", "774082").copy(archived = true, nickname = "Salary")
         val two = account("two", "664082", at = t0.plusSeconds(60))
         listOf(one, two).forEach { data.instruments.insert(it) }
         told("raw-short", "XX4082", one, t0.plusSeconds(5))
@@ -403,7 +403,6 @@ class InstrumentMergerTest {
         assertEquals(InstrumentId("acct:northwind:4082"), apart.id)
         assertEquals(RawSmsId("raw-short"), apart.discoveredFrom)
         assertEquals("the user named and hid the other one; it stays hidden", null to true, apart.nickname to apart.archived)
-        assertTrue("and so does their choice to count it", apart.countsInSpend)
         assertEquals(listOf(apart.id, one.id, two.id), listOf("raw-short", "raw-long", "raw-two").map { accountOf(it) })
         assertEquals("what the user entered stays", one.id, data.events.getAll().single { it.source == EventSource.Manual }.instrumentId)
         assertFalse(merger.separateEndings(northwind))

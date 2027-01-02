@@ -119,7 +119,7 @@ internal fun searchCards(cards: List<ProductOption>, query: String): List<Produc
  * "Which bank is it from?": every bank the app knows, A to Z. The search looks through the banks and their cards, and a
  * card found there is picked directly ([onPickCard]). [suggested] comes first: the bank the card's messages are from.
  * [cardFits] says which cards a search may find. [note] is one line that stays under the list. [about] is what the
- * question is about, above the search; [onHide] offers "Not my card, hide it".
+ * question is about, above the search; [onHide] offers "Hide this card".
  */
 @Composable
 internal fun BankPickStep(
@@ -189,9 +189,9 @@ internal fun BankPickStep(
 /** What a search that found nothing says. */
 internal fun noMatch(query: String): String = "We couldn't find “${query.trim()}”. Try fewer letters."
 
-/** "Not my card, hide it", on the first step of "Which card is this?", whichever that is. */
+/** "Hide this card", on the first step of "Which card is this?", whichever that is. */
 @Composable
-internal fun HideAction(onHide: () -> Unit) = TextAction("Not my card, hide it", onHide, Modifier.fillMaxWidth(), tone = Tone.Neutral)
+internal fun HideAction(onHide: () -> Unit) = TextAction("Hide this card", onHide, Modifier.fillMaxWidth(), tone = Tone.Neutral)
 
 /** One quiet line under a step's list or fields. */
 @Composable
