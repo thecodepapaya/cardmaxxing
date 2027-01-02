@@ -267,6 +267,8 @@ data class CardDetailUiState(
     /** Every lounge the user's cards open, for the finder; it starts with this card's. */
     val lounges: List<LoungeRow> = emptyList(),
     val recent: List<TxnRow> = emptyList(),
+    /** There is more than [recent]: "See all" opens the whole list. */
+    val moreActivity: Boolean = false,
     /** One-off feedback for a snackbar, such as a marked visit or a failed write. */
     val message: String? = null,
     /** The marked use [message] is about, for its "Undo". */
@@ -333,6 +335,9 @@ data class CardDetailsForm(
 )
 
 object CardDetailPresenter {
+
+    /** How many rows "Recent activity" has before "See all". */
+    internal const val RECENT = 20
 
     private val shortMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
     private val dayMonth: DateTimeFormatter get() = Format.dayMonth
@@ -644,6 +649,13 @@ object CardDetailPresenter {
         FeeKind.OTHER -> "Bank charge"
     }
 
+    /** Everything that happened on [id] up to [today], newest first, each with its row. Worked out as it is read. */
+    internal fun activity(events: List<Event>, id: InstrumentId, names: Names, today: LocalDate): Sequence<Pair<Event, TxnRow>> =
+        events.asSequence()
+            .filter { it.instrumentId == id && !it.occurredAt.indiaDate().isAfter(today) }
+            .sortedWith(EVENT_ORDER.reversed())
+            .mapNotNull { e -> txnRow(e, names, today)?.let { e to it } }
+
     fun txnRow(e: Event, names: Names, today: LocalDate): TxnRow? {
         // The day is enough here, and stays on the line; non-breaking, so "16 Dec" is never split.
         val whenText = Format.date(e.occurredAt.indiaDate(), today).replace(' ', '\u00A0')
@@ -820,11 +832,8 @@ object CardDetailPresenter {
 
         val monthNote = if (cycle == null) Format.foreignNote(events.filter { Ledger.inWindow(it, id, month, today) }) else null
 
-        val recent = events.asSequence()
-            .filter { it.instrumentId == id && !it.occurredAt.indiaDate().isAfter(today) }
-            .sortedWith(EVENT_ORDER.reversed())
-            .mapNotNull { txnRow(it, names, today) }
-            .take(20).toList()
+        // One more than is shown, to know whether there is more.
+        val recent = activity(events, id, names, today).map { (_, row) -> row }.take(RECENT + 1).toList()
 
         val name = names.withEnding(i)
         val title = names.full(i)
@@ -866,7 +875,8 @@ object CardDetailPresenter {
             forexLine = product?.let(::forexLine),
             loungeAccess = loungeAccess(i, lounges),
             lounges = LoungeFinder.rows(names, lounges, directory, instruments, entitlements),
-            recent = recent,
+            recent = recent.take(RECENT),
+            moreActivity = recent.size > RECENT,
             kind = i.kind,
             last4 = names.ending(i),
             // The cards the list has since gained that could be this one come first, as on the "Now listed" row.

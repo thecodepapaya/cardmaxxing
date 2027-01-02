@@ -172,6 +172,8 @@ fun TransactionRow(
     ListRow(
         headline = title,
         supporting = subtitle,
+        // The day ends this line, and must not be cut at 320dp and font scale 2.
+        supportingMaxLines = 6,
         modifier = modifier,
         leading = { Monogram(title) },
         trailing = { MoneyText(amount, tone = if (credit) AmountTone.Credit else AmountTone.Default) },

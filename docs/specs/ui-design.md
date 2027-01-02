@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2026-12-27 ("This was a spend", P98; before that the same day: wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2027-01-02 ("All activity", P100; before that, 2026-12-27: "This was a spend", P98; before that the same day: wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -408,7 +408,7 @@ progress fills ~135ms after, so the eye lands on the figure as it settles. Leavi
 | Where | Transition |
 |---|---|
 | Between navigation-bar destinations | Fade-through: out 100ms accelerate; in 250ms fade + scale 0.97 → 1 (400ms) after 80ms; the new screen's items rise in through its entrance |
-| Into a screen that is not a tab (card detail, Settings, "Messages we couldn't read") | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
+| Into a screen that is not a tab (card detail, its "All activity", Settings, "Messages we couldn't read") | Shared X axis: slide 1/8 width + fade in (400ms emphasized); the old screen slides the other way and fades in 120ms |
 | Back from one of those, and predictive back | The detail recedes to 94% scale, slides right and fades (250ms); Navigation Compose drives it from the back gesture, so it follows the finger |
 | Navigation bar on those screens | Slides down out of view (250ms), back in on a `gentle` spring |
 | Navigation bar selection | A slanted surface-3 block (the brand lean) slides to the selected tab on `snappy` and stretches with its speed (draw phase); icon and label tint cross-fade; no haptic (it is navigation). A press has exactly one effect, a tint in that slanted outline: the icon does not sink and the rest of the tab's cell stays still |
@@ -470,7 +470,7 @@ the keyboard.
 **Navigation bar** (shell, `AppNavigationBar`). Four tabs: Home, Spend, Benefits, Cards (P11). Canvas colour, 68dp, a 16dp
 fade above it instead of a line. Selected: a slanted surface-3 block (60x34dp, the brand lean) behind the bold glyph that slides between tabs,
 ink icon and label; others faint. Each tab is one target (role Tab) with one press effect, a tint inside the block's outline. Tapping the current tab scrolls its screen to the top.
-Settings, "Messages we couldn't read" and card detail are not tabs: they slide in, hide the bar and have a back button.
+Settings, "Messages we couldn't read", card detail and its "All activity" are not tabs: they slide in, hide the bar and have a back button.
 Settings opens from the icon in Home's top bar; the messages screen opens from Settings. An 8dp accent dot on the
 Settings icon means there are messages the app couldn't read (ones the user chose not to send are not counted);
 TalkBack hears "Settings, 2 bank messages we couldn't read". The dot sits in `IconAction`'s `badge` slot, so it sinks
@@ -487,7 +487,7 @@ is one target that sinks when pressed (no haptic: cards open things). One idea p
 
 **List row** (`ListRow`, grouped with `CardGroup`). Leading tile (`IconTile`, `Monogram`, `CardGlyph`, `DateBadge`),
 headline (bodyLarge, two lines at most), up to two supporting texts (bodyMedium muted, three lines at most, then
-bodySmall faint, two), trailing amount or chip, or
+bodySmall faint, two; a payment's line, which ends in its day, up to six, so large text never cuts the day), trailing amount or chip, or
 a chevron when it navigates. 2 to 8 rows go in a `CardGroup` with inset hairlines; longer lists are rows straight in
 the `LazyColumn`, or `groupedItems` (one `GroupSlice` per row: looks like a `CardGroup`, each row keyed and animated;
 see "Grouped rows" in 7.2). Specialised rows: `TransactionRow`, `BalanceLine`, `DueLine`, `KeyValueRow`, `SwitchRow`,
@@ -837,6 +837,14 @@ search the block steps aside. "Show all banks" is always in view, with this bank
 messages"). The bank the user picks then stands for good, on
 every screen, and the same messages keep landing on the card (phone-data-model.md 8.7, "The user names another bank").
 
+**All activity** (`CardActivityScreen`, P100). Everything that happened on one card, account or wallet, opened by "See all" on Card
+detail and closed by Back, which returns to where Card detail was. Title "All activity", under it the card's name with its ending. Newest first
+(`EVENT_ORDER`), one section a month: the header is "December", with the year when it is another one ("December 2025"), and the rows are
+lazy grouped rows. Row, sheet, message and "Undo" are Card detail's own (`ActivityRow`, `OwnMoveSheetHost`), so a
+payment reads and behaves the same in both. The line about money to the user's own cards, accounts and wallets stands above the first month here,
+because nobody reaches the end of a list this long. No totals, filters or search. Empty: "No activity yet". A card that
+became one with another is followed, as on Card detail, and the list stays in view meanwhile.
+
 **Card reveal** (`CardReveal`, P18). Adding a card and identifying one both end on it: the card face large, a check, its
 name, up to 5 of its benefits rising in one by one (then "And N more in Benefits"; with none, "We don't have benefits
 for this card yet."), and "Done". A card that is not listed, and one the list knows by name only, end the same
@@ -851,6 +859,7 @@ same amount."), the payment on a tile (`SheetSubject`: its icon on surface 3, th
 payment like any other, and the message "Now counted in your spending" has "Undo" (the other way: "No longer in your total spending"). The same tap then offers "This went to my Northwind card". Spend's sheet for that payment has it too, as a text
 action under the tile. The rows have no chevron, like Spend's payments, because it takes room from the title at large text; one quiet line under the list says it: "Money to your own cards,
 accounts and wallets isn't in your total spending. Tap one if it was a spend." TalkBack hears "Change how it counts". Words: `OwnMove`.
+"Recent activity" has the 20 newest rows. When there are more, its header has "See all", which opens "All activity" (below).
 A wallet (P95) opens on its balance like an account: "Balance as of 12 Dec" as the hero, what was spent from it this month, and its payments, refunds,
 "Added" and "Cashback" ("15 Dec · expires 3 Jan"). It has no bill, benefits, "Which card is this?" or list of senders. While a credit card's bill date is unknown, "Set bill date"
 opens the same sheet as Settings (`StatementDaySheet`). A benefit that follows the card year has no action, because

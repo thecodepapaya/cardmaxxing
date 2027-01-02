@@ -96,8 +96,6 @@ import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
-import dev.thecodepapaya.cardmaxxing.ui.design.AmountTone
-import dev.thecodepapaya.cardmaxxing.ui.design.TransactionRow
 import dev.thecodepapaya.cardmaxxing.ui.settings.StatementDaySheet
 import dev.thecodepapaya.cardmaxxing.ui.design.colors
 import dev.thecodepapaya.cardmaxxing.ui.design.gap
@@ -158,6 +156,8 @@ fun CardDetailRoute(instrumentId: InstrumentId, onMapCard: () -> Unit, onMoved: 
         onSaveDetails = vm::saveDetails,
         onCountSender = vm::countSender,
         onSayMove = vm::sayMove,
+        // The card on screen now, which an answer may have merged into another.
+        onSeeAll = { nav.openActivity(vm.current.value) },
         snackbarHostState = snackbar,
         askAgain = askAgain,
         onAskedAgain = vm::askedAgain,
@@ -196,6 +196,8 @@ fun CardDetailScreen(
     onCountSender: (senderKey: String, counted: Boolean) -> Unit = { _, _ -> },
     /** "This was a spend", or that it went to the user's own card, account or wallet after all. */
     onSayMove: (OwnMove) -> Unit = {},
+    /** "See all" beside "Recent activity". */
+    onSeeAll: () -> Unit = {},
     /** An answer that was not saved because it makes this card one with another nobody had asked about: asked now. */
     askAgain: CardAnswer? = null,
     onAskedAgain: () -> Unit = {},
@@ -261,7 +263,7 @@ fun CardDetailScreen(
             }
             else -> {
                 item(key = "identity", contentType = "identity") { Identity(state, Modifier.underTitle()) }
-                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, { movedKey = it.key }, paymentDetailsOpen, expanded, onToggle)
+                content(state, onMarkUsed, onRemoveUse, { findingLounge = true }, pick, { settingBillDay = true }, { editingDetails = true }, onCountSender, { movedKey = it.key }, onSeeAll, paymentDetailsOpen, expanded, onToggle)
             }
         }
     }
@@ -283,14 +285,7 @@ fun CardDetailScreen(
         }
         StatementDaySheet(row, onSave = save, onUseEstimate = { save(null) }, onPayBy = onSetPayBy)
     }
-    CcBottomSheet(item = state.recent.firstOrNull { it.key == movedKey && it.move != null }, onDismiss = { movedKey = null }) { row ->
-        row.move?.let { move ->
-            OwnMoveSheet(row, move, onSay = {
-                onSayMove(move)
-                movedKey = null
-            })
-        }
-    }
+    OwnMoveSheetHost(state.recent.firstOrNull { it.key == movedKey }, onDismiss = { movedKey = null }, onSay = onSayMove)
     CcBottomSheet(item = state.details?.takeIf { editingDetails }, onDismiss = { editingDetails = false }) { form ->
         CardDetailsSheet(
             form,
@@ -330,6 +325,7 @@ private fun LazyListScope.content(
     onEditDetails: () -> Unit,
     onCountSender: (String, Boolean) -> Unit,
     onOpenMove: (TxnRow) -> Unit,
+    onSeeAll: () -> Unit,
     paymentDetailsOpen: Boolean,
     expanded: List<String>,
     onToggle: (String) -> Unit,
@@ -451,41 +447,19 @@ private fun LazyListScope.content(
         }
     }
 
-    sectionHeader("recent", "Recent activity")
+    sectionHeader("recent", "Recent activity", actionLabel = if (state.moreActivity) "See all" else null, onAction = onSeeAll)
     if (state.recent.isEmpty()) {
         item(key = "recent-empty", contentType = "inline-empty") {
             InlineEmpty("Payments show up here as your bank messages you about them.", Modifier.animateItem().gutter())
         }
     } else {
         groupedItems(state.recent, key = { "txn-" + it.key }, contentType = "txn", dividerInset = TileRowInset) { t ->
-            val open = t.move?.let { { onOpenMove(t) } }
-            if (t.payment) {
-                // "PR" would read as a shop.
-                ListRow(
-                    t.title,
-                    headlineMaxLines = 4,
-                    supporting = t.subtitle,
-                    leading = { if (t.credit) IconTile(CcIcons.Check, tone = Tone.Positive) else IconTile(CcIcons.Send) },
-                    trailing = { MoneyText(t.amount, tone = if (t.credit) AmountTone.Credit else AmountTone.Default) },
-                    onClick = open,
-                    onClickLabel = OwnMove.CLICK_LABEL,
-                    showChevron = false,
-                )
-            } else {
-                TransactionRow(t.title, t.subtitle, t.amount, credit = t.credit, onClick = open, onClickLabel = OwnMove.CLICK_LABEL)
-            }
+            ActivityRow(t, onOpenMove)
         }
     }
 
     if (state.recent.any { it.move?.saidSpend == false }) {
-        item(key = "recent-note", contentType = "note") {
-            Text(
-                OwnMove.HINT,
-                Modifier.animateItem().gutter().padding(top = Spacing.sm),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        item(key = "recent-note", contentType = "note") { OwnMoveHint(Modifier.animateItem().gutter().padding(top = Spacing.sm)) }
     }
 
     state.senders?.let { senders ->

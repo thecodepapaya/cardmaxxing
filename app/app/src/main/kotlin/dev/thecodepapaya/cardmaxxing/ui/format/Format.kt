@@ -24,6 +24,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.MAX_BARS
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -155,6 +156,8 @@ object Format {
     val weekdayDayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE,${NB}d${NB}MMM", Locale.ENGLISH)
     /** `Mon, 5 Jan 2027`. */
     val weekdayDayMonthYear: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE,${NB}d${NB}MMM${NB}yyyy", Locale.ENGLISH)
+    private val monthName: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM", Locale.ENGLISH)
+    private val monthNameYear: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM${NB}yyyy", Locale.ENGLISH)
     /** `3:10 PM` with a non-breaking space, so a wrapped line never splits the time from its AM/PM. */
     private val time: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm'\u00A0'a", Locale.ENGLISH)
 
@@ -163,6 +166,9 @@ object Format {
     /** `5 Jan` in the same year as [today], else `5 Jan 2027`. */
     fun date(d: LocalDate, today: LocalDate): String =
         if (d.year == today.year) d.format(dayMonth) else d.format(dayMonthYear)
+
+    /** `January` in the same year as [today], else `January 2025`. */
+    fun month(m: YearMonth, today: LocalDate): String = m.format(if (m.year == today.year) monthName else monthNameYear)
 
     fun dateTime(i: Instant, today: LocalDate): String {
         val z = i.atZone(INDIA)

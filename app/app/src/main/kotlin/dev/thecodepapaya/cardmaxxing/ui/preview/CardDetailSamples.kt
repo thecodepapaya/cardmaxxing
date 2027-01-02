@@ -4,13 +4,17 @@ import dev.thecodepapaya.cardmaxxing.core.model.EntitlementState
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.CatalogSnapshot
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.NotEarned
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.SpendCategory
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardActivityPresenter
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardActivityUiState
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailUiState
+import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.OwnTransfer
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.Rail
+import dev.thecodepapaya.cardmaxxing.core.model.Refund
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import java.time.Instant
 import java.time.LocalDate
@@ -23,7 +27,7 @@ object CardDetailSamples {
     internal fun build(
         id: InstrumentId,
         catalog: CatalogSnapshot = FakeData.catalog,
-        events: List<dev.thecodepapaya.cardmaxxing.core.model.Event> = FakeData.events,
+        events: List<Event> = FakeData.events,
         today: LocalDate = FakeData.TODAY,
         entitlements: EntitlementState = FakeData.entitlements,
     ): CardDetailUiState = CardDetailPresenter.build(
@@ -68,6 +72,30 @@ object CardDetailSamples {
         billPaid.id, billPaid.instrumentId, billPaid.occurredAt, billPaid.source, billPaid.amount, billPaid.rail,
         "SAMPLE PAINTERS", "sample painters", null, null, null, saidNotTo = billPaid.to,
     )
+    /**
+     * About two years of invented activity on [FakeData.SAVINGS], one event every 8 days: shops, refunds, and a transfer to the
+     * user's own card every 15th time, most of them older than what "Recent activity" shows.
+     */
+    fun longHistory(count: Int = 90): List<Event> = List(count) { n ->
+        val at = Instant.parse("2026-12-20T06:30:00Z").minusSeconds(n * 8L * 86_400)
+        val id = EventId("sms:h$n:0")
+        val amount = Paise(12_500L + n * 7_300L)
+        when {
+            n % 15 == 5 -> OwnTransfer(id, FakeData.SAVINGS, at, billPaid.source, amount, Rail.BANK_TRANSFER, null, to = FakeData.AURORA, paidTo = "SAMPLE PAINTERS")
+            n % 11 == 7 -> Refund(id, FakeData.SAVINGS, at, billPaid.source, amount, Rail.UPI, "CORNER MART", "corner mart", "groceries", null, null, false, null)
+            else -> listOf("CORNER MART", "SAMPLE PAINTERS", "STREAMBOX.COM")[n % 3].let { Spend(id, FakeData.SAVINGS, at, billPaid.source, amount, Rail.UPI, it, it.lowercase(), null, null, null) }
+        }
+    }
+
+    internal fun activityOf(id: InstrumentId, events: List<Event>): CardActivityUiState =
+        CardActivityPresenter.build(id, FakeData.catalog, FakeData.instruments, events, FakeData.TODAY)
+
+    /** "All activity" of the account. */
+    val activity: CardActivityUiState get() = activityOf(FakeData.SAVINGS, FakeData.events + billPaid + longHistory())
+
+    /** [account] with more than "Recent activity" shows, so it offers "See all". */
+    val accountLong: CardDetailUiState get() = build(FakeData.SAVINGS, events = FakeData.events + billPaid + longHistory())
+
     val accountSaidSpend: CardDetailUiState get() = build(FakeData.SAVINGS, events = FakeData.events + saidSpend)
 
     /** A newly found card: product not chosen, statement day unknown, no activity yet. */

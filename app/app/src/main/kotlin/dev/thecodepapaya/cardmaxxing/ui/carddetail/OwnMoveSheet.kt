@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
+import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.Monogram
@@ -25,5 +26,18 @@ internal fun OwnMoveSheet(row: TxnRow, move: OwnMove, onSay: () -> Unit, modifie
         actions = { SecondaryButton(move.action, onSay, Modifier.fillMaxWidth()) },
     ) {
         SheetSubject(row.amount, row.subtitle, payee = move.payee) { if (row.payment) IconTile(CcIcons.Send, container = MaterialTheme.colorScheme.surfaceContainerHigh) else Monogram(row.title) }
+    }
+}
+
+/** [OwnMoveSheet] over a list of activity, for its row [open]: an answer is handed on and the sheet slides away. Closed for null. */
+@Composable
+internal fun OwnMoveSheetHost(open: TxnRow?, onDismiss: () -> Unit, onSay: (OwnMove) -> Unit) {
+    CcBottomSheet(item = open?.takeIf { it.move != null }, onDismiss = onDismiss) { row ->
+        row.move?.let { move ->
+            OwnMoveSheet(row, move, onSay = {
+                onSay(move)
+                onDismiss()
+            })
+        }
     }
 }

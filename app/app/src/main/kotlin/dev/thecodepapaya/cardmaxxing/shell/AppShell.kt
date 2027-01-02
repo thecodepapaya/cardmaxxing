@@ -113,6 +113,9 @@ import kotlinx.serialization.Serializable
 /** Card or account detail, opened from Home and Cards (ui package). */
 @Serializable data class CardDetailRoute(val instrumentId: String)
 
+/** Everything that happened on one card or account, opened from its detail. */
+@Serializable data class CardActivityRoute(val instrumentId: String)
+
 /**
  * The top-level destinations, the tabs first in display order: Home, Spend, Benefits, Cards. Those with [inBottomBar]
  * false are opened from other screens (Settings from the icon in Home's top bar, Review from Settings). They behave
@@ -145,6 +148,10 @@ fun interface ScreenProvider {
     /** Detail of one card or account; no-op until the screens package provides it. */
     @Composable
     fun CardDetail(instrumentId: String, modifier: Modifier) {}
+
+    /** All activity of one card or account; no-op until the screens package provides it. */
+    @Composable
+    fun CardActivity(instrumentId: String, modifier: Modifier) {}
 }
 
 /**
@@ -160,6 +167,8 @@ class ShellNavigator(
     val back: () -> Unit,
     val openTabRoot: (TopLevelDestination) -> Unit = openTab,
     val cardMoved: (from: String, to: String) -> Unit = { _, _ -> },
+    /** All activity of a card, over its page. */
+    val openActivity: (String) -> Unit = {},
 )
 
 /**
@@ -281,6 +290,7 @@ fun AppShell(screens: ScreenProvider = DefaultScreens, movedCards: Flow<Map<Stri
             openTabRoot = { dest -> if (dest.inBottomBar) navController.openTab(dest, atRoot = true) else navController.navigate(dest.route) { launchSingleTop = true } },
             // Read when a page is built, so the one on screen (which follows by itself) is not rebuilt now.
             cardMoved = moves::moved,
+            openActivity = { id -> navController.navigate(CardActivityRoute(id)) { launchSingleTop = true } },
         )
     }
     // NavDestination is not stable; the bar only needs the selected tab, worked out once per destination change.
@@ -325,6 +335,10 @@ fun AppShell(screens: ScreenProvider = DefaultScreens, movedCards: Flow<Map<Stri
                     // Read once each time the page is built: while it is open the screen follows a merged card by itself.
                     val id = remember(entry) { moves.shown(entry.toRoute<CardDetailRoute>().instrumentId) }
                     Screen { screens.CardDetail(id, Modifier) }
+                }
+                composable<CardActivityRoute> { entry ->
+                    val id = remember(entry) { moves.shown(entry.toRoute<CardActivityRoute>().instrumentId) }
+                    Screen { screens.CardActivity(id, Modifier) }
                 }
             }
             // A tapped notification lands on its tab. After the NavHost, so the graph is set.

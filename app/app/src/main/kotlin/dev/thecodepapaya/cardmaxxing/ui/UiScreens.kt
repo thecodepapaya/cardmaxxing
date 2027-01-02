@@ -35,6 +35,7 @@ import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.shell.ScreenProvider
 import dev.thecodepapaya.cardmaxxing.shell.TopLevelDestination
 import dev.thecodepapaya.cardmaxxing.ui.benefits.BenefitsRoute
+import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardActivityRoute
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailRoute
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsRoute
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
@@ -124,6 +125,11 @@ object UiScreens : ScreenProvider {
                 },
             )
         }
+    }
+
+    @Composable
+    override fun CardActivity(instrumentId: String, modifier: Modifier) {
+        Box(modifier) { CardActivityRoute(InstrumentId(instrumentId)) }
     }
 }
 
