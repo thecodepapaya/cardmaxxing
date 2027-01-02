@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.anycard
 
 import android.app.Application
+import dev.thecodepapaya.cardmaxxing.sms.resolve
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.EventType

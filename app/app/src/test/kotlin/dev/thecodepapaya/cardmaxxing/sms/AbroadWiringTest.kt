@@ -39,13 +39,14 @@ class AbroadWiringTest {
     private val data = DataModule(database)
     private val inbox = FakeInbox(emptyList())
     private val pack = TestPacks.pack(parts = TestPacks.parts(TestPacks.catalogOf(emptyList())))
+    private val announced = RecordingNotifier()
     private val phone = SmsModule(
         context = app, data = data, engine = DefaultTemplateEngine(), detector = KeywordEventDetector(TestPacks.wording),
         llm = null, guard = LiteralExtractionGuard(TestPacks.wording.lexicon), scrubber = RuleScrubber(),
         consent = UploadConsent { _, _, _, _ -> ConsentDecision.ASK_LATER },
         backend = TemplateBackend { error("nothing is sent") },
         factory = DefaultEventFactory({ TestPacks.wording }) { CatalogMerchants { pack }.normaliser },
-        pack = { pack }, live = ImportLive(intervalMs = 0, now = { 0L }), inbox = inbox,
+        pack = { pack }, live = ImportLive(intervalMs = 0, now = { 0L }), inbox = inbox, notifier = announced,
     )
 
     @After
@@ -71,6 +72,18 @@ class AbroadWiringTest {
         assertEquals("AED" to "Coralis AE", away.currency to away.name)
         assertEquals(BalanceKind.AVAILABLE_BALANCE to 124_050L, away.balance!!.kind to away.balance!!.hundredths)
         assertFalse(found.getValue("5566").isAbroad)
+    }
+
+    @Test
+    fun `a new card is announced once its country is known, and only when it is not another one's`() = runBlocking<Unit> {
+        fun spend(header: String, money: String, last4: String, day: Int) =
+            incoming("$money 50.00 spent on your Credit Card ending $last4 at ACME STORE on $day-12-26. Available limit $money 1,290.50", header, T0.plusSeconds(day * 3600L))
+        phone.onArrival(listOf(spend("CORALISAE", "AED", "3001", 20), spend("CORALISAE", "AED", "3001", 21)))
+        phone.onArrival(listOf(spend("TDWTRB", "Rs", "5566", 20)))
+        phone.onArrival(listOf(spend("TDWTRB", "Rs", "5566", 21)))
+        phone.onArrival(listOf(spend("TDWTRB", "Rs", "5566", 22)))
+        assertEquals(mapOf("3001" to true, "5566" to false), data.instruments.getAll().associate { it.last4 to it.isAbroad })
+        assertEquals(listOf("5566"), announced.seen.map { it.last4 })
     }
 
     @Test

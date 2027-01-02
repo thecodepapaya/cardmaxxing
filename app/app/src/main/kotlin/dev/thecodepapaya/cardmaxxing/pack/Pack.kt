@@ -7,7 +7,9 @@ import dev.thecodepapaya.cardmaxxing.core.model.catalog.LoungeDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.catalog.MccTable
 import dev.thecodepapaya.cardmaxxing.core.model.pack.BundledPack
 import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankNames
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankSenderList
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KnownBanks
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PackedHeaderClasses
 import dev.thecodepapaya.cardmaxxing.core.parsing.rules.ParseRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
@@ -40,6 +42,9 @@ class Pack private constructor(
     val mcc: MccTable by part(PackPart.MCC, MccTable::parse)
     val bankSenders: BankSenderList by part(PackPart.BANK_SENDERS, BankSenderList::parse)
     val senderHeaders: PackedHeaderClasses by part(PackPart.SENDER_HEADERS, PackedHeaderClasses::read)
+
+    /** The names of the banks this pack knows, as messages print them beside an account (phone-data-model.md 8.7). */
+    val bankNames: BankNames by lazy { BankNames(KnownBanks.of(catalog, bankSenders)) }
 
     /** The only rules that apply while this pack is active (D107). Throws when they cannot be read, and then nothing is sent. */
     val scrubRules: ScrubRules by part(PackPart.SCRUB_RULES, ScrubRules::parse)

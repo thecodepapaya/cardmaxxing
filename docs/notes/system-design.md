@@ -262,6 +262,6 @@ flowchart TD
     LG -- "yes" --> P
     LG -- "no" --> M
     SE -- "no" --> M["On-device LLM, then backend<br/>templating, then review (as above)"]
-    P --> R["Find the card: exact, then a card added by hand<br/>or under a local key with the same digits,<br/>else a new card"]
+    P --> R["Find the card: exact, then a card added by hand<br/>or under a local key with the same digits,<br/>else a new card if the message proves it is the user's (P103),<br/>else review"]
     R --> O["Totals: per card only its own bank's reports<br/>(listed; else the sender it was found from<br/>and those the user counts)"]
 ```

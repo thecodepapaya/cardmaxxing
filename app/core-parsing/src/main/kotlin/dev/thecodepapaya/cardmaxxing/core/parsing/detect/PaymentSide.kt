@@ -23,7 +23,7 @@ class PaymentSide(rules: ParseRules, private val lexicon: Lexicon) {
      * How a sentence refers to a card or account: money comes out of it (SOURCE), goes to it (DESTINATION), is paid for its
      * sake (BENEFIT: "towards", "for"), is on it (PLACE), or it is what the sentence is about (SUBJECT).
      */
-    private enum class Role { SOURCE, DESTINATION, BENEFIT, PLACE, SUBJECT }
+    internal enum class Role { SOURCE, DESTINATION, BENEFIT, PLACE, SUBJECT }
 
     private val WORD = Regex("""[a-z0-9&'’/*•.\-]+""")
     private val SOURCE_CUES = FixedWords.SOURCE_CUES
@@ -66,9 +66,12 @@ class PaymentSide(rules: ParseRules, private val lexicon: Lexicon) {
         WORD.findAll(t.substring(start, end)).map { it.value }.toList()
 
     /** The nearest cue before [word] in its part of the sentence: a comma, semicolon or colon ends what a cue is about. */
-    private fun role(t: String, sentence: IntRange, word: InstrumentWord): Role {
-        val from = maxOf(sentence.first, t.lastIndexOfAny(charArrayOf(',', ';', ':'), word.range.first) + 1)
-        for (w in wordsBefore(t, from, word.range.first).asReversed().take(CUE_REACH)) {
+    private fun role(t: String, sentence: IntRange, word: InstrumentWord): Role = roleAt(t, sentence, word.range.first)
+
+    /** [role] of what begins at [at]: an ending may stand with no account word before it. */
+    internal fun roleAt(t: String, sentence: IntRange, at: Int): Role {
+        val from = maxOf(sentence.first, t.lastIndexOfAny(charArrayOf(',', ';', ':'), at) + 1)
+        for (w in wordsBefore(t, from, at).asReversed().take(CUE_REACH)) {
             when (w) {
                 in SOURCE_CUES -> return Role.SOURCE
                 in DESTINATION_CUES -> return Role.DESTINATION

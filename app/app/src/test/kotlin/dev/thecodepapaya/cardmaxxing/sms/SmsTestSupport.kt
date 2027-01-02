@@ -30,9 +30,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.DirectorySenderFilter
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.TemplateRepository
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
+import dev.thecodepapaya.cardmaxxing.core.ports.InstrumentResolver
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
@@ -343,6 +345,10 @@ class FakeInbox(var rows: List<InboxMessage>) : InboxReader {
         rows.filter { it.rowId <= upToRowId && matches(it.sms.senderHeader) }.minOfOrNull { it.rowId }
 }
 
+/** A message that proves the ending is the user's (8.7, "Founding an account"), which is what most tests are about. */
+suspend fun InstrumentResolver.resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
+    resolve(issuerId, extraction, seenAt, from, EndingProof.OWN)
+
 /** RawSmsStore of core-parsing, in memory, with the same semantics as the Room-backed one. */
 class MemoryRawSmsStore : RawSmsStore {
     val raws = LinkedHashMap<RawSmsId, RawSms>()
@@ -351,6 +357,9 @@ class MemoryRawSmsStore : RawSmsStore {
 
     override suspend fun find(id: RawSmsId): RawSms? = raws[id]
     override suspend fun fromSender(senderKey: String): List<RawSms> = raws.values.filter { it.senderKey == senderKey }.sortedBy { it.receivedAt }
+
+    override suspend fun waitingForInstrument(): List<RawSms> =
+        reviews.values.filter { it.resolvedAt == null && it.reason == ReviewReason.INSTRUMENT_UNKNOWN }.mapNotNull { raws[it.rawSmsId] }.sortedBy { it.receivedAt }
 
     override suspend fun insertPending(sms: RawSms) {
         raws.putIfAbsent(sms.id, sms)

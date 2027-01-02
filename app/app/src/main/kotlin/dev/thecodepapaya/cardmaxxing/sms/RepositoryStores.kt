@@ -44,6 +44,9 @@ class RepositoryRawSmsStore(private val data: DataModule) : RawSmsStore {
         data.rawSms.insertIfAbsent(sms)
     }
 
+    override suspend fun waitingForInstrument(): List<RawSms> =
+        data.reviewQueue.openWithReasons(ReviewReason.INSTRUMENT_UNKNOWN).mapNotNull { data.rawSms.get(it.rawSmsId) }.sortedBy { it.receivedAt }
+
     override suspend fun discard(id: RawSmsId) {
         data.rawSms.deleteUnread(id)
     }

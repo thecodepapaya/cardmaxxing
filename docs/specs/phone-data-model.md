@@ -1920,14 +1920,27 @@ fun interface UploadConsent {
     suspend fun decide(id: RawSmsId, preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision
 }
 
+/** What a message proves about the card or account it prints, for the bank of its sender (8.7, "Founding an account", P103). Strongest first. */
+enum class EndingProof {
+    /** It is the user's there: the message may found it. */
+    OWN,
+
+    /** It may be the user's or whoever was paid: filed on one that is known, never founding one. */
+    UNPROVEN,
+
+    /** It is the other party's, or at another bank: nothing is filed on it. */
+    OTHERS,
+}
+
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
  * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
  * review (INSTRUMENT_UNKNOWN). [issuerId] is the issuer key of SenderVerdict.Known: a catalog id or "sender:<KEY>".
- * Which existing card a message joins, and when a new one is made: 8.7.
+ * Which existing card a message joins, and when a new one is made: 8.7. [EndingProof] says whether the message may make one;
+ * null too when it may not and the ending is not known.
  */
 interface InstrumentResolver {
-    suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
+    suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument?
 
     /**
      * Finds or creates the one wallet of a provider on the wallet list (P95), hidden or not, for a message that is about it.
@@ -1935,8 +1948,11 @@ interface InstrumentResolver {
      */
     suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument
 
-    /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
-    fun onSaved(instrument: Instrument) = Unit
+    /**
+     * The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. True when it is
+     * new, or known by a longer ending since: messages that were refused for want of it can be read again.
+     */
+    fun onSaved(instrument: Instrument): Boolean = false
 
     /** The parse that [resolve] gave [instrument] for was refused at the save: a card created for it alone goes again. */
     suspend fun onRefused(instrument: Instrument) = Unit
@@ -2206,7 +2222,7 @@ The reason is only ever a first one: a message that has moved on does not go bac
 
 1. The inbox cursor goes back to the start, once per value (`rules` in `sms_backfill`).
 2. **Stored messages.** Each `PARSED` message is read as if it had just come, in mode `REPARSE`, slow stages put off. Its events are replaced in one write, so the screens are never empty meanwhile. No event by the new rules, or no longer admitted (8.5): the row stays, `PARSED`, without events, so that later rules can read it again; nothing shows or sends it. Not readable any more: review.
-3. **Cards and accounts.** One that was found in messages, that has no event any more and that the user said nothing about (`deleteIfUnused`, and not moved to another bank) is deleted. Messages that name no card wait in review until then, so "the bank's only card" is never one that old rules made up.
+3. **Cards and accounts.** One that was found in messages, that has no event any more and that the user said nothing about (`deleteIfUnused`, and not moved to another bank) is deleted. Messages that name no card wait in review until then, so "the bank's only card" is never one that old rules made up. So do messages that prove nothing of the account they print (8.7, P103): they must not keep alive an account that only they speak of. `pipeline` 15 removes such accounts this way.
 4. **Review.** Every open item is re-parsed once, whatever its reason or attempts. One still not understood keeps its reason ("Not now" stands), but for a wallet's message (8.5, "Wallets", 7 and 10), which is deleted.
 5. **The inbox, from its first row.** A message dropped before gets another chance; one that fails admission is again stored nowhere.
 
@@ -2484,7 +2500,7 @@ A masked number or an account is a holding's only when the word that touches it 
 
 **Learned senders** (`admitsFromLearned`). Being learned opens nothing by itself: every message is tested, and one that fails is not stored. It passes when it passes the gate, or when it is a bill or a balance: a statement, a due date or a labelled balance or limit, with the masked tail (a bill that names no number may say "credit card" instead), no money moved in any sentence, no holding named, no code and no offer. So nothing else a learned shop or payment app writes is kept, queued for review or offered for sending.
 
-**Third parties.** When nothing a learned sender, or one only the bank-sender list names, wrote counts on a card (8.7), a message of its that no rule and no phone model could read is deleted again at once: nobody is asked about it, and it is never offered for sending. A sender of which nothing was ever read counts on no card either, unless a card is known by it (found from it, or the user counts it). One exception, because such a sender may be a bank only the phone's model can read: while nothing of it was ever read and the model has yet to try, its message waits unread (`PENDING`), is in no queue and is offered to nobody, and it is deleted after the same 45 days as a held one.
+**Third parties.** When nothing a learned sender, or one only the bank-sender list names, wrote counts on a card (8.7), a message of its that no rule and no phone model could read is deleted again at once: nobody is asked about it, and it is never offered for sending. A sender of which nothing was ever read counts on no card either, unless a card is known by it (found from it, or the user counts it). One exception, because such a sender may be a bank only the phone's model can read: while nothing of it was ever read and the model has yet to try, its message waits unread (`PENDING`), is in no queue and is offered to nobody, and it is deleted after the same 45 days as a held one. So does one that prints an account nobody knows and proves nothing of it (8.7, "Founding an account").
 
 **Refused senders.** Hiding a card refuses the learned sender it came from. While the card is hidden nothing new that sender writes is read or kept, about this card or another, however many messages come: so its next alert cannot make a new card. A learned sender that wrote only about hidden cards is refused with it. One whose word still counts on a card that is shown is not (a bank with two cards here), and a sender of the catalog or a template never is. Nothing is stored for this and nothing leaves the phone: who is refused follows from what is hidden now (`OwnReports.refused`). **Undo: "Show again" on the card.** The sender is read again from then on, and the inbox is read once more for what it wrote meanwhile. What was stored before stays, readable for a rebuild; its messages waiting in review are asked about no more.
 
@@ -2586,9 +2602,28 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 1. **Same:** the instrument of (K, k) that d names by the rule below, hidden or not. For a card that is the one with exactly these 4 digits.
 2. **Other card kind, same issuer:** when the parse has no template (`templateId == null`) and k is a card kind, the one card (K, other card kind, d), if there is exactly one. Templates fix the funding source, so they never take this step.
    Between the two, and after them: the card of kind k, then (no template) of the other kind, with these digits that the user moved away from K (`movedFrom`, "The user names another bank" below), or, when K is a `sender:` key, that this sender reports on (`countedSenders`): once the user says which bank such a card is from, its key is that bank's, and the sender's messages, those with no digits too, go on finding it.
-3. **Join:** the one instrument of kind k that d names (by the same rule, within each issuer) under another issuer key that this can only be (for a parse with no template, either card kind). When K is local, that is a card under any issuer key: a local key says nothing about the bank. When K is a catalog issuer, only a card whose bank is not known yet (issuer key local or absent): never another listed bank's, whether or not a message has reached it, so its product stays its own. Visible cards come first; when none of them qualifies, a hidden one is joined and stays hidden, so a card the user hid does not come back when its bank writes from another sender. More than one candidate: no join. Joining never changes a catalog issuer to a local one; when K is a catalog issuer the card joined takes K as its issuer key.
-4. **Create** (K, k, d) otherwise, with `productId` null and `unlisted` false. For an account, messages whose ending the new account makes ambiguous are then moved (below).
+   A message that proves nothing (P103, "Founding an account" below) is filed here only when d is no longer than the ending known, and never makes it longer.
+3. **Join:** the one instrument of kind k that d names (by the same rule, within each issuer) under another issuer key that this can only be (for a parse with no template, either card kind). When K is local, that is a card under any issuer key: a local key says nothing about the bank. When K is a catalog issuer, only a card whose bank is not known yet (issuer key local or absent): never another listed bank's, whether or not a message has reached it, so its product stays its own. Visible cards come first; when none of them qualifies, a hidden one is joined and stays hidden, so a card the user hid does not come back when its bank writes from another sender. More than one candidate: no join. Joining never changes a catalog issuer to a local one; when K is a catalog issuer the card joined takes K as its issuer key. At least 4 digits must agree: one account in a thousand shares 3. The exception is a listed bank's older, shorter header ("Own reports", rule 1). A message that proves nothing joins only when K is local and d is no longer than the ending known.
+4. **Create** (K, k, d) otherwise, if the message proves that it is the user's (P103), with `productId` null and `unlisted` false. For an account, messages whose ending the new account makes ambiguous are then moved (below).
 5. **No digits in the message:** the issuer's only card of that kind, as before, except that a `sender:` issuer with one card seen in fewer than two messages is not "the only card" yet: the message queues with `INSTRUMENT_UNKNOWN`.
+
+**Founding an account** (`EndingOwner`, `BankNames` in `core-parsing`, P103). A bank's message may print somebody else's account, or the user's account at another bank. So one test is asked of every reading, whoever made it (a template, the rules, the phone's model, the server's template), and its answer (`EndingProof`) goes to `resolve`. How often an ending was seen is no proof.
+
+- **`OWN`: may found an account.** One of these holds at the ending:
+  - it is called the user's: "your A/c X", "credited to your account X";
+  - money left it: "debited from", "sent from", "paid via A/c X", "spent on A/c X", "debited A/c X", "debited to A/c X", "charged to A/c X", "TEST USER has received Rs 500 from your A/c X";
+  - the sentence is about it: "A/c X is credited", "A/c X debited by", "credited A/c X". Not when the message told before of money the user sent ("…debited; A/c X credited" is the payee, and so is it after "transfer of Rs 500 is successful"), and not after a name ("to TEST USER, A/c X");
+  - the message states its balance, in any currency: X is the only ending printed besides the payer's ("Sender A/c Y") and money came to it, or the balance names it ("Avl Bal in A/c X is");
+  - money came in and **the sender names its own bank** beside X: "credited to Tidewater Bank A/c X" from Tidewater Bank, for a card too;
+  - money came in and the message prints **the payer's UPI address** after X: "credited to A/c X by a/c linked to VPA test@upi". For this and the line before, nothing in the message may tell of a payment the user made ("debited", "sent", "your transfer", "txn of").
+- **`UNPROVEN`: files, never founds.** All else: "credited to A/c X", "received in A/c X", "reversed in A/c X", or something called a bank beside X that the phone does not know. It goes on an ending already known there, else to review.
+- **`OTHERS`: files on nothing.** Money went out to it ("txn of Rs 500 to A/c X", "debited for credit to A/c X"), it is where a payment out was credited ("txn of Rs 500 successful. A/c X credited"), it is a counterparty's (8.6), or another known bank's name stands beside it.
+- **The name beside the ending beats the header,** in both directions: "to Northwind Bank A/c X", "from Northwind Bank A/c X", "A/c X of Northwind Bank", "A/c X (Northwind Bank)". Names are those of `KnownBanks` (the catalog and the bank-sender list). The sender's own names are no other bank's: its name as listed, its initials ("Punjab National Bank" for PNB), and "Tidewater" for "Tidewater Card". "Indian Bank" is another bank for Indian Overseas Bank. After X a name without "bank" counts only when it stands alone: "(Unity)", not "(Unity Motors)".
+- **Cards** had the same hole only where a bank that paid a card's bill writes "credited to Card X": that is `UNPROVEN` unless the message says "your", "received", or knows a limit or dues. Money paid to a card is `OTHERS`, and towards or for one `UNPROVEN`. Everything else a bank writes of a card proves it.
+- **No word of a pack can prove anything:** the words above are in the app (`FixedWords`, `EndingOwner`); those of a pack's `parse_rules` can only take proof away. Only the names of banks come from a pack.
+- **Refused messages.** They wait in review with `INSTRUMENT_UNKNOWN`, where the user can only skip them, and are never filed on "the bank's only account" of step 5. A sender that counts on no card asks nobody: its `UNPROVEN` message waits `PENDING`, at most 45 days (8.5), and its `OTHERS` one is not kept.
+- **The order of messages does not matter.** When an account is founded, its ending grows, or the first message about a card the user added by hand is read, the waiting messages that print it are read again.
+- **Limits.** Another bank is not recognised by a transfer code ("NWBKN…") nor by a name no list has, and the name test is not asked for a sender whose own bank is unknown. An account only ever told of as "credited to A/c X", with no "your", no balance, no bank's name and no payer's UPI address, is not found until a message proves it: a payee's alert can read the same, word for word.
 
 **One account, several endings** (`MaskedEndings` in `core-domain`, P42). A bank prints one account as `XXXX4082` in one message and `XX774082` in the next. Mask characters and separators are never part of an ending; only its digits are.
 
@@ -2654,6 +2689,7 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 - **Balance** (`Abroad.balance`): the newest one stated in that currency, with its day; never converted, no payment is worked into it, and it is in no `balance_anchors` row. Not from a message that prints two endings, and a bare "credit limit" is the whole limit, not what is left. A message that only states a balance gives no event (8.8), so it is not seen here.
 - **Totals:** `Instrument.leftOut` (hidden, or abroad and not `countsInSpend`) decides everywhere: `Ledger.counted`, and which copy of a UPI payment is kept. Counted in, its payments have the rupees 8.8 gives them, with no fee on what it paid in its own currency. Own transfers (8.2) are marked the same either way, so the choice never changes what another account's payment counts as. It has no product, so no benefit, gate or cap sees it, and no bill is worked out for it.
 - **When:** with every refresh of the derived views, before duplicates are marked, from all messages each time.
+- **The notice of a new card** (`AnnounceWhenKnown`) waits for that refresh, which follows each arrival and each batch of the import, and is not shown for a card that is abroad by then: it has no benefits to look at.
 
 **Suggesting the bank and the card** (`CardBankSuggester` in `core-parsing`, P76; ui-design.md, "Which card is this?"). For a card whose issuer key is a catalog issuer id, or a `sender:` key the catalog or the bank-sender list now names a bank for: the bank (the catalog's short name, else the list's) and the catalog's products of that issuer and the card's kind. When the messages about the card state one network (`PrintedNetwork`: a network's name that runs straight into the card's own digits, "RuPay Credit Card XX4321"; two different ones, or a shop ("at VISA, card XX4321"), state none), its products on that network fit and come first. Exactly one that fits is the one to pick beforehand, unless the user declined it. No model, and nothing is stored: the network is read again from the messages of cards with no product (`UiSource.cardEvidence`), which also says whether any template read one of them. If none did, credit or debit is only the rules' or the model's reading, and the sheet offers the other kind too.
 

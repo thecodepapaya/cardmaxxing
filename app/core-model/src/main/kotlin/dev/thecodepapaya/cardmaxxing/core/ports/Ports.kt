@@ -362,14 +362,27 @@ fun interface UploadConsent {
     suspend fun decide(id: RawSmsId, preview: ScrubResult, senderKey: String, mode: ParseMode): ConsentDecision
 }
 
+/** What a message proves about the card or account it prints, for the bank of its sender (8.7, "Founding an account", P103). Strongest first. */
+enum class EndingProof {
+    /** It is the user's there: the message may found it. */
+    OWN,
+
+    /** It may be the user's or whoever was paid: filed on one that is known, never founding one. */
+    UNPROVEN,
+
+    /** It is the other party's, or at another bank: nothing is filed on it. */
+    OTHERS,
+}
+
 /**
  * Finds or creates the instrument a parsed message is about (D37), by the rules in the Instrument KDoc.
  * Returns null when the message names no instrument and the issuer has no single obvious one; the message then goes to
  * review (INSTRUMENT_UNKNOWN). [issuerId] is the issuer key of SenderVerdict.Known: a catalog id or "sender:<KEY>".
- * Which existing card a message joins, and when a new one is made: 8.7.
+ * Which existing card a message joins, and when a new one is made: 8.7. [EndingProof] says whether the message may make one;
+ * null too when it may not and the ending is not known.
  */
 interface InstrumentResolver {
-    suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument?
+    suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument?
 
     /**
      * Finds or creates the one wallet of a provider on the wallet list (P95), hidden or not, for a message that is about it.
@@ -377,8 +390,11 @@ interface InstrumentResolver {
      */
     suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument
 
-    /** The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. */
-    fun onSaved(instrument: Instrument) = Unit
+    /**
+     * The parse that [resolve] gave [instrument] for was saved: a newly created card now prompts the user to map it. True when it is
+     * new, or known by a longer ending since: messages that were refused for want of it can be read again.
+     */
+    fun onSaved(instrument: Instrument): Boolean = false
 
     /** The parse that [resolve] gave [instrument] for was refused at the save: a card created for it alone goes again. */
     suspend fun onRefused(instrument: Instrument) = Unit

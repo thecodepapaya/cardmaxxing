@@ -46,6 +46,7 @@ import dev.thecodepapaya.cardmaxxing.core.parsing.template.TemplateFixtures
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
@@ -197,7 +198,7 @@ class GenericFixturesTest {
     private class RecordingResolver : InstrumentResolver {
         val asked = mutableListOf<Pair<String, FieldExtraction>>()
         override suspend fun wallet(providerId: String, providerName: String, seenAt: Instant, from: RawSmsId): Instrument = error("no fixture is a wallet's")
-        override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument {
+        override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument {
             asked += issuerId to extraction
             val kind = instrumentKindOf(extraction.fundingSource, extraction.fields) ?: InstrumentKind.CREDIT_CARD
             val digits = extraction.fields.cardLast4 ?: extraction.fields.accountSuffix ?: "0000"

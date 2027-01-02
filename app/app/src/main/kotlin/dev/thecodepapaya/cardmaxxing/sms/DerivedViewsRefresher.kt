@@ -80,6 +80,8 @@ class DerivedViewsRefresher(
     private val lexicon: (() -> Lexicon)? = null,
     /** The issuer id of each sender the active pack lists. */
     private val bankOf: () -> Map<String, String> = { emptyMap() },
+    /** Gets every instrument as it is once the views are stored. */
+    private val onRefreshed: (List<Instrument>) -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val counted = CountedEvents(dedup, crossSender)
@@ -99,6 +101,7 @@ class DerivedViewsRefresher(
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).
         store.replaceAnchors(balances.estimateAll(instruments, result.kept + result.readingsFromRemoved).map { it.anchor })
         if (accountKinds != null) store.labelAccounts(kindsOf(instruments, events, originOf, accountKinds.invoke()))
+        onRefreshed(instruments)
     }
 
     /** Worked out from all stored messages each time, so nothing older rules said stays. */

@@ -83,6 +83,10 @@ object OwnReports {
 
     private const val SHORTEST_HEADER = 4
 
+    /** True when [key] is how one of [listed], a bank's headers, begins: it may be the one that bank wrote under before. */
+    fun isShorterHeader(key: String, listed: Collection<String>): Boolean =
+        key.length >= SHORTEST_HEADER && listed.any { it.length > key.length && it.startsWith(key) }
+
     /** The ids of the events in [events] that do not count. */
     fun notCounted(events: List<Event>, instruments: List<Instrument>, originOf: (EventId) -> EventOrigin?): Set<EventId> {
         val left = reporters(events, instruments, originOf).mapValues { (_, all) -> all.filterNot { it.counts }.mapTo(HashSet()) { it.senderKey } }

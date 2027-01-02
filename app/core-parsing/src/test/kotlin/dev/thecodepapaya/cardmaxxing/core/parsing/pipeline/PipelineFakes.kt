@@ -15,6 +15,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParseStatus
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewResolution
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
@@ -24,6 +25,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateOriginKind
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
@@ -129,6 +131,9 @@ class FakeRawStore : RawSmsStore {
 
     override suspend fun find(id: RawSmsId): RawSms? = raws[id]
     override suspend fun fromSender(senderKey: String): List<RawSms> = raws.values.filter { it.senderKey == senderKey }.sortedBy { it.receivedAt }
+    override suspend fun waitingForInstrument(): List<RawSms> =
+        reviews.values.filter { it.resolvedAt == null && it.reason == ReviewReason.INSTRUMENT_UNKNOWN }.mapNotNull { raws[it.rawSmsId] }
+
     override suspend fun insertPending(sms: RawSms) {
         pendingInserts += sms.id
         raws[sms.id] = sms
@@ -203,6 +208,7 @@ class FakeResolver(var known: Boolean = true) : InstrumentResolver {
     )
 
     var calls = 0
+    val proofs = mutableListOf<EndingProof>()
 
     /** Senders whose reports count on no card. */
     val thirdParties = HashSet<String>()
@@ -212,7 +218,8 @@ class FakeResolver(var known: Boolean = true) : InstrumentResolver {
 
     override suspend fun reportsNoCard(senderKey: String): Boolean = noCard?.invoke(senderKey) ?: (senderKey in thirdParties)
 
-    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
+    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument? {
+        proofs += proof
         calls++
         return if (!known) null else Instrument(
             id = InstrumentId("inst-$issuerId-${extraction.fields.cardLast4}"),

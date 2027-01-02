@@ -14,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.ParseMode
 import dev.thecodepapaya.cardmaxxing.core.ports.ParseOutcome
 import kotlinx.coroutines.delay
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 /*
  * Small interfaces the sms package codes against. RepositoryStores.kt implements the storage ones over the data
@@ -98,6 +99,23 @@ interface InstrumentStore {
 /** Shown when SMS reveal a card or account the phone did not know: the user maps it to a catalog product. */
 fun interface NewInstrumentNotifier {
     fun onDiscovered(instrument: Instrument)
+}
+
+/**
+ * Keeps what was found until the stored views are made from its messages, and only then tells [notifier]: before that nobody knows
+ * whether a card is of a bank in another country (8.7, P104), which has no benefits to show and is not announced.
+ */
+class AnnounceWhenKnown(private val notifier: NewInstrumentNotifier) : NewInstrumentNotifier {
+    private val found: MutableSet<InstrumentId> = ConcurrentHashMap.newKeySet()
+
+    override fun onDiscovered(instrument: Instrument) {
+        found += instrument.id
+    }
+
+    /** [instruments] as [DerivedViewsRefresher] just stored them. */
+    fun announce(instruments: List<Instrument>) {
+        for (i in instruments) if (found.remove(i.id) && !i.isAbroad && !i.archived) notifier.onDiscovered(i)
+    }
 }
 
 /** Where the inbox backfill has got to: the largest inbox `_id` handed to the pipeline. */

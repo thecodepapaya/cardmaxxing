@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import dev.thecodepapaya.cardmaxxing.core.domain.MaskedEndings
+import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
 import dev.thecodepapaya.cardmaxxing.core.domain.newInstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.FundingSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
@@ -8,6 +9,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.IssuerKeys
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.InstrumentResolver
 import dev.thecodepapaya.cardmaxxing.core.ports.instrumentKindOf
@@ -33,8 +35,13 @@ import kotlinx.coroutines.sync.withLock
  *    template) that it can only be ([joined]): a card found under a sender nobody had listed is
  *    the same card. When K is a catalog issuer the joined card takes it as its issuer key. A hidden card
  *    is joined too, when no visible one is there, and stays hidden;
- * 4. otherwise a new instrument (K, k, d), unmapped (productId null). A new account can make an ending ambiguous that
+ * 4. otherwise, when the message proves that it is the user's ([EndingProof.OWN], P103), a new instrument (K, k, d), unmapped (productId null). A new account can make an ending ambiguous that
  *    another had taken; the messages that print only that move to an account of their own.
+ *
+ * This is the one gate every reading passes, a template's and the model's too. A message that proves nothing
+ * ([EndingProof.UNPROVEN]) is filed on an ending that is known, as long as it prints it or longer, and neither makes an account nor
+ * gives one a bank or more digits. One that prints somebody else's ([EndingProof.OTHERS]) is filed on nothing. Both give null, never
+ * "the bank's only account" of step 5. Three digits are too few to take two senders' accounts for one ([mayJoin]).
  *
  * Instruments are looked up by identity, never by a recomputed id: an id never changes once made, so after a card's
  * issuer key was rewritten its id no longer says what its identity is.
@@ -53,14 +60,22 @@ class StoreInstrumentResolver(
     private val notifier: NewInstrumentNotifier,
     /** [DerivedViewsRefresher.reportsNoCard]. */
     private val countsNowhere: suspend (senderKey: String) -> Boolean = { false },
+    /** The headers the active pack lists for an issuer. */
+    private val headersOf: (issuerId: String) -> Set<String> = { emptySet() },
 ) : InstrumentResolver {
     private val mutex = Mutex()
 
     /** Instruments created here that no saved parse has used yet, with how many parses that hold one are not done. */
     private val unannounced = ConcurrentHashMap<InstrumentId, Int>()
 
-    override fun onSaved(instrument: Instrument) {
-        if (unannounced.remove(instrument.id) != null) notifier.onDiscovered(instrument)
+    /** Accounts whose ending grew, and cards added by hand, that no parse was saved for since. */
+    private val waitedFor: MutableSet<InstrumentId> = ConcurrentHashMap.newKeySet()
+
+    override fun onSaved(instrument: Instrument): Boolean {
+        val known = waitedFor.remove(instrument.id)
+        if (unannounced.remove(instrument.id) == null) return known
+        notifier.onDiscovered(instrument)
+        return true
     }
 
     override suspend fun onRefused(instrument: Instrument) = mutex.withLock {
@@ -84,18 +99,20 @@ class StoreInstrumentResolver(
 
     override suspend fun reportsNoCard(senderKey: String): Boolean = countsNowhere(senderKey)
 
-    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
+    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument? =
         mutex.withLock {
-            store.transaction { find(issuerId, extraction, seenAt, from) }?.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
+            store.transaction { find(issuerId, extraction, seenAt, from, proof) }?.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
         }
 
-    private suspend fun find(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? {
+    private suspend fun find(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument? {
         val fields = extraction.fields
         val kind = instrumentKindOf(extraction.fundingSource, fields)
             ?: return soleInstrument(issuerId, extraction.fundingSource)
         val digits = (if (kind == InstrumentKind.BANK_ACCOUNT) fields.accountSuffix else fields.cardLast4)
             ?.takeIf { isValidDigits(kind, it) }
             ?: return soleInstrument(issuerId, extraction.fundingSource)
+        if (proof == EndingProof.OTHERS) return null
+        val own = proof == EndingProof.OWN
         val noTemplate = extraction.templateId == null
         val otherCardKind = when (kind) {
             InstrumentKind.CREDIT_CARD -> InstrumentKind.DEBIT_CARD
@@ -108,12 +125,14 @@ class StoreInstrumentResolver(
         val here = all.filter { it.issuerId == issuerId && it.kind == kind }
         fun moved(k: InstrumentKind) = all.firstOrNull { it.kind == k && it.last4 == digits && it.answersTo(issuerId) }
         val existing = named(here, digits) ?: moved(kind) ?: otherCardKind?.let { store.find(issuerId, it, digits) ?: moved(it) }
-        if (existing != null) return sighted(knownBy(existing, digits), seenAt, from)
+        if (existing != null) return if (own || digits.length <= existing.last4.length) sighted(knownBy(existing, digits), seenAt, from) else null
 
         // 3. Join: at most one candidate of each issuer and kind. Not one that could as well be another account here.
         val elsewhere = all.filter { it.issuerId != issuerId && (it.kind == kind || it.kind == otherCardKind) }
             .groupBy { it.issuerId to it.kind }.values.mapNotNull { named(it, digits) }
-            .filter { c -> here.none { MaskedEndings.agree(it.last4, c.last4) } }
+            .filter { c -> here.none { MaskedEndings.agree(it.last4, c.last4) } && mayJoin(c, digits, issuerId) }
+            // Such a card would take this sender's bank, or more digits, on no proof.
+            .filter { c -> own || (IssuerKeys.isLocal(issuerId) && digits.length <= c.last4.length) }
         joined(elsewhere, issuerId)?.let { card ->
             // The bank that sends a card's messages is its issuer; a catalog issuer is never replaced by a local key.
             val now = if (IssuerKeys.isLocal(issuerId)) card else store.rekey(card.id, issuerId) ?: card
@@ -121,6 +140,7 @@ class StoreInstrumentResolver(
         }
 
         // 4. Create.
+        if (!own) return null
         val created = Instrument(
             id = freeId(issuerId, kind, digits),
             kind = kind,
@@ -185,6 +205,17 @@ class StoreInstrumentResolver(
         }.also { found -> unannounced.computeIfPresent(found.id) { _, n -> n + 1 } }
     }
 
+    /**
+     * Whether an ending may be taken for one of another sender's. By 4 digits; by 3, which one account in a thousand shares, only
+     * when one sender is the other bank's older, shorter header (`NWBK` before the listed `NWBKIN`, as [OwnReports] counts it).
+     */
+    private fun mayJoin(other: Instrument, digits: String, issuerId: String): Boolean {
+        if (minOf(other.last4.length, digits.length) > MaskedEndings.MIN_DIGITS) return true
+        fun older(local: String?, bank: String?): Boolean = bank != null && !IssuerKeys.isLocal(bank) &&
+            IssuerKeys.senderOf(local).let { key -> key != null && OwnReports.isShorterHeader(key, headersOf(bank)) }
+        return older(other.issuerId, issuerId) || older(issuerId, other.issuerId)
+    }
+
     /** The one of [known], all of one issuer and kind, that [digits] names (8.7). */
     private fun named(known: List<Instrument>, digits: String): Instrument? = when (val match = MaskedEndings.match(known, digits)) {
         is MaskedEndings.Match.Same -> match.instrument
@@ -194,10 +225,12 @@ class StoreInstrumentResolver(
 
     /** An account keeps the longest ending a message printed. */
     private suspend fun knownBy(found: Instrument, digits: String): Instrument =
-        if (digits.length <= found.last4.length) found else store.lengthen(found.id, digits) ?: found
+        if (digits.length <= found.last4.length) found else (store.lengthen(found.id, digits) ?: found).also { waitedFor += it.id }
 
     /** Backfill can meet older messages after newer ones: a card found in messages keeps its earliest sighting. */
     private suspend fun sighted(existing: Instrument, seenAt: Instant, from: RawSmsId): Instrument {
+        // Its first message: what came before the user added the card may wait in review.
+        if (existing.discoveredFrom == null && store.smsMessageCount(existing.id) == 0) waitedFor += existing.id
         if (existing.discoveredFrom == null || !seenAt.isBefore(existing.discoveredAt)) return existing
         return store.update(existing.id) { it.copy(discoveredAt = seenAt, discoveredFrom = from) } ?: existing
     }

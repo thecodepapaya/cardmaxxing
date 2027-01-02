@@ -9,8 +9,10 @@ import dev.thecodepapaya.cardmaxxing.core.model.ParserVersion
 import dev.thecodepapaya.cardmaxxing.core.model.RawSms
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.model.ReviewItem
+import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsIds
 import dev.thecodepapaya.cardmaxxing.core.parsing.pipeline.RawSmsStore
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.FieldExtraction
 import dev.thecodepapaya.cardmaxxing.core.ports.IgnoreReason
 import dev.thecodepapaya.cardmaxxing.core.ports.IncomingSms
@@ -100,6 +102,13 @@ class Rebuild(
         val outcome = store.reading(raw) { asNew.process(IncomingSms(raw.senderHeader, raw.body, raw.receivedAt), ParseMode.REPARSE) }
         if (outcome is ParseOutcome.Ignored && outcome.reason != IgnoreReason.ALREADY_STORED) {
             val at = clock.instant()
+            if (outcome.reason == IgnoreReason.SENDER_NOT_CONFIRMED) {
+                // It waits for its account, which step 3 looks for when all are found.
+                val item = ReviewItem(raw.id, ReviewReason.INSTRUMENT_UNKNOWN, null, at, 0, null, null)
+                val queued = raw.copy(status = ParseStatus.IN_REVIEW, parsedBy = null, templateId = null, parserVersion = null)
+                store.saved.saveQueued(queued, item, readAs = raw, readItem = store.saved.reviewItem(raw.id))
+                return
+            }
             store.saved.saveParsed(raw.copy(parsedBy = ParsedBy.STRUCTURAL, templateId = null, parserVersion = now, lastParsedAt = at), emptyList(), at, readAs = raw)
         }
     }
@@ -136,18 +145,22 @@ class AsNewStore(val saved: RawSmsStore) : RawSmsStore by saved {
     }
 
     override suspend fun saveParsed(sms: RawSms, events: List<Event>, at: Instant, readAs: RawSms): Boolean =
-        saved.saveParsed(sms, events, at, readAs = now ?: readAs)
+        saved.saveParsed(sms, events, at, readAs = now?.takeIf { it.id == sms.id } ?: readAs)
 
-    /** What the phone's model read stays when the rules cannot read it: the model is not asked here. */
-    override suspend fun saveQueued(sms: RawSms, item: ReviewItem, readAs: RawSms, readItem: ReviewItem?): Boolean =
-        now?.parsedBy != ParsedBy.ON_DEVICE_LLM && saved.saveQueued(sms, item, readAs = now ?: readAs, readItem)
+    /** What the phone's model read stays when the rules cannot read it: the model is not asked here. They can when only the card is missing. */
+    override suspend fun saveQueued(sms: RawSms, item: ReviewItem, readAs: RawSms, readItem: ReviewItem?): Boolean {
+        val again = now?.takeIf { it.id == sms.id }
+        if (again?.parsedBy == ParsedBy.ON_DEVICE_LLM && item.reason != ReviewReason.INSTRUMENT_UNKNOWN) return false
+        return saved.saveQueued(sms, item, readAs = again ?: readAs, readItem)
+    }
 }
 
 /**
- * [all], but a message that names no card waits in review, where [Rebuild] offers it again after the cards older rules made
- * up are gone: "the bank's only card" must not be one of those, nor be hidden by one.
+ * [all], but a message that names no card, or proves nothing about the one it names, waits in review, where [Rebuild] offers it
+ * again after the cards older rules made up are gone: "the bank's only card" must not be one of those, nor be hidden by one, and
+ * an account that only such messages speak of must not be kept by them (P103).
  */
 class NamedInstrumentsOnly(private val all: InstrumentResolver) : InstrumentResolver by all {
-    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId): Instrument? =
-        if (instrumentKindOf(extraction.fundingSource, extraction.fields) == null) null else all.resolve(issuerId, extraction, seenAt, from)
+    override suspend fun resolve(issuerId: String, extraction: FieldExtraction, seenAt: Instant, from: RawSmsId, proof: EndingProof): Instrument? =
+        if (proof == EndingProof.UNPROVEN || instrumentKindOf(extraction.fundingSource, extraction.fields) == null) null else all.resolve(issuerId, extraction, seenAt, from, proof)
 }

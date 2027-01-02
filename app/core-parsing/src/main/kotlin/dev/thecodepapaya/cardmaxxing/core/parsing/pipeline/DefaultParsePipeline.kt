@@ -13,13 +13,16 @@ import dev.thecodepapaya.cardmaxxing.core.model.ReviewReason
 import dev.thecodepapaya.cardmaxxing.core.model.TemplateLocalState
 import dev.thecodepapaya.cardmaxxing.core.model.pack.WalletDirectory
 import dev.thecodepapaya.cardmaxxing.core.model.template.TemplateStatus
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.BankNames
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.PrintedEnding
 import dev.thecodepapaya.cardmaxxing.core.parsing.rules.Wording
 import dev.thecodepapaya.cardmaxxing.core.parsing.scrub.ScrubRules
 import dev.thecodepapaya.cardmaxxing.core.parsing.wallet.Wallets
 import dev.thecodepapaya.cardmaxxing.core.ports.AdmissionGate
 import dev.thecodepapaya.cardmaxxing.core.ports.ConsentDecision
 import dev.thecodepapaya.cardmaxxing.core.ports.Detection
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.EventDetector
 import dev.thecodepapaya.cardmaxxing.core.ports.EventFactory
 import dev.thecodepapaya.cardmaxxing.core.ports.ExtractionGuard
@@ -49,6 +52,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.TemplateEngine
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateMode
 import dev.thecodepapaya.cardmaxxing.core.ports.TemplateRequest
 import dev.thecodepapaya.cardmaxxing.core.ports.UploadConsent
+import dev.thecodepapaya.cardmaxxing.core.ports.instrumentKindOf
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -114,6 +118,7 @@ import kotlinx.coroutines.withContext
  *   message is not stored yet, and the caller tries it again.
  * @param structural step 5; null skips it.
  * @param wallets the active pack's wallets and which of them the user hid, asked for at each message.
+ * @param bankNames the active pack's names of banks, for an account printed beside another bank's ([EndingOwner][dev.thecodepapaya.cardmaxxing.core.parsing.detect.EndingOwner]).
  * @param scrubRules the active pack's rules, asked for at each upload check. When they cannot be read the text fails the check.
  */
 class DefaultParsePipeline(
@@ -137,6 +142,7 @@ class DefaultParsePipeline(
     private val scrubRules: () -> ScrubRules,
     private val wording: () -> Wording,
     private val wallets: () -> Wallets = { Wallets.NONE },
+    private val bankNames: () -> BankNames = { BankNames.NONE },
 ) : ParsePipeline {
     override suspend fun process(sms: IncomingSms, mode: ParseMode): ParseOutcome {
         // 1. Sender admission. Nothing is read from the store, and nothing written, for a sender that is not admitted.
@@ -626,9 +632,34 @@ class DefaultParsePipeline(
         // The user skipped the message while this run was working on it: that decision stands. Checked before the
         // resolver, which may add a card, and again by the save.
         if (RawSmsStore.settledByUser(store.find(raw.id), readAs = raw)) return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
-        val instrument = instrumentResolver.resolve(sender.issuerKey, extraction, raw.receivedAt, raw.id)
-            ?: return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem)
+        val proof = wording().endingOwner.of(templateEngine.canonicalText(raw.body), extraction, sender.issuerKey, bankNames())
+        val instrument = instrumentResolver.resolve(sender.issuerKey, extraction, raw.receivedAt, raw.id, proof)
+        if (instrument == null) {
+            val printed = instrumentKindOf(extraction.fundingSource, extraction.fields) != null
+            if (!printed || !countsNowhere(sender, raw)) return queue(raw, ReviewReason.INSTRUMENT_UNKNOWN, extraction.eventType, openItem)
+            // A sender that counts on no card told of an account nobody knows: nobody's to ask about, as what cannot be read of it. It
+            // waits unasked for a message that shows whose the account is, no longer than a held one does (HeldMessages).
+            if (proof == EndingProof.OTHERS || (openItem != null && openItem.resolvedAt == null)) {
+                store.discard(raw.id)
+                return ParseOutcome.Ignored(IgnoreReason.NOT_AN_EVENT)
+            }
+            store.insertPending(raw)
+            return ParseOutcome.Ignored(IgnoreReason.SENDER_NOT_CONFIRMED)
+        }
         return save(raw, extraction, by, templateId, instrument)
+    }
+
+    /**
+     * [known] was just found, or its ending grew: the messages that print it and were refused because nobody knew it are read again
+     * (8.7, "Founding an account"), so what they say does not depend on which message came first. Nothing is sent.
+     */
+    private suspend fun fileWaiting(known: Instrument, founder: RawSms) {
+        val waiting = store.waitingForInstrument() + store.fromSender(founder.senderKey).filter { it.status == ParseStatus.PENDING }
+        for (raw in waiting) attempt {
+            if (raw.id == founder.id || PrintedEnding.of(raw.body, known.last4, wording().lexicon) == null) return@attempt
+            val sender = admit(raw, reread = true) as? Admission.Admitted ?: return@attempt
+            if (sender.confirmed) read(raw, sender, ParseMode.REPARSE, stored = true, openItem = store.reviewItem(raw.id))
+        }
     }
 
     private suspend fun save(raw: RawSms, extraction: FieldExtraction, by: ParsedBy, templateId: String?, instrument: Instrument): ParseOutcome {
@@ -646,7 +677,7 @@ class DefaultParsePipeline(
             attempt { instrumentResolver.onRefused(instrument) }
             return ParseOutcome.Ignored(IgnoreReason.ALREADY_STORED)
         }
-        instrumentResolver.onSaved(instrument)
+        if (instrumentResolver.onSaved(instrument) && !instrument.isWallet) fileWaiting(instrument, raw)
         return ParseOutcome.Parsed(raw.id, by, templateId, events)
     }
 
@@ -708,9 +739,10 @@ class DefaultParsePipeline(
          * 12: messages of the wallets on the pack's list; money moved in any other wallet is not kept (P95).
          * 13: an amount or a balance with no currency mark is rupees where its place is certain (D118).
          * 14: a refund or credit told under a condition is no event, whoever read it (P99).
+         * 15: an account is made only by a message that proves it is the user's, and none beside another bank's name (P103).
          * A higher number makes the app read every stored message and the whole inbox again, once (phone-data-model.md 8.1, P93).
          */
-        const val PIPELINE_VERSION: Int = 14
+        const val PIPELINE_VERSION: Int = 15
 
         /** Runs in which the phone's model was there but gave no answer, after which the message is offered for sending. */
         const val MAX_NO_ANSWERS: Int = 3

@@ -32,6 +32,9 @@ interface RawSmsStore {
     /** Every stored message of one sender key, oldest first: what confirms a new sender (8.5). */
     suspend fun fromSender(senderKey: String): List<RawSms>
 
+    /** The messages in review because the card or account they print is not known (INSTRUMENT_UNKNOWN), oldest first. */
+    suspend fun waitingForInstrument(): List<RawSms>
+
     /**
      * Removes a message nothing was read from, with its review item. One that is parsed or dismissed by now stays.
      */

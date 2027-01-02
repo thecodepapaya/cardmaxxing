@@ -5,9 +5,11 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.ports.EndingProof
 import dev.thecodepapaya.cardmaxxing.core.ports.ParsedFields
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -76,6 +78,29 @@ class StoreInstrumentResolverTest {
         resolver.onSaved(debit)
         resolver.onSaved(account)
         assertEquals(2, notifier.seen.size)
+    }
+
+    @Test
+    fun `what proves nothing is filed on a known ending only, and what is another's on nothing`() = runTest {
+        suspend fun at(digits: String, proof: EndingProof, issuer: String = ISSUER) = resolver.resolve(
+            issuer, extraction(FundingSource.BANK_ACCOUNT, ParsedFields(amount = Paise(100), accountSuffix = digits)), T0, RawSmsId("a"), proof,
+        )
+        assertNull(at("7314", EndingProof.UNPROVEN))
+        assertNull(at("7314", EndingProof.OTHERS))
+        assertTrue(store.items.isEmpty())
+
+        val known = at("7314", EndingProof.OWN)!!
+        assertTrue("the messages that waited for it are read again", resolver.onSaved(known))
+        assertEquals(known, at("7314", EndingProof.UNPROVEN))
+        assertFalse(resolver.onSaved(known))
+        assertNull("the same digits, but the message says whose they are", at("7314", EndingProof.OTHERS))
+        assertNull("another ending never falls back on the only account", at("7788", EndingProof.UNPROVEN))
+        assertNull("no more digits on no proof", at("667314", EndingProof.UNPROVEN))
+        assertNull("and no second bank", at("7314", EndingProof.UNPROVEN, "otherbank"))
+        assertEquals(listOf("7314"), store.items.values.map { it.last4 })
+
+        assertEquals("667314", at("667314", EndingProof.OWN)!!.last4)
+        assertTrue(resolver.onSaved(known))
     }
 
     @Test

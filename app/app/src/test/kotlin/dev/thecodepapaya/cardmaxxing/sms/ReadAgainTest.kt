@@ -254,10 +254,10 @@ class ReadAgainTest {
 
     @Test
     fun `an account old rules made up is gone after the rebuild, and what the user said about another stays`() = runBlocking {
-        // The old template takes the payee's account for the user's own.
-        install(transfer("to A/c XX(?<acct>[0-9]{4})"), unnamed())
+        // The old template takes the wrong account of the two money left through.
+        install(transfer("via A/c XX(?<acct>[0-9]{4})"), unnamed())
         inbox.rows = listOf(
-            row(1, "Rs 300000.00 sent from A/c XX8842 to A/c XX5517 on 20-12-26."),
+            row(1, "Rs 300000.00 sent from A/c XX8842 via A/c XX5517 on 20-12-26."),
             row(2, spend(100)),
             row(3, spend(75, card = "9999")),
             // Names no account: goes to the bank's only one, which is the wrong one.

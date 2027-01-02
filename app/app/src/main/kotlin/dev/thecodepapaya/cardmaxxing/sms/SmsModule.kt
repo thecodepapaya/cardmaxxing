@@ -71,6 +71,7 @@ class SmsModule(
     inbox: InboxReader = ContentResolverInboxReader(context.applicationContext.contentResolver),
     /** The version of the parsing code. Only tests give another. */
     private val pipelineVersion: Int = DefaultParsePipeline.PIPELINE_VERSION,
+    notifier: NewInstrumentNotifier = NotificationInstrumentNotifier(context.applicationContext),
 ) : ImportSource {
     private val appContext: Context = context.applicationContext
 
@@ -93,8 +94,8 @@ class SmsModule(
     )
     val gatedConsent = GatedConsent(consent)
     val instruments: InstrumentStore = RepositoryInstrumentStore(data)
-    val notifier: NewInstrumentNotifier = NotificationInstrumentNotifier(appContext)
-    val resolver = StoreInstrumentResolver(instruments, notifier, countsNowhere = { key -> derived.reportsNoCard(key) })
+    private val notifier = AnnounceWhenKnown(notifier)
+    val resolver = StoreInstrumentResolver(instruments, this.notifier, countsNowhere = { key -> derived.reportsNoCard(key) }, headersOf = { issuer -> bankHeaders().filterValues { it == issuer }.keys })
     val cursor = PrefsBackfillCursorStore(appContext)
     val queries: BacklogQueries = RepositoryBacklogQueries(data)
 
@@ -132,6 +133,7 @@ class SmsModule(
         scrubRules = { pack().scrubRules },
         wording = { pack().wording },
         wallets = senders::wallets,
+        bankNames = { pack().bankNames },
     ) }
     private val stored = RepositoryRawSmsStore(data)
     val corePipeline = pipelineOver(stored, resolver)
@@ -147,7 +149,8 @@ class SmsModule(
         listedSenders = { data.syncState.listedSenders() },
         accountKinds = { pack().wording.accountKinds },
         lexicon = { pack().wording.lexicon },
-        bankOf = { pack().let { p -> p.bankSenders.under(p.catalog.senders) + p.catalog.senders.associate { it.key to it.issuerId } } },
+        bankOf = ::bankHeaders,
+        onRefreshed = this.notifier::announce,
     )
 
     val ingestion = SmsIngestion(
@@ -189,6 +192,9 @@ class SmsModule(
         clock = clock,
     )
     val backlog = SmsBacklogProcessor(pipeline, queries, backfill, derived, inFlight = inFlight, modelAtStart = gatedLlm::atStart, isHeld = held::isHeld)
+
+    /** The issuer id of each header the active pack lists. */
+    private fun bankHeaders(): Map<String, String> = pack().let { p -> p.bankSenders.under(p.catalog.senders) + p.catalog.senders.associate { it.key to it.issuerId } }
 
     private val settling = Mutex()
     private var settled = false

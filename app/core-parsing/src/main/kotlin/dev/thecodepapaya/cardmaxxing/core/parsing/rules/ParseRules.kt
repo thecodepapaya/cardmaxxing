@@ -337,6 +337,15 @@ internal object FixedWords {
     val PLACE_CUES = setOf("in", "on", "at")
     val WALLET_INTO_CUES = setOf("to", "into", "in")
 
+    /**
+     * What may prove that an account is the user's (phone-data-model.md 8.7, "Founding an account"): money left it, money came and it
+     * is what the sentence is about, or its balance is stated. No pack's to change: one more word could make a stranger's account the user's.
+     */
+    val LEFT_VERBS = ParseRules.oneOf(listOf("debited", "debit", "withdrawn", "deducted", "charged", "spent", "sent", "paid", "transferred"))
+    val CAME_VERBS = ParseRules.oneOf(listOf("credited", "credit", "deposited", "received", "refunded", "reversed"))
+    val PAYER_NOUNS = ParseRules.oneOf(listOf("sender", "remitter", "payer"))
+    val BALANCE_NOUNS = ParseRules.oneOf(listOf("bal", "balance"))
+
     /** A dot after it does not end the sentence. */
     val ABBREVIATIONS = setOf("rs", "inr", "no", "a/c", "ac", "acc", "acct", "ref", "txn", "avl", "bal")
 }
