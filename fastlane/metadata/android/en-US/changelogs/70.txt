@@ -1,0 +1,3 @@
+- "See all" on a card shows every payment by month, not only the newest 20
+- An older transfer to your own account can now be marked "This was a spend" from that list
+- Newer cards, lounges and exchange rates are included from the start
