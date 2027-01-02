@@ -28,7 +28,7 @@ import androidx.room3.RoomDatabase
         RupeeEstimateEntity::class,
         SaidSpendEntity::class,
     ],
-    version = 8,
+    version = AppDatabase.VERSION,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -50,5 +50,8 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val FILE_NAME = "cardmaxxing.db"
+
+        /** Raise it with any change to a table. A phone with another version starts clean ([DatabaseFactory]); there are no migrations. */
+        const val VERSION = 8
     }
 }

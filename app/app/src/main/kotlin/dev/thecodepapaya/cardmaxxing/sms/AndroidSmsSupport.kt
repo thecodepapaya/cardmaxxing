@@ -111,6 +111,18 @@ class PrefsBackfillCursorStore(context: Context) : BackfillCursorStore {
     /** True once a backfill has been started at least once (row cursor moved or a run finished). */
     fun everStarted(): Boolean = prefs.contains(K_ROW) || prefs.contains(K_FINISHED)
 
+    /**
+     * The database is deleted: nothing is read any more. That an import was once started stays known, so that the next app
+     * start queues it again ([SmsModule.mustReadAgain]). Written at once, before the database goes.
+     */
+    fun forget() {
+        val started = everStarted()
+        prefs.edit(commit = true) {
+            clear()
+            if (started) putLong(K_ROW, 0L)
+        }
+    }
+
     private companion object {
         const val FILE = "sms_backfill"
         const val K_ROW = "last_row_id"

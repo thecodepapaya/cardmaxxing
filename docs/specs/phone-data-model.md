@@ -2771,7 +2771,9 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `said_spends` | Payments the user said were spends, not money moved to their own card, account or wallet (8.2, P98), by event id | User data. Never rebuilt, never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 8 (`instruments.account_kind`, P101), made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 8 (`instruments.account_kind`, P101), made as a whole. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+
+**Another version starts clean (P102).** There are no migrations. Any change to a table raises `AppDatabase.VERSION`. When the file on the phone has another version, older or newer, `DatabaseFactory` deletes it before opening and empties `sms_backfill` (10a) just before that; of an import that was ever started only that fact stays, so `sms.backfill` is queued at that same app start and reads the whole inbox (8.1, P93). A file whose first page the phone's key does not decrypt is treated the same; any other failure to open deletes nothing and is tried again. The bundled pack is active until the next daily sync. Kept: `onboarding_done`, `theme_mode`, the database key, scheduled jobs and the SMS permission. Lost for good: what only the user said (which card an ending is, cards added by hand, hidden cards, manual entries, categories, rupee amounts, "This was a spend", answers in Review) and messages no longer in the inbox. Learned senders and templates written for this phone are found again or fetched again.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -3070,7 +3072,7 @@ personal data and are not rebuilt from raw SMS. Not backed up (D33 turns backup 
 
 The inbox backfill keeps its place in a second file, `sms_backfill`: the last inbox row id handled, the failed rows that
 wait for another try (row id, counted attempts, time of the last counted one; at most 1,000), the sender keys the directory
-knew when the current read began (`directory_keys`: catalog and template keys are public, learned keys stay on the phone like this file), whether the inbox is being read again (`rereading`) and when that was last started (`reread_at`), the rules that read began under (`rules`, 8.1), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message.
+knew when the current read began (`directory_keys`: catalog and template keys are public, learned keys stay on the phone like this file), whether the inbox is being read again (`rereading`) and when that was last started (`reread_at`), the rules that read began under (`rules`, 8.1), running counts, how many inbox rows are read out of how many, and how many worker runs only waited or were stopped. Nothing from any message. It is emptied whenever the database starts clean (section 10).
 
 ## 11. Deviations and open points
 

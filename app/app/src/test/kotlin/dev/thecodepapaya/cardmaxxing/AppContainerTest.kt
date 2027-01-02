@@ -164,7 +164,7 @@ class AppContainerTest {
 }
 
 /** The phone's SMS provider with no message in it. */
-private class EmptyInbox : ContentProvider() {
+internal class EmptyInbox : ContentProvider() {
     override fun onCreate() = true
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor =
         MatrixCursor(arrayOf("_id", "address", "body", "date", "date_sent"))

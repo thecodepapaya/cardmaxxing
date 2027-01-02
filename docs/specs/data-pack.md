@@ -211,7 +211,7 @@ No test may assert what `catalog.json`, `fx_rates.json`, `lounges.json` or `temp
 
 One type, `Pack` (a manifest and its parts' bytes, verified when loaded, each part decoded on first use), and one holder, `CurrentPack`. Everything that needs a part asks the holder: the sender directory, header classes, templates, merchant rules, merchant codes, parse rules, scrub rules, exchange rates, wallets, catalog. Work on one message, or one drawing of a screen, takes the `Pack` once and uses it to the end, so a switch in between mixes nothing.
 
-**Storage** (since Room version 5, in the encrypted database): `packs(version, signed, installed_at)`, the active pack and the one before it, and `pack_parts(sha256, content)`, the parts those two name. A part may be 8 MiB: a test on the emulator stores and reads one of that size, because Android's cursor window holds 2 MB. `sync_state` gets `pack_version` (the active version) and `pack_applied` (part name → sha256 whose follow-up work is done). The new version has no `catalog_snapshots` and no migration: a phone with an older build is installed afresh (P66).
+**Storage** (since Room version 5, in the encrypted database): `packs(version, signed, installed_at)`, the active pack and the one before it, and `pack_parts(sha256, content)`, the parts those two name. A part may be 8 MiB: a test on the emulator stores and reads one of that size, because Android's cursor window holds 2 MB. `sync_state` gets `pack_version` (the active version) and `pack_applied` (part name → sha256 whose follow-up work is done). The new version has no `catalog_snapshots` and no migration: a phone with an older build starts clean (P102).
 
 **Which pack is active.** At the first use in a process:
 
