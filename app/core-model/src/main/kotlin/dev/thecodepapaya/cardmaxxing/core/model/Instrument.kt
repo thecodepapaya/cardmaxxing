@@ -45,6 +45,30 @@ enum class AccountKind {
 }
 
 /**
+ * What the phone knows of a card or account of a bank in another country (8.7, "Other countries", P104). [name] is made from the
+ * sender and the words its own messages print; [balance] is the newest one they state, in [currency] and never in rupees.
+ */
+@Serializable
+data class Abroad(
+    /** ISO code of the money kept there. Never INR. */
+    val currency: String,
+    val name: String,
+    val balance: AbroadBalance? = null,
+) {
+    init {
+        require(currency != "INR" && name.isNotBlank())
+    }
+}
+
+/** A balance in another currency, as the bank stated it at [observedAt]. Nothing is worked out from it. */
+@Serializable
+data class AbroadBalance(
+    val kind: BalanceKind,
+    val hundredths: Long,
+    @SerialName("observed_at") val observedAt: Instant,
+)
+
+/**
  * A card, bank account or wallet the phone discovered from SMS (D37), or a card the user added.
  * User data: it survives a rebuild of the derived tables.
  * Identity is (issuerId, kind, last4). From a template match (template-format.md section 4):
@@ -100,6 +124,10 @@ data class Instrument(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("provider_name") val providerName: String? = null,
     /** Derived from the stored messages (8.7, "Kind of account") and written by `DerivedViewsRefresher` alone. Bank accounts only. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("account_kind") val accountKind: AccountKind? = null,
+    /** Derived from the stored messages (8.7, "Other countries") and written by `DerivedViewsRefresher` alone. Read it through [away]. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val abroad: Abroad? = null,
+    /** The user wants the spending of this card or account from another country in the rupee totals. Says nothing on any other. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("counts_in_spend") val countsInSpend: Boolean = false,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -119,10 +147,20 @@ data class Instrument(
         require(isWallet == !providerName.isNullOrBlank()) { "a wallet, and nothing else, has a provider's name" }
         require(!isWallet || !issuerId.isNullOrBlank()) { "a wallet is known by its provider" }
         require(isAccount || accountKind == null) { "only a bank account has a kind of account" }
+        require(!isWallet || abroad == null) { "a wallet holds rupees" }
     }
 
     /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */
-    val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
+    val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived && !isAbroad
+
+    /** [abroad] while the bank is known by its sender alone: naming the bank settles what this is, whatever the messages say. */
+    val away: Abroad? get() = abroad.takeIf { IssuerKeys.senderOf(issuerId) != null }
+
+    /** Of a bank in another country (P104): listed apart, its money shown in its own currency. */
+    val isAbroad: Boolean get() = away != null
+
+    /** In no rupee total: hidden by the user, or of another country and not counted in by them. */
+    val leftOut: Boolean get() = archived || (isAbroad && !countsInSpend)
 
     /** A credit or debit card. Not the opposite of [isAccount]: a wallet is neither. */
     val isCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD || kind == InstrumentKind.DEBIT_CARD

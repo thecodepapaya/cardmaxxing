@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.BalanceEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.Entitlement
 import dev.thecodepapaya.cardmaxxing.core.model.Event
+import dev.thecodepapaya.cardmaxxing.core.domain.ForeignSum
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentKind
@@ -32,6 +33,13 @@ fun balanceRow(b: BalanceEstimate, names: Names, now: Instant): BalanceRow = Bal
     provenance = if (names.isWallet(b.anchor.instrumentId)) "" else Format.balanceProvenance(b.basis, b.eventsApplied, b.anchor.observedAt, now),
     estimated = b.basis == dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis.ESTIMATED,
 )
+
+/** The balance a bank of another country stated last, in its own currency (P104). Null when it stated none. */
+fun balanceAbroad(i: Instrument, names: Names, now: Instant): BalanceRow? = i.away?.let { away ->
+    away.balance?.let {
+        BalanceRow(i.id, names.of(i), Format.balanceKind(it.kind), Format.money(ForeignSum(away.currency, it.hundredths)), "Updated " + Format.ago(it.observedAt, now), estimated = false)
+    }
+}
 
 /** A spend gate's progress for display: fraction 0..1 and the words around it. */
 data class GateRow(
@@ -73,7 +81,7 @@ data class DueRow(
 /**
  * Dues across credit cards, earliest first: per card, the latest bill seen in SMS while it is open (an unpaid overdue
  * bill stays listed), else the predicted next bill (core-domain DuesCalendar). Bills more than [horizonDays] ahead
- * are left out.
+ * are left out, and so is a card of another country: its bills are in no rupees (P104).
  */
 fun upcomingDues(
     instruments: List<Instrument>,
@@ -84,7 +92,7 @@ fun upcomingDues(
     horizonDays: Long = 45,
 ): List<DueRow> {
     val cycleBy = cycles.associateBy { it.instrumentId }
-    return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived }.mapNotNull { i ->
+    return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived && !it.isAbroad }.mapNotNull { i ->
         val estimate = Bills.effectiveEstimate(i, cycleBy[i.id], names.issuer(i.issuerId)?.typicalGraceDays)
         val d = Bills.currentDue(i, events, estimate, today) ?: return@mapNotNull null
         val predicted = d.status == DueStatus.PREDICTED

@@ -141,6 +141,36 @@ class ViewModelsTest {
         assertTrue(saved.archived)
     }
 
+    /** Hiding works at once on any card, account or wallet, says so and can be taken back; so can showing it again. */
+    @Test fun hidingFromTheCardsOwnPageCanBeUndone() = runTest(dispatcher) {
+        val vm = CardDetailViewModel(env, FakeData.SAVINGS)
+        collect(vm.state)
+        assertEquals(false, vm.state.value.hidden)
+        vm.hide()
+        assertEquals(true, vm.state.value.hidden)
+        assertEquals("Hidden. You can bring it back from\u00A0Cards.", vm.state.value.message)
+        vm.undoHide(vm.state.value.undoHide!!)
+        assertEquals(false, vm.state.value.hidden)
+        vm.hide()
+        vm.show()
+        assertEquals(false, vm.state.value.hidden)
+        assertEquals("Back in Cards", vm.state.value.message)
+        assertEquals(true, vm.state.value.undoHide)
+        vm.messageShown()
+        assertNull(vm.state.value.undoHide)
+    }
+
+    @Test fun anAccountOfAnotherCountryIsCountedInAndOut() = runTest(dispatcher) {
+        source.instruments.value = dev.thecodepapaya.cardmaxxing.ui.preview.AbroadSamples.instruments
+        val vm = CardDetailViewModel(env, dev.thecodepapaya.cardmaxxing.ui.preview.AbroadSamples.ACCOUNT)
+        collect(vm.state)
+        assertEquals(false, vm.state.value.countsInSpend)
+        vm.countInSpend(true)
+        assertEquals(true, vm.state.value.countsInSpend)
+        vm.countInSpend(false)
+        assertEquals(false, vm.state.value.countsInSpend)
+    }
+
     @Test fun cardDetailLogsAVisitAtTheClockTime() = runTest(dispatcher) {
         val vm = CardDetailViewModel(env, FakeData.AURORA)
         collect(vm.state)

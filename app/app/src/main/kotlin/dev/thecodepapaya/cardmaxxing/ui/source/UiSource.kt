@@ -273,6 +273,9 @@ interface UiSource {
 
     suspend fun archiveInstrument(id: InstrumentId, archived: Boolean)
 
+    /** "Count in my spending" on a card or account of another country (P104): its payments join the rupee totals, or leave them. */
+    suspend fun setCountsInSpend(id: InstrumentId, counts: Boolean)
+
     // ---------------------------------------------------------------- benefits
     /**
      * "Mark a visit used" (D24): stores a BenefitUsageLogged manual entry of the benefit [series] dated [at]. Returns its

@@ -530,9 +530,9 @@ data class DedupResult(
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
  * (upiRef, event type, amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
- * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, arrival, id). Events on archived (hidden)
- * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
- * so keeping the hidden copy would lose a payment that a visible account also reported.
+ * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, arrival, id). Events on
+ * instruments that are in no rupee total (`Instrument.leftOut`: hidden, or of another country) are kept only when the whole
+ * group is on such ones: keeping that copy would lose a payment that a counted account also reported.
  * Each removed event that carried balanceAfter is re-emitted as a BalanceUpdate with id "<removed id>#balance".
  */
 fun interface UpiDeduplicator {

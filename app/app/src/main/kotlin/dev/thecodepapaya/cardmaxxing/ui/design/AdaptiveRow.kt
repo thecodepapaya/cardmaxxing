@@ -14,7 +14,7 @@ import kotlin.math.max
 /**
  * Text with a trailing action that moves under the text when it would squeeze it (ui-design.md "Banner"): the
  * [action] sits on the right, vertically centred, as long as the [text] block wraps to no more lines beside it than
- * it does at the full width; otherwise (font scale 1.3, a long translation) the action drops under the text, aligned
+ * it does at the full width, and breaks no word; otherwise (font scale 1.3, a long translation) the action drops under the text, aligned
  * to its start less [belowStartOffset] (so a padded text button's label lines up with the text above). Measured
  * with intrinsics in one layout pass: no subcomposition, no extra frame.
  */
@@ -33,7 +33,8 @@ fun ActionBesideOrBelow(
         val gapPx = gap.roundToPx()
         val actionW = a.maxIntrinsicWidth(Constraints.Infinity)
         val besideW = (width - actionW - gapPx).coerceAtLeast(0)
-        val beside = besideW > 0 && t.minIntrinsicHeight(besideW) <= t.minIntrinsicHeight(width)
+        // A cut-off text is as short in a sliver as at the full width, so its longest word has to fit too.
+        val beside = besideW >= t.minIntrinsicWidth(Constraints.Infinity) && t.minIntrinsicHeight(besideW) <= t.minIntrinsicHeight(width)
         if (beside) {
             val tp = t.measure(Constraints(maxWidth = besideW))
             val ap = a.measure(Constraints(maxWidth = actionW))

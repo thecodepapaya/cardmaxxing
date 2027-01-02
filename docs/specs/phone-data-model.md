@@ -1,6 +1,6 @@
 # Phone data model
 
-Last updated: 2026-12-25
+Last updated: 2027-01-02
 
 Binding contract for the Android app: the core model types, the interfaces between phone modules, and the Room tables. The Kotlin below is exact. It was compiled with Kotlin 2.5.0 and kotlinx-serialization-json 1.13.0, and every fixture in [fixtures/benefits/](fixtures/benefits/), the sample snapshot in [fixtures/catalog/](fixtures/catalog/) and every template object in [fixtures/templates/](fixtures/templates/) decodes into these types and re-encodes to the same JSON. Copy the declarations as they are, one file per block under the file name shown; change them here first if they must change.
 
@@ -187,9 +187,10 @@ Cards and bank accounts discovered from SMS (D37) and mapped by the user to cata
 
 - **Issuer key.** `issuerId` is a catalog issuer id, or a *local key* while the catalog does not know the bank: `sender:<KEY>` for a card found in messages from a sender with no catalog issuer (`KEY` is the normalised sender id, template-format.md 5.1). A bank only the bank-sender list names (8.5) has that list's issuer id, which is the id the catalog would give it. A bank's id cannot contain `:`, so the two never collide. `IssuerKeys` below builds and tells them apart. New rows always have a key; null remains readable for rows written before this.
 - **A card the catalog does not list** is a full card: the user can pick its bank from all the app knows (`KnownBanks` in `core-parsing`: the catalog's issuers and the bank-sender list's, each once, A to Z; D114), type the name on the card, say it is credit or debit, and optionally give its network, credit limit, bill date (`statementDayOverride`) and pay-by day. `unlisted = true` records the user's answer "It's a different Northwind credit card", which ends the "Which card is this?" prompts (ui-design.md, "Cards layout"). It is cleared when the card is mapped to a product.
-- **What the user said is user data**: `cardName`, `network`, `creditLimit`, `dueDayOverride`, `unlisted`, `declinedProductIds`, `movedFrom`, and what they chose in `countedSenders` (8.7). Never derived, never rebuilt, never sent anywhere.
+- **What the user said is user data**: `cardName`, `network`, `creditLimit`, `dueDayOverride`, `unlisted`, `declinedProductIds`, `movedFrom`, `countsInSpend`, and what they chose in `countedSenders` (8.7). Never derived, never rebuilt, never sent anywhere.
 - **Bank accounts are never added by hand** (they have nothing to show without messages); they appear from SMS only.
 - **`accountKind` is derived** (P101): what the account's own bank calls it, worked out again from the stored messages (8.7, "Kind of account"). The user never types it.
+- **`abroad` is derived too** (P104): that a card or account is of a bank in another country, with its currency, its name and its last stated balance (8.7, "Other countries"). `countsInSpend` beside it is the user's.
 
 `Instrument.kt`:
 
@@ -239,6 +240,30 @@ enum class AccountKind {
     @SerialName("recurring_deposit") RECURRING_DEPOSIT,
     @SerialName("fixed_deposit") FIXED_DEPOSIT,
 }
+
+/**
+ * What the phone knows of a card or account of a bank in another country (8.7, "Other countries", P104). [name] is made from the
+ * sender and the words its own messages print; [balance] is the newest one they state, in [currency] and never in rupees.
+ */
+@Serializable
+data class Abroad(
+    /** ISO code of the money kept there. Never INR. */
+    val currency: String,
+    val name: String,
+    val balance: AbroadBalance? = null,
+) {
+    init {
+        require(currency != "INR" && name.isNotBlank())
+    }
+}
+
+/** A balance in another currency, as the bank stated it at [observedAt]. Nothing is worked out from it. */
+@Serializable
+data class AbroadBalance(
+    val kind: BalanceKind,
+    val hundredths: Long,
+    @SerialName("observed_at") val observedAt: Instant,
+)
 
 /**
  * A card, bank account or wallet the phone discovered from SMS (D37), or a card the user added.
@@ -296,6 +321,10 @@ data class Instrument(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("provider_name") val providerName: String? = null,
     /** Derived from the stored messages (8.7, "Kind of account") and written by `DerivedViewsRefresher` alone. Bank accounts only. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("account_kind") val accountKind: AccountKind? = null,
+    /** Derived from the stored messages (8.7, "Other countries") and written by `DerivedViewsRefresher` alone. Read it through [away]. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val abroad: Abroad? = null,
+    /** The user wants the spending of this card or account from another country in the rupee totals. Says nothing on any other. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("counts_in_spend") val countsInSpend: Boolean = false,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -315,10 +344,20 @@ data class Instrument(
         require(isWallet == !providerName.isNullOrBlank()) { "a wallet, and nothing else, has a provider's name" }
         require(!isWallet || !issuerId.isNullOrBlank()) { "a wallet is known by its provider" }
         require(isAccount || accountKind == null) { "only a bank account has a kind of account" }
+        require(!isWallet || abroad == null) { "a wallet holds rupees" }
     }
 
     /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */
-    val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived
+    val needsAnswer: Boolean get() = isCard && productId == null && !unlisted && !archived && !isAbroad
+
+    /** [abroad] while the bank is known by its sender alone: naming the bank settles what this is, whatever the messages say. */
+    val away: Abroad? get() = abroad.takeIf { IssuerKeys.senderOf(issuerId) != null }
+
+    /** Of a bank in another country (P104): listed apart, its money shown in its own currency. */
+    val isAbroad: Boolean get() = away != null
+
+    /** In no rupee total: hidden by the user, or of another country and not counted in by them. */
+    val leftOut: Boolean get() = archived || (isAbroad && !countsInSpend)
 
     /** A credit or debit card. Not the opposite of [isAccount]: a wallet is neither. */
     val isCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD || kind == InstrumentKind.DEBIT_CARD
@@ -2053,9 +2092,9 @@ data class DedupResult(
 /**
  * D35: one UPI payment can produce several SMS. Pure. Groups Spend, Refund and PaymentReceived events that share
  * (upiRef, event type, amount and foreign amount), upiRef non-null. Keeps one per group: an event on a CREDIT_CARD instrument if there is
- * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, arrival, id). Events on archived (hidden)
- * instruments are kept only when the whole group is on archived ones: hidden instruments are left out of every total,
- * so keeping the hidden copy would lose a payment that a visible account also reported.
+ * one (UPI on a RuPay credit card is card spend), else the earliest by (occurredAt, arrival, id). Events on
+ * instruments that are in no rupee total (`Instrument.leftOut`: hidden, or of another country) are kept only when the whole
+ * group is on such ones: keeping that copy would lose a payment that a counted account also reported.
  * Each removed event that carried balanceAfter is re-emitted as a BalanceUpdate with id "<removed id>#balance".
  */
 fun interface UpiDeduplicator {
@@ -2253,7 +2292,8 @@ For each (instrument, kind):
 
 **Money moved between the user's own cards and accounts** (`OwnTransfers`, the last step of `CountedEvents`; P94). A card bill paid from an account, or money sent to one's other account, is no spending. The debit is given as an `OwnTransfer` with the id, time, amount and reading of its `Spend`, and `to`, where the money went.
 
-- *Sides.* The debit is a `Spend` on a `BANK_ACCOUNT`, never on a card. The credit is a `PaymentReceived` on another `BANK_ACCOUNT` or on a `CREDIT_CARD`. Both are of the same amount, in rupees or as the same figure in the same other currency (a foreign bank's account pays that bank's card, P96; the debit then needs a rupee value, 8.8, and `OwnTransfer.foreign` keeps the figure), from a message, and on instruments that are not hidden ("Not my card").
+- *Sides.* The debit is a `Spend` on a `BANK_ACCOUNT`, never on a card. The credit is a `PaymentReceived` on another `BANK_ACCOUNT` or on a `CREDIT_CARD`. Both are of the same amount, in rupees or as the same figure in the same other currency (a foreign bank's account pays that bank's card, P96; the debit then needs a rupee value, 8.8, and `OwnTransfer.foreign` keeps the figure), and from a message.
+- *Hidden ones.* A hidden card is not the user's ("Not my card") and is never a side; nor is a hidden wallet, whose messages are no longer read. A hidden bank account still takes the credit side (P104): hiding it leaves its own payments out of the totals and must not turn money moved to it into spend. Its debits are not looked at. When hiding the account refused its sender (8.5), later credits are not read, and a transfer to it is then a spend.
 - *Money back is never a side.* A `Refund` is not looked at, and on a card only a payment with a `step` counts: banks tell a shop's refund and cashback as "credited to your card" too.
 - *A payment to someone else has no credit side.* Their bank writes to them, and the sender's own confirmation ("your NEFT … has been credited to the A/c XX4321 of TEST USER") is no money received (8.6, P90), so its reference, the same as the debit's, joins nothing.
 - *The same `reference`* on both (case and spaces aside) joins them, however far apart they arrived. This is looked at first.
@@ -2557,7 +2597,7 @@ Identity is still (issuer key, kind, last digits), where an account's last digit
 - **At least 3 digits.** An ending under 3 digits identifies nothing (template-format.md 7.1 converts none). A run of 7 digits or more is still read as its last 4.
 - **Accounts only, in effect.** A card is always known by exactly 4 digits, printed longer or not, added by hand or found, so for cards the rule is equality, as before. A credit card, a debit card and an account never become one by it.
 - **The longest ending is kept.** A longer ending found later replaces `last4` in place; the id stays.
-- **An ambiguous ending is an account of its own.** Its messages count there: nothing is guessed, nothing is left out of a total and nothing is counted twice. When a new account makes an ending ambiguous that an existing one had taken, the events of the messages that print only that ending move to the account of its own, in the same transaction (it takes the counted senders and hidden state of the one they leave). What a message printed is read again from its raw text (`PrintedEnding`: the message's masked tails, else its digit runs); one that cannot be told stays. Manual entries stay where the user put them.
+- **An ambiguous ending is an account of its own.** Its messages count there: nothing is guessed, nothing is left out of a total and nothing is counted twice. When a new account makes an ending ambiguous that an existing one had taken, the events of the messages that print only that ending move to the account of its own, in the same transaction (it takes the counted senders, the hidden state and `countsInSpend` of the one they leave). What a message printed is read again from its raw text (`PrintedEnding`: the message's masked tails, else its digit runs); one that cannot be told stays. Manual entries stay where the user put them.
 - **Joining (step 3)** takes no account whose ending would then fit both d and another account of K.
 - **Shown** as the last 4 digits (3 when only 3 are known). Accounts of one bank with the same last 4 are shown with their whole ending (`Names.ending`).
 
@@ -2602,6 +2642,19 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 - **When:** with every refresh of the derived views, from all messages each time. So a re-read, a merge, a changed ending or a pack with other words leaves no old label. No parser version goes with it: no event changes.
 - **Left out on purpose:** NPS (a PRAN is no account of the bank, and its number follows no account word), loans (no savings, and a balance owed is another matter than a label), savings, current and salary accounts (what every account is), and the short "RD" (a road, in branch names).
 
+**Other countries** (`AccountsAbroad` and `DerivedViewsRefresher` in the app, `Instrument.abroad`, P104). A card or account of a bank in another country is kept, listed apart, and out of every rupee total until the user counts it in. Nothing about its messages is read differently.
+
+- **Who can be one:** a card or account whose issuer key is a live `sender:<KEY>`. A bank of the catalog or the bank-sender list never is, and naming a card's bank ends it at once (`Instrument.away`).
+- **What decides is what its money is kept in, never what it paid in.** From the messages behind its own events, by senders that count on it:
+  1. *Balances and limits they state.* Any in rupees, marked or not (8.8): not abroad. Else any in another currency: abroad, in the currency of the newest.
+  2. *None stated, an account:* abroad when every amount on it is in one other currency. An Indian bank books an account in rupees wherever its card was used. An amount whose message says the rupees too ("Rs 2,100 (USD 25) debited") is one in rupees, here and in 3.
+  3. *None stated, a card, or an account 2 does not settle:* abroad when no amount on it is in rupees and its sender states balances in other messages, all in another currency.
+- **Mixed cases.** A payment in rupees, or in a third currency, changes nothing on a card whose balances are in dirhams. Dirham and rupee balances on one card: it stays in the normal lists. A card with payments in dollars and no balance anywhere: it stays, because an unknown Indian bank's card looks the same. When nobody can tell, it is counted.
+- **Name** (`Abroad.name`): words its messages print that spell the sender, written as they are there ("Harbour Bank" for `HARBOURBANK`). Two endings may be left over: a word for what it sends ("ALERT", "SMS", "INFO" and the like), which is dropped, and the country of its currency, the code's first two letters or its usual short name (UAE, UK, USA, KSA), which is kept apart (`CORALISAE` in AED whose messages say "Coralis" is "Coralis AE"). With any other letters left over, or no such words, it is the key as it is: where the name ends would be a guess.
+- **Balance** (`Abroad.balance`): the newest one stated in that currency, with its day; never converted, no payment is worked into it, and it is in no `balance_anchors` row. Not from a message that prints two endings, and a bare "credit limit" is the whole limit, not what is left. A message that only states a balance gives no event (8.8), so it is not seen here.
+- **Totals:** `Instrument.leftOut` (hidden, or abroad and not `countsInSpend`) decides everywhere: `Ledger.counted`, and which copy of a UPI payment is kept. Counted in, its payments have the rupees 8.8 gives them, with no fee on what it paid in its own currency. Own transfers (8.2) are marked the same either way, so the choice never changes what another account's payment counts as. It has no product, so no benefit, gate or cap sees it, and no bill is worked out for it.
+- **When:** with every refresh of the derived views, before duplicates are marked, from all messages each time.
+
 **Suggesting the bank and the card** (`CardBankSuggester` in `core-parsing`, P76; ui-design.md, "Which card is this?"). For a card whose issuer key is a catalog issuer id, or a `sender:` key the catalog or the bank-sender list now names a bank for: the bank (the catalog's short name, else the list's) and the catalog's products of that issuer and the card's kind. When the messages about the card state one network (`PrintedNetwork`: a network's name that runs straight into the card's own digits, "RuPay Credit Card XX4321"; two different ones, or a shop ("at VISA, card XX4321"), state none), its products on that network fit and come first. Exactly one that fits is the one to pick beforehand, unless the user declined it. No model, and nothing is stored: the network is read again from the messages of cards with no product (`UiSource.cardEvidence`), which also says whether any template read one of them. If none did, credit or debit is only the rules' or the model's reading, and the sheet offers the other kind too.
 
 **The user names another bank** (P76). The bank of a card found in messages is the phone's reading of the sender, from the catalog or the bank-sender list; the user may know better. When they pick another bank for it, or a card of another bank, the user's word stands from then on:
@@ -2631,7 +2684,7 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 | The user says it is a different card of a bank ("It's a different Northwind credit card") | the same, with that bank and kind |
 | Two accounts of one issuer have endings that are one (P42) | nothing but the ending: the longer one is kept |
 
-If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; `last4` is the longer ending; `countedSenders` is what counted on either (a card's `sender:` key included, also when the key is rewritten in place; still empty when both were and the key stays); `movedFrom` is both cards' without the issuer the card now has; the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
+If no instrument has the new identity, the issuer key is rewritten in place. If one has, the two merge in one transaction: the survivor is the one with a product, else the older; it keeps its id; every user-typed field, the nickname, the bill and pay-by days, `cardSince`, `unlisted` and `declinedProductIds` are taken from the survivor where set and from the other where not; `last4` is the longer ending; `countedSenders` is what counted on either (a card's `sender:` key included, also when the key is rewritten in place; still empty when both were and the key stays); `movedFrom` is both cards' without the issuer the card now has; the other's events, manual entries, balance anchors and estimates are re-pointed or recomputed; `archived` is true only if both were; `countsInSpend` is true if either was; the other row is deleted. Nothing the user entered and no message is lost, and a rebuild from raw SMS reaches the same result because the resolver now finds the survivor.
 
 **The user is asked before their answer merges two cards** (D114). A merge cannot be undone, so before an answer to "Which card is this?" is saved, `SameCard` (`core-domain`) says whether another card, hidden or not, has the bank, the kind and the 4 digits this one would get; the sheet then shows both and asks ("Make these one card?", ui-design.md). It finds a card exactly when `InstrumentMerger.rekey` would merge. The answer carries the card the user agreed to (`mergeWith`), and the save checks it inside its own transaction: when the card would become one with any other, or with one that turned up since, nothing is stored (`MergeNotAgreed`) and the sheet asks again. Merges nobody's answer causes (a catalog or a newer sender list names the bank, endings of one account) are not asked about: they only join what is one card. Adding by hand never merges two cards: it finds the one that is there.
 
@@ -2685,7 +2738,7 @@ A card used abroad or on a foreign site is billed in rupees, but its alert often
 `rupees = amount × rate × (1 + fee × 1.18)`, to the paisa, half up, exact until then. USD 25.00 at ₹84 with 3.5%: 210,000 paise × 1.0413 = 218,673 paise.
 
 - *Rate:* the reference rate of the payment's date in India (`FxRates`; the part `fx_rates`, [data-pack.md](data-pack.md) section 15). A day without one (a weekend, or today before the table has it) takes the last rate before it, at most 7 days back, never a later one.
-- *Fee:* the card's `forex_markup_bp` in the catalog (0 is a fee that is known), **else 350 basis points, 3.5%** (`RupeeEstimate.DEFAULT_MARKUP_BP`, D113): a card with no catalog product, or one whose terms were not read, takes it too, and the estimate says that it was assumed (`markup_assumed`).
+- *Fee:* the card's `forex_markup_bp` in the catalog (0 is a fee that is known), **else 350 basis points, 3.5%** (`RupeeEstimate.DEFAULT_MARKUP_BP`, D113): a card with no catalog product, or one whose terms were not read, takes it too, and the estimate says that it was assumed (`markup_assumed`). None, and no GST, for what a card or account of another country pays in its own currency (8.7, P104): that is no foreign payment. `CountedEvents` takes it out on every read; `rupee_estimates` keeps what was estimated, because which country it is of can change with its next message.
 - *GST:* 18% of the fee itself is added, on a stated fee and on the 3.5% alike, so 3.5% adds 4.13% (`RupeeEstimate.GST_PERCENT`; owner, D113). A refund's estimate is worked out the same way.
 - *No rate* for the currency or the days: no estimate. The payment is "not in rupees yet", below, until a rate or the bank's posting arrives.
 - *Made once and kept.* Rate, its day, the fee and whether it was assumed are stored by event id in `rupee_estimates`, and the figure is worked out from them on every read. Reading the message again therefore gives the same estimate; a newer table, a corrected rate or a fee learned later does not change it. An estimate whose currency is no longer the event's is not used.
@@ -2754,7 +2807,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 
 | Table | Holds | Lifetime |
 |---|---|---|
-| `instruments` | `Instrument` | User data. Never rebuilt, except `account_kind`, which is derived (8.7, "Kind of account"). |
+| `instruments` | `Instrument` | User data. Never rebuilt, except `account_kind` and `abroad`, which are derived (8.7, "Kind of account", "Other countries"). |
 | `raw_sms` | `RawSms` | Source of truth. Never rebuilt. |
 | `manual_entries` | `ManualEntry` | User data. Never rebuilt. |
 | `events` | Every `Event`, SMS-derived and manual | Derived. Rebuild: delete rows with `source = 'sms'`, re-parse `raw_sms`, re-insert manual entries. |
@@ -2771,7 +2824,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `said_spends` | Payments the user said were spends, not money moved to their own card, account or wallet (8.2, P98), by event id | User data. Never rebuilt, never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 8 (`instruments.account_kind`, P101), made as a whole. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 9 (`instruments.account_kind`, P101; `abroad` and `counts_in_spend`, P104), made as a whole. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 **Another version starts clean (P102).** There are no migrations. Any change to a table raises `AppDatabase.VERSION`. When the file on the phone has another version, older or newer, `DatabaseFactory` deletes it before opening and empties `sms_backfill` (10a) just before that; of an import that was ever started only that fact stays, so `sms.backfill` is queued at that same app start and reads the whole inbox (8.1, P93). A file whose first page the phone's key does not decrypt is treated the same; any other failure to open deletes nothing and is tried again. The bundled pack is active until the next daily sync. Kept: `onboarding_done`, `theme_mode`, the database key, scheduled jobs and the SMS permission. Lost for good: what only the user said (which card an ending is, cards added by hand, hidden cards, manual entries, categories, rupee amounts, "This was a spend", answers in Review) and messages no longer in the inbox. Learned senders and templates written for this phone are found again or fetched again.
 
@@ -2823,6 +2876,10 @@ data class InstrumentEntity(
     @ColumnInfo(name = "provider_name") val providerName: String? = null,
     /** AccountKind @SerialName string, or null. Derived from the messages (P101). */
     @ColumnInfo(name = "account_kind") val accountKind: String? = null,
+    /** JSON (CoreJson) of Abroad, or null. Derived from the messages (P104). */
+    val abroad: String? = null,
+    /** The user's choice (P104). */
+    @ColumnInfo(name = "counts_in_spend", defaultValue = "0") val countsInSpend: Boolean = false,
 )
 
 /** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */

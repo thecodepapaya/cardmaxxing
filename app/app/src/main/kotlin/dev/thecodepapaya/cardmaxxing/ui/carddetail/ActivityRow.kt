@@ -12,6 +12,7 @@ import dev.thecodepapaya.cardmaxxing.ui.design.ListRow
 import dev.thecodepapaya.cardmaxxing.ui.design.MoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.Tone
 import dev.thecodepapaya.cardmaxxing.ui.design.TransactionRow
+import dev.thecodepapaya.cardmaxxing.ui.design.amountBelow
 
 /**
  * One thing that happened on a card, account or wallet, the same under "Recent activity" and in "All activity". Only a row
@@ -30,6 +31,7 @@ internal fun ActivityRow(t: TxnRow, onOpenMove: (TxnRow) -> Unit) {
             // "Sukanya Samriddhi · Bank transfer · 23 Dec" takes eight there.
             supportingMaxLines = 9,
             leading = { if (t.credit) IconTile(CcIcons.Check, tone = Tone.Positive) else IconTile(CcIcons.Send) },
+            trailingBelow = amountBelow(t.amount),
             trailing = { MoneyText(t.amount, tone = if (t.credit) AmountTone.Credit else AmountTone.Default) },
             onClick = open,
             onClickLabel = OwnMove.CLICK_LABEL,

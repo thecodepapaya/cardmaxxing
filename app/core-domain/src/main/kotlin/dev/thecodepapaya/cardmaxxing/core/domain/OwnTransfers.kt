@@ -18,12 +18,15 @@ import java.time.Instant
  * Finds money the user moved to a card or account of their own (P94, phone-data-model.md 8.2) and turns the debit from a
  * [Spend] into an [OwnTransfer]. The last step of [CountedEvents].
  *
- * The debit is on a bank account, the credit is a [PaymentReceived] on another account or on a credit card, both shown and
- * both of the same amount: in rupees, or the same figure in the same other currency. They are one movement when
+ * The debit is on a bank account, the credit is a [PaymentReceived] on another account or on a credit card, both of
+ * the same amount: in rupees, or the same figure in the same other currency. They are one movement when
  *
  * - both messages print the same reference; or, for a card only,
  * - the card's message arrived from [EARLY] before to [WINDOW] after the debit's, no two references disagree, and the debit
  *   is neither a cash withdrawal nor a purchase from a shop with a known category.
+ *
+ * A hidden card is "not my card" and never a side. A hidden account is still the user's own, so money sent to it does not turn into spend
+ * when they hide it; its own debits are in no total and are not looked at.
  *
  * And each is the other's only match, else neither is joined. Time and amount alone never join two accounts: friends send
  * each other equal amounts, and nothing in the messages tells that from a transfer of one's own. On a card only a message
@@ -77,9 +80,10 @@ object OwnTransfers {
         val paid = spends.filter { it.id !in saidSpends && (it.foreign == null || it.foreign?.rupees != null) }.mapNotNull { side(it, it.reference) }
         val fromAccounts = paid.filter { kind(it.event.instrumentId) == InstrumentKind.BANK_ACCOUNT }
         val received = events.filterIsInstance<PaymentReceived>().mapNotNull { side(it, it.reference) }
+        val accounts = instruments.filter { it.isAccount }.mapTo(HashSet()) { it.id }
         val credits = received.filter {
             val on = kind(it.event.instrumentId)
-            on == InstrumentKind.BANK_ACCOUNT || on == InstrumentKind.CREDIT_CARD && it.event.step != null
+            it.event.instrumentId in accounts || on == InstrumentKind.CREDIT_CARD && it.event.step != null
         }.groupBy { sum(it.event) }
 
         val spokenFor = spends.filter { it.id in saidSpends }.mapNotNullTo(HashSet()) { s -> side(s, s.reference)?.reference?.let { sum(s) to it } }

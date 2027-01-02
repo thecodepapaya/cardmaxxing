@@ -126,7 +126,7 @@ object SettingsPresenter {
     fun cycleRows(catalog: CatalogSnapshot, instruments: List<Instrument>, cycles: List<BillingCycleEstimate>, today: LocalDate): List<CycleRow> {
         val names = Names(catalog, instruments)
         val by = cycles.associateBy { it.instrumentId }
-        return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived }.sortedBy { names.of(it) }.map { i ->
+        return instruments.filter { it.kind == InstrumentKind.CREDIT_CARD && !it.archived && !it.isAbroad }.sortedBy { names.of(it) }.map { i ->
             val c = by[i.id]
             val overridden = i.statementDayOverride != null
             val method = when {

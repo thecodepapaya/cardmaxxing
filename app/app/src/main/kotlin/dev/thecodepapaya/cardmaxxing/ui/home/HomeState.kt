@@ -345,7 +345,7 @@ object HomePresenter {
             laterBills = expected.filter { !it.dueDate.isAfter(today.plusDays(EXPECTED_WITHIN_DAYS)) }
                 .take(MAX_LATER_BILLS).map { due(it, today, names) },
             hasActivity = counted.any { it is Spend || it is Refund },
-            hasCreditCards = active.any { it.kind == InstrumentKind.CREDIT_CARD },
+            hasCreditCards = active.any { it.kind == InstrumentKind.CREDIT_CARD && !it.isAbroad },
             hasCards = active.any { it.isCard },
             readingMessages = readingMessages,
             unmappedCards = unmapped.size,

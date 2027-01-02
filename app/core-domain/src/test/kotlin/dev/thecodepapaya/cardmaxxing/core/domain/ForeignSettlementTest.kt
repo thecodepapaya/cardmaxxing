@@ -8,6 +8,7 @@ import dev.thecodepapaya.cardmaxxing.core.domain.TestData.instrument
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.refund
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.rupees
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.spend
+import dev.thecodepapaya.cardmaxxing.core.model.Abroad
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceBasis
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
@@ -25,6 +26,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.RupeeEstimate
 import dev.thecodepapaya.cardmaxxing.core.model.RupeeSource
 import dev.thecodepapaya.cardmaxxing.core.model.Spend
 import dev.thecodepapaya.cardmaxxing.core.model.estimated
+import dev.thecodepapaya.cardmaxxing.core.model.withRupees
 import dev.thecodepapaya.cardmaxxing.core.ports.DedupResult
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -206,6 +208,23 @@ class ForeignSettlementTest {
         val next = estimated("2027-01-05")
         val p = spend(CARD, "2027-01-06", Paise(211_000), merchantKey = "acme").copy(international = true).arrived("2027-01-06")
         assertEquals(mapOf(next.id to p.id), counted(a, next, p).duplicateOf)
+    }
+
+    @Test
+    fun `what a card of another country pays in its own currency has no foreign currency fee`() {
+        fun on(currency: String?, event: Spend, issuer: String = "sender:CORALISAE"): Spend {
+            val card = instrument(CARD).copy(issuerId = issuer, abroad = currency?.let { Abroad(it, "Coralis") })
+            return CountedEvents(DefaultUpiDeduplicator(), DefaultCrossSenderDeduplicator()).of(listOf(event), listOf(card)) { origins[it] }.kept.single() as Spend
+        }
+        val told = estimated()
+        assertEquals(rupees(2100), on("USD", told).amount)
+        assertEquals(0 to false, on("USD", told).foreign!!.estimate!!.let { it.markupBp to it.markupAssumed })
+        assertEquals(told, on("AED", told), "another currency is foreign there too")
+        assertEquals(told, on(null, told), "a card of this country")
+        assertEquals(told, on("USD", told, issuer = "northwind"), "its bank has been named")
+        val typed = told.withRupees(rupees(1_999), RupeeSource.USER) as Spend
+        assertEquals(rupees(1_999) to RupeeSource.USER, on("USD", typed).let { it.amount to it.foreign!!.rupees })
+        assertEquals(0, on("USD", typed).foreign!!.estimate!!.markupBp)
     }
 
     @Test

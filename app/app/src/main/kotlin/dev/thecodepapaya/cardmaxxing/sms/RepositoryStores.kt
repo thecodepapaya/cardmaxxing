@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import androidx.room3.withWriteTransaction
+import dev.thecodepapaya.cardmaxxing.core.model.Abroad
 import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
@@ -180,12 +181,16 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
     }
 
     override suspend fun texts(senderKeys: Set<String>): List<SenderText> =
-        data.rawSms.texts(senderKeys).map { SenderText(it.senderKey, Instant.ofEpochMilli(it.receivedAt), it.body) }
+        data.rawSms.texts(senderKeys).map { SenderText(RawSmsId(it.id), it.senderKey, Instant.ofEpochMilli(it.receivedAt), it.body) }
 
     override suspend fun labelAccounts(kinds: Map<InstrumentId, AccountKind>) {
         for (account in data.instruments.getAll()) {
             if (account.isAccount && account.accountKind != kinds[account.id]) data.instruments.update(account.id) { it.copy(accountKind = kinds[it.id]) }
         }
+    }
+
+    override suspend fun labelAbroad(abroad: Map<InstrumentId, Abroad>) {
+        for (i in data.instruments.getAll()) if (!i.isWallet && i.abroad != abroad[i.id]) data.instruments.update(i.id) { it.copy(abroad = abroad[it.id]) }
     }
 }
 

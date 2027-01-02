@@ -79,6 +79,8 @@ fun ListRow(
     loading: Boolean = false,
     headlineMaxLines: Int = 2,
     supportingMaxLines: Int = 3,
+    /** [trailing] under the text instead of beside it ([amountBelow]). */
+    trailingBelow: Boolean = false,
 ) {
     Row(
         modifier
@@ -106,11 +108,12 @@ fun ListRow(
                 )
             }
             caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (trailingBelow && !loading) trailing?.invoke()
         }
         if (loading) {
             Spacer(Modifier.width(Spacing.md))
             Spinner(Modifier.size(18.dp))
-        } else if (trailing != null) {
+        } else if (trailing != null && !trailingBelow) {
             Spacer(Modifier.width(Spacing.md))
             trailing()
         }
@@ -120,6 +123,11 @@ fun ListRow(
         }
     }
 }
+
+/** From five digits ("₹10,000", "AED 118.50") an amount at the largest text sizes leaves no room for a word beside it, so it goes under the text. */
+@Composable
+@ReadOnlyComposable
+internal fun amountBelow(amount: String): Boolean = LocalDensity.current.fontScale > 1.5f && amount.length > 6
 
 /** A row's first line. A web name too long for it ("Streambox.com") goes on at its dot, not in the middle of a word; it is read out as written. */
 @Composable
@@ -177,6 +185,7 @@ fun TransactionRow(
         modifier = modifier,
         leading = { Monogram(title) },
         trailing = { MoneyText(amount, tone = if (credit) AmountTone.Credit else AmountTone.Default) },
+        trailingBelow = amountBelow(amount),
         onClick = onClick,
         onClickLabel = onClickLabel,
         showChevron = false,
@@ -221,8 +230,8 @@ fun BalanceLine(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (name != null) Text(name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val words: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         label,
                         style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
@@ -230,9 +239,19 @@ fun BalanceLine(
                     )
                     Text(provenance, style = MaterialTheme.typography.bodySmall, color = CcTheme.colors.inkFaint)
                 }
+            }
+            val figure: @Composable () -> Unit = {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     MoneyText(amount, estimated = estimated)
                     if (estimated) StatusChip("Estimated")
+                }
+            }
+            if (amountBelow(amount)) {
+                EndOrBelow(endAlign = Alignment.End) { words(); figure() }
+            } else {
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(Modifier.weight(1f).padding(end = Spacing.md)) { words() }
+                    figure()
                 }
             }
         }

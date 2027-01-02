@@ -237,6 +237,12 @@ class FakeUiSource(
         actions += "archive ${id.value} $archived"; updateInstrument(id) { it.copy(archived = archived) }
     }
 
+    /** Recorded as "count <id> <true or false>". */
+    override suspend fun setCountsInSpend(id: InstrumentId, counts: Boolean) {
+        writeError?.let { throw it }
+        actions += "count ${id.value} $counts"; updateInstrument(id) { it.copy(countsInSpend = counts) }
+    }
+
     /** When set, logBenefitUse, declineUpload and dismissReview throw it (tests of failure handling). */
     var writeError: Exception? = null
 

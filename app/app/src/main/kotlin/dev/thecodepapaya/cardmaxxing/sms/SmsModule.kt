@@ -146,6 +146,7 @@ class SmsModule(
         estimator = ForeignEstimator({ pack().fxRates }, { pack().catalog.products.mapNotNull { p -> p.forexMarkupBp?.let { p.id to it } }.toMap() }),
         listedSenders = { data.syncState.listedSenders() },
         accountKinds = { pack().wording.accountKinds },
+        lexicon = { pack().wording.lexicon },
         bankOf = { pack().let { p -> p.bankSenders.under(p.catalog.senders) + p.catalog.senders.associate { it.key to it.issuerId } } },
     )
 

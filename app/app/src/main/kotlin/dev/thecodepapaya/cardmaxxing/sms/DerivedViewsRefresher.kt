@@ -3,6 +3,7 @@ package dev.thecodepapaya.cardmaxxing.sms
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
 import dev.thecodepapaya.cardmaxxing.core.domain.ForeignEstimator
 import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
+import dev.thecodepapaya.cardmaxxing.core.model.Abroad
 import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
@@ -13,6 +14,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.AccountKindWords
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
@@ -48,10 +50,13 @@ interface DerivedStore {
 
     /** Gives each bank account its kind in [kinds], and takes the kind from every other. */
     suspend fun labelAccounts(kinds: Map<InstrumentId, AccountKind>) = Unit
+
+    /** Says of each card and account in [abroad] that it is another country's, and of every other that it is not. */
+    suspend fun labelAbroad(abroad: Map<InstrumentId, Abroad>) = Unit
 }
 
 /**
- * After the ledger changes: what kind each bank account is ([AccountKinds]), an estimate for each payment in another currency that has no rupee value and whose rate is
+ * After the ledger changes: what kind each bank account is ([AccountKinds]), which cards and accounts are of another country ([AccountsAbroad]), an estimate for each payment in another currency that has no rupee value and whose rate is
  * known ([ForeignEstimator]; kept, not a cache), which events count ([CountedEvents]: the card's own bank only, D35's UPI duplicates, then
  * the payments a second sender also reported), and the balance anchors (D46, D47). The last two are caches, recomputable from
  * events at any time, so this simply recomputes them in full. The screens apply the same steps to the same events
@@ -71,6 +76,8 @@ class DerivedViewsRefresher(
     private val listedSenders: suspend () -> Set<String> = { emptySet() },
     /** The active pack's words for kinds of account; null labels none. */
     private val accountKinds: (() -> AccountKindWords)? = null,
+    /** The active pack's reading of figures; null tells no card or account of another country ([AccountsAbroad]). */
+    private val lexicon: (() -> Lexicon)? = null,
     /** The issuer id of each sender the active pack lists. */
     private val bankOf: () -> Map<String, String> = { emptyMap() },
 ) {
@@ -78,13 +85,15 @@ class DerivedViewsRefresher(
     private val counted = CountedEvents(dedup, crossSender)
 
     suspend fun refresh(): Unit = mutex.withLock {
-        val instruments = store.instruments()
+        val known = store.instruments()
         val stored = store.allEvents()
-        val estimated = estimator?.estimate(stored, instruments).orEmpty()
+        val estimated = estimator?.estimate(stored, known).orEmpty()
         if (estimated.isNotEmpty()) store.keepEstimates(estimated)
         val byId = estimated.associateBy { it.id }
         val events = stored.map { byId[it.id] ?: it }
         val originOf = origins(events)
+        // Before the duplicates: which copy of a payment is kept depends on what is in the totals.
+        val instruments = if (lexicon == null) known else abroadOf(known, events, originOf, lexicon.invoke())
         val result = counted.of(events, instruments, originOf = originOf)
         store.markDuplicates(result.duplicateOf)
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).
@@ -97,6 +106,14 @@ class DerivedViewsRefresher(
         if (instruments.none { it.isAccount }) return emptyMap()
         val kinds = AccountKinds(instruments, events, originOf, bankOf())
         return kinds.of(store.texts(kinds.senders), words)
+    }
+
+    /** As [kindsOf]. [instruments], each with what it is now. */
+    private suspend fun abroadOf(instruments: List<Instrument>, events: List<Event>, originOf: (EventId) -> EventOrigin?, lexicon: Lexicon): List<Instrument> {
+        val away = AccountsAbroad(instruments, events, originOf)
+        val abroad = if (away.senders.isEmpty()) emptyMap() else away.of(store.texts(away.senders), lexicon)
+        store.labelAbroad(abroad)
+        return instruments.map { if (it.isWallet) it else it.copy(abroad = abroad[it.id]) }
     }
 
     /** LearnedSenders.isRefused: the senders whose cards the user has hidden (8.5). Reads no event while no card is hidden. */

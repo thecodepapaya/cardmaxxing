@@ -112,7 +112,7 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
         val passing = st.id != shown.value || (st.notFound && writes > 0)
         val held = lastShown?.takeIf { passing } ?: st
         if (!st.loading && !st.error && !st.notFound) lastShown = st
-        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, undo = m?.undo, undoMove = m?.undoMove, loggingUse = busy)
+        held.copy(message = m?.text, messageId = m?.id ?: 0, messageFailed = m?.failed == true, undo = m?.undo, undoMove = m?.undoMove, undoHide = m?.undoHide, loggingUse = busy)
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CardDetailUiState(id = instrumentId))
 
@@ -180,8 +180,22 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     /** "Undo" on that message: back to what [move] was. */
     fun undoMove(move: OwnMove) = save { check(s.setSaidSpend(move.id, move.saidSpend)) { "the payment is gone" } }
 
-    /** "Not my card": it moves to the hidden cards. */
-    fun hide() = save { s.archiveInstrument(current, true) }
+    /** "Hide this card", and "Not my card": it moves to the hidden ones on Cards, and its money out of the totals. */
+    fun hide() = setHidden(true)
+
+    /** "Show again". */
+    fun show() = setHidden(false)
+
+    private fun setHidden(hidden: Boolean) = save {
+        s.archiveInstrument(current, hidden)
+        say(if (hidden) "Hidden. You can bring it back from\u00A0Cards." else "Back in Cards", undoHide = !hidden)
+    }
+
+    /** "Undo" on that message: back to what it was before. */
+    fun undoHide(before: Boolean) = save { s.archiveInstrument(current, before) }
+
+    /** "Count in my spending", on a card or account of another country. */
+    fun countInSpend(counts: Boolean) = save { s.setCountsInSpend(current, counts) }
 
     /** Points the screen at [id], the card as it is called after a write that may have merged it into another. */
     private fun follow(id: InstrumentId) { shown.value = id }
@@ -201,11 +215,11 @@ class CardDetailViewModel(private val env: UiEnv, val instrumentId: InstrumentId
     fun messageShown() { message.value = null }
 
     /** Each message has its own id, so the same words twice in a row are shown twice. */
-    private fun say(text: String, failed: Boolean = false, undo: EventId? = null, undoMove: OwnMove? = null) {
-        message.value = Message(++messageCount, text, failed, undo, undoMove)
+    private fun say(text: String, failed: Boolean = false, undo: EventId? = null, undoMove: OwnMove? = null, undoHide: Boolean? = null) {
+        message.value = Message(++messageCount, text, failed, undo, undoMove, undoHide)
     }
 
-    private data class Message(val id: Int, val text: String, val failed: Boolean, val undo: EventId?, val undoMove: OwnMove?)
+    private data class Message(val id: Int, val text: String, val failed: Boolean, val undo: EventId?, val undoMove: OwnMove?, val undoHide: Boolean?)
 
     private companion object {
         const val TAP_GUARD_MS = 1_000L

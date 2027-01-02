@@ -18,7 +18,8 @@ import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
  *   alone ("Credit card"). Card detail, the Cards list, sheets, Settings, Benefits.
  * - The bank ([bankName]) is the list's short name for the card's issuer, else the name the app ships for that bank
  *   (D104), else nothing: it is never
- *   guessed from a sender. A card with no bank yet has one caption where the bank would be,
+ *   guessed from a sender. Only a card or account of another country is called by its sender ([Instrument.away], P104): there is
+ *   no list its bank could be on. A card with no bank yet has one caption where the bank would be,
  *   "Found in your messages" ([senderCaption], [issuerLine]).
  * - A product id the installed list does not hold counts as no product ([product], [needsAnswer]).
  * - [short]: [full] without the bank in front ("Aurora Credit", "Summit"), for rows that share their width with an
@@ -63,18 +64,18 @@ class Names(
 
     /**
      * The one rule behind every "Which card is this?" prompt (ui-design.md "Cards layout"): a card that is not hidden,
-     * has no card from the list (a product the installed list no longer holds counts as none) and that the user has
-     * not said is not listed.
+     * has no card from the list (a product the installed list no longer holds counts as none), that the user has
+     * not said is not listed, and that is not of another country.
      */
     fun needsAnswer(i: Instrument): Boolean =
-        i.isCard && !i.archived && !i.unlisted && product(i) == null
+        i.isCard && !i.archived && !i.unlisted && !i.isAbroad && product(i) == null
 
     /**
      * The bank's name: the list's short name for the card's issuer, else the name the app ships for that issuer (a
-     * bank the list does not have), else null.
+     * bank the list does not have), else for one of another country what its sender spells (P104), else null.
      */
     fun bankName(i: Instrument): String? =
-        if (i.isWallet) null else issuer(i.issuerId)?.shortName ?: i.issuerId?.let(bundledBankName)
+        if (i.isWallet) null else issuer(i.issuerId)?.shortName ?: i.issuerId?.let(bundledBankName) ?: i.away?.name
 
     /** [bankName], under the name the screens have always asked for it by. */
     fun issuerName(i: Instrument): String? = bankName(i)

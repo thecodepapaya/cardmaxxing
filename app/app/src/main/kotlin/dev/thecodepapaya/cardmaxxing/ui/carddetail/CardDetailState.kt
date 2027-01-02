@@ -16,8 +16,10 @@ import dev.thecodepapaya.cardmaxxing.ui.common.BalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.Bills
 import dev.thecodepapaya.cardmaxxing.ui.common.GateRow
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
+import dev.thecodepapaya.cardmaxxing.ui.common.MoneyAbroad
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
 import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
+import dev.thecodepapaya.cardmaxxing.ui.common.balanceAbroad
 import dev.thecodepapaya.cardmaxxing.ui.common.balanceRow
 import dev.thecodepapaya.cardmaxxing.ui.common.gateRow
 import dev.thecodepapaya.cardmaxxing.ui.cards.CardsPresenter
@@ -315,11 +317,26 @@ data class CardDetailUiState(
     val creditLimit: String? = null,
     /** Null while every message about the card counts and there is no choice to make. */
     val senders: SendersSection? = null,
+    /** The user has hidden it: the last action on the page brings it back instead. */
+    val hidden: Boolean = false,
+    /** "Count in my spending", for a card or account of another country (P104); null for every other, and for a hidden one. */
+    val countsInSpend: Boolean? = null,
+    /** Of another country: no bill and no benefits are known of it, and its money is in its own currency. */
+    val abroad: Boolean = false,
+    /** [message] says the card was hidden, or is back: whether it was hidden before, for its "Undo". */
+    val undoHide: Boolean? = null,
 ) {
     val isCreditCard: Boolean get() = kind == InstrumentKind.CREDIT_CARD
     /** Opened for its balance: a bank account or a wallet, which have no bill and no benefits. */
     val holdsMoney: Boolean get() = kind == InstrumentKind.BANK_ACCOUNT || kind == InstrumentKind.WALLET
-    val showsBenefits: Boolean get() = !holdsMoney
+    val showsBenefits: Boolean get() = !holdsMoney && !abroad
+
+    /** What the page is about, in "Hide this …". */
+    val noun: String get() = when (kind) {
+        InstrumentKind.BANK_ACCOUNT -> "account"
+        InstrumentKind.WALLET -> "wallet"
+        else -> "card"
+    }
 
     /** "Is it listed now? Choose your card": for a card that is not listed. */
     val canLookAgain: Boolean get() = unlisted && picker != null
@@ -670,6 +687,8 @@ object CardDetailPresenter {
             // The rupees, estimated or known, and the foreign amount beside the date; its own currency when there are none.
             val row = txnRow((e as MoneyEvent).withoutForeign(), names, today) ?: return null
             return when {
+                // On its own page a card of another country has its own money, counted in or not.
+                names.instrument(e.instrumentId)?.isAbroad == true -> row.copy(amount = MoneyAbroad.figure(e))
                 e.isUnconverted -> row.copy(amount = Format.money(foreign), subtitle = row.subtitle + " · " + Format.NOT_IN_RUPEES)
                 e.isEstimated -> row.copy(amount = Format.estimated(e.amount), subtitle = row.subtitle + " · " + Format.money(foreign))
                 else -> row.copy(subtitle = row.subtitle + " · " + Format.money(foreign))
@@ -785,7 +804,8 @@ object CardDetailPresenter {
         var cycle: CycleSection? = null
         var hint: String? = null
         var monthSpend: String? = null
-        if (i.kind == InstrumentKind.CREDIT_CARD) {
+        val away = i.away
+        if (i.kind == InstrumentKind.CREDIT_CARD && away == null) {
             val f = Bills.forecast(i, events, estimate, today)
             if (f != null) {
                 val due = Bills.currentDue(i, events, estimate, today)
@@ -835,7 +855,9 @@ object CardDetailPresenter {
         val month = Ledger.month(today)
         if (cycle == null) monthSpend = Format.money(Ledger.totals(events, id, month, today).net)
 
-        val monthNote = if (cycle == null) Format.foreignNote(events.filter { Ledger.inWindow(it, id, month, today) }) else null
+        val spentAbroad = away?.let { MoneyAbroad.spentThisMonth(it, id, events, today) }
+        val monthNote = if (away != null) listOfNotNull(spentAbroad?.second, MoneyAbroad.quietSince(i, events, today)).joinToString("\n").ifEmpty { null }
+        else if (cycle == null) Format.foreignNote(events.filter { Ledger.inWindow(it, id, month, today) }) else null
 
         // One more than is shown, to know whether there is more.
         val recent = activity(events, id, names, today).map { (_, row) -> row }.take(RECENT + 1).toList()
@@ -869,10 +891,10 @@ object CardDetailPresenter {
             productName = product?.name,
             // The one rule behind every "Which card is this?" prompt: answered once, either way, it is gone everywhere.
             needsMapping = names.needsAnswer(i),
-            balances = balances.filter { it.anchor.instrumentId == id }.sortedBy { it.anchor.kind }.map { balanceRow(it, names, now) },
+            balances = if (away != null) listOfNotNull(balanceAbroad(i, names, now)) else balances.filter { it.anchor.instrumentId == id }.sortedBy { it.anchor.kind }.map { balanceRow(it, names, now) },
             cycle = cycle,
             cycleMissingHint = hint,
-            monthSpend = monthSpend,
+            monthSpend = spentAbroad?.first ?: monthSpend,
             monthForeignNote = monthNote,
             monthWindow = if (cycle == null) Format.date(month.start, today).substringBefore('\u00A0') + " – " + Format.date(today, today) else null,
             benefits = benefits,
@@ -898,6 +920,9 @@ object CardDetailPresenter {
             creditLimit = typedLimit?.let(Format::money),
             // Every sender of a wallet is its provider's.
             senders = if (i.isWallet) null else senders(reporters),
+            hidden = i.archived,
+            countsInSpend = i.countsInSpend.takeIf { away != null && !i.archived },
+            abroad = away != null,
             perks = CardPerks(catalog, today),
             billDate = SettingsPresenter.cycleRows(catalog, listOf(i), cycles, today).firstOrNull(),
         )

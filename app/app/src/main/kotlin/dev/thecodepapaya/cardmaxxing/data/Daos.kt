@@ -63,7 +63,7 @@ interface InstrumentDao {
         "DELETE FROM instruments WHERE id = :id AND product_id IS NULL AND nickname IS NULL AND card_since IS NULL " +
             "AND statement_day_override IS NULL AND archived = 0 " +
             "AND card_name IS NULL AND network IS NULL AND unlisted = 0 AND credit_limit IS NULL " +
-            "AND due_day_override IS NULL AND declined_product_ids = '[]' " +
+            "AND due_day_override IS NULL AND declined_product_ids = '[]' AND counts_in_spend = 0 " +
             "AND NOT EXISTS (SELECT 1 FROM events WHERE instrument_id = :id)",
     )
     suspend fun deleteIfUnused(id: String): Int
@@ -71,6 +71,7 @@ interface InstrumentDao {
 
 /** One row of [RawSmsDao.texts]. */
 data class RawSmsText(
+    val id: String,
     @ColumnInfo(name = "sender_key") val senderKey: String,
     @ColumnInfo(name = "received_at") val receivedAt: Long,
     val body: String,
@@ -130,7 +131,7 @@ interface RawSmsDao {
     suspend fun arrivals(ids: List<String>): List<RawSmsArrival>
 
     /** The text of every message of these senders but those in [except]. */
-    @Query("SELECT sender_key, received_at, body FROM raw_sms WHERE sender_key IN (:senderKeys) AND status != :except")
+    @Query("SELECT id, sender_key, received_at, body FROM raw_sms WHERE sender_key IN (:senderKeys) AND status != :except")
     suspend fun texts(senderKeys: List<String>, except: String): List<RawSmsText>
 
     /** Only a message nothing was read from: one that is parsed or dismissed stays. */

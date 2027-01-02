@@ -16,7 +16,7 @@ import dev.thecodepapaya.cardmaxxing.core.ports.UpiDeduplicator
  * D35, phone-data-model 8 (UpiDeduplicator). One UPI payment can produce several SMS (the bank, the card issuer, the
  * UPI app). Spend, Refund and PaymentReceived events sharing (upiRef, event type, amount) are one payment. The kept
  * event is the one on a CREDIT_CARD instrument if any (UPI on a RuPay credit card is card spend), else the earliest
- * by [EVENT_ORDER]; a copy on an archived instrument is kept only when no other instrument has one. Balance readings on removed events are re-emitted as BalanceUpdate events with id
+ * by [EVENT_ORDER]; a copy on an instrument that is in no rupee total ([Instrument.leftOut]) is kept only when no other instrument has one. Balance readings on removed events are re-emitted as BalanceUpdate events with id
  * "<removed id>#balance" so the balance tracker still sees them.
  */
 class DefaultUpiDeduplicator : UpiDeduplicator {
@@ -26,7 +26,7 @@ class DefaultUpiDeduplicator : UpiDeduplicator {
 
     override fun dedupe(events: List<Event>, instruments: List<Instrument>): DedupResult {
         val kindById = instruments.associate { it.id to it.kind }
-        val hidden = instruments.filter { it.archived }.mapTo(HashSet()) { it.id }
+        val leftOut = instruments.filter { it.leftOut }.mapTo(HashSet()) { it.id }
         val groups = LinkedHashMap<Key, MutableList<Event>>()
         for (e in events) {
             val key = keyOf(e) ?: continue
@@ -37,8 +37,8 @@ class DefaultUpiDeduplicator : UpiDeduplicator {
         for (group in groups.values) {
             if (group.size < 2) continue
             val ordered = group.sortedWith(EVENT_ORDER)
-            // A hidden instrument is left out of every total, so a copy the user can see is always kept over it.
-            val candidates = ordered.filterNot { it.instrumentId in hidden }.ifEmpty { ordered }
+            // A copy that is in the totals is always kept over one on an instrument that is left out of them.
+            val candidates = ordered.filterNot { it.instrumentId in leftOut }.ifEmpty { ordered }
             val keep = candidates.firstOrNull { kindById[it.instrumentId] == InstrumentKind.CREDIT_CARD } ?: candidates.first()
             for (e in ordered) if (e !== keep) duplicateOf[e.id] = keep.id
         }

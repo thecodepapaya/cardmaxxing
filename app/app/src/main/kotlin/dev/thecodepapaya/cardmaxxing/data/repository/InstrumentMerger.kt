@@ -141,7 +141,7 @@ class InstrumentMerger(private val db: AppDatabase, private val wording: () -> W
                 is MaskedEndings.Match.Longer -> match.instrument.also { lengthen(it.id, p.ending) }
                 MaskedEndings.Match.None -> p.on.copy(
                     id = freeId(issuerId, p.ending), last4 = p.ending, nickname = null,
-                    discoveredAt = p.sms.receivedAt, discoveredFrom = p.sms.id, cardSince = null, statementDayOverride = null, accountKind = null,
+                    discoveredAt = p.sms.receivedAt, discoveredFrom = p.sms.id, cardSince = null, statementDayOverride = null, accountKind = null, abroad = null,
                 ).also { instruments.insert(it.toEntity()) }
             }
             if (to.id == p.on.id) continue
@@ -240,6 +240,7 @@ class InstrumentMerger(private val db: AppDatabase, private val wording: () -> W
             declinedProductIds = (survivor.declinedProductIds + other.declinedProductIds).distinct(),
             countedSenders = if (nobodyChosen) emptyList() else (countedBy(survivor) + countedBy(other)).distinct(),
             movedFrom = (survivor.movedFrom + other.movedFrom + left).distinct() - issuerId,
+            countsInSpend = survivor.countsInSpend || other.countsInSpend,
         )
     }
 

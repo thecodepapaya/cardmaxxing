@@ -38,14 +38,14 @@ object Ledger {
 
     /**
      * The events that count towards spending: everything except what happened on a hidden card or account, which the app
-     * promises is "not counted in your spending". The one place that rule lives, so the totals of Home, Spend and first
+     * promises is "not counted in your spending", and on one of another country the user has not counted in ([Instrument.leftOut], P104). The one place that rule lives, so the totals of Home, Spend and first
      * launch always agree. An event whose card is not in [instruments] is kept: only the user hides one. Money a card put in
      * the user's own wallet ([Spend.loadedTo], P95) is left out too: what the wallet pays counts. The card's own figures
      * ([totals] of one card) keep it, as its bill does.
      */
     fun counted(events: List<Event>, instruments: List<Instrument>): List<Event> {
-        val hidden = instruments.filter { it.archived }.mapTo(HashSet()) { it.id }
-        return events.filterNot { it.instrumentId in hidden || it is Spend && it.loadedTo != null }
+        val leftOut = instruments.filter { it.leftOut }.mapTo(HashSet()) { it.id }
+        return events.filterNot { it.instrumentId in leftOut || it is Spend && it.loadedTo != null }
     }
 
     fun inWindow(e: Event, instrumentId: InstrumentId?, w: DateWindow, today: LocalDate): Boolean {

@@ -10,13 +10,14 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.Paise
 import dev.thecodepapaya.cardmaxxing.core.model.PaymentReceived
+import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.AccountKindWords
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
 import java.time.Duration
 import java.time.Instant
 
 /** A stored message of a sender whose word about an account counts. */
-data class SenderText(val senderKey: String, val receivedAt: Instant, val body: String)
+data class SenderText(val id: RawSmsId, val senderKey: String, val receivedAt: Instant, val body: String)
 
 /**
  * What kind each bank account is (phone-data-model.md 8.7, "Kind of account", P101): what its own bank calls it, either right at

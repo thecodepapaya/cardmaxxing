@@ -214,9 +214,9 @@ fun CardBalanceRow(
         Spacer(Modifier.width(Spacing.md))
         val text: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-                // Three lines, so an account's "ending 1234" is not the part that gets cut.
+                // Four lines, so an account's "ending 1234" is not the part that gets cut.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f, fill = trailing == null), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(name, Modifier.weight(1f, fill = trailing == null), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     // It opens something, so it says so; beside the name, so the figures below keep the full width.
                     if (onClick != null && trailing == null) {
                         Icon(
@@ -243,7 +243,7 @@ fun CardBalanceRow(
                         }
                     }
                 } else if (!detail.isNullOrBlank()) {
-                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

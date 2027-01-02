@@ -10,6 +10,7 @@ import dev.thecodepapaya.cardmaxxing.core.domain.TestData.payment
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.refund
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.rupees
 import dev.thecodepapaya.cardmaxxing.core.domain.TestData.spend
+import dev.thecodepapaya.cardmaxxing.core.model.Abroad
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceReading
 import dev.thecodepapaya.cardmaxxing.core.model.DateWindow
@@ -163,6 +164,26 @@ class OwnTransfersTest {
         assertEquals(none, transfers(debit("d").copy(foreign = dollars), credit("c")))
         assertEquals(none, transfers(debit("d"), credit("c").copy(foreign = dollars)))
         assertEquals(none, transfers(debit("d"), credit("c"), cards = instruments.map { if (it.id == CARD) it.copy(archived = true) else it }))
+    }
+
+    @Test
+    fun `money sent to an account stays a transfer when the account is hidden`() {
+        fun hiding(id: InstrumentId) = instruments.map { if (it.id == id) it.copy(archived = true) else it }
+        val (debit, credit) = debit("d", ref = "ZZTB0000012") to credit("c", on = other, ref = "ZZTB0000012", step = null)
+        assertEquals(mapOf("d" to other), transfers(debit, credit, cards = hiding(other)))
+        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit("d"), credit("c", on = other, step = null), cards = hiding(other)), "still never by amount alone")
+        assertEquals(emptyMap<String, InstrumentId>(), transfers(debit, credit, cards = hiding(BANK)), "its own debits are not looked at")
+        assertEquals(mapOf("d" to CARD), transfers(debit("d"), debit("same", on = other), credit("c"), cards = hiding(other)), "nor do they make another's bill uncertain")
+    }
+
+    @Test
+    fun `money moved to an account of another country is a transfer, counted in or not`() {
+        fun away(counts: Boolean) = instruments.map {
+            if (it.id == other) it.copy(issuerId = "sender:CORALISAE", abroad = Abroad("AED", "Coralis AE"), countsInSpend = counts) else it
+        }
+        for (counts in listOf(false, true)) {
+            assertEquals(mapOf("d" to other), transfers(debit("d", ref = "ZZTB0000012"), credit("c", on = other, ref = "ZZTB0000012", step = null), cards = away(counts)))
+        }
     }
 
     @Test

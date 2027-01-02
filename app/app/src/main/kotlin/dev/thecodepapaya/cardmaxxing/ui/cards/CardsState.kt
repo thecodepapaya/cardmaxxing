@@ -11,7 +11,9 @@ import dev.thecodepapaya.cardmaxxing.ui.carddetail.CardDetailPresenter
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
 import dev.thecodepapaya.cardmaxxing.ui.common.Bills
 import dev.thecodepapaya.cardmaxxing.ui.common.Ledger
+import dev.thecodepapaya.cardmaxxing.ui.common.MoneyAbroad
 import dev.thecodepapaya.cardmaxxing.ui.common.Names
+import dev.thecodepapaya.cardmaxxing.ui.common.balanceAbroad
 import dev.thecodepapaya.cardmaxxing.ui.format.Format
 import dev.thecodepapaya.cardmaxxing.core.domain.DueStatus
 import dev.thecodepapaya.cardmaxxing.core.domain.SameCard
@@ -223,6 +225,8 @@ data class InstrumentRow(
     val kindGuessed: Boolean = false,
     /** What its bank's messages call the account; null for most, and for every card. */
     val accountKind: AccountKind? = null,
+    /** "AED": what the money is in, on a row of another country that shows no amount in it. */
+    val currency: String? = null,
     /** The cards an answer could make this one with. */
     val sameDigits: List<SameDigitsCard> = emptyList(),
 ) {
@@ -246,6 +250,8 @@ data class CardsUiState(
     val debitCards: List<InstrumentRow> = emptyList(),
     val bankAccounts: List<InstrumentRow> = emptyList(),
     val wallets: List<InstrumentRow> = emptyList(),
+    /** Cards and accounts of banks in other countries (P104). */
+    val abroad: List<InstrumentRow> = emptyList(),
     val archived: List<InstrumentRow> = emptyList(),
     /** Loading the data failed; the screen offers a retry. Nothing on the phone is lost. */
     val error: Boolean = false,
@@ -272,7 +278,7 @@ data class CardsUiState(
 ) {
     /** No instruments at all, hidden ones included. */
     val isEmpty: Boolean
-        get() = newlyDetected.isEmpty() && creditCards.isEmpty() && debitCards.isEmpty() && bankAccounts.isEmpty() && wallets.isEmpty() && archived.isEmpty()
+        get() = newlyDetected.isEmpty() && creditCards.isEmpty() && debitCards.isEmpty() && bankAccounts.isEmpty() && wallets.isEmpty() && abroad.isEmpty() && archived.isEmpty()
 
     /** Every row by id, for the mapping sheet to find its card after a recomposition or a configuration change. */
     fun find(id: String): InstrumentRow? =
@@ -281,6 +287,7 @@ data class CardsUiState(
             ?: debitCards.firstOrNull { it.id.value == id }
             ?: bankAccounts.firstOrNull { it.id.value == id }
             ?: wallets.firstOrNull { it.id.value == id }
+            ?: abroad.firstOrNull { it.id.value == id }
             ?: archived.firstOrNull { it.id.value == id }
 
     /** The card "Which card is this?" is open for: one that needs an answer, or the one "Now listed" asks about. */
@@ -363,7 +370,8 @@ object CardsPresenter {
             archived = i.archived,
             title = names.full(i),
             last4 = names.ending(i),
-            issuer = names.bankName(i) ?: suggestion?.bankName,
+            // What a sender spells is no bank of the list to start from.
+            issuer = names.bankName(i).takeUnless { i.isAbroad } ?: suggestion?.bankName,
             foundCaption = if (needs) foundCaption(i, today) else null,
             productId = i.productId?.takeIf { names.product(it) != null },
             senderCaption = names.senderCaption(i),
@@ -506,8 +514,12 @@ object CardsPresenter {
                 if (needs) add("first seen $foundOn")
             }.joinToString(" · ")
             val product = names.product(i.productId)
+            val away = i.away
+            val quiet = if (away != null && events != null) MoneyAbroad.quietSince(i, events, today) else null
+            val abroadBalance = if (i.archived) null else balanceAbroad(i, names, now)
             // Without a catalog the name already says only the kind; repeating it would read "Credit card / Credit card".
             val detail = when {
+                away != null -> quiet ?: if (events == null || i.archived) "" else MoneyAbroad.spentThisMonth(away, i.id, events, today).first + " spent this month"
                 product != null -> listOfNotNull(issuer, Format.network(product.network)).joinToString(" · ")
                 !i.isCard -> ""
                 issuer != null -> listOfNotNull(issuer, i.network?.let(Format::network)).joinToString(" · ")
@@ -519,17 +531,17 @@ object CardsPresenter {
                 name = name,
                 kind = i.kind,
                 subtitle = subtitle,
-                headline = b?.let { Format.balanceKind(it.anchor.kind) + " " + Format.money(it.amount) },
+                headline = abroadBalance?.let { it.label + " " + it.amount } ?: b?.let { Format.balanceKind(it.anchor.kind) + " " + Format.money(it.amount) },
                 needsMapping = needs,
                 archived = i.archived,
                 title = names.full(i),
                 last4 = names.ending(i),
                 issuer = issuer,
                 detail = detail,
-                balance = b?.let { balance(it, now, i.isWallet) },
+                balance = if (away != null) abroadBalance?.let { BalanceUi(it.label, it.amount, quiet ?: it.provenance, estimated = false) } else b?.let { balance(it, now, i.isWallet) },
                 foundOn = foundOn.takeIf { needs },
                 foundCaption = if (needs) foundCaption(i, today) else null,
-                glance = if (events != null && i.isCard && !needs && !i.archived) {
+                glance = if (events != null && i.isCard && !needs && !i.archived && away == null) {
                     glance(i, names, catalog, events, cycles, entitlements?.entitlements.orEmpty(), b, today)
                 } else null,
                 productId = i.productId?.takeIf { product != null },
@@ -538,11 +550,12 @@ object CardsPresenter {
                 nickname = i.nickname?.takeIf { it.isNotBlank() },
                 cardName = i.cardName,
                 accountKind = i.accountKind,
+                currency = away?.currency?.takeIf { abroadBalance == null && it !in detail },
             )
             return if (needs) row.asking(i, names, instruments, allBanks, suggestion, evidence[i.id]) else row
         }
         val sorted = instruments.sortedWith(compareBy({ names.of(it) }, { it.id.value }))
-        val live = sorted.filterNot { it.archived }
+        val (abroad, live) = sorted.filterNot { it.archived }.partition { it.isAbroad }
         // One rule (ui-design.md "Cards layout"): only a card that still needs an answer is "new". Every other card,
         // listed or not, sits under its kind.
         val newly = live.filter(names::needsAnswer).map(::row)
@@ -557,6 +570,7 @@ object CardsPresenter {
             debitCards = debit,
             bankAccounts = accounts,
             wallets = wallets,
+            abroad = abroad.map(::row),
             archived = sorted.filter { it.archived }.map(::row),
             banks = allBanks,
             perks = CardPerks(catalog, today),

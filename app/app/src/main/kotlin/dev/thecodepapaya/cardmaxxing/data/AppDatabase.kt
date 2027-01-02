@@ -52,6 +52,6 @@ abstract class AppDatabase : RoomDatabase() {
         const val FILE_NAME = "cardmaxxing.db"
 
         /** Raise it with any change to a table. A phone with another version starts clean ([DatabaseFactory]); there are no migrations. */
-        const val VERSION = 8
+        const val VERSION = 9
     }
 }

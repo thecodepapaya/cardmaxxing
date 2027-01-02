@@ -170,6 +170,9 @@ object Format {
     /** `January` in the same year as [today], else `January 2025`. */
     fun month(m: YearMonth, today: LocalDate): String = m.format(if (m.year == today.year) monthName else monthNameYear)
 
+    /** "March 2021", the year always said: for something long ago. */
+    fun monthAndYear(m: YearMonth): String = m.format(monthNameYear)
+
     fun dateTime(i: Instant, today: LocalDate): String {
         val z = i.atZone(INDIA)
         return date(z.toLocalDate(), today) + ", " + z.format(time)

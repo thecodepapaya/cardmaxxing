@@ -313,7 +313,7 @@ class RepositoryUiSource(
     }
 
     /**
-     * After two cards became one, a rupee value was typed, or a sender was counted or left out. The change is stored and stands whatever happens here: what this recomputes are
+     * After two cards became one, a rupee value was typed, or a sender or a card of another country was counted or left out. The change is stored and stands whatever happens here: what this recomputes are
      * caches, which the next parse recomputes anyway, so a failure is not the user's failed save.
      */
     private suspend fun refreshStoredViews() {
@@ -433,6 +433,11 @@ class RepositoryUiSource(
 
     override suspend fun archiveInstrument(id: InstrumentId, archived: Boolean) = store.setArchived(id, archived)
 
+    override suspend fun setCountsInSpend(id: InstrumentId, counts: Boolean) {
+        // Which of two copies of a payment counts depends on it.
+        if (store.updateInstrument(id) { it.copy(countsInSpend = counts) } != null) refreshStoredViews()
+    }
+
     override suspend fun logBenefitUse(id: InstrumentId, series: String, type: BenefitType, at: Instant): EventId {
         val entry = manualUse(id, series, type, at, UUID.randomUUID().toString())
         store.saveManual(entry)
@@ -493,7 +498,7 @@ class RepositoryUiSource(
             }
         }
 
-        /** One estimate per instrument (phone-data-model 8.3), with the issuer's typical grace days from the catalog. */
+        /** One estimate per instrument (phone-data-model 8.3; none for one of another country, P104), with the issuer's typical grace days from the catalog. */
         fun estimateCycles(
             estimator: BillingCycleEstimator,
             instruments: List<Instrument>,
@@ -502,7 +507,7 @@ class RepositoryUiSource(
             today: LocalDate,
         ): List<BillingCycleEstimate> {
             val issuers = catalog.issuers.associateBy { it.id }
-            return instruments.filterNot { it.archived }.map { i -> estimator.estimate(i, events, i.issuerId?.let(issuers::get), today) }
+            return instruments.filterNot { it.archived || it.isAbroad }.map { i -> estimator.estimate(i, events, i.issuerId?.let(issuers::get), today) }
         }
 
         fun uploadResult(outcome: ParseOutcome?): UploadResult = when (outcome) {

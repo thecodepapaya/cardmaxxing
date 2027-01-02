@@ -140,7 +140,7 @@ fun CardsRoute(
 /**
  * Cards and accounts (ui-design.md patterns). A newly found card is the hero: a large card face that asks which card it
  * is. Then credit and debit cards, each with its bill, what was spent and what it gives now, bank accounts and wallets
- * with their balance (D46, P95), and "Add a card", which is always there; hidden ones fold away at the bottom. A card the list does not
+ * with their balance (D46, P95), then those of other countries in their own currency (P104), and "Add a card", which is always there; hidden ones fold away at the bottom. A card the list does not
  * have is a card like any other, under its kind with its bill and spending. Above everything, at most one quiet row
  * when the list has gained a card that could be one of those. Sheets: [MappingSheet], [AddCardSheet].
  *
@@ -250,6 +250,7 @@ fun CardsScreen(
                 instrumentSection("debit", "Debit cards", state.debitCards, actions)
                 instrumentSection("accounts", "Bank accounts", state.bankAccounts, actions)
                 instrumentSection("wallets", "Wallets", state.wallets, actions)
+                instrumentSection("abroad", "Other countries", state.abroad, actions)
                 item(key = "add-card", contentType = "action") {
                     SecondaryButton("Add a card", { adding = true }, Modifier.animateItem().gutter().padding(top = Spacing.xl).fillMaxWidth(), icon = CcIcons.Plus)
                 }
@@ -286,6 +287,9 @@ fun CardsScreen(
 }
 
 // ----- Sections -----------------------------------------------------------------------------------------------------
+
+/** What hiding does, said wherever something is hidden. */
+internal const val HIDDEN_NOTE = "Not counted in your spending or benefits."
 
 /** The form an instrument item takes; switching form cross-fades in place while the item moves. */
 private enum class Form { New, Held, Hidden }
@@ -342,7 +346,7 @@ private fun LazyListScope.hiddenSection(rows: List<InstrumentRow>, expanded: Boo
     } else {
         item(key = "hidden-note", contentType = "note") {
             Text(
-                "Not counted in your spending or benefits.",
+                HIDDEN_NOTE,
                 Modifier.animateItem().gutter(),
                 style = MaterialTheme.typography.bodySmall,
                 color = CcTheme.colors.inkFaint,
@@ -371,7 +375,7 @@ private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, actions
                         name = if (shown.kind == InstrumentKind.BANK_ACCOUNT) shown.name else shown.title,
                         leading = { Leading(shown, blank = true) },
                         detail = shown.detail.ifBlank { null },
-                        caption = shown.accountKind?.let { accountKindLabel(it) },
+                        caption = shown.accountKind?.let { accountKindLabel(it) } ?: shown.currency,
                         trailing = {
                             TextAction("Show again", { actions.restore(shown) }, Modifier.semantics { contentDescription = "Show ${shown.name} again" })
                         },
@@ -465,7 +469,7 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
         provenance = b?.provenance,
         estimated = b?.estimated == true,
         detail = row.detail.ifBlank { null },
-        caption = row.accountKind?.let { accountKindLabel(it) },
+        caption = row.accountKind?.let { accountKindLabel(it) } ?: row.currency,
         onClick = onClick,
         onClickLabel = "Open details",
         footer = if (glance != null) ({ GlanceLines(glance) }) else null,

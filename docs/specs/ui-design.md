@@ -1,6 +1,6 @@
 # UI design system
 
-Last updated: 2027-01-02 ("All activity", P100; before that, 2026-12-27: "This was a spend", P98; before that the same day: wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
+Last updated: 2027-01-02 ("Other countries" and hiding from a card's own page, P104; before that the same day: "All activity", P100; before that, 2026-12-27: "This was a spend", P98; before that the same day: wallets, P95; before that the same day: money moved to an own card or account, P94; before that, 2026-12-25: payments in other currencies are estimated in rupees, D113; before that the same day: what a card earns nothing on, with merchant codes, and first run without a download, D105 to D107; before that the same day: amounts in other currencies, P62; before that the same day: what is listed as a benefit, "Doesn't earn on" on Card detail; before that the same day: "Privacy policy" in Settings and on the SMS access page; cards of any bank: where a bank is asked, pinned ways out, due dates per bill, no empty expected bill; before that, 2026-12-24: wording, navigation, Home, Spend, Cards, Benefits, onboarding, Settings and Review rewritten for an ordinary cardholder, D90; interaction details, D91, and the shared press, haptic, sheet, amount and scaffold behaviour as polished later that day; brought in line with the code after the fix round that followed). Status: the rewrite, polish and fix round are built, and the unit tests, lint and screenshot renders pass. The debug app has been seen on an emulator in empty states only; nothing has been verified with data on a device, with TalkBack or haptics, or at extreme sizes (320dp width, font scale 2). Before it: dark-first redesign, sharpened to match the Slant Meter icon (D80), the slant as the app's signature (D84). Binding for every screen in `app/` (D58). Code: `dev.thecodepapaya.cardmaxxing.theme` (tokens) and
 `dev.thecodepapaya.cardmaxxing.ui.design` (components). If a screen needs something this document does not cover, add it to
 the design package first, then use it; do not hand-roll a one-off.
 
@@ -36,12 +36,14 @@ or can get, it does not belong on a main screen.
 | money that came into a wallet | "Added"; "Cashback" for what the provider gave; "expires 3 Jan", after that day "expired 3 Jan". Never "load", "top-up", "credit" or "promotional" |
 | unmapped card; map or match to a product | "Which card is this?", "Which Northwind card is this?" |
 | a card the list of cards does not have (`unlisted`) | "It's a different Northwind credit card" to say so (`Format.otherCard`); then "We don't have benefits for this card yet." and "Its spending and bills are tracked." Never "unsupported", "unknown", "unmapped", "not listed" or "other" |
-| a card whose bank is not known | "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown as a bank's or card's name: it is a code. The one place it is shown is Card detail's "Who tells us about this card", where it is what the user has to recognise |
+| a card whose bank is not known | "Found in your messages" (`Format.FOUND_IN_MESSAGES`) where the bank would be. The sender's id is never shown as a bank's or card's name: it is a code (a bank in another country excepted, "Other countries"). The one other place it is shown is Card detail's "Who tells us about this card", where it is what the user has to recognise |
 | every bank the app knows | "Show all banks" |
 | two cards that become one | "Make these one card?" |
 | a card or bank the list has since gained | "We now list Northwind cards. Is yours one of them?" |
 | sender admission, learned sender, structural extractor, issuer key | never shown. A card from a bank nobody listed simply appears, like any other |
-| archive, restore | "Not my card, hide it", "Show again" |
+| archive, restore | "Hide this card" ("account", "wallet"), in the "Which card is this?" sheet "Not my card, hide it"; "Show again". What it does: "Not counted in your spending or benefits." |
+| a card or account of a bank in another country | "Other countries"; "Count in my spending", with "Left out of your totals" or "Added to your totals in rupees". Never "foreign", "abroad", "non-INR" or "excluded" |
+| a card or account long silent | "No activity since March 2021" |
 | masked digits | "ending 4401"; "Aurora ··4401" where space is tight (see "Card names" in section 8); asked for as "Last 4 digits" |
 | quota, entitlement | "of 2 visits left this quarter" |
 | log a benefit use | "Mark a visit used" ("a round", "a lesson", else "Mark one used") |
@@ -550,14 +552,14 @@ due today"), what was spent ("₹4,809 spent since last bill", net of refunds, e
 the bill line already says the same figure), the limit left ("₹1,85,500 limit left", `≈` when estimated), and the best
 thing it gives ("2 domestic lounge visits left" in accent, else "Spend ₹14,000 more for railway lounge visits"). When
 more than three are true they are kept in this order: bill, limit, a benefit ready to use, spending, a benefit to
-unlock. A trailing slot holds "Show again" for hidden cards.
+unlock. A trailing slot holds "Show again" for hidden cards; it moves under the text rather than break a word of it. At the largest text sizes an amount of more than six characters ("₹10,000", "AED 118.50") in a payment or balance row goes under the text too (`amountBelow`).
 
 **Card names** (`Names` in `ui.common`, one rule for every screen). Full name, the first that exists: the nickname; the
 catalog product name ("Northwind Aurora Credit"); the bank with the card name the user typed ("Tidewater Summit"; the bank
 is not repeated when the typed card name already starts with it); the bank and the kind ("Northwind credit card"); the
 kind alone ("Credit card"). The bank is the catalog issuer's short name when the catalog has the card's issuer, else the
 name the app ships for that bank or for the bank whose registered sender wrote about the card (D104),
-else nothing: a bank is never guessed from a sender. What the user says about the bank comes before all but the first
+else nothing: a bank is never guessed from a sender (one in another country is called by it, "Other countries"). What the user says about the bank comes before all but the first
 (P76): a card they move to another bank has that bank from then on. A product id the installed catalog does
 not hold counts as no product here (the stored id is kept). A card whose bank is not known yet carries one caption where
 its issuer line would be, "Found in your messages", until the user says which bank it is; where "First seen in an SMS on
@@ -730,7 +732,7 @@ start date keeps its wording for that. After "Doesn't earn on", one quiet line o
 | forex markup | "extra for paying in another currency", never "forex markup" |
 
 **Cards layout** (`ui/cards/CardsScreen.kt`). Sections in this order, each only when it has rows: "New card found",
-"Credit cards", "Debit cards", "Bank accounts", "Wallets", "Hidden · 2" (folded). A wallet's row (P95) is an account's: a tile with the
+"Credit cards", "Debit cards", "Bank accounts", "Wallets", "Other countries", then "Add a card" and "Hidden · 2" (folded). A wallet's row (P95) is an account's: a tile with the
 wallet glyph, the provider's name with no digits, "Balance as of 12 Dec" and the amount. No total adds balances up, and a wallet's is never part of a bank's. An account with a kind has it as a caption under its name ("Kind of account"). One rule decides "new" on every screen (P36): a
 card *needs an answer* while it has no card from the list, the user has not said it is a different card of its bank, and it is not
 hidden (`Instrument.needsAnswer`; a product the installed list no longer holds counts as none). Only those cards sit
@@ -740,6 +742,20 @@ card, listed or not, sits under its kind with the same `CardGlance` lines: bill,
 is not listed shows the first three and no benefit line. "Add a card" is always there, also
 offline; with no cards at all the empty state is "No cards yet", "Add one yourself, or turn on SMS access and
 we'll find them.", "Add a card".
+
+**Other countries** (P104; `MoneyAbroad`, phone-data-model.md 8.7). Cards and accounts of banks in other countries stand in one section of their own after
+"Wallets", never under "New card found" and never asked "Which card is this?". All draw the balance row: face or bank tile, name, "Available
+balance" or "Available limit" with the amount in its own currency ("AED 1,240.50"), and "Updated 3 days ago". After 6 months with nothing heard that line is "No activity since
+March 2021". With no balance known the second line is "AED 45.00 spent this month", or that one; the bare code ("AED") is a caption only
+where no amount shows it, as on a hidden row. The name is made from the sender, as its messages write it ("Coralis AE credit card"), else the sender's code as it is ("DUNEBK credit card"), in place of the bank. Its own page and "All
+activity" are in its own currency whatever the user chose: balance, "Spent this month" (another currency beside it: "+ USD 10.00") and every row, with no rupees,
+no `≈`, no bill, no bill date and no benefits section. Below the figures one tile holds the switch "Count in my spending", off at first, under it "Left out of your totals" or
+"Added to your totals in rupees". On, its payments are on Home and Spend like any payment in another currency ("Other currencies"). Off, no figure, list, choice or bill there
+knows of it. A hidden one has no switch.
+
+**Hiding** (P104). The last action on every card's, account's and wallet's own page is "Hide this card" ("account", "wallet"), a neutral text action. It applies at once, with the message
+"Hidden. You can bring it back from Cards." and "Undo"; the action is then "Show again", over "Not counted in your spending or benefits." The one place that lists what is hidden is "Hidden · 2" at the end of
+Cards, where "Show again" does the same. There is one meaning of hidden, whichever way it was done. Money moved to a hidden account of the user's own stays a transfer and does not become spending.
 
 **Kind of account** (P101; `accountKindLabel`, phone-data-model.md 8.7). An account whose bank calls it one is captioned "PPF", "Sukanya Samriddhi",
 "Recurring deposit" or "Fixed deposit": muted text, no colour, no chip, never part of the name, so a nickname does not hide it. It stands under the name on Cards (hidden accounts too) and in
@@ -943,7 +959,7 @@ there is none). Above it stands how the estimate was made. Removing a typed valu
 earlier is there to change, marked "Set by you for USD 25.00", with "Remove". A payment whose rupees the bank stated has no such field.
 Every breakdown row is tappable, ends in a chevron and narrows the screen to that one; a picked
 category adds a chip that opens the category sheet ("What you spent on"). A transaction's tile takes its category's
-colour. Hidden cards are left out of every total, list and choice; a UPI payment reported by both a hidden card and a visible account still counts once, on the visible one.
+colour. Hidden cards, and those of other countries not counted in, are left out of every total, list and choice; a UPI payment reported by both a hidden card and a visible account still counts once, on the visible one.
 
 **Disclosure** (`DisclosureRow`). Detail that most visits do not need (a bill's statement total, minimum and payments;
 the Cards list's "Hidden · 2" header)
