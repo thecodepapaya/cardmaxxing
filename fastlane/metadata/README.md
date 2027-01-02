@@ -24,7 +24,7 @@ The Play version code is `versionCode` in `app/app/build.gradle.kts` times 10 (t
 | 0.1.4 | 5 | `50.txt` |
 | 0.1.5 | 6 | `60.txt` |
 
-Write the file by hand, in the same commit that raises `versionCode`. A release without it fails before anything is built.
+Write the file by hand, in the same commit that raises `versionCode`. Without it the Play upload fails (the GitHub release is made all the same).
 
 ## Rules
 
@@ -47,4 +47,4 @@ bundle exec fastlane android validate_changelog
 bundle exec fastlane android validate_listing
 ```
 
-`bundle exec fastlane android release` uploads the release notes with the app bundle; `.github/workflows/app-play.yml` checks and uploads them. Setup and secrets: [.github/AUTOMATION.md](../../.github/AUTOMATION.md#google-play).
+`bundle exec fastlane android release` uploads the release notes with the app bundle at `PLAY_AAB`; `.github/workflows/app-play.yml` runs it with the bundle of a GitHub release and the release notes as they are at its tag. Setup and secrets: [.github/AUTOMATION.md](../../.github/AUTOMATION.md#google-play).

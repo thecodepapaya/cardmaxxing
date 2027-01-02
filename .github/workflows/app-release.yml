@@ -5,7 +5,9 @@ name: App release
 # to release: an existing tag is built from its own commit, a new one from the chosen branch.
 # Only commits on main are released, and a published release is never changed unless
 # replace_files says so. Versions below 1.0.0 are published as pre-releases, titled "(beta)".
-# dry_run builds and tests the permission, and publishes nothing. Secrets and variables: .github/AUTOMATION.md, "Secrets and variables".
+# dry_run builds and tests the permission, and publishes nothing. After a tag push, the last job
+# hands the published release's bundle to app-play.yml (Google Play), when PLAY_AUTO_PUBLISH is
+# "true". Secrets and variables: .github/AUTOMATION.md, "Secrets and variables".
 on:
   push:
     tags: ["v*"]
@@ -239,3 +241,18 @@ jobs:
           elif ! gh release create "$TAG" release/* --target "$target" --title "$title" --prerelease="$prerelease" --generate-notes; then
             echo "::error::Release not created. On a 403, main's workflow files changed after $target: push tag $TAG on that commit and run again"; exit 1
           fi
+
+  # The release is out by now: a failure here leaves it published and turns this run red in this
+  # job only. "Re-run failed jobs" repeats the upload alone, without building again. A called
+  # workflow, because a release made with GITHUB_TOKEN starts no "release" event.
+  play:
+    name: Google Play
+    needs: publish
+    if: github.event_name == 'push' && vars.PLAY_AUTO_PUBLISH == 'true'
+    uses: ./.github/workflows/app-play.yml
+    with:
+      tag: ${{ github.ref_name }}
+      track: internal
+      release_status: completed
+    secrets:
+      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}

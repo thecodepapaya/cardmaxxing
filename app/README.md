@@ -125,11 +125,11 @@ A CI secret holds text only, so store the keystore as base64 (`base64 < keystore
 
 ### Google Play
 
-`.github/workflows/app-play.yml` uploads the bundle to Google Play with fastlane: by hand to a chosen track, and on a `v*` tag to the internal testing track once the repository variable `PLAY_AUTO_PUBLISH` is `true`. `app-play-promote.yml` moves a tested release to another track. `app-play-listing.yml`, by hand, uploads the store listing.
+`.github/workflows/app-play.yml` uploads the bundle of a GitHub release to Google Play with fastlane, without building it again (D120): by hand (a tag, default the newest release, and a track), and after a `v*` tag push, once the release is published, to the internal testing track when the repository variable `PLAY_AUTO_PUBLISH` is `true`. `app-play-promote.yml` moves a tested release to another track. `app-play-listing.yml`, by hand, uploads the store listing.
 
 - **Version code on Play:** the bundle's, base × 10 (`versionCode` 3 is 30).
 - **Release notes:** `fastlane/metadata/android/en-US/changelogs/<Play version code>.txt` must exist, 1 to 4 lines starting with `- ` ([fastlane/metadata/README.md](../fastlane/metadata/README.md)). Write it in the commit that raises `versionCode`.
-- **Signing:** the bundle is signed with the release key above, which Play must know as the upload key. With Play App Signing, Google signs what phones install; unless this same key was uploaded as the app signing key at the first release, a Play install and a GitHub release APK are signed differently and cannot update each other.
+- **Signing:** the release's bundle is signed with the release key above, which Play must know as the upload key. With Play App Signing, Google signs what phones install; unless this same key was uploaded as the app signing key at the first release, a Play install and a GitHub release APK are signed differently and cannot update each other.
 - **Before the first run** (Play Console app, first upload by hand, the SMS permissions declaration, service account, secret): [.github/AUTOMATION.md](../.github/AUTOMATION.md#google-play).
 
 ## Local or production

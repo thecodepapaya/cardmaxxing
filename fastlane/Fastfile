@@ -1,14 +1,13 @@
 # Google Play publishing for the Android app. Run by .github/workflows/app-play.yml,
 # app-play-promote.yml and app-play-listing.yml; see .github/AUTOMATION.md, "Google Play".
-# A release uploads only the app bundle and the English changelog; the store listing is
-# uploaded by the `listing` lane alone.
+# A release uploads only the app bundle (PLAY_AAB: the one of the GitHub release) and the
+# English changelog; the store listing is uploaded by the `listing` lane alone.
 default_platform(:android)
 
 platform :android do
   package_name = "dev.thecodepapaya.cardmaxxing"
   repository_root = File.expand_path("..", __dir__)
   gradle_file = File.join(repository_root, "app/app/build.gradle.kts")
-  aab_path = File.join(repository_root, "app/app/build/outputs/bundle/release/app-release.aab")
   metadata_path = File.join(repository_root, "fastlane/metadata/android")
   phone_tracks = ["internal", "beta", "production"]
 
@@ -75,7 +74,7 @@ platform :android do
     )
   end
 
-  desc "Fail before building when the app bundle's version code cannot be uploaded"
+  desc "Fail before downloading when the app bundle's version code cannot be uploaded"
   lane :validate_version_code do
     candidate = play_version_code
     inspected_tracks = 0
@@ -109,7 +108,7 @@ platform :android do
     UI.success("Version code #{candidate} is available for upload")
   end
 
-  desc "Fail before building when the English Play changelog is missing or invalid"
+  desc "Fail before downloading when the English Play changelog is missing or invalid"
   lane :validate_changelog do
     validate_play_release_notes
   end
@@ -132,16 +131,17 @@ platform :android do
     UI.success("Play changelog #{version_code}.txt is valid")
   end
 
-  desc "Upload the signed app bundle to Google Play (PLAY_TRACK, default internal)"
+  desc "Upload the signed app bundle at PLAY_AAB (absolute path) to Google Play (PLAY_TRACK, default internal)"
   lane :release do
     track = ENV.fetch("PLAY_TRACK", "internal")
     validate_play_release_notes
-    UI.user_error!("No app bundle at #{aab_path}: run ./gradlew :app:bundleRelease in app/ first") unless File.file?(aab_path)
+    aab = ENV["PLAY_AAB"].to_s
+    UI.user_error!("PLAY_AAB names no app bundle: '#{aab}'") unless File.file?(aab)
 
     upload_to_play_store(
       track: track,
       release_status: ENV.fetch("PLAY_RELEASE_STATUS", "completed"),
-      aab: aab_path,
+      aab: aab,
       json_key_data: ENV["SUPPLY_JSON_KEY_DATA"],
       package_name: package_name,
       metadata_path: File.join(repository_root, "fastlane/metadata/android"),
