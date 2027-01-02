@@ -59,6 +59,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.common.OnLeave
 import dev.thecodepapaya.cardmaxxing.ui.carddetail.DueUrgency
+import dev.thecodepapaya.cardmaxxing.ui.common.accountKindLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.CardBalanceRow
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFace
 import dev.thecodepapaya.cardmaxxing.ui.design.CardFaceRow
@@ -370,6 +371,7 @@ private fun LazyListScope.instrumentItem(row: InstrumentRow, slot: Slot, actions
                         name = if (shown.kind == InstrumentKind.BANK_ACCOUNT) shown.name else shown.title,
                         leading = { Leading(shown, blank = true) },
                         detail = shown.detail.ifBlank { null },
+                        caption = shown.accountKind?.let { accountKindLabel(it) },
                         trailing = {
                             TextAction("Show again", { actions.restore(shown) }, Modifier.semantics { contentDescription = "Show ${shown.name} again" })
                         },
@@ -463,6 +465,7 @@ private fun InstrumentRowView(row: InstrumentRow, onClick: () -> Unit) {
         provenance = b?.provenance,
         estimated = b?.estimated == true,
         detail = row.detail.ifBlank { null },
+        caption = row.accountKind?.let { accountKindLabel(it) },
         onClick = onClick,
         onClickLabel = "Open details",
         footer = if (glance != null) ({ GlanceLines(glance) }) else null,

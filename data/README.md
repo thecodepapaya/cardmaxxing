@@ -97,6 +97,7 @@ Hand-edited, and shipped as committed. Every list with what it decides, and the 
 3. `cd scraper && uv run scraper pack-bundle`, then the tests of `core-parsing`: they run over this file.
 4. Deploy. Phones take it with their next daily pack and read all their messages again.
 
+- **What a bank calls a kind of account** ("PPF A/c XX1234") goes in `ppf_accounts`, `ssy_accounts`, `rd_accounts` or `fd_accounts`, with a message in `AccountKindWordsTest`. It labels the account and reads no money. "RD" is left out because it is also a road. Another kind needs an app release.
 - **A word that also has a harmless meaning** is worse than none: a list has no way to say "but not when …". Take more words ("used at", not "used").
 - **Taking a word out** of a list marked ● there does nothing: the app has it too. Taking one out of another list makes the phone read less.
 - **A word that says the opposite of its list** by a word the app knows ("debited" for money in, "is due" for money out) is left out by the phone, and `ParseRulesTest` fails.

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.ui.spend
 
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_HUES
 import dev.thecodepapaya.cardmaxxing.ui.design.SERIES_SLOTS
 import androidx.compose.runtime.Immutable
@@ -130,7 +131,7 @@ data class PeriodChoice(val period: SpendPeriod, val label: String, val window: 
 
 /** A choice in the card sheet. [last4] drives the card glyph; [account] is a bank account (no card face). */
 @Immutable
-data class CardChoice(val id: InstrumentId, val name: String, val last4: String, val account: Boolean)
+data class CardChoice(val id: InstrumentId, val name: String, val last4: String, val account: Boolean, val accountKind: AccountKind? = null)
 
 /**
  * A category a transaction can be corrected to. [used] is true when any of the user's spends or refunds already carry
@@ -461,7 +462,7 @@ object SpendPresenter {
                 PeriodChoice(p, p.label, windowLabel(pw.start, minOf(pw.end, today), today))
             },
             cardChoices = active.sortedBy { names.of(it) }.map {
-                CardChoice(it.id, Names.keepEnding(names.of(it)), names.ending(it), account = !it.isCard)
+                CardChoice(it.id, Names.keepEnding(names.of(it)), names.ending(it), account = !it.isCard, accountKind = it.accountKind)
             },
             categoryChoices = categoryChoices(catalogCategories, spendLike),
             cardLabel = selectedCard ?: "All cards",

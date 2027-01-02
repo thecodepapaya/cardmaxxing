@@ -197,6 +197,8 @@ fun CardBalanceRow(
     contentPadding: PaddingValues = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md + Spacing.xxs),
     /** Lines under the name instead of a balance or [detail]: the bill, what was spent, what the card gives. */
     footer: (@Composable () -> Unit)? = null,
+    /** A quiet line right under the name, whatever follows: what kind of account it is ("PPF"). */
+    caption: String? = null,
 ) {
     val tall = amount != null || footer != null
     Row(
@@ -225,6 +227,7 @@ fun CardBalanceRow(
                         )
                     }
                 }
+                caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (footer != null) {
                     footer()
                 } else if (amount != null) {

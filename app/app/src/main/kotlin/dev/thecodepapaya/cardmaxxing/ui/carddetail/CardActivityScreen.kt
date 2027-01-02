@@ -19,6 +19,7 @@ import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.shell.LocalShellNavigator
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
 import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
+import dev.thecodepapaya.cardmaxxing.ui.common.accountKindLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.CcPreviews
 import dev.thecodepapaya.cardmaxxing.ui.design.EmptyState
 import dev.thecodepapaya.cardmaxxing.ui.design.ErrorState
@@ -71,7 +72,7 @@ fun CardActivityScreen(
     ScreenScaffold(
         title = "All activity",
         // Blank while loading, so the list does not move down when the name arrives.
-        subtitle = state.name.ifEmpty { if (state.loading) " " else null },
+        subtitle = state.name.ifEmpty { if (state.loading) " " else null }?.let { name -> listOfNotNull(name, state.accountKind?.let { accountKindLabel(it) }).joinToString(" · ") },
         onBack = onBack,
         snackbarHostState = snackbarHostState,
     ) {

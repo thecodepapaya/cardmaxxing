@@ -6,6 +6,7 @@ import dev.thecodepapaya.cardmaxxing.data.PackEntity
 import dev.thecodepapaya.cardmaxxing.data.PackPartEntity
 import dev.thecodepapaya.cardmaxxing.data.EventEntity
 import dev.thecodepapaya.cardmaxxing.data.EventSourceColumn
+import dev.thecodepapaya.cardmaxxing.data.RawSmsText
 import dev.thecodepapaya.cardmaxxing.data.RupeeAmountEntity
 import dev.thecodepapaya.cardmaxxing.data.SaidSpendEntity
 import dev.thecodepapaya.cardmaxxing.data.RupeeEstimateEntity
@@ -146,6 +147,10 @@ class RawSmsRepository(private val db: AppDatabase) {
     suspend fun arrivals(ids: Collection<RawSmsId>): Map<RawSmsId, Pair<String, Instant>> =
         ids.map { it.value }.chunked(SQL_BATCH).flatMap { dao.arrivals(it) }
             .associate { RawSmsId(it.id) to (it.senderKey to Instant.ofEpochMilli(it.receivedAt)) }
+
+    /** Every message of [senderKeys] that is not held or waiting to be read. */
+    suspend fun texts(senderKeys: Collection<String>): List<RawSmsText> =
+        senderKeys.chunked(SQL_BATCH).flatMap { dao.texts(it, ParseStatus.serializer().dbName(ParseStatus.PENDING)) }
 
     suspend fun getAll(): List<RawSms> = dao.getAll().map { it.toModel() }
 

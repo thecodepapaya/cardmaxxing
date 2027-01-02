@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.thecodepapaya.cardmaxxing.ui.common.OwnMove
 import dev.thecodepapaya.cardmaxxing.ui.design.CcBottomSheet
+import dev.thecodepapaya.cardmaxxing.ui.common.accountKindLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.CcIcons
 import dev.thecodepapaya.cardmaxxing.ui.design.IconTile
 import dev.thecodepapaya.cardmaxxing.ui.design.Monogram
@@ -25,7 +26,7 @@ internal fun OwnMoveSheet(row: TxnRow, move: OwnMove, onSay: () -> Unit, modifie
         modifier = modifier,
         actions = { SecondaryButton(move.action, onSay, Modifier.fillMaxWidth()) },
     ) {
-        SheetSubject(row.amount, row.subtitle, payee = move.payee) { if (row.payment) IconTile(CcIcons.Send, container = MaterialTheme.colorScheme.surfaceContainerHigh) else Monogram(row.title) }
+        SheetSubject(row.amount, row.caption(), payee = move.payee) { if (row.payment) IconTile(CcIcons.Send, container = MaterialTheme.colorScheme.surfaceContainerHigh) else Monogram(row.title) }
     }
 }
 
@@ -41,3 +42,7 @@ internal fun OwnMoveSheetHost(open: TxnRow?, onDismiss: () -> Unit, onSay: (OwnM
         }
     }
 }
+
+/** The line under the row's title, which begins with the kind of account the money went to: "PPF · Bank transfer · 20 Dec". */
+@Composable
+internal fun TxnRow.caption(): String = listOfNotNull(toAccount?.let { accountKindLabel(it) }, subtitle).joinToString(" · ")

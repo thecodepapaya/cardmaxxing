@@ -78,6 +78,7 @@ import dev.thecodepapaya.cardmaxxing.theme.Motion
 import dev.thecodepapaya.cardmaxxing.theme.Radii
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
 import dev.thecodepapaya.cardmaxxing.theme.Spacing
+import dev.thecodepapaya.cardmaxxing.ui.common.accountKindLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.AmountTone
 import dev.thecodepapaya.cardmaxxing.ui.design.AnimatedMoneyText
 import dev.thecodepapaya.cardmaxxing.ui.design.BreakdownRow
@@ -652,7 +653,7 @@ internal fun CardSheet(state: SpendUiState, onPick: (InstrumentId?) -> Unit) {
             ChoiceRow("All cards and accounts", selected = state.filters.instrumentId == null, onClick = { onPick(null) })
         }
         items(state.cardChoices, key = { it.id.value }, contentType = { "choice" }) { c ->
-            ChoiceRow(c.name, selected = state.filters.instrumentId == c.id, onClick = { onPick(c.id) })
+            ChoiceRow(c.name, selected = state.filters.instrumentId == c.id, onClick = { onPick(c.id) }, supporting = c.accountKind?.let { accountKindLabel(it) })
         }
     }
 }

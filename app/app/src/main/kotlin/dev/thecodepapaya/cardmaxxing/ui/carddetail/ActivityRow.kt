@@ -26,8 +26,9 @@ internal fun ActivityRow(t: TxnRow, onOpenMove: (TxnRow) -> Unit) {
             t.title,
             // Which card it went to and the day are what tells one from another: never cut, also at 320dp and font scale 2.
             headlineMaxLines = 6,
-            supporting = t.subtitle,
-            supportingMaxLines = 6,
+            supporting = t.caption(),
+            // "Sukanya Samriddhi · Bank transfer · 23 Dec" takes eight there.
+            supportingMaxLines = 9,
             leading = { if (t.credit) IconTile(CcIcons.Check, tone = Tone.Positive) else IconTile(CcIcons.Send) },
             trailing = { MoneyText(t.amount, tone = if (t.credit) AmountTone.Credit else AmountTone.Default) },
             onClick = open,

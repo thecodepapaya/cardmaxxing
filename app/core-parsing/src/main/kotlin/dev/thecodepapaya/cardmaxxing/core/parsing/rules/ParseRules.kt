@@ -163,6 +163,10 @@ enum class WordList(val id: String, val kind: Kind = Kind.PHRASES, core: String 
         core = "sip, reward, rewards, subscription, order, booking, ticket, invoice, mobile, connection",
     ),
     PEOPLE_WORDS("people_words", Kind.SINGLE, core = "member, customer, consumer, subscriber, user"),
+    PPF_ACCOUNTS("ppf_accounts"),
+    SSY_ACCOUNTS("ssy_accounts"),
+    RD_ACCOUNTS("rd_accounts"),
+    FD_ACCOUNTS("fd_accounts"),
     PARTY_STOPS("party_stops", Kind.GRAMMAR),
     PARTY_STOP_STARTS("party_stop_starts", Kind.GRAMMAR),
     NOT_A_PARTY("not_a_party", Kind.GRAMMAR),
@@ -422,6 +426,10 @@ class ParseRules private constructor(lists: Map<WordList, List<String>>) {
             for (list in SETS_ASIDE) bar(list, DIRECTIONS.flatten().flatMap { it.core } + if (list == WordList.BALANCE_WORDS) COMMON else emptyList())
             // As a condition, a word of the payment itself would hide every credit there is.
             bar(WordList.CONDITIONS, (DIRECTIONS.flatten() + WordList.TRANSFER_RAILS + WordList.TXN_NOUNS).flatMap { it.core } + NO_WAY + listOf("amount", "rs", "inr"))
+            // They only label an account, and no ordinary one.
+            for (list in listOf(WordList.PPF_ACCOUNTS, WordList.SSY_ACCOUNTS, WordList.RD_ACCOUNTS, WordList.FD_ACCOUNTS)) {
+                bar(list, listOf("saving", "savings", "current", "salary"))
+            }
             // Taken out of a name, such a word would no longer say that the payment beside it was not made: "at Acme Store DECLINED".
             for (list in listOf(WordList.NAMING_WORDS, WordList.OUTCOME_WORDS)) {
                 val kept = if (list == WordList.OUTCOME_WORDS) listOf(WordList.OTP_NAMES, WordList.CODES_AND_REQUESTS) else DENIES + DIRECTIONS.flatten()

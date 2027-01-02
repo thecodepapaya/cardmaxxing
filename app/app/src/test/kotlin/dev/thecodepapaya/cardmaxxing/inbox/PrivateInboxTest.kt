@@ -145,7 +145,7 @@ class PrivateInboxTest {
             val balances = DefaultBalanceTracker().estimateAll(instruments, counted.kept + counted.readingsFromRemoved)
             val reporters = OwnReports.reporters(all, instruments, origin)
             for (i in instruments.sortedBy { it.id.value }) {
-                line("  ${i.id.value}  ${i.kind}  ${i.issuerId}  ${i.last4}")
+                line("  ${i.id.value}  ${i.kind}  ${i.issuerId}  ${i.last4}${i.accountKind?.let { "  $it" }.orEmpty()}")
                 line("    events: " + all.filter { it.instrumentId == i.id }.groupingBy { it::class.simpleName }.eachCount() + ", counted ${counted.kept.count { it.instrumentId == i.id }}")
                 line("    senders: " + reporters[i.id].orEmpty().joinToString { "${it.senderKey}${if (it.counts) "" else " (not counted)"} ${it.messages}" })
                 for (b in balances.filter { it.anchor.instrumentId == i.id }) line("    ${b.anchor.kind}: ${rupees(b.amount.value)} ${b.basis}, said ${rupees(b.anchor.amount.value)} at ${b.anchor.observedAt}, ${b.eventsApplied} events since")
@@ -153,7 +153,7 @@ class PrivateInboxTest {
                     .forEach { (m, s) -> line("    $m: ${s.size} spends, ${rupees(s.sumOf { (it as Spend).amount.value })}") }
             }
             File(out, "report.txt").writeText(text.toString())
-            println("private inbox: ${inbox.size} messages, ${all.size} events, ${instruments.size} instruments; report in $out")
+            println("private inbox: ${inbox.size} messages, ${all.size} events, ${instruments.size} instruments, ${instruments.count { it.accountKind != null }} accounts with a kind; report in $out")
         }
     }
 

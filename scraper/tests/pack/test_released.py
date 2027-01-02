@@ -31,7 +31,7 @@ FROZEN = {
     "manifest.py": "d2fcee537beca5cc764b5107bdfceaff8327fa9ee277c6f35e8ef42d5cefcf3c",
     "mcc.1.schema.json": "09f84c69ca2b173ad28e3a79c52b1c1f69d5e63d9f14793797404d74a3e3b5e5",
     "merchant_rules.1.schema.json": "0a12e6800d46cec74fee0d97428dbecfd15fa49fb27f74fa2cff3799bb2fc122",
-    "parse_rules.1.schema.json": "e5e09fe08d01e92aa7b3a1fba74ef4096be0cd4461320f0b2d5bc4d7ed0094e0",
+    "parse_rules.1.schema.json": "53e6b9769875507ffc4a5a202ec12afabb2216319f1547ddd9b4d01112c07252",
     "parts.py": "cec8449a3afa7dc7d10367d5d56fdd00b92662d801f003c4f0c40d169164cfc6",
     "reader.py": "912d213fc152051a43a8b7d7f860470b9a0d07a4a24fefa7986ce5bd94e9c1a9",
     "scrub_rules.1.schema.json": "36a488998e1d54fbed08971360710a3f88b93ba89102e527cae933b8741aee99",

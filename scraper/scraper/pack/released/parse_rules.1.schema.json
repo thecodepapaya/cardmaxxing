@@ -77,6 +77,10 @@
         "fund_words",
         "numbered_things",
         "people_words",
+        "ppf_accounts",
+        "ssy_accounts",
+        "rd_accounts",
+        "fd_accounts",
         "party_stops",
         "party_stop_starts",
         "not_a_party",
@@ -304,6 +308,18 @@
         },
         "people_words": {
           "$ref": "#/$defs/parse_single"
+        },
+        "ppf_accounts": {
+          "$ref": "#/$defs/parse_phrases"
+        },
+        "ssy_accounts": {
+          "$ref": "#/$defs/parse_phrases"
+        },
+        "rd_accounts": {
+          "$ref": "#/$defs/parse_phrases"
+        },
+        "fd_accounts": {
+          "$ref": "#/$defs/parse_phrases"
         },
         "party_stops": {
           "$ref": "#/$defs/parse_grammar"

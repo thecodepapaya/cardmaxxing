@@ -174,6 +174,9 @@ class NegativeRules(rules: ParseRules, private val lexicon: Lexicon) {
         return if (notYet) Verdict.NOT_YET else Verdict.NONE
     }
 
+    /** True when [folded] has a word of failure anywhere, whatever else it says; [check] lets a completed credit outweigh one. */
+    fun mentionsFailure(folded: String): Boolean = FAILED.containsMatchIn(folded)
+
     private val WILL_BE_DEBITED = Regex(
         """\b(?:will|to|shall) be (?:[a-z]+ ){0,2}?(?:auto[- ]?)?(?:debited|deducted|charged) (?:from|on|to|using|via) """ +
             """(?:[a-z&.'’\-]+ ){0,8}?(?:(?:credit|debit)?cards?|cc)\b""",

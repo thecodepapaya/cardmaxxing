@@ -100,7 +100,7 @@ An app reads a set of (name, format) pairs built into it. This is the only compa
   - `parts.py`: the same for the other JSON parts, the size limits, and the whole reader of the binary `sender_headers`, which has no schema.
   - `reader.py`: the app's strict JSON reader and the schema validator, so that a looser `canonical.py` changes nothing in the check.
   - `manifest.py`: the signed file and the manifest in it.
-- **How to take it:** change the files the format touches, then their hashes in `tests/pack/test_released.py`. That test fails on any change nobody meant. Last taken 2026-12-27, with `parse_rules`.
+- **How to take it:** change the files the format touches, then their hashes in `tests/pack/test_released.py`. That test fails on any change nobody meant. Last taken 2027-01-02, with the four `*_accounts` lists of `parse_rules`.
 
 **From the day a release has users,** the snapshot of that release is final. No file in it is edited, rules 1 and 4 hold, and a new format adds new files and a line in `compat.py`.
 
@@ -472,6 +472,7 @@ The words by which the phone reads a message that no template matches: the detec
 - **One way only.** No entry is in two of `money_out`, `money_in`, `money_back`, `back_nouns`, nor in two of `wallet_out`, `wallet_in`, `wallet_back`; nor in one of these and in `failed`, `scheduled`, `initiated_words`, `not_made`, `wallet_failed` or `wallet_pending`.
 - **Cores (●).** A list marked so has every word it shipped with in the code too (`WordList.core`), and what applies is both together. These are the lists where a missing word could book money wrongly or admit a message. An edit adds to them; taking one of those words out changes nothing until the app has a newer core. With a word fewer in one of the others, less is read, or a name, a kind of message or a mark of two messages about one payment is missed.
 - **A word that says the opposite of its list is left out** (`ParseRules.isBarred`): one that a pack adds to a list that tells a payment and that holds a core word of another way the money went, of a payment not made or to come, of a code, an offer or another figure ("debited" in `money_in`, "is due" or "will be zapped" in `money_out`, "otp" in `txn_nouns`); a core word of a payment in a list that sets a figure or an ending aside; a word like "declined" in `naming_words`; and in `conditions` a word of the payment itself ("credited", "payment", "amount", "rs") or nothing but everyday words, which would hide every credit. The pack is not refused for it, because only the app knows its cores; a test proves that the shipped file has no such word.
+- **The four `*_accounts` lists only label.** What they say is shown beside an account's name and nothing computes with it, so the worst a wrong word does is a wrong caption; they have no core. A word with "savings", "saving", "current" or "salary" in one is left out.
 - **What this does not stop:** a new word that means something else than its list says. "Awaited" in `succeeded` books a debit that is awaited, as a wrong template would. So every new word comes with a message it must not read (data/README.md).
 - **One reader a pack.** The phone compiles the lists once, when they are first needed, and a new pack with the same words (by the part's hash) keeps what is compiled. Nothing is compiled for a message.
 - **Used by** nothing on the server yet. A changed part has everything read again (section 8), so a message the old words missed becomes an event.
@@ -572,6 +573,10 @@ The words by which the phone reads a message that no template matches: the detec
 | `fund_words` ● | phrases | Units of a fund came in: the credit is not money |
 | `numbered_things` ● | single | A masked number after it is an order's or a customer's, not an ending |
 | `people_words` ● | single | The same with "id" or "no" between |
+| `ppf_accounts` | phrases | Right before an account's word and ending, in brackets after it, or before the account's word in a deposit told with no ending: the account is labelled PPF (phone-data-model.md 8.7, "Kind of account") |
+| `ssy_accounts` | phrases | The same: Sukanya Samriddhi |
+| `rd_accounts` | phrases | The same: recurring deposit |
+| `fd_accounts` | phrases | The same: fixed deposit |
 | `party_stops` | grammar | A name ends before it, as a whole word |
 | `party_stop_starts` | grammar | A name ends before a word that begins so ("ref" in "refno") |
 | `not_a_party` | grammar | A phrase with one of these is not a name |

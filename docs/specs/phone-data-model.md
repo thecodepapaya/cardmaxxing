@@ -189,6 +189,7 @@ Cards and bank accounts discovered from SMS (D37) and mapped by the user to cata
 - **A card the catalog does not list** is a full card: the user can pick its bank from all the app knows (`KnownBanks` in `core-parsing`: the catalog's issuers and the bank-sender list's, each once, A to Z; D114), type the name on the card, say it is credit or debit, and optionally give its network, credit limit, bill date (`statementDayOverride`) and pay-by day. `unlisted = true` records the user's answer "It's a different Northwind credit card", which ends the "Which card is this?" prompts (ui-design.md, "Cards layout"). It is cleared when the card is mapped to a product.
 - **What the user said is user data**: `cardName`, `network`, `creditLimit`, `dueDayOverride`, `unlisted`, `declinedProductIds`, `movedFrom`, and what they chose in `countedSenders` (8.7). Never derived, never rebuilt, never sent anywhere.
 - **Bank accounts are never added by hand** (they have nothing to show without messages); they appear from SMS only.
+- **`accountKind` is derived** (P101): what the account's own bank calls it, worked out again from the stored messages (8.7, "Kind of account"). The user never types it.
 
 `Instrument.kt`:
 
@@ -228,6 +229,15 @@ enum class InstrumentKind {
 
     /** A prepaid wallet of a provider on the wallet list (P95). No template or [FundingSource] names one: `InstrumentResolver.wallet` makes it. */
     @SerialName("wallet") WALLET,
+}
+
+/** What a bank account is, when its own bank's messages say so (8.7, "Kind of account", P101). Display only: nothing computes with it. */
+@Serializable
+enum class AccountKind {
+    @SerialName("ppf") PPF,
+    @SerialName("ssy") SUKANYA_SAMRIDDHI,
+    @SerialName("recurring_deposit") RECURRING_DEPOSIT,
+    @SerialName("fixed_deposit") FIXED_DEPOSIT,
 }
 
 /**
@@ -284,6 +294,8 @@ data class Instrument(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("moved_from") val movedFrom: List<String> = emptyList(),
     /** The wallet provider's name, as the wallet list wrote it when the last message was read. Set for wallets, and only for them. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("provider_name") val providerName: String? = null,
+    /** Derived from the stored messages (8.7, "Kind of account") and written by `DerivedViewsRefresher` alone. Bank accounts only. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("account_kind") val accountKind: AccountKind? = null,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -302,6 +314,7 @@ data class Instrument(
         require(isCard || (cardName == null && network == null)) { "card details are for cards" }
         require(isWallet == !providerName.isNullOrBlank()) { "a wallet, and nothing else, has a provider's name" }
         require(!isWallet || !issuerId.isNullOrBlank()) { "a wallet is known by its provider" }
+        require(isAccount || accountKind == null) { "only a bank account has a kind of account" }
     }
 
     /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */
@@ -2572,6 +2585,23 @@ Everything else stays stored and on the card, is in no total, balance, bill or l
 - **Own reports:** every sender whose message reached a wallet counts. Only headers the list names for the provider may be read as its messages, so whoever calls `wallet` must have checked that (8.5, "Wallets"). For the same reason hiding a wallet refuses no sender (8.5).
 - Its balance is shown apart, with its day, and is never added to a bank balance.
 
+**Kind of account** (`AccountKindWords` in `core-parsing`, `AccountKinds` and `DerivedViewsRefresher` in the app, P101). An account whose bank calls it a PPF is labelled so wherever it is shown. Display only: no total, balance, direction, join or sender rule asks for it.
+
+- **Kinds:** PPF, Sukanya Samriddhi, recurring deposit, fixed deposit (`AccountKind`). The words are the pack's `ppf_accounts`, `ssy_accounts`, `rd_accounts` and `fd_accounts` (data-pack.md section 17).
+- **Where the words must stand:** right before the account word of a masked ending ("PPF A/c XX1234", "Public Provident Fund (PPF) account no. XX1234") or in brackets right after it ("A/c XX1234 (PPF)"). Nothing else counts: "FD opened from A/c XX1234", "debited from A/c XX1234 for PPF" and "PPF or FD A/c XX1234" say nothing of 1234.
+- **Or in a deposit told with no ending** ("Rs 500.00 received in your PPF A/c"): some banks name the kind in one message and the ending in another. It labels an account when all of this holds:
+  - The message prints no ending, one kind (right before an account word), no other account or card, one amount, in rupees, and only completed verbs of money in; nothing in it failed, is to come or hangs on a condition (`NegativeRules`).
+  - It says that the money went **into** that account: "credited to your PPF A/c", "received in your PPF A/c", "Your PPF A/c has been credited". An account the money came from or was paid for says nothing: "maturity proceeds of your FD A/c credited", "received from your RD A/c", "credited to your savings on closure of your PPF A/c" are about the account that was credited, and that one is no FD, RD or PPF.
+  - Its sender is of the account's bank: one that counts on the account, or one the active pack lists for the same issuer. The second is needed because a header that never prints an ending has no event to count by; a listed one would count with its first ("Own reports", rule 1).
+  - Within **5 minutes** of its arrival, before or after (`AccountKinds.WINDOW`), the bank reported that amount as money received on this account, by a sender that counts on it.
+  - In those 5 minutes the bank reported that amount on no other account or card of the user's, a debit included. So a transfer between two accounts of one bank, both reported, gives no label: which of the two the message is about, nobody can tell.
+- **Whose word at an ending:** only the senders that count on the account ("Own reports"). The ending finds the account as any other does ("One account, several endings").
+- **Which messages:** every stored one of those senders, also one in review: "PPF A/c XX1234" is a holding's ending (8.5), so the rules read no money from it, and this changes nothing about that. Held and unread messages are left out.
+- **Two kinds for one account:** no label, whether both stand at the ending, both come from deposits, or one from each.
+- **Known limit:** a deposit message from a header that only the bank-sender list names, and that counts on no card, is deleted like any other unreadable one of it (8.5), so it can label nothing at a later refresh.
+- **When:** with every refresh of the derived views, from all messages each time. So a re-read, a merge, a changed ending or a pack with other words leaves no old label. No parser version goes with it: no event changes.
+- **Left out on purpose:** NPS (a PRAN is no account of the bank, and its number follows no account word), loans (no savings, and a balance owed is another matter than a label), savings, current and salary accounts (what every account is), and the short "RD" (a road, in branch names).
+
 **Suggesting the bank and the card** (`CardBankSuggester` in `core-parsing`, P76; ui-design.md, "Which card is this?"). For a card whose issuer key is a catalog issuer id, or a `sender:` key the catalog or the bank-sender list now names a bank for: the bank (the catalog's short name, else the list's) and the catalog's products of that issuer and the card's kind. When the messages about the card state one network (`PrintedNetwork`: a network's name that runs straight into the card's own digits, "RuPay Credit Card XX4321"; two different ones, or a shop ("at VISA, card XX4321"), state none), its products on that network fit and come first. Exactly one that fits is the one to pick beforehand, unless the user declined it. No model, and nothing is stored: the network is read again from the messages of cards with no product (`UiSource.cardEvidence`), which also says whether any template read one of them. If none did, credit or debit is only the rules' or the model's reading, and the sheet offers the other kind too.
 
 **The user names another bank** (P76). The bank of a card found in messages is the phone's reading of the sender, from the catalog or the bank-sender list; the user may know better. When they pick another bank for it, or a card of another bank, the user's word stands from then on:
@@ -2724,7 +2754,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 
 | Table | Holds | Lifetime |
 |---|---|---|
-| `instruments` | `Instrument` | User data. Never rebuilt. |
+| `instruments` | `Instrument` | User data. Never rebuilt, except `account_kind`, which is derived (8.7, "Kind of account"). |
 | `raw_sms` | `RawSms` | Source of truth. Never rebuilt. |
 | `manual_entries` | `ManualEntry` | User data. Never rebuilt. |
 | `events` | Every `Event`, SMS-derived and manual | Derived. Rebuild: delete rows with `source = 'sms'`, re-parse `raw_sms`, re-insert manual entries. |
@@ -2741,7 +2771,7 @@ Storage conventions: instants as epoch milliseconds, dates as `YYYY-MM-DD` text,
 | `said_spends` | Payments the user said were spends, not money moved to their own card, account or wallet (8.2, P98), by event id | User data. Never rebuilt, never sent. |
 | `learned_senders` | Senders two admitted messages confirmed (8.5): key, first and last seen, message count | Phone state. Never rebuilt, never sent. |
 
-The schema is database version 7 (`said_spends`, P98), made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
+The schema is database version 8 (`instruments.account_kind`, P101), made as a whole. There is no migration from an earlier one: the app has no users yet, and a phone with an older build is installed afresh. `events.amount` holds rupees with `currency` `INR`; an event with no rupee value yet holds its own amount in hundredths with its own code, so a sum over `amount` must filter on `currency`. Both are null for an event that moves no money.
 
 Entitlement state is not stored: it is cheap to compute and depends on today's date.
 
@@ -2789,6 +2819,8 @@ data class InstrumentEntity(
     @ColumnInfo(name = "moved_from", defaultValue = "[]") val movedFrom: String = "[]",
     /** Set exactly on a wallet (P95). */
     @ColumnInfo(name = "provider_name") val providerName: String? = null,
+    /** AccountKind @SerialName string, or null. Derived from the messages (P101). */
+    @ColumnInfo(name = "account_kind") val accountKind: String? = null,
 )
 
 /** PHONE STATE. A sender the admission gate let in (8.5). Holds no message text. Survives a rebuild. */

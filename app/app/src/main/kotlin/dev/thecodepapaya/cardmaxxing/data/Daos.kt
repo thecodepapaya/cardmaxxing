@@ -69,6 +69,13 @@ interface InstrumentDao {
     suspend fun deleteIfUnused(id: String): Int
 }
 
+/** One row of [RawSmsDao.texts]. */
+data class RawSmsText(
+    @ColumnInfo(name = "sender_key") val senderKey: String,
+    @ColumnInfo(name = "received_at") val receivedAt: Long,
+    val body: String,
+)
+
 /** One row of [RawSmsDao.arrivals]. */
 data class RawSmsArrival(
     val id: String,
@@ -121,6 +128,10 @@ interface RawSmsDao {
     /** Who sent the messages and when they came, without their text. */
     @Query("SELECT id, sender_key, received_at FROM raw_sms WHERE id IN (:ids)")
     suspend fun arrivals(ids: List<String>): List<RawSmsArrival>
+
+    /** The text of every message of these senders but those in [except]. */
+    @Query("SELECT sender_key, received_at, body FROM raw_sms WHERE sender_key IN (:senderKeys) AND status != :except")
+    suspend fun texts(senderKeys: List<String>, except: String): List<RawSmsText>
 
     /** Only a message nothing was read from: one that is parsed or dismissed stays. */
     @Query("DELETE FROM raw_sms WHERE id = :id AND status IN (:statuses)")

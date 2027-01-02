@@ -176,6 +176,20 @@ class ParseRulesTest {
         assertFalse(failed.containsMatchIn("e pay x"))
     }
 
+    @Test
+    fun `words for a kind of account label it and change nothing that is read`() {
+        val kinds = listOf(WordList.PPF_ACCOUNTS, WordList.SSY_ACCOUNTS, WordList.RD_ACCOUNTS, WordList.FD_ACCOUNTS)
+        // As bad as a pack can make them: the words of payments themselves.
+        val hostile = wording { lists -> kinds.forEach { lists.add(it, "debited", "credited", "salary", "savings", "otp") } }
+        for (text in listOf(
+            "Rs 500.00 debited from A/c XX1234 at ACME STORE on 24-12-26.",
+            "Your Savings A/c XX1234 is credited with Rs 500.00 on 24-12-26.",
+            "Your PPF A/c XX1234 is credited with Rs 500.00 on 24-12-26.",
+            "Rs 500.00 spent on Credit Card XX4321 at ACME STORE on 24-12-26.",
+        )) assertEquals(wording {}.read(text), hostile.read(text), text)
+        assertEquals(emptyList<Any>(), hostile.accountKinds.of("Your Savings A/c XX1234 is credited with Rs 500.00."))
+    }
+
     /** The whole of what is refused is in docs/specs/fixtures/pack/mutations.json, for the scraper too. */
     @Test
     fun `a file that breaks a rule is refused`() {

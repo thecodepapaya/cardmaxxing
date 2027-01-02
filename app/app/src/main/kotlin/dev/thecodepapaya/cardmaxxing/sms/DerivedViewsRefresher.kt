@@ -3,13 +3,16 @@ package dev.thecodepapaya.cardmaxxing.sms
 import dev.thecodepapaya.cardmaxxing.core.domain.CountedEvents
 import dev.thecodepapaya.cardmaxxing.core.domain.ForeignEstimator
 import dev.thecodepapaya.cardmaxxing.core.domain.OwnReports
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
 import dev.thecodepapaya.cardmaxxing.core.model.EventSource
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
+import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
 import dev.thecodepapaya.cardmaxxing.core.model.MoneyEvent
 import dev.thecodepapaya.cardmaxxing.core.model.RawSmsId
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.AccountKindWords
 import dev.thecodepapaya.cardmaxxing.core.ports.BalanceTracker
 import dev.thecodepapaya.cardmaxxing.core.ports.CrossSenderDeduplicator
 import dev.thecodepapaya.cardmaxxing.core.ports.EventOrigin
@@ -39,10 +42,16 @@ interface DerivedStore {
 
     /** Replaces the balance_anchors cache. */
     suspend fun replaceAnchors(anchors: List<BalanceAnchor>)
+
+    /** The stored messages of [senderKeys]; a held one, or one not read yet, is left out. */
+    suspend fun texts(senderKeys: Set<String>): List<SenderText> = emptyList()
+
+    /** Gives each bank account its kind in [kinds], and takes the kind from every other. */
+    suspend fun labelAccounts(kinds: Map<InstrumentId, AccountKind>) = Unit
 }
 
 /**
- * After the ledger changes: an estimate for each payment in another currency that has no rupee value and whose rate is
+ * After the ledger changes: what kind each bank account is ([AccountKinds]), an estimate for each payment in another currency that has no rupee value and whose rate is
  * known ([ForeignEstimator]; kept, not a cache), which events count ([CountedEvents]: the card's own bank only, D35's UPI duplicates, then
  * the payments a second sender also reported), and the balance anchors (D46, D47). The last two are caches, recomputable from
  * events at any time, so this simply recomputes them in full. The screens apply the same steps to the same events
@@ -60,21 +69,34 @@ class DerivedViewsRefresher(
     crossSender: CrossSenderDeduplicator? = null,
     private val estimator: ForeignEstimator? = null,
     private val listedSenders: suspend () -> Set<String> = { emptySet() },
+    /** The active pack's words for kinds of account; null labels none. */
+    private val accountKinds: (() -> AccountKindWords)? = null,
+    /** The issuer id of each sender the active pack lists. */
+    private val bankOf: () -> Map<String, String> = { emptyMap() },
 ) {
     private val mutex = Mutex()
     private val counted = CountedEvents(dedup, crossSender)
 
-    suspend fun refresh() = mutex.withLock {
+    suspend fun refresh(): Unit = mutex.withLock {
         val instruments = store.instruments()
         val stored = store.allEvents()
         val estimated = estimator?.estimate(stored, instruments).orEmpty()
         if (estimated.isNotEmpty()) store.keepEstimates(estimated)
         val byId = estimated.associateBy { it.id }
         val events = stored.map { byId[it.id] ?: it }
-        val result = counted.of(events, instruments, originOf = origins(events))
+        val originOf = origins(events)
+        val result = counted.of(events, instruments, originOf = originOf)
         store.markDuplicates(result.duplicateOf)
         // Readings carried by removed duplicates still count for balances (phone-data-model.md 8.2).
         store.replaceAnchors(balances.estimateAll(instruments, result.kept + result.readingsFromRemoved).map { it.anchor })
+        if (accountKinds != null) store.labelAccounts(kindsOf(instruments, events, originOf, accountKinds.invoke()))
+    }
+
+    /** Worked out from all stored messages each time, so nothing older rules said stays. */
+    private suspend fun kindsOf(instruments: List<Instrument>, events: List<Event>, originOf: (EventId) -> EventOrigin?, words: AccountKindWords): Map<InstrumentId, AccountKind> {
+        if (instruments.none { it.isAccount }) return emptyMap()
+        val kinds = AccountKinds(instruments, events, originOf, bankOf())
+        return kinds.of(store.texts(kinds.senders), words)
     }
 
     /** LearnedSenders.isRefused: the senders whose cards the user has hidden (8.5). Reads no event while no card is hidden. */

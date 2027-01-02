@@ -122,6 +122,10 @@
     "fund_words": ["folio", "nav", "units", "uan"],
     "numbered_things": ["sip", "reward", "rewards", "subscription", "order", "booking", "ticket", "invoice", "mobile", "connection"],
     "people_words": ["member", "customer", "consumer", "subscriber", "user"],
+    "ppf_accounts": ["ppf", "public provident fund"],
+    "ssy_accounts": ["ssy", "sukanya samriddhi", "sukanya samriddhi yojana"],
+    "rd_accounts": ["recurring deposit"],
+    "fd_accounts": ["fd", "fixed deposit", "term deposit"],
     "party_stops": ["on", "via", "using", "through", "thru", "vide", "has", "is", "was", "converted", "equivalent", "billed"],
     "party_stop_starts": ["ref", "upi", "avl", "bal", "not you", "rrn", "utr", "txn", "reversed", "refunded", "approx"],
     "not_a_party": [

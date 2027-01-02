@@ -35,6 +35,15 @@ enum class InstrumentKind {
     @SerialName("wallet") WALLET,
 }
 
+/** What a bank account is, when its own bank's messages say so (8.7, "Kind of account", P101). Display only: nothing computes with it. */
+@Serializable
+enum class AccountKind {
+    @SerialName("ppf") PPF,
+    @SerialName("ssy") SUKANYA_SAMRIDDHI,
+    @SerialName("recurring_deposit") RECURRING_DEPOSIT,
+    @SerialName("fixed_deposit") FIXED_DEPOSIT,
+}
+
 /**
  * A card, bank account or wallet the phone discovered from SMS (D37), or a card the user added.
  * User data: it survives a rebuild of the derived tables.
@@ -89,6 +98,8 @@ data class Instrument(
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("moved_from") val movedFrom: List<String> = emptyList(),
     /** The wallet provider's name, as the wallet list wrote it when the last message was read. Set for wallets, and only for them. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("provider_name") val providerName: String? = null,
+    /** Derived from the stored messages (8.7, "Kind of account") and written by `DerivedViewsRefresher` alone. Bank accounts only. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) @SerialName("account_kind") val accountKind: AccountKind? = null,
 ) {
     init {
         require(last4.all { it in '0'..'9' }) { "last4 must be ASCII digits" }
@@ -107,6 +118,7 @@ data class Instrument(
         require(isCard || (cardName == null && network == null)) { "card details are for cards" }
         require(isWallet == !providerName.isNullOrBlank()) { "a wallet, and nothing else, has a provider's name" }
         require(!isWallet || !issuerId.isNullOrBlank()) { "a wallet is known by its provider" }
+        require(isAccount || accountKind == null) { "only a bank account has a kind of account" }
     }
 
     /** No product and no answer yet: the one predicate behind every "Which card is this?" prompt. */

@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.data
 
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceKind
 import dev.thecodepapaya.cardmaxxing.core.model.BillingCycleEstimate
@@ -89,6 +90,7 @@ fun Instrument.toEntity(): InstrumentEntity = InstrumentEntity(
     countedSenders = CoreJson.encodeToString(StringList, countedSenders),
     movedFrom = CoreJson.encodeToString(StringList, movedFrom),
     providerName = providerName,
+    accountKind = accountKind?.let { AccountKind.serializer().dbName(it) },
 )
 
 fun InstrumentEntity.toModel(): Instrument = Instrument(
@@ -112,6 +114,7 @@ fun InstrumentEntity.toModel(): Instrument = Instrument(
     countedSenders = CoreJson.decodeFromString(StringList, countedSenders),
     movedFrom = CoreJson.decodeFromString(StringList, movedFrom),
     providerName = providerName,
+    accountKind = accountKind?.let { AccountKind.serializer().fromDb(it) },
 )
 
 /** The declined_product_ids, counted_senders and moved_from columns: a JSON array of strings. */

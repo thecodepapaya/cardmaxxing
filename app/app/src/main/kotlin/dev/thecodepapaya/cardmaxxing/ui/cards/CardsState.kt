@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.cards
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.pack.CurrentPack
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
@@ -220,6 +221,8 @@ data class InstrumentRow(
     val likely: List<String> = emptyList(),
     /** Credit or debit is only the phone's reading of the messages, so the other kind can be shown too. */
     val kindGuessed: Boolean = false,
+    /** What its bank's messages call the account; null for most, and for every card. */
+    val accountKind: AccountKind? = null,
     /** The cards an answer could make this one with. */
     val sameDigits: List<SameDigitsCard> = emptyList(),
 ) {
@@ -534,6 +537,7 @@ object CardsPresenter {
                 unlisted = i.unlisted,
                 nickname = i.nickname?.takeIf { it.isNotBlank() },
                 cardName = i.cardName,
+                accountKind = i.accountKind,
             )
             return if (needs) row.asking(i, names, instruments, allBanks, suggestion, evidence[i.id]) else row
         }

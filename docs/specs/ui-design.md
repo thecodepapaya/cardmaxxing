@@ -731,7 +731,7 @@ start date keeps its wording for that. After "Doesn't earn on", one quiet line o
 
 **Cards layout** (`ui/cards/CardsScreen.kt`). Sections in this order, each only when it has rows: "New card found",
 "Credit cards", "Debit cards", "Bank accounts", "Wallets", "Hidden · 2" (folded). A wallet's row (P95) is an account's: a tile with the
-wallet glyph, the provider's name with no digits, "Balance as of 12 Dec" and the amount. No total adds balances up, and a wallet's is never part of a bank's. One rule decides "new" on every screen (P36): a
+wallet glyph, the provider's name with no digits, "Balance as of 12 Dec" and the amount. No total adds balances up, and a wallet's is never part of a bank's. An account with a kind has it as a caption under its name ("Kind of account"). One rule decides "new" on every screen (P36): a
 card *needs an answer* while it has no card from the list, the user has not said it is a different card of its bank, and it is not
 hidden (`Instrument.needsAnswer`; a product the installed list no longer holds counts as none). Only those cards sit
 under "New card found" and draw the "Which card is this?" hero; Home's "Finish setting up", Home's and Benefits' "Choose
@@ -740,6 +740,11 @@ card, listed or not, sits under its kind with the same `CardGlance` lines: bill,
 is not listed shows the first three and no benefit line. "Add a card" is always there, also
 offline; with no cards at all the empty state is "No cards yet", "Add one yourself, or turn on SMS access and
 we'll find them.", "Add a card".
+
+**Kind of account** (P101; `accountKindLabel`, phone-data-model.md 8.7). An account whose bank calls it one is captioned "PPF", "Sukanya Samriddhi",
+"Recurring deposit" or "Fixed deposit": muted text, no colour, no chip, never part of the name, so a nickname does not hide it. It stands under the name on Cards (hidden accounts too) and in
+Spend's "Which card or account?", under the bank on Card detail, after the name on "All activity" ("Meridian bank account ending 4082 · PPF"), and first in the line under "To your Meridian account" and in the sheet that row opens ("PPF · Bank transfer · 20 Dec").
+An account with no known kind has no caption. The words are string resources.
 
 **Now listed** (P36). When the list of cards gains something that could be one of the user's unlisted cards, one quiet
 row appears at the top of Cards and as Home's "Finish setting up" row: "We now list Northwind cards. Is yours one of

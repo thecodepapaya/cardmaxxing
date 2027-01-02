@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CardMaxxing</string>
+    <!-- Kinds of bank account, as a caption beside the account's name. -->
+    <string name="account_kind_ppf">PPF</string>
+    <string name="account_kind_ssy">Sukanya Samriddhi</string>
+    <string name="account_kind_recurring_deposit">Recurring deposit</string>
+    <string name="account_kind_fixed_deposit">Fixed deposit</string>
 </resources>

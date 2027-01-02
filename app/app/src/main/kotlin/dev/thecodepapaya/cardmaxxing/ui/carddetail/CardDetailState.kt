@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.ui.benefits.LoungeFinder
 import dev.thecodepapaya.cardmaxxing.ui.benefits.LoungeRow
 import dev.thecodepapaya.cardmaxxing.ui.design.UsedMark
@@ -210,6 +211,8 @@ data class TxnRow(
     val payment: Boolean = false,
     /** Set when the money went, or would have gone, to something of the user's own: the row then opens what they can say about it. */
     val move: OwnMove? = null,
+    /** What kind of account the money went to, when the user's own account it names has one. */
+    val toAccount: AccountKind? = null,
 )
 
 /** One sender that reports payments on the card: whether its messages count, and what the user can change about that. */
@@ -288,6 +291,8 @@ data class CardDetailUiState(
     val monthWindow: String? = null,
     /** Last four digits, drawn on the card glyph beside the title. */
     val last4: String = "",
+    /** What the bank's messages call the account; null for most, and for every card. */
+    val accountKind: AccountKind? = null,
     /** [subtitle]'s parts, drawn stacked beside the card plate: the kind ("Credit card", null when the title already says it) and the issuer. */
     val kindLabel: String? = null,
     val issuer: String? = null,
@@ -681,7 +686,7 @@ object CardDetailPresenter {
                 // Moved in another currency (8.8): the rupees may be an estimate, and then say so.
                 val abroad = e.foreign?.let { " · " + Format.money(it) }.orEmpty()
                 val amount = if (e.foreign?.rupees == RupeeSource.ESTIMATED) Format.estimated(e.amount) else Format.money(e.amount)
-                TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText) + abroad, amount, false, key, payment = true, move = OwnMove.of(e, names))
+                TxnRow(toOwn(e.to, names), paidBy(e.rail, whenText) + abroad, amount, false, key, payment = true, move = OwnMove.of(e, names), toAccount = names.instrument(e.to)?.accountKind)
             }
             is FeeCharged -> TxnRow(feeName(e.feeKind), whenText, Format.money(e.amount), false, key)
             is EmiConversion -> TxnRow("Changed to EMI" + (e.tenureMonths?.let { " ($it months)" } ?: ""), whenText, Format.money(e.amount), false, key)
@@ -879,6 +884,7 @@ object CardDetailPresenter {
             moreActivity = recent.size > RECENT,
             kind = i.kind,
             last4 = names.ending(i),
+            accountKind = i.accountKind,
             // The cards the list has since gained that could be this one come first, as on the "Now listed" row.
             picker = CardsPresenter.pickerRow(
                 i, catalog, instruments, today,

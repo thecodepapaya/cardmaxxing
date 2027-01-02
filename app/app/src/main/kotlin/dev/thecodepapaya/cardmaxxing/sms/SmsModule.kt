@@ -145,6 +145,8 @@ class SmsModule(
         crossSender = DefaultCrossSenderDeduplicator(),
         estimator = ForeignEstimator({ pack().fxRates }, { pack().catalog.products.mapNotNull { p -> p.forexMarkupBp?.let { p.id to it } }.toMap() }),
         listedSenders = { data.syncState.listedSenders() },
+        accountKinds = { pack().wording.accountKinds },
+        bankOf = { pack().let { p -> p.bankSenders.under(p.catalog.senders) + p.catalog.senders.associate { it.key to it.issuerId } } },
     )
 
     val ingestion = SmsIngestion(

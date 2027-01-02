@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.sms
 
 import androidx.room3.withWriteTransaction
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.core.model.BalanceAnchor
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.EventId
@@ -176,6 +177,15 @@ class RepositoryDerivedStore(private val data: DataModule) : DerivedStore {
 
     override suspend fun replaceAnchors(anchors: List<BalanceAnchor>) {
         data.derivedCaches.replaceAnchors(anchors)
+    }
+
+    override suspend fun texts(senderKeys: Set<String>): List<SenderText> =
+        data.rawSms.texts(senderKeys).map { SenderText(it.senderKey, Instant.ofEpochMilli(it.receivedAt), it.body) }
+
+    override suspend fun labelAccounts(kinds: Map<InstrumentId, AccountKind>) {
+        for (account in data.instruments.getAll()) {
+            if (account.isAccount && account.accountKind != kinds[account.id]) data.instruments.update(account.id) { it.copy(accountKind = kinds[it.id]) }
+        }
     }
 }
 

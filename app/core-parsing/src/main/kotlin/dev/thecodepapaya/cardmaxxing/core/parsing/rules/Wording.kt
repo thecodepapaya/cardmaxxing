@@ -1,5 +1,6 @@
 package dev.thecodepapaya.cardmaxxing.core.parsing.rules
 
+import dev.thecodepapaya.cardmaxxing.core.parsing.detect.AccountKindWords
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.KeywordEventDetector
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.Lexicon
 import dev.thecodepapaya.cardmaxxing.core.parsing.detect.NegativeRules
@@ -23,6 +24,7 @@ class Wording(val rules: ParseRules) {
     val negativeRules by lazy { NegativeRules(rules, lexicon) }
     val ownWording by lazy { OwnWording(rules, lexicon) }
     val paymentSide by lazy { PaymentSide(rules, lexicon) }
+    val accountKinds by lazy { AccountKindWords(rules, lexicon, negativeRules) }
 
     val unlistedWallet by lazy { UnlistedWallet(this) }
     val walletReader by lazy { WalletMessageReader(this) }

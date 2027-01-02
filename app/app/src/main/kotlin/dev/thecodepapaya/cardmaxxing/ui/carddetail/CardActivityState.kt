@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import androidx.compose.runtime.Immutable
+import dev.thecodepapaya.cardmaxxing.core.model.AccountKind
 import dev.thecodepapaya.cardmaxxing.core.model.Event
 import dev.thecodepapaya.cardmaxxing.core.model.Instrument
 import dev.thecodepapaya.cardmaxxing.core.model.InstrumentId
@@ -26,6 +27,8 @@ data class CardActivityUiState(
     val notFound: Boolean = false,
     /** Which card, account or wallet, with its ending. */
     val name: String = "",
+    /** What the bank's messages call the account; null for most, and for every card. */
+    val accountKind: AccountKind? = null,
     /** Newest month first; a month with nothing in it is left out. */
     val months: List<ActivityMonth> = emptyList(),
     /** Some row is money moved to the user's own, so the list says that it can be tapped. */
@@ -56,6 +59,7 @@ object CardActivityPresenter {
         return CardActivityUiState(
             loading = false,
             name = names.withEnding(i),
+            accountKind = i.accountKind,
             months = months,
             hasOwnMoves = months.any { m -> m.rows.any { it.move?.saidSpend == false } },
         )

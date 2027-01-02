@@ -1,6 +1,7 @@
 package dev.thecodepapaya.cardmaxxing.ui.carddetail
 
 import dev.thecodepapaya.cardmaxxing.theme.Sizes
+import dev.thecodepapaya.cardmaxxing.ui.common.accountKindLabel
 import dev.thecodepapaya.cardmaxxing.ui.design.showUsed
 import dev.thecodepapaya.cardmaxxing.ui.design.icon
 import dev.thecodepapaya.cardmaxxing.ui.design.GroupLabel
@@ -684,6 +685,7 @@ private fun Identity(state: CardDetailUiState, modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             state.kindLabel?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface) }
             state.issuerLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            state.accountKind?.let { Text(accountKindLabel(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
