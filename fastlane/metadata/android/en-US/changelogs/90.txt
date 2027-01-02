@@ -1,0 +1,3 @@
+- A bank account now appears only when its own bank reports on it, so an account at the wrong bank no longer shows up
+- Accounts and cards from other countries are listed separately, in their own currency
+- Any card, account or wallet can be hidden, and shown again from the Cards screen
